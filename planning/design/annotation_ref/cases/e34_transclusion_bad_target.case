@@ -1,0 +1,19 @@
+name: e34_transclusion_bad_target
+covers: TR4 E-EMBED-SYNTAX
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+![](tx:01jfz3k2q8m4v7x9b2c5d8e1f0)
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-EMBED-SYNTAX"
+ ]
+}

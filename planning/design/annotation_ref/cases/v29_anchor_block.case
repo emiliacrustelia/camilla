@@ -1,0 +1,51 @@
+name: v29_anchor_block
+covers: TR5 TR6 AN16
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Block anchors
+:::
+::: body
+[]{anchor-block=setup}## Setup
+
+[]{anchor-block=build}```sh
+cargo build
+```
+
+[]{anchor-block=fig}![A cat](cat.png)
+:::
+----- expect
+{
+ "valid": true,
+ "numbers": {},
+ "anchors": {
+  "setup": {
+   "kind": "block",
+   "part": "body",
+   "text": "Setup"
+  },
+  "build": {
+   "kind": "block",
+   "part": "body",
+   "text": "```sh\ncargo build\n```"
+  },
+  "fig": {
+   "kind": "block",
+   "part": "body",
+   "text": "![A cat]"
+  }
+ },
+ "fragments": {
+  "setup": "<h3>Setup</h3>",
+  "build": "<pre><code>cargo build\n</code></pre>",
+  "fig": "<figure><img src=\"cat.png\" alt=\"A cat\"></figure>"
+ },
+ "html_has": [
+  "<h3 id=\"anchor-setup\"",
+  "id=\"anchor-build\"",
+  "id=\"anchor-fig\""
+ ]
+}

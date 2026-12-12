@@ -1,0 +1,53 @@
+name: v41_chicago_adjacent_unchanged
+covers: B5 N-CITE-GROUP
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Chicago groups
+:::
+::: body
+Margins help ![](cite:smith2020) ![p. 4](cite:doe2021) and also ![](cite:essay2025).
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on Notes"
+author = [{family = "Doe", given = "John"}]
+issued = {date-parts = [[2021]]}
+
+[essay2025]
+type = "webpage"
+title = "Thinking in the Margin"
+author = [{family = "Rivera", given = "Ana"}]
+issued = {date-parts = [[2025]]}
+:::
+----- expect
+{
+ "valid": true,
+ "cites": [
+  "b1",
+  "b2",
+  "b3"
+ ],
+ "cite_groups": [
+  [
+   "smith2020",
+   "doe2021"
+  ]
+ ],
+ "html_has": [
+  "aria-describedby=\"cite-b1-text\">[b1]</a> <a class=\"cite\" href=\"#cite-b2\""
+ ],
+ "html_lacks": [
+  "class=\"cite-group\""
+ ]
+}

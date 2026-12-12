@@ -1,0 +1,26 @@
+name: e38_citation_in_title
+covers: B5 E-EMBED-PART
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Title ![](cite:smith2020)
+:::
+::: body
+Body ![](cite:smith2020).
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-EMBED-PART"
+ ]
+}

@@ -1,0 +1,36 @@
+name: v34_citations_apa
+covers: B4 B6
+canonical: yes
+style: apa
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+APA
+:::
+::: body
+Smith argues this ![p. 45](cite:smith2020).
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+:::
+----- expect
+{
+ "valid": true,
+ "cites": [
+  "b1"
+ ],
+ "html_has": [
+  ">(Smith, 2020, p. 45)</a>",
+  "href=\"#ref-smith2020\"",
+  "class=\"bibliography\""
+ ],
+ "html_lacks": [
+  "class=\"cite-list\""
+ ]
+}

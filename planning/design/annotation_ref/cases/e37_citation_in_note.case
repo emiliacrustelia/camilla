@@ -1,0 +1,29 @@
+name: e37_citation_in_note
+covers: AN4 E-NOTE-CONTENT
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+X []{ann-start=a}y[]{ann-end=a} ![](cite:smith2020).
+:::
+::: notes
+[^a]: See ![](cite:smith2020).
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-NOTE-CONTENT"
+ ]
+}

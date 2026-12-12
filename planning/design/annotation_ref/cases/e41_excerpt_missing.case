@@ -1,0 +1,19 @@
+name: e41_excerpt_missing
+covers: EX1 E-EX-MISSING
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+![](ex:nope)
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-EX-MISSING"
+ ]
+}

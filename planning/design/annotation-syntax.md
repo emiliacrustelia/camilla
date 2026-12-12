@@ -1,14 +1,36 @@
 # Blog module: annotation syntax (design spec)
 
-Status: **Draft 2, approved by the user 2026-12-11.** Draft 1 (2026-12-09) was reviewed by the user; their answers are AN16–AN20 and M7, and this draft folds them in. Covers REQUIREMENTS §5.2 (B1–B3) and §5.2.1 (AN1–AN20), with P4, M1 and M7. Builds on ARCHITECTURE_NOTES DEC-1, DEC-6, DEC-7, DEC-8 and DEC-10. No visual design (G6, X3): this spec sets markup and behaviour only. Colours, sizes and layout come from Figma.
+Status: **Draft 3, approved by the user 2026-12-11 (DEC-15).** Draft 2 was approved earlier the same day. Draft 3 is the amendment agreed in DEC-14 D3, finalized with the DEC-15 answers (image-form citations, references per entry, adjacent APA citations merged). External excerpts are **iteration 2 for editor support; format stable** (DEC-15). Draft 3 covers: anchors (TR6), transclusion embeds (TR1–TR6), citation markers (B4–B6), and the `references` and `excerpts` parts (B1, EX1–EX6), plus the well-known header fields (A7). Composite modules are deferred (DEC-14 D4) and are not covered. Covers REQUIREMENTS §5.2 (B1–B6), §5.2.1 (AN1–AN20), TR1–TR6, EX1–EX6, A7, with P4, M1 and M7. Builds on ARCHITECTURE_NOTES DEC-6, DEC-7, DEC-8, DEC-10 and DEC-14, and on `design/01-system-architecture.md`. No visual design (G6, X3): this spec sets markup and behaviour only. Colours, sizes and layout come from Figma.
 
 Verification (AN6): a reference checker lives in `design/annotation_ref/`.
 
 ```text
-python3 -I design/annotation_ref/annref.py test      ->  56/56 cases pass, every AN and rule covered
-node design/annotation_ref/browser_check.mjs         ->  55/55 checks pass in headless Chromium (optional):
-                                                          focus, narrow screens, JavaScript on and off
+python3 -I design/annotation_ref/annref.py test      ->  94/94 cases pass, every AN, rule and draft-3 requirement covered
+node design/annotation_ref/browser_check.mjs         ->  74/74 checks pass in headless Chromium (optional):
+                                                          focus, narrow screens, JavaScript on and off,
+                                                          citation pop-ups, merged APA groups
 ```
+
+**Backward compatibility.** Every draft-2 file stays valid and means the same thing. Draft 3 only adds token names and atom schemes that draft 2 rejected (E-LEX) or had no meaning for. All 56 draft-2 cases pass unchanged, and draft-2 entries render byte-identically.
+
+## Changelog from draft 2
+
+| § | Change | Source |
+|---|---|---|
+| §0, §1.2, §4.6, §5.8 | render-core is one WASM artifact, run in wasmtime on the server and in the browser; no native build. The editor converters are `parse-entry`, `serialize-entry` and `render-preview`; draft 2's `page()` is dropped, because page assembly belongs to the site build. | DEC-14 D1; 05 B8 |
+| §1.3, §7.6 | Front matter: well-known nullable fields (`id`, `module`, `draft`, `tags`, `series`, `part`, …) with fixed types (E-HEADER-TYPE), plus namespaced module tables. `slug` is derived from the path and no longer meaningful. | A7, DEC-14 D9, 01 §5.1 |
+| §1.3, §1.10, §7.4, §7.5 | Two new data parts after `notes`: `references` (TOML form of CSL-JSON) and `excerpts` (TOML form of W3C Web Annotation captures). L2 doesn't run on them. | B1, B4, EX6; 05 B7 |
+| §1.4, §1.9, §1.10, §7.1 | Anchors: new L2 tokens `[]{anchor-start=ID}`, `[]{anchor-end=ID}` and `[]{anchor-block=ID}`, with the annotation markers' atom rules (E-MATH, E-CODE, E-ATOM) and a canonical order at shared offsets. | TR6; 01 §3.3; 05 S10 |
+| §1.7, §7.2, §7.3 | Reserved image schemes: `![](tx:ENTRY#ANCHOR)` (transclusion), `![](ex:ID)` (excerpt) and `![LOCATOR](cite:KEY)` (citation). They are indivisible atoms; `tx:` and `ex:` are blocks. | TR1–TR6, EX1, B4–B6; 05 S10 |
+| §2 | 14 new rules: E-ANCHOR-BLOCK, E-EMBED-INLINE, E-EMBED-SYNTAX, E-EMBED-PART, E-REF-MISSING, E-REF-SYNTAX, E-EX-MISSING, E-EX-SYNTAX, E-EX-MEDIA, E-EX-UNSAFE, E-HEADER-TYPE, W-REF-UNUSED, W-EX-UNUSED, N-CITE. Existing pairing and atom rules now also apply to anchors. | — |
+| §3.1 | A range anchor's start is also a segment boundary. Annotation focus sets are unchanged. | TR6 |
+| §7.3 | Citation markup (b-numbers or APA in-text), one shared pop-up, the citation list and the bibliography; `cite-popup.js`. | B4–B6; 05 B31 |
+| §7.7 | Editor mapping for anchors, embeds, citations and the data parts. | DEC-6 |
+| §5, §6.3 | 34 new cases (90 in total) and worked example 3. The browser check covers the citation pop-ups. | AN6 |
+| §2, §3.1, §7.3 | **Added at approval:** adjacent APA citations merge into one parenthetical (N-CITE-GROUP), with a precise adjacency rule, the group markup and pop-ups per member. Chicago keeps one b-number each. Four cases (v40–v43; 94 in total) and three browser checks. | DEC-15 |
+| §7.5 | External excerpts: **iteration 2 for editor support; format stable.** The `excerpts` part format and its validation stay as specified; fetching, sanitizing, selectors, re-check and the editor UI move to iteration 2. | DEC-15 |
+| §5.8 | Golden tests run the single `render-core.wasm`; a determinism test requires byte-identical output in wasmtime and in the browser, and across repeated runs. | DEC-14 D1 |
+| §8 | The three draft-3 questions are answered (DEC-15). | DEC-15 |
 
 ---
 
@@ -25,6 +47,9 @@ node design/annotation_ref/browser_check.mjs         ->  55/55 checks pass in he
 | D9 | **Code is indivisible, like formulas (AN16).** An inline code span and a code block are each one atom: a span covers them whole or not at all, and a marker inside one is E-CODE. |
 | D7 | **Rendering splits content into segments.** Each segment carries the set of IDs that cover it (`data-ann="a b"`). A small dependency-free script finds the matching elements with `[data-ann~=ID]` and sets state attributes on them; the Figma CSS styles the dimmed and lit states. Focus dims the title, subtitle and body outside the span; the notes list is never dimmed (AN18). Without a side margin, a number scrolls to its note (AN19). |
 | D8 | **Editor:** a Tiptap mark `annotation{id}` with `excludes: ""` and `inclusive: false`. Pictures, display formulas and code blocks carry the same mark as a ProseMirror *node mark*, which is allowed when the parent node permits it (§4.3). An annotation covers a run of inline code whole (§4.5, I5). |
+| D11 | **Anchors (TR6)** are author-placed zero-width L2 tokens, either a range (`anchor-start`/`anchor-end`) or a whole block (`anchor-block`). They follow the same atom rules as annotation markers and are independent of annotations. |
+| D12 | **Transclusions, excerpts and citations reuse the image atom with reserved schemes** (`tx:`, `ex:`, `cite:`), following 05's S10. This adds no new grammar, and the atoms are indivisible by construction. Images are already forbidden in notes, which gives AN4's "no citations in notes" for free. |
+| D13 | **Structured data parts.** `references` (CSL-JSON as TOML) and `excerpts` (W3C Web Annotation captures as TOML) live in the same file after `notes`. A transclusion's fallback copy is **not** stored: it exists only in the build output (TR5, §7.2). Excerpts are iteration 2 for editor support; their format is stable (DEC-15). |
 | D10 | **No JavaScript (AN20, M7).** The blog module declares that it requires JavaScript; that declaration triggers the noscript treatment. The entry stays in the HTML, a `<noscript>` notice replaces it only when scripts are off, and the page head carries title, description and preview-image metadata (§3.9). |
 
 **Assumptions**
@@ -32,7 +57,8 @@ node design/annotation_ref/browser_check.mjs         ->  55/55 checks pass in he
 - **A1 (given, kept):** a span stays inside one of title, subtitle or body. It never crosses between them (E-CROSS-PART).
 - **A2:** the Markdown dialect is CommonMark + GFM + dollar math, with **GFM footnotes switched off in title, subtitle and body**: notes live in their own part. The full Markdown profile and its serializer belong to the Markdown spec (DEC-6). This spec needs only the content-atom rules in §1.7.
 - **A3:** pictures in the body are block pictures, meaning a paragraph whose only content is one image. render-core still handles an inline image in running text (as an inline atom), but the editor doesn't produce one.
-- **A4:** references (B1/B3) are out of scope. The part name `references` is reserved for them.
+- **A4 (replaced in draft 3):** references are in scope: the `references` part, §7.4.
+- **A6 (draft 3):** composite modules are deferred to iteration 2 (DEC-14 D4). IDs (annotation, anchor, capture) stay unique per entry, and composite pages are not covered (05 B32).
 - **A5:** one UTF-8 file per entry. The file is generated by the editor (AN5) and isn't meant to be edited by hand.
 
 ---
@@ -83,12 +109,12 @@ The file is `design/annotation_ref/examples/ex1-on-margins.md`. §6 walks it end
 
 ### 1.2 Layers and pipeline
 
-**Decoding** (render-core, native and WASM builds, DEC-8):
+**Decoding** (render-core: one WASM artifact, run in wasmtime by the site build and in the browser by the editor; DEC-8, DEC-14 D1):
 
 1. **Normalise.** Drop a UTF-8 BOM and replace CRLF with LF.
 2. **Envelope (L1).** Split off the front matter and the parts, and unescape the content lines (§1.6).
-3. **Annotation tokens (L2).** For each part, scan for `[]{`. Remove each marker and record its offset in the part's **clean text**. Replace `[]{ann-esc}` with `[]{`.
-4. **Markdown and math (L3).** Parse each part's clean text: title and subtitle as one paragraph of inline content, the body as blocks, notes by the notes grammar. This yields **content atoms** with byte ranges in the clean text (§1.7).
+3. **Annotation tokens (L2).** For each of title, subtitle, body and notes, scan for `[]{`. Remove each marker (annotation markers and, since draft 3, anchors) and record its offset in the part's **clean text**. Replace `[]{ann-esc}` with `[]{`. The data parts `references` and `excerpts` are not lexed (§7.4, §7.5).
+4. **Markdown and math (L3).** Parse each part's clean text: title and subtitle as one paragraph of inline content, the body as blocks, notes by the notes grammar. This yields **content atoms** with byte ranges in the clean text (§1.7). Images with the reserved schemes `cite:`, `tx:` and `ex:` become citation, transclusion and excerpt atoms (§7.2, §7.3, §7.5). The data parts are parsed as TOML.
 5. **Positions.** Map each marker offset to a gap between atoms, or reject it (E-MATH, E-ATOM). Then pair the markers, validate (§2), number them, and build segments (§3).
 
 **Encoding** (the serializer) is the exact inverse, with one canonical choice wherever several encodings exist (§1.9).
@@ -97,8 +123,8 @@ The file is `design/annotation_ref/examples/ex1-on-margins.md`. §6 walks it end
 
 ### 1.3 Envelope (front matter, title, subtitle, body, notes)
 
-- **Front matter** is optional and TOML. It opens with a first line `+++` and closes at the next line that is exactly `+++`, so it must not contain such a line. Invalid TOML is E-ENV. It holds plain metadata only: `format = "blog-entry/1"` (the format version), slug, tags and so on. The keys this spec reads, all optional, are `date`, `updated`, `description`, `image`, `image_alt` and `lang`; they feed the page head (§3.9).
-- **Parts** use the fenced-div form. Each opens with a line that is exactly `::: NAME` and closes with a line that is exactly `:::`. The order is fixed: `title` (required), `subtitle` (optional), `body` (required), `notes` (optional, but present whenever a span exists, because every span needs a note). Blank lines between parts are ignored. Any other part name is E-ENV.
+- **Front matter** is optional and TOML. It opens with a first line `+++` and closes at the next line that is exactly `+++`, so it must not contain such a line. Invalid TOML is E-ENV. It holds plain metadata only: `format = "blog-entry/1"` (the format version), tags and so on. The keys `date`, `updated`, `description`, `image`, `image_alt` and `lang` feed the page head (§3.9). Draft 3 fixes the types of the well-known fields and adds namespaced module tables (§7.6).
+- **Parts** use the fenced-div form. Each opens with a line that is exactly `::: NAME` and closes with a line that is exactly `:::`. The order is fixed: `title` (required), `subtitle` (optional), `body` (required), `notes` (optional, but present whenever a span exists, because every span needs a note), then since draft 3 `references` and `excerpts` (both optional, §7.4, §7.5). Blank lines between parts are ignored. Any other part name is E-ENV.
 - **Title and subtitle** are each one paragraph of Markdown inline content: no blank lines, and one line in canonical form. They can contain emphasis, code, links and inline math. An empty subtitle is the same as no subtitle, and the canonical form omits it. Whether the title may be empty is for the blog module's publish checks, not this layer.
 - **Why not front matter for title and subtitle?** They need markers, Markdown and LaTeX. Inside a TOML string they would need a second escaping layer (`"$\\alpha$"`), their spans would use different coordinates from the body's, and render-core would need a second parsing path. As parts, title, subtitle and body share one pipeline; only the block parser differs.
 
@@ -112,6 +138,7 @@ The file is `design/annotation_ref/examples/ex1-on-margins.md`. §6 walks it end
   - The editor mints new IDs (suggested: a letter followed by 5 random base-36 characters, redrawn on collision) and keeps them through edits, so git diffs stay small.
 - **Borrowed form, own semantics.** The surface form is Pandoc's and Djot's empty bracketed span with a `key=value` attribute. The difference: L2 runs before Markdown, so markers are recognised at any position in a part. A marker inside a formula, an inline code span or a code block is therefore seen, and rejected (E-MATH for AN8, E-CODE for AN16), rather than silently read as literal text.
 - **Placement.** A marker's effective position is the gap its offset maps to (§1.7). The canonical placement is in §1.9.
+- **Anchors (draft 3).** `[]{anchor-start=ID}`, `[]{anchor-end=ID}` and `[]{anchor-block=ID}` share this token form and these placement rules; §7.1 has the details.
 
 ### 1.5 Notes part
 
@@ -126,7 +153,7 @@ The file is `design/annotation_ref/examples/ex1-on-margins.md`. §6 walks it end
   - inline links `[text](url)`;
   - inline math `$…$`;
   - backslash escapes and entity references.
-- **Not allowed (E-NOTE-CONTENT).** Images, raw HTML, display math, line breaks, reference-style links, autolinks (the editor writes every link as an inline link), footnote references and strikethrough.
+- **Not allowed (E-NOTE-CONTENT).** Images (including the draft-3 `cite:`, `tx:` and `ex:` atoms, so notes can't cite: AN4), raw HTML, display math, line breaks, reference-style links, autolinks (the editor writes every link as an inline link), footnote references and strikethrough.
 - **Markers and escapes.** A marker inside the notes part is E-NOTE-MARKER: annotations don't nest into notes. `[]{ann-esc}` works as usual.
 - **Order and empty notes.** The order of definitions carries no meaning; the canonical form uses number order. An empty note is allowed but raises W-NOTE-EMPTY.
 
@@ -139,7 +166,7 @@ There are two escapes, and both are undone before Markdown runs:
 | L1 envelope | a content line that starts, in column 0, with k ≥ 0 backslashes followed by `:::` | the same line with k+1 leading backslashes | envelope reader (drops one) |
 | L2 annotation | `[]{`, anywhere | `[]{ann-esc}` | token lexer |
 
-Both escapes apply everywhere in a part, including inside code blocks and code spans, because they are gone before Markdown sees the text. Markdown's own backslash escapes pass through untouched: `\$` stays `\$` in the clean text and means a literal dollar to the math tokenizer. The C++ lambda `[]{ return 1; }` in a code block is written `[]{ann-esc} return 1; }` (case v17).
+Both escapes apply everywhere in a part, including inside code blocks and code spans, because they are gone before Markdown sees the text. Markdown's own backslash escapes pass through untouched: `\$` stays `\$` in the clean text and means a literal dollar to the math tokenizer. The C++ lambda `[]{ return 1; }` in a code block is written `[]{ann-esc} return 1; }` (case v17). The data parts are not lexed, so only the L1 escape applies to them; their own escaping is TOML's.
 
 **Collision analysis**
 
@@ -159,7 +186,7 @@ Both escapes apply everywhere in a part, including inside code blocks and code s
 - Each formula, inline `$…$` or display `$$…$$`: one atom, delimiters included.
 - Each inline code span: one atom, backticks included (AN16).
 - Each code block: one block atom. For a fenced block it runs from the first character of the opening fence line to the end of the closing fence line; for an indented block, from its first to its last content character (AN16).
-- Each image `![alt](src)`: one atom covering the whole construct.
+- Each image `![alt](src)`: one atom covering the whole construct. Draft 3 gives three destination schemes a meaning (§7): `cite:` makes a **citation atom** (always inline), and `tx:` and `ex:` make **transclusion** and **excerpt atoms**, which must be alone in their paragraph and are then block atoms.
   - A paragraph whose only atom is an image is a **picture block**.
   - A paragraph whose only atom is a display formula is a **display-math block**.
 - Each raw HTML tag or autolink: one atom.
@@ -193,9 +220,11 @@ The serializer writes exactly one form, and the editor only ever writes that for
 
 1. UTF-8, no BOM, LF line endings, a final LF. The front matter is copied verbatim. Parts come in order with no blank lines between them. The subtitle is omitted when empty; the notes part is omitted when there are no notes.
 2. A start marker goes immediately before the first byte of the span's first atom. An end marker goes immediately after the last byte of its last atom. So `**[]{ann-start=a}bold**` sits inside the delimiters, while indivisible atoms are wrapped whole: `[]{ann-start=p4}![…](…)[]{ann-end=p4}`, ``[]{ann-start=a}`foo(bar)`[]{ann-end=a}``, and for a code block a start marker before the opening fence and an end marker after the closing fence (v25).
-3. When several markers share one offset, all end markers come first in ascending number order, then all start markers in ascending number order (`left[]{ann-end=a}[]{ann-start=b}right`).
-4. Notes: one line each, `[^ID]: content`, in number order, with the content trimmed.
-5. The §1.6 escapes are applied after the markers are inserted.
+3. When several markers share one offset, the order is: annotation ends (ascending number), anchor ends (by ID), block anchors (by ID), anchor starts (by ID), annotation starts (ascending number). Without anchors this is draft 2's rule: ends first, then starts (`left[]{ann-end=a}[]{ann-start=b}right`). An anchor therefore encloses an annotation with the same extent (v30).
+4. A block anchor goes at the block's start offset (§7.1), for example before the `#` of a heading or the opening fence of a code block.
+5. Notes: one line each, `[^ID]: content`, in number order, with the content trimmed.
+6. The §1.6 escapes are applied after the markers are inserted.
+7. The data parts are written back verbatim. render-core never rewrites them; the editor's reference and excerpt forms write them in the canonical TOML form of §7.4.
 
 A valid but non-canonical source is accepted with W-NONCANON. It renders byte-identically to its canonical form and becomes canonical at the next save (v11, v20).
 
@@ -205,26 +234,32 @@ A valid but non-canonical source is accepted with W-NONCANON. It renders byte-id
 
 ```peg
 # ---- Layer 1: envelope. Input: file without BOM, CRLF -> LF, ending in LF. ----
-Entry        <- FrontMatter? Blanks Title Blanks Subtitle? Blanks Body Blanks Notes? Blanks !.
+Entry        <- FrontMatter? Blanks Title Blanks Subtitle? Blanks Body Blanks Notes? Blanks
+                References? Blanks Excerpts? Blanks !.                  # References, Excerpts: draft 3
 FrontMatter  <- '+++' NL (!('+++' NL) Line)* '+++' NL
 Title        <- '::: title'    NL Content* Close
 Subtitle     <- '::: subtitle' NL Content* Close
 Body         <- '::: body'     NL Content* Close
 Notes        <- '::: notes'    NL Content* Close
+References   <- '::: references' NL Content* Close  # TOML, §7.4; not lexed by L2
+Excerpts     <- '::: excerpts' NL Content* Close    # TOML, §7.5; not lexed by L2
 Close        <- ':::' NL
 Content      <- !Close !Open Line                 # then apply Unescape
-Open         <- '::: ' ('title' / 'subtitle' / 'body' / 'notes') NL
+Open         <- '::: ' ('title' / 'subtitle' / 'body' / 'notes' / 'references' / 'excerpts') NL
 Blanks       <- ([ \t]* NL)*
 Line         <- (!NL .)* NL
 NL           <- '\n'
 # Unescape: a Content line matching  '\'+ ':::'  loses its first '\'.
 # A part's text is the concatenation of its unescaped Content lines.
 
-# ---- Layer 2: annotation tokens. Input: one part's text. ----
+# ---- Layer 2: annotation tokens. Input: the text of title, subtitle, body or notes. ----
 PartText     <- (Token / Plain)* !.
-Token        <- Start / End / Esc / BadToken
+Token        <- Start / End / AnchorStart / AnchorEnd / AnchorBlock / Esc / BadToken
 Start        <- '[]{ann-start=' Id '}'            # zero-width; records (start, Id, clean offset)
 End          <- '[]{ann-end=' Id '}'              # zero-width; records (end, Id, clean offset)
+AnchorStart  <- '[]{anchor-start=' Id '}'         # draft 3, §7.1
+AnchorEnd    <- '[]{anchor-end=' Id '}'
+AnchorBlock  <- '[]{anchor-block=' Id '}'
 Esc          <- '[]{ann-esc}'                     # emits the three characters "[]{"
 BadToken     <- '[]{'                             # any other '[]{': E-LEX
 Plain        <- !'[]{' .                          # copied to the clean text
@@ -236,6 +271,14 @@ NoteDef      <- '[^' Id ']:' ([ \t]+ NoteInline)? [ \t]* NL
 NoteInline   <- (!NL .)+                          # Markdown inlines, profile §1.5
 BlankLine    <- [ \t]* NL
 BadLine      <- Line                              # E-NOTE-SYNTAX
+
+# ---- Draft 3: destinations of image atoms with reserved schemes (L3, §7). ----
+CiteDest     <- 'cite:' RefKey                    # alt text = optional locator
+TxDest       <- 'tx:' EntryId '#' Id              # alt text must be empty
+ExDest       <- 'ex:' Id                          # alt text must be empty
+RefKey       <- [A-Za-z0-9] [A-Za-z0-9_-]*        # at most 64 characters; a bare TOML key
+EntryId      <- [a-z0-9] [a-z0-9-]*               # at most 64 characters (01 §5.1 entry IDs)
+# An image whose destination starts with cite:, tx: or ex: but doesn't match is E-EMBED-SYNTAX.
 ```
 
 Layer 3 is CommonMark + GFM + the math tokens of §1.8, run on the clean text. Positions and validity are then defined by §1.7 and §2. The checker implements L1, L2 and the notes grammar exactly, plus enough of L3 to locate every atom (§5.7).
@@ -268,6 +311,21 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
 | E-DISCONTIGUOUS | *Serializer input only.* Each ID covers one contiguous range of atoms. Source can't express this (it would be E-DUP-ID); the rule guards the editor-to-source direction. | AN15 | model where `a` covers atoms 0–2 and 8–12 | m02 |
 | W-NONCANON | Valid, but not in canonical form (§1.9). It renders the same and is normalised at the next save. | AN5 | markers outside `**…**`; start markers out of order at a tie | v11, v20 |
 | W-NOTE-EMPTY | A note has no content. | AN4 | `[^a]:` | v23 |
+| E-ANCHOR-BLOCK | *(Draft 3)* A block anchor sits exactly at the start offset of a block (§7.1). | TR6 | `Some []{anchor-block=x}text.` | e28 |
+| E-EMBED-INLINE | *(Draft 3)* A `tx:` or `ex:` atom is alone in its paragraph. | TR4, EX1 | `See ![](tx:…#margins) here.` | e33 |
+| E-EMBED-SYNTAX | *(Draft 3)* A reserved-scheme destination matches §1.10 (`cite:KEY`, `tx:ENTRY#ANCHOR`, `ex:ID`); `tx:` and `ex:` have empty alt text. | TR4, B5 | `![](tx:01jfz…)` (no anchor); `![](cite:Smith!)` | e34, e40 |
+| E-EMBED-PART | *(Draft 3)* Citation, transclusion and excerpt atoms appear only in the body. | B5 | `::: title` with `![](cite:smith2020)` | e35, e38 |
+| E-REF-MISSING | *(Draft 3)* Every cited key and every excerpt's `ref` exists in the `references` part. | B1, EX1 | `![](cite:nobody2000)` | e36, e44 |
+| E-REF-SYNTAX | *(Draft 3)* `references` is valid TOML; each key matches `RefKey` and holds a table with a CSL `type`. | B1, B4 | `[smith2020]` without `type` | e39 |
+| E-EX-MISSING | *(Draft 3)* Every `ex:` atom names a capture in the `excerpts` part. | EX1 | `![](ex:nope)` | e41 |
+| E-EX-SYNTAX | *(Draft 3)* `excerpts` is valid TOML; each capture has `ref`, `source` (http/https), `captured`, `html` and `selector.quote.exact`, and valid `media` items. | EX6 | capture without `captured` | e45 |
+| E-EX-MEDIA | *(Draft 3)* Every `img`, `video`, `audio` or `source` in a capture's HTML has a `copy` or `omit` choice. | EX4 | an `<img>` with no `media` item | e42 |
+| E-EX-UNSAFE | *(Draft 3)* A capture's stored HTML is already sanitized: no `script`, `style`, `iframe`, `object`, `embed`, `form`, `on*=` or `javascript:`. render-core requires it to be unchanged by the excerpt sanitizer profile; the checker approximates that with this deny list. | EX4, SEC5 | `<p onclick="…">` | e43 |
+| E-HEADER-TYPE | *(Draft 3)* Well-known header fields have their fixed types (§7.6). | A7 | `part = "two"` | e46 |
+| W-REF-UNUSED | *(Draft 3)* Warning: a reference is neither cited nor an excerpt's source. | B1 | an extra `[doe2021]` | v35 |
+| W-EX-UNUSED | *(Draft 3)* Warning: a capture is stored but not placed in the body. | EX3 | `[q2]` with no `![](ex:q2)` | v37 |
+
+**Draft 3: anchors under the existing rules.** The pairing rules (E-UNMATCHED-START, E-UNMATCHED-END, E-END-BEFORE-START, E-DUP-ID, E-CROSS-PART, E-EMPTY) and the atom rules (E-MATH, E-CODE, E-ATOM) also apply to anchors. Anchor IDs form their own namespace, separate from annotation IDs, and an anchor marker in the notes part is E-NOTE-MARKER. Cases e25–e32.
 
 **Empty spans: not allowed.** An empty span has nothing to keep bright (AN10 and AN11 would have no effect). Its "end", where the number goes, would be the same gap as its start. And it can't exist in the editor, because ProseMirror marks live on content (§4.5, I3).
 
@@ -279,6 +337,8 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
   - Ties never depend on the order of markers in the source: v11 writes them in the "wrong" order and gets the same numbers.
 - **N-MARKER (AN14).** The number for annotation X goes immediately after X's last atom, inside the innermost element that contains that atom. Several numbers after the same atom appear in ascending order (v12: `hello[1][2]`).
 - **N-META (AN20).** Page-head metadata is derived from the entry as set out in §3.9 (v24, v26, v27).
+- **N-CITE-GROUP (B6, DEC-15).** Adjacent citations (§7.3) form a group. In APA a group renders as one parenthetical; in Chicago nothing changes. Grouping doesn't depend on the style, so segments and focus sets are the same in both (v40–v43).
+- **N-CITE (B5, draft 3).** Citations are numbered b1, b2, … in body order, separately from annotation numbers. A citation with the same key and the same locator (after collapsing spaces) reuses its b-number; a new locator gets a new number. The first b-number of a source uses the full note, and later ones use the short note (v32, v33, v39). §7.3.
 
 ---
 
@@ -286,13 +346,13 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
 
 ### 3.1 Segments
 
-For each part, render-core walks the atoms. A **segment** is a maximal run of consecutive text atoms that share the same block, the same inline element path (the particular `strong`, `em` and link instances) and the same **cover set** (the IDs covering them). Each non-text atom (formula, inline code span, code block, image, HTML) is a segment on its own.
+For each part, render-core walks the atoms. A **segment** is a maximal run of consecutive text atoms that share the same block, the same inline element path (the particular `strong`, `em` and link instances) and the same **cover set** (the IDs covering them). Each non-text atom (formula, inline code span, code block, image, HTML, and since draft 3 citation, transclusion and excerpt atoms) is a segment on its own. A group of adjacent citations (§7.3, DEC-15) is one segment, including the whitespace between its members.
 
 Invariants, all checked by the reference checker on every valid case:
 
 - Segments partition the atoms.
 - The cover set is constant within a segment.
-- Every annotation boundary and every element boundary is also a segment boundary.
+- Every annotation boundary and every element boundary is also a segment boundary. Since draft 3, so is the start of a range anchor (§7.1). This adds a boundary but never changes which atoms an annotation lights.
 - **For each X, the segments whose cover set contains X are exactly X's atoms.** This is AN12: a part shared with another annotation is in both annotations' sets; a part of an overlapping annotation outside X is in neither.
 
 An entry with at least one annotation uses the markup below. An entry without annotations renders plain HTML, with no segment wrappers and no focus script; it still gets the page head and the noscript treatment of §3.9.
@@ -316,6 +376,7 @@ An entry with at least one annotation uses the markup below. An entry without an
 - **Well-formed nesting.** Inline formatting elements (`strong`, `em`, `a`) are emitted around segments. Because segments split at element boundaries, each segment sits inside exactly one element path, and the HTML stays well-formed however spans cross formatting. In §6, `k3` is cut into `<strong>…lets them</strong>` plus `choose how` and `deep to go`.
 - **DOM order: header, body, notes.** Linear reading (screen readers, no CSS, reader modes) gets the text and then the notes. Putting the notes in the side margin (AN7, AN9) is CSS from Figma. Numbers and notes are cross-linked by `id`, so a layout can align each note with its number without changing the markup.
 - **Placeholder copy.** "Note N", "highlight annotated text", "Annotates:" and "↩" are placeholders for content design.
+- **Draft-3 markup.** Anchors, transclusions, excerpts, citation markers, the citation list, the bibliography and the citation pop-up are specified in §7.1–§7.5.
 - **Excerpt.** The excerpt is the plain text of the span: formulas as TeX, code as its text, pictures as their alt text. Spans longer than 12 words are cut to the first 5 and last 5 words with "…" between.
 
 ### 3.3 Spans that cross blocks (AN13)
@@ -474,7 +535,7 @@ Behavioural constraints on that CSS:
 - A `#ann-note-p4` deep link focuses p4.
 - Narrow and wide layouts (§3.7) and JavaScript on and off (§3.9).
 
-Result: 55/55 checks pass. Five deliberate faults were each caught: notes dimmed, clearing only inside the entry, no scroll to the note, no noscript style, and the notice outside `<noscript>`.
+Result: these 55 checks pass (74/74 in total with the draft-3 citation and group checks, §7.8). Five deliberate faults were each caught: notes dimmed, clearing only inside the entry, no scroll to the note, no noscript style, and the notice outside `<noscript>`.
 
 ### 3.7 Narrow screens (AN19)
 
@@ -668,12 +729,13 @@ No text loses its coverage, and the author can delete the copies.
 
 ### 4.6 Loading and saving through render-core (DEC-8)
 
-The WASM exports come from the same Rust code as the site build (DEC-1):
+render-core is one WASM artifact (DEC-14 D1). Its `editor` interface uses the names in 01 §3.5:
 
-- `parse(source) -> { model, diagnostics }`
-- `serialize(model) -> { source } | { diagnostics }`: always canonical, and it refuses invalid models (E-DISCONTIGUOUS, E-NOTE-…, E-EMPTY, E-CROSS-PART).
-- `page(model) -> html`: the full page with the head metadata and the noscript treatment of §3.9, used by the site build.
-- `render(model) -> html`: the preview (DEC-10).
+- `parse-entry(source) -> { model, diagnostics }`
+- `serialize-entry(model) -> { source } | { diagnostics }`: always canonical, and it refuses invalid models (E-DISCONTIGUOUS, E-NOTE-…, E-EMPTY, E-CROSS-PART, E-REF-…, E-EX-…).
+- `render-preview(model) -> html`: the preview (DEC-10).
+
+Draft 2's `page()` is dropped (05 B8). The full page (head metadata, noscript treatment, scripts) is assembled by the site build (01 §3.2) from the same render-core code. The round-trip formulas in §4.7 abbreviate these names as `parse`, `serialize` and `render`.
 
 The model JSON is neutral and mark-based (a cover set per run), which keeps it close to ProseMirror JSON:
 
@@ -693,7 +755,7 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 }
 ```
 
-(Abbreviated; the code items are illustrative and not part of example 1.) Formulas, inline code and code blocks are atoms with one `ann` list each, so the model can't express a boundary inside them (AN8, AN16). `numbers` is derived and read-only, and `serialize` ignores it. A thin TypeScript adapter maps the model to and from Tiptap JSON: `ann` becomes `annotation` marks, or node marks on block atoms. The adapter knows no syntax; all syntax lives in render-core.
+(Abbreviated; the code items are illustrative and not part of example 1.) Draft 3 adds an `anchors` map (`{"defn": {"kind": "range"}}`, carried as marks and node attributes, §7.7) and atoms `{"type": "citation", "key": "smith2020", "locator": "p. 45", "ann": […]}`, `{"type": "transclusion", "entry": "01jf…", "anchor": "margins", "ann": […]}` and `{"type": "excerpt", "capture": "q1", "ann": […]}`. It also adds `references` and `excerpts`, the parsed TOML of the data parts, with the raw text kept for the verbatim round trip. Formulas, inline code and code blocks are atoms with one `ann` list each, so the model can't express a boundary inside them (AN8, AN16). `numbers` is derived and read-only, and `serialize` ignores it. A thin TypeScript adapter maps the model to and from Tiptap JSON: `ann` becomes `annotation` marks, or node marks on block atoms. The adapter knows no syntax; all syntax lives in render-core.
 
 ### 4.7 Round-trip guarantee
 
@@ -715,17 +777,19 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 ```text
 design/annotation_ref/
   annref.py             reference checker (stdlib only): test | check | render | canon | page FILE
-  cases/*.case          56 cases: v* valid, e* invalid, m* model-to-source (serializer)
-  examples/*.md         worked examples (ex1 is also case v24)
+  cases/*.case          94 cases: v* valid, e* invalid, m* model-to-source (serializer);
+                        draft 3 added v28-v43 and e25-e46
+  examples/*.md         worked examples (ex1 is case v24, ex3 is case v39)
   ann-focus.js          the focus script quoted in §3.6
-  browser_check.mjs     optional: drives ann-focus.js in headless Chromium (Playwright)
+  cite-popup.js         the citation pop-up script quoted in §7.3 (draft 3)
+  browser_check.mjs     optional: drives both scripts in headless Chromium (Playwright)
 ```
 
-Run with `python3 -I design/annotation_ref/annref.py test`. The output ends with the coverage matrix and `56/56 cases pass`.
+Run with `python3 -I design/annotation_ref/annref.py test`. The output ends with the coverage matrix and `94/94 cases pass`.
 
 ### 5.2 Case format and what a case asserts
 
-A case file has `name:` and `covers:` headers and an optional `canonical: yes`, `kind: model` or `source-file:`. It then has `----- source`, an optional `----- coverage` (for model cases), an optional `----- canonical`, and `----- expect` (JSON).
+A case file has `name:` and `covers:` headers and an optional `canonical: yes`, `kind: model`, `source-file:` or `style: apa` (the site citation style; default `chicago`). It then has `----- source`, an optional `----- coverage` (for model cases), an optional `----- canonical`, and `----- expect` (JSON).
 
 For a **valid** case the runner checks:
 
@@ -733,7 +797,16 @@ For a **valid** case the runner checks:
 - `numbers`;
 - `markers`: per part, the plain text of the content. Atoms print as text, formulas as `$tex$`, pictures as `![alt]`, a block break as ` ¶ `, and each number as `[n]` at its rendered position.
 - `focus`: per annotation, the segments that stay bright, in document order;
-- optionally `segments`, `notes_html`, `notes_order` and `meta` (the derived page-head values, §3.9).
+- optionally `segments`, `notes_html`, `notes_order` and `meta` (the derived page-head values, §3.9);
+- draft 3, optionally:
+  - `anchors`: kind, part and covered text;
+  - `fragments`: the fragment-profile HTML of each anchor;
+  - `cites`: the b-number of each citation in body order;
+  - `cite_groups`: the adjacent-citation groups, as keys in source order (DEC-15);
+  - `citation_list`: key, locator and note form per b-number;
+  - `bibliography`: order;
+  - `excerpts`: "as of" date, ref, text-fragment link and media choices;
+  - `html_has` and `html_lacks`: substrings of the rendered HTML.
 
 On every valid case it also checks automatically:
 
@@ -744,7 +817,7 @@ On every valid case it also checks automatically:
 
 For an **invalid** case the runner checks that the set of error codes equals the expected set exactly.
 
-The suite's ability to catch mistakes was itself checked by mutation. Seven one-rule changes to the checker were each caught, by 1 to 4 failing cases: the opposite tie rule, a lenient math check, a lenient code check (e21–e23 fail), no sigil escape, segments that ignore element boundaries, start markers before end markers at a shared offset, and allowing empty spans. In `ann-focus.js` and the page markup, six faults were each caught by the browser check: matching `data-ann` exactly instead of with `~=`, dimming notes, clearing only inside the entry, no scroll to the note, no noscript style, and the notice outside `<noscript>`.
+The suite's ability to catch mistakes was itself checked by mutation. Seven one-rule changes to the checker were each caught, by 1 to 4 failing cases: the opposite tie rule, a lenient math check, a lenient code check (e21–e23 fail), no sigil escape, segments that ignore element boundaries, start markers before end markers at a shared offset, and allowing empty spans. In `ann-focus.js` and the page markup, six faults were each caught by the browser check: matching `data-ann` exactly instead of with `~=`, dimming notes, clearing only inside the entry, no scroll to the note, no noscript style, and the notice outside `<noscript>`. The draft-3 mutations are listed in §7.8.
 
 ### 5.3 Valid cases: numbering, number positions, bright segments
 
@@ -1119,6 +1192,276 @@ meta:     title = No subtitle
 meta:     description = Margin notes let a reader choose how deep to go. This paragraph is long enough that the description has to be cut at a word boundary close to one hundred and…
 ````
 
+**v28_anchor_range** (TR5 TR6 AN8)
+
+````text
+title:    Anchors
+body:     One []{ann-start=a}two []{anchor-start=x}three $x^2$[]{ann-end=a} four.
+
+          Five[]{anchor-end=x} six.
+numbers:  a=1
+markers:  body: One two three $x^2$[1] four. ¶ Five six.
+bright:   a → "two " + "three " + "$x^2$"
+anchor:   x (range, body) = "three $x^2$ four. ¶ Five"
+fragment: x = <p>three <span class="math math-inline">x^2</span> four.</p><p>Five</p>
+html has: <span class="anchor" id="anchor-x"></span>
+````
+
+**v29_anchor_block** (TR5 TR6 AN16)
+
+````text
+title:    Block anchors
+body:     []{anchor-block=setup}## Setup
+
+          []{anchor-block=build}```sh
+          cargo build
+          ```
+
+          []{anchor-block=fig}![A cat](cat.png)
+anchor:   setup (block, body) = "Setup"
+anchor:   build (block, body) = "```sh⏎cargo build⏎```"
+anchor:   fig (block, body) = "![A cat]"
+fragment: setup = <h3>Setup</h3>
+fragment: build = <pre><code>cargo build⏎</code></pre>
+fragment: fig = <figure><img src="cat.png" alt="A cat"></figure>
+html has: <h3 id="anchor-setup"
+html has: id="anchor-build"
+html has: id="anchor-fig"
+````
+
+**v30_anchor_marker_order** (TR6 W-NONCANON N-CANON)
+
+````text
+title:    Order
+body:     []{ann-start=a}[]{anchor-start=k}Alpha beta[]{anchor-end=k}[]{ann-end=a} gamma.
+numbers:  a=1
+markers:  body: Alpha beta[1] gamma.
+bright:   a → "Alpha beta"
+anchor:   k (range, body) = "Alpha beta"
+warnings: W-NONCANON
+canonical body:
+          []{anchor-start=k}[]{ann-start=a}Alpha beta[]{ann-end=a}[]{anchor-end=k} gamma.
+````
+
+**v31_transclusion_embed** (TR4 TR5 AN1 AN13)
+
+````text
+title:    Transclusion
+body:     Before.
+
+          []{ann-start=a}![](tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins)[]{ann-end=a}
+
+          After.
+numbers:  a=1
+markers:  body: Before. ¶ [tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins][1] ¶ After.
+bright:   a → "[tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins]"
+html has: class="ann-seg tx"
+html has: data-tx-entry="01jfz3k2q8m4v7x9b2c5d8e1f0"
+html has: data-tx-anchor="margins"
+````
+
+**v32_citations_chicago** (B1 B4 B5 N-CITE AN12)
+
+````text
+title:    Citations
+body:     Smith argues []{ann-start=a}this ![p. 45](cite:smith2020)[]{ann-end=a}. Doe disagrees ![](cite:doe2021).
+
+          Again ![p. 45](cite:smith2020), but later ![p. 50](cite:smith2020).
+(+ references part: doe2021, smith2020)
+numbers:  a=1
+markers:  body: Smith argues this [@smith2020, p. 45][1]. Doe disagrees [@doe2021]. ¶ Again [@smith2020, p. 45], but later [@smith2020, p. 50].
+bright:   a → "this " + "[@smith2020, p. 45]"
+cites:    b1 b2 b1 b3
+list:     b1. smith2020, p. 45 (full note)
+list:     b2. doe2021 (full note)
+list:     b3. smith2020, p. 50 (short note)
+bibliog.: doe2021, smith2020
+html has: class="cite" href="#cite-b1"
+html has: data-cite="b3"
+html has: id="cite-b2"
+html has: id="ref-smith2020"
+html has: class="cite-list"
+````
+
+**v33_citation_locator_normalized** (B5 N-CITE)
+
+````text
+title:    Locators
+body:     A ![p.  45 ](cite:smith2020) and B ![p. 45](cite:smith2020).
+references:[smith2020]
+          type = "book"
+          title = "Margins and Meaning"
+          author = [{family = "Smith", given = "Jane"}]
+          issued = {date-parts = [[2020]]}
+cites:    b1 b1
+list:     b1. smith2020, p. 45 (full note)
+````
+
+**v34_citations_apa** (B4 B6; style: apa)
+
+````text
+title:    APA
+body:     Smith argues this ![p. 45](cite:smith2020).
+(+ references part: smith2020)
+cites:    b1
+html has: >(Smith, 2020, p. 45)</a>
+html has: href="#ref-smith2020"
+html has: class="bibliography"
+html lacks: class="cite-list"
+````
+
+**v35_unused_reference_warning** (B1 W-REF-UNUSED)
+
+````text
+title:    Unused
+body:     Only Smith ![](cite:smith2020).
+(+ references part: doe2021, smith2020)
+cites:    b1
+bibliog.: doe2021, smith2020
+warnings: W-REF-UNUSED
+````
+
+**v36_excerpt** (EX1 EX2 EX3 EX4 EX6 B1)
+
+````text
+title:    Excerpt
+body:     As one essay puts it:
+
+          ![](ex:q1)
+(+ references part: essay2025, q1)
+(+ excerpts part: capture q1; see the case file)
+bibliog.: essay2025
+excerpt:  q1: as of 2026-12-10, ref essay2025, media {'https://example.org/fig1.png': 'copy', 'https://example.org/ad.png': 'omit'}
+          link https://example.org/essay#:~:text=The%20margin-,is%20where%20readers%20think,-.
+html has: <blockquote cite="https://example.org/essay">
+html has: src="q1-fig1.png"
+html has: class="ex-omitted"
+html has: <time datetime="2026-12-10">
+html has: href="https://example.org/essay#:~:text=The%20margin-,is%20where%20readers%20think,-."
+html has: href="https://web.archive.org/web/20261210140300/https://example.org/essay"
+html lacks: src="https://example.org/fig1.png"
+html lacks: src="https://example.org/ad.png"
+````
+
+**v37_excerpt_unused_warning** (EX3 W-EX-UNUSED)
+
+````text
+title:    Unused excerpt
+body:     No excerpt placed.
+(+ references part: essay2025, q2)
+(+ excerpts part: capture q2; see the case file)
+warnings: W-EX-UNUSED
+````
+
+**v38_header_fields** (A7)
+
+````text
+front:    id = "01jfz3k2q8m4v7x9b2c5d8e1f0"
+          module = "core.blog@1"
+          date = 2026-12-11
+          draft = false
+          tags = ["margins", "notes"]
+          series = "on-writing"
+          part = 2
+          mood = "calm"
+
+          [blog]
+          theme-note = "a namespaced module key"
+title:    Header fields
+body:     Body.
+meta:     title = Header fields
+meta:     description = Body.
+meta:     published = 2026-12-11
+````
+
+**v39_worked_example_3** (TR4 TR5 TR6 B1 B4 B5 EX1 EX3 A7 AN2 AN12 N-CITE)
+
+````text
+(source: examples/ex3-margins-and-sources.md, shown in §6.3)
+numbers:  t1=1  n1=2  n2=3
+markers:  title: Margins and sources[1]
+markers:  body: Margin notes help readers [@smith2020, p. 45], though some disagree [@doe2021][2]. ¶ A margin is the space beside the text, where notes live[3] [@smith2020, p. 45]. ¶ An earlier post said it best: ¶ [tx:01jfz3k2q8m4v7x9b2c5d8e1f9#margins] ¶ And one essay puts it this way: ¶ [ex:q1]
+bright:   t1 → "sources"
+bright:   n1 → "some disagree " + "[@doe2021]"
+bright:   n2 → "beside the text, where notes live"
+anchor:   claim (block, body) = "Margin notes help readers [@smith2020, p. 45], though some disagree [@doe2021]."
+anchor:   defn (range, body) = "A margin is the space beside the text"
+fragment: claim = <p>Margin notes help readers <cite>(Smith, Margins and Meaning, p. 45)</cite>, though some disagree <cite>(Doe, Notes on Notes)</cite>.</p>
+fragment: defn = <p>A margin is the space beside the text</p>
+cites:    b1 b2 b1
+list:     b1. smith2020, p. 45 (full note)
+list:     b2. doe2021 (full note)
+bibliog.: doe2021, essay2025, smith2020
+excerpt:  q1: as of 2026-12-10, ref essay2025, media none
+          link https://example.org/essay#:~:text=The%20margin-,is%20where%20readers%20think,-.
+meta:     title = Margins and sources
+meta:     description = Why margin notes help, with sources.
+meta:     published = 2026-12-11
+````
+
+**v40_apa_adjacent_merge** (B6 N-CITE-GROUP; style: apa)
+
+````text
+title:    APA groups
+body:     Margins help ![](cite:smith2020) ![p. 4](cite:doe2021) and also ![](cite:essay2025).
+(+ references part: doe2021, essay2025, smith2020)
+groups:   [smith2020 doe2021]
+html has: <span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2" data-cite-ref="doe2021" aria-describedby="ref-doe2021-text">Doe, 2021, p. 4</a>; <a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">Smith, 2020</a>)</span>
+html has: >(Rivera, 2025)</a>
+````
+
+**v41_chicago_adjacent_unchanged** (B5 N-CITE-GROUP)
+
+````text
+title:    Chicago groups
+body:     Margins help ![](cite:smith2020) ![p. 4](cite:doe2021) and also ![](cite:essay2025).
+(+ references part: doe2021, essay2025, smith2020)
+cites:    b1 b2 b3
+groups:   [smith2020 doe2021]
+html has: aria-describedby="cite-b1-text">[b1]</a> <a class="cite" href="#cite-b2"
+html lacks: class="cite-group"
+````
+
+**v42_apa_no_merge_across_boundaries** (B6 N-CITE-GROUP AN12 TR6; style: apa)
+
+````text
+title:    No merge
+body:     Comma ![](cite:smith2020), ![](cite:doe2021).
+
+          Note []{ann-start=a}![](cite:smith2020)[]{ann-end=a} ![](cite:doe2021).
+
+          Block end ![](cite:smith2020)
+
+          ![](cite:doe2021) block start.
+
+          Emphasis *![](cite:smith2020)* ![](cite:doe2021).
+
+          Anchor ![](cite:smith2020) []{anchor-start=k}![](cite:doe2021) ![](cite:essay2025)[]{anchor-end=k}.
+(+ references part: doe2021, essay2025, smith2020)
+numbers:  a=1
+bright:   a → "[@smith2020]"
+anchor:   k (range, body) = "[@doe2021] [@essay2025]"
+fragment: k = <p><cite>(Doe, 2021; Rivera, 2025)</cite></p>
+groups:   [doe2021 essay2025]
+html has: >(Smith, 2020)</a></span><span class="ann-seg">, </span>
+html has: data-cite-refs="doe2021 essay2025"
+````
+
+**v43_apa_group_three_annotated** (B6 N-CITE-GROUP AN12 TR5; style: apa)
+
+````text
+title:    Three
+body:     []{anchor-block=p}See []{ann-start=a}![](cite:smith2020)
+          ![](cite:doe2021) ![](cite:essay2025)[]{ann-end=a}.
+(+ references part: doe2021, essay2025, smith2020)
+numbers:  a=1
+markers:  body: See [@smith2020]⏎[@doe2021] [@essay2025][1].
+bright:   a → "[@smith2020]⏎[@doe2021] [@essay2025]"
+fragment: p = <p>See <cite>(Doe, 2021; Rivera, 2025; Smith, 2020)</cite>.</p>
+groups:   [smith2020 doe2021 essay2025]
+html has: <span class="ann-seg" data-ann="a"><span class="cite-group" data-cite-refs="doe2021 essay2025 smith2020">(
+````
+
 ### 5.4 Model cases (editor to source, serializer)
 
 `coverage` gives each ID's covered atoms as half-open atom-index ranges in one part, which is what the editor adapter hands to `serialize`.
@@ -1191,7 +1534,7 @@ canonical body:
 
 ### 5.5 Invalid cases
 
-Unless shown otherwise, each case has the title `Invalid` and a notes part containing `[^a]: Note A.` Cases e03, e14 and e24 have no notes part.
+Unless shown otherwise, each case has the title `Invalid` and a notes part containing `[^a]: Note A.`. Cases e03, e14 and e24 have no notes part, nor do the draft-3 cases e25–e29, e31–e36 and e38–e46 unless they show one. Cases with an excerpts part show only what is wrong with the capture; see the case files.
 
 | Case | Covers | Source | Expected errors |
 |---|---|---|---|
@@ -1219,65 +1562,115 @@ Unless shown otherwise, each case has the title `Invalid` and a notes part conta
 | e22_marker_inside_code_block | AN16 E-CODE | body: `## Setup []{ann-start=a}steps`<br>body: `````sh``<br>body: `cargo build[]{ann-end=a}`<br>body: `cargo test`<br>body: ``````` | E-CODE |
 | e23_marker_splits_backticks | AN16 E-CODE | body: ``x `[]{ann-start=a}`code`` y[]{ann-end=a}.`` | E-CODE |
 | e24_front_matter_not_toml | E-ENV | front matter: `format = blog-entry/1` | E-ENV |
+| e25_anchor_inside_math | TR6 AN8 E-MATH | body: `Text $a []{anchor-start=x}+ b$ more[]{anchor-end=x}.` | E-MATH |
+| e26_anchor_inside_code | TR6 AN16 E-CODE | body: ``Call `foo([]{anchor-start=x}bar)` now[]{anchor-end=x}.`` | E-CODE |
+| e27_anchor_duplicate_id | TR6 E-DUP-ID | body: `[]{anchor-block=x}First.`<br>body: `[]{anchor-start=x}Second[]{anchor-end=x}.` | E-DUP-ID |
+| e28_block_anchor_not_at_block_start | TR6 E-ANCHOR-BLOCK | body: `Some []{anchor-block=x}text.` | E-ANCHOR-BLOCK |
+| e29_anchor_cross_part | TR6 E-CROSS-PART | title: `T []{anchor-start=x}x`<br>body: `y[]{anchor-end=x}.` | E-CROSS-PART |
+| e30_anchor_in_notes | TR6 E-NOTE-MARKER | body: `X []{ann-start=a}y[]{ann-end=a}.`<br>notes: `[^a]: Note []{anchor-start=n}x[]{anchor-end=n}.` | E-NOTE-MARKER |
+| e31_anchor_unmatched | TR6 E-UNMATCHED-START | body: `[]{anchor-start=x}open.` | E-UNMATCHED-START |
+| e32_anchor_empty | TR6 E-EMPTY | body: `x []{anchor-start=e}[]{anchor-end=e}y` | E-EMPTY |
+| e33_transclusion_inline | TR4 E-EMBED-INLINE | body: `See ![](tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins) here.` | E-EMBED-INLINE |
+| e34_transclusion_bad_target | TR4 E-EMBED-SYNTAX | body: `![](tx:01jfz3k2q8m4v7x9b2c5d8e1f0)` | E-EMBED-SYNTAX |
+| e35_embed_in_title | TR4 E-EMBED-PART | title: `![](tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins)`<br>body: `Body.` | E-EMBED-PART |
+| e36_citation_key_missing | B1 E-REF-MISSING | body: `See ![](cite:nobody2000).` | E-REF-MISSING |
+| e37_citation_in_note | AN4 E-NOTE-CONTENT | body: `X []{ann-start=a}y[]{ann-end=a} ![](cite:smith2020).`<br>notes: `[^a]: See ![](cite:smith2020).` | E-NOTE-CONTENT |
+| e38_citation_in_title | B5 E-EMBED-PART | title: `Title ![](cite:smith2020)`<br>body: `Body ![](cite:smith2020).` | E-EMBED-PART |
+| e39_references_invalid | B1 E-REF-SYNTAX | body: `See ![](cite:smith2020).`<br>references: [smith2020] without type | E-REF-SYNTAX |
+| e40_citation_bad_key | B5 E-EMBED-SYNTAX | body: `See ![](cite:Smith!).` | E-EMBED-SYNTAX |
+| e41_excerpt_missing | EX1 E-EX-MISSING | body: `![](ex:nope)` | E-EX-MISSING |
+| e42_excerpt_media_unchosen | EX4 E-EX-MEDIA | body: `![](ex:q1)`<br>excerpts: capture q1: two images, no media items | E-EX-MEDIA |
+| e43_excerpt_unsafe_html | EX4 E-EX-UNSAFE | body: `![](ex:q1)`<br>excerpts: capture q1: html with onclick and script | E-EX-UNSAFE |
+| e44_excerpt_ref_missing | EX1 E-REF-MISSING | body: `![](ex:q1)`<br>excerpts: capture q1: ref = "nobody" | E-REF-MISSING |
+| e45_excerpt_missing_field | EX6 E-EX-SYNTAX | body: `![](ex:q1)`<br>excerpts: capture q1: no captured | E-EX-SYNTAX |
+| e46_header_wrong_type | A7 E-HEADER-TYPE | front matter: `part = "two"`<br>front matter: `draft = "yes"` | E-HEADER-TYPE |
 
 ### 5.6 Coverage matrix (from the runner)
 
-AN6 is the suite itself, so it isn't listed. The N- rows are the derivation and escaping rules. AN19, and the browser half of AN20, are checked by `browser_check.mjs`.
+AN6 is the suite itself, so it isn't listed. The N- rows are the derivation and escaping rules. AN19, and the browser halves of AN20, B5 and B6, are checked by `browser_check.mjs`.
 
 ```text
-Coverage: 18 requirement IDs, 27 rules; uncovered: none
-  AN1                  e13_boundary_inside_picture m04_serialize_picture v01_single_span v06_cover_picture v07_cover_inline_formula v08_cover_display_formula v09_title_annotation v10_part_order v18_cover_inline_code v24_worked_example_1 v25_cover_code_block
-  AN2                  m01_serialize_cross_bold v02_crossing_ab v03_nesting v04_cross_bold v14_three_way_overlap v24_worked_example_1
+Coverage: 31 requirement IDs, 42 rules; uncovered: none
+  AN1                  e13_boundary_inside_picture m04_serialize_picture v01_single_span v06_cover_picture v07_cover_inline_formula v08_cover_display_formula v09_title_annotation v10_part_order v18_cover_inline_code v24_worked_example_1 v25_cover_code_block v31_transclusion_embed
+  AN2                  m01_serialize_cross_bold v02_crossing_ab v03_nesting v04_cross_bold v14_three_way_overlap v24_worked_example_1 v39_worked_example_3
   AN3                  v01_single_span v09_title_annotation v10_part_order v11_same_start_tie v13_out_of_order_numbers v24_worked_example_1
-  AN4                  e16_note_disallowed_content v16_note_rich_text v24_worked_example_1
+  AN4                  e16_note_disallowed_content e37_citation_in_note v16_note_rich_text v24_worked_example_1
   AN5                  m01_serialize_cross_bold m04_serialize_picture v20_noncanonical_accepted
   AN7                  e03_missing_note v01_single_span v16_note_rich_text
-  AN8                  e01_boundary_inside_formula e02_boundary_inside_display_formula e20_marker_splits_dollar_delimiter v07_cover_inline_formula v08_cover_display_formula v19_dollar_not_math v21_formula_edges v24_worked_example_1
+  AN8                  e01_boundary_inside_formula e02_boundary_inside_display_formula e20_marker_splits_dollar_delimiter e25_anchor_inside_math v07_cover_inline_formula v08_cover_display_formula v19_dollar_not_math v21_formula_edges v24_worked_example_1 v28_anchor_range
   AN9                  v01_single_span v16_note_rich_text
   AN10                 v01_single_span v02_crossing_ab
   AN11                 v01_single_span v02_crossing_ab
-  AN12                 v02_crossing_ab v03_nesting v12_identical_extent v13_out_of_order_numbers v14_three_way_overlap v24_worked_example_1
-  AN13                 m04_serialize_picture v05_across_paragraphs v06_cover_picture v08_cover_display_formula v22_heading_through_code_block v24_worked_example_1
+  AN12                 v02_crossing_ab v03_nesting v12_identical_extent v13_out_of_order_numbers v14_three_way_overlap v24_worked_example_1 v32_citations_chicago v39_worked_example_3 v42_apa_no_merge_across_boundaries v43_apa_group_three_annotated
+  AN13                 m04_serialize_picture v05_across_paragraphs v06_cover_picture v08_cover_display_formula v22_heading_through_code_block v24_worked_example_1 v31_transclusion_embed
   AN14                 m04_serialize_picture v03_nesting v13_out_of_order_numbers v24_worked_example_1
   AN15                 e05_two_spans_one_id m02_discontiguous
-  AN16                 e21_marker_inside_inline_code e22_marker_inside_code_block e23_marker_splits_backticks v17_escapes v18_cover_inline_code v22_heading_through_code_block v25_cover_code_block
+  AN16                 e21_marker_inside_inline_code e22_marker_inside_code_block e23_marker_splits_backticks e26_anchor_inside_code v17_escapes v18_cover_inline_code v22_heading_through_code_block v25_cover_code_block v29_anchor_block
   AN17                 m05_serialize_tie v11_same_start_tie v12_identical_extent
   AN18                 v10_part_order v24_worked_example_1
   AN20                 v24_worked_example_1 v26_meta_from_front_matter v27_meta_body_fallback
+  TR4                  e33_transclusion_inline e34_transclusion_bad_target e35_embed_in_title v31_transclusion_embed v39_worked_example_3
+  TR5                  v28_anchor_range v29_anchor_block v31_transclusion_embed v39_worked_example_3 v43_apa_group_three_annotated
+  TR6                  e25_anchor_inside_math e26_anchor_inside_code e27_anchor_duplicate_id e28_block_anchor_not_at_block_start e29_anchor_cross_part e30_anchor_in_notes e31_anchor_unmatched e32_anchor_empty v28_anchor_range v29_anchor_block v30_anchor_marker_order v39_worked_example_3 v42_apa_no_merge_across_boundaries
+  B1                   e36_citation_key_missing e39_references_invalid v32_citations_chicago v35_unused_reference_warning v36_excerpt v39_worked_example_3
+  B4                   v32_citations_chicago v34_citations_apa v39_worked_example_3
+  B5                   e38_citation_in_title e40_citation_bad_key v32_citations_chicago v33_citation_locator_normalized v39_worked_example_3 v41_chicago_adjacent_unchanged
+  B6                   v34_citations_apa v40_apa_adjacent_merge v42_apa_no_merge_across_boundaries v43_apa_group_three_annotated
+  EX1                  e41_excerpt_missing e44_excerpt_ref_missing v36_excerpt v39_worked_example_3
+  EX2                  v36_excerpt
+  EX3                  v36_excerpt v37_excerpt_unused_warning v39_worked_example_3
+  EX4                  e42_excerpt_media_unchosen e43_excerpt_unsafe_html v36_excerpt
+  EX6                  e45_excerpt_missing_field v36_excerpt
+  A7                   e46_header_wrong_type v38_header_fields v39_worked_example_3
   E-ENV                e17_missing_body e19_parts_out_of_order e24_front_matter_not_toml
   E-LEX                e14_malformed_token
-  E-UNMATCHED-START    e06_unmatched_start
+  E-UNMATCHED-START    e06_unmatched_start e31_anchor_unmatched
   E-UNMATCHED-END      e07_unmatched_end
   E-END-BEFORE-START   e08_end_before_start
-  E-DUP-ID             e05_two_spans_one_id
-  E-CROSS-PART         e09_cross_part m03_cross_part_model
-  E-MATH               e01_boundary_inside_formula e02_boundary_inside_display_formula e20_marker_splits_dollar_delimiter
-  E-CODE               e21_marker_inside_inline_code e22_marker_inside_code_block e23_marker_splits_backticks
+  E-DUP-ID             e05_two_spans_one_id e27_anchor_duplicate_id
+  E-CROSS-PART         e09_cross_part e29_anchor_cross_part m03_cross_part_model
+  E-MATH               e01_boundary_inside_formula e02_boundary_inside_display_formula e20_marker_splits_dollar_delimiter e25_anchor_inside_math
+  E-CODE               e21_marker_inside_inline_code e22_marker_inside_code_block e23_marker_splits_backticks e26_anchor_inside_code
   E-ATOM               e13_boundary_inside_picture
-  E-EMPTY              e10_empty_span e11_empty_across_blank_line
+  E-EMPTY              e10_empty_span e11_empty_across_blank_line e32_anchor_empty
   E-NOTE-MISSING       e03_missing_note
   E-NOTE-ORPHAN        e04_orphan_note
   E-NOTE-DUP           e15_duplicate_note
   E-NOTE-SYNTAX        e18_note_syntax
-  E-NOTE-MARKER        e12_marker_in_note
-  E-NOTE-CONTENT       e16_note_disallowed_content
+  E-NOTE-MARKER        e12_marker_in_note e30_anchor_in_notes
+  E-NOTE-CONTENT       e16_note_disallowed_content e37_citation_in_note
   E-DISCONTIGUOUS      m02_discontiguous
-  W-NONCANON           v11_same_start_tie v20_noncanonical_accepted
+  W-NONCANON           v11_same_start_tie v20_noncanonical_accepted v30_anchor_marker_order
   W-NOTE-EMPTY         v23_empty_note_warning
   N-ORDER              v10_part_order
   N-TIE                m05_serialize_tie v11_same_start_tie v12_identical_extent
   N-MARKER             v12_identical_extent v15_adjacent_spans v21_formula_edges
   N-ESC                v17_escapes
   N-ENV-ESC            v17_escapes
-  N-CANON              m01_serialize_cross_bold m04_serialize_picture m05_serialize_tie v11_same_start_tie v20_noncanonical_accepted
+  N-CANON              m01_serialize_cross_bold m04_serialize_picture m05_serialize_tie v11_same_start_tie v20_noncanonical_accepted v30_anchor_marker_order
   N-META               v24_worked_example_1 v26_meta_from_front_matter v27_meta_body_fallback
+  E-ANCHOR-BLOCK       e28_block_anchor_not_at_block_start
+  E-EMBED-INLINE       e33_transclusion_inline
+  E-EMBED-SYNTAX       e34_transclusion_bad_target e40_citation_bad_key
+  E-EMBED-PART         e35_embed_in_title e38_citation_in_title
+  E-REF-MISSING        e36_citation_key_missing e44_excerpt_ref_missing
+  E-REF-SYNTAX         e39_references_invalid
+  E-EX-MISSING         e41_excerpt_missing
+  E-EX-SYNTAX          e45_excerpt_missing_field
+  E-EX-MEDIA           e42_excerpt_media_unchosen
+  E-EX-UNSAFE          e43_excerpt_unsafe_html
+  E-HEADER-TYPE        e46_header_wrong_type
+  W-REF-UNUSED         v35_unused_reference_warning
+  W-EX-UNUSED          v37_excerpt_unused_warning
+  N-CITE               v32_citations_chicago v33_citation_locator_normalized v39_worked_example_3
+  N-CITE-GROUP         v40_apa_adjacent_merge v41_chicago_adjacent_unchanged v42_apa_no_merge_across_boundaries v43_apa_group_three_annotated
   AN19                 browser_check.mjs only (narrow-screen scroll)
   AN20                 + browser_check.mjs (notice shown and article hidden only without JS)
 ```
 
 ### 5.7 Checker scope
 
-The checker implements **exactly** the envelope, the annotation tokens, the notes grammar, positions and gaps, validation, numbering, segments, numbers, focus sets and the canonical serializer.
+The checker implements **exactly** the envelope, the annotation and anchor tokens, the notes grammar, positions and gaps, validation, numbering (annotations and b-numbers), segments, numbers, focus sets, anchor coverage, fragments, the excerpt attribution link and the canonical serializer.
 
 Its Markdown is a documented **subset**, which is enough to locate every atom:
 
@@ -1286,11 +1679,18 @@ Its Markdown is a documented **subset**, which is enough to locate every atom:
 - code spans and fenced code blocks as single atoms (AN16), inline links, images, backslash escapes, entities and raw HTML tags;
 - the full §1.8 math rules.
 
-Front matter is parsed with Python's `tomllib`, for E-ENV and the page metadata. Indented code blocks, lists, block quotes, tables and setext headings are not modelled. Their markers are syntax, so they don't change the annotation rules, but render-core must cover them in its own golden tests.
+Front matter and the data parts are parsed with Python's `tomllib`, for E-ENV, E-HEADER-TYPE, E-REF-…, E-EX-… and the page metadata. Formatted citation text is a stand-in for CSL (§7.3). E-EX-UNSAFE uses a deny list in place of the real sanitizer profile. Indented code blocks, lists, block quotes, tables and setext headings are not modelled. Their markers are syntax, so they don't change the annotation rules, but render-core must cover them in its own golden tests.
 
 ### 5.8 Porting to render-core
 
-The `.case` files are the golden tests for render-core (DEC-1). Run each one against the native build and the WASM build, and compare diagnostics, numbers, number positions, focus sets and canonical output with the expectations. Cases added for real Markdown constructs (lists, block quotes, tables) should be added here first and run through the checker, so the spec, the checker and render-core stay in step.
+The `.case` files are the golden tests for render-core. Since DEC-14 D1 there is a single artifact, `render-core.wasm`, with no native build. The golden tests run each case through it and compare diagnostics, numbers, number positions, focus sets, b-numbers, citation groups, anchors, fragments and canonical output with the expectations.
+
+**Determinism test.** The same `render-core.wasm` must give byte-identical results:
+
+- **In both hosts.** Run every case in wasmtime (the site build) and in the browser through the jco bindings (the editor preview). The outputs compared are `serialize-entry` source, `render-preview` HTML, the diagnostics list (codes, locations, order) and the model JSON.
+- **Across runs.** Repeated runs in the same host must also match. So no hash-map iteration order, clock, locale, random seed or host floating-point formatting may reach the output.
+
+The test fails on any byte difference. It replaces draft 2's native-versus-WASM comparison. Formatted citation text is the exception: it is Hayagriva's CSL output, so render-core's own tests check it against the CSL test suite rather than these placeholders (§7.3). Cases added for real Markdown constructs (lists, block quotes, tables) should be added here first and run through the checker, so the spec, the checker and render-core stay in step.
 
 ---
 
@@ -1416,9 +1816,491 @@ Nothing is rendered or published, and the editor shows the raw source with this 
 
 ---
 
-## 7. Open questions
+### 6.3 Example 3 (draft 3): anchors, transclusion, citations and an excerpt
 
-The five questions in draft 1 are answered and folded in:
+**Source:** `examples/ex3-margins-and-sources.md` (canonical; also case v39). The front matter uses the A7 fields; the body is shown here, and the `references` and `excerpts` parts are in the file.
+
+````text
+::: body
+[]{anchor-block=claim}Margin notes help readers ![p. 45](cite:smith2020), though []{ann-start=n1}some disagree ![](cite:doe2021)[]{ann-end=n1}.
+
+[]{anchor-start=defn}A margin is the space []{ann-start=n2}beside the text[]{anchor-end=defn}, where notes live[]{ann-end=n2} ![p. 45](cite:smith2020).
+
+An earlier post said it best:
+
+![](tx:01jfz3k2q8m4v7x9b2c5d8e1f9#margins)
+
+And one essay puts it this way:
+
+![](ex:q1)
+:::
+````
+
+**Validated model** (`annref.py check`; diagnostics: none):
+
+- **Annotations:** t1=1 (title), n1=2, n2=3. n1 covers "some disagree" and the citation atom whole. n2 crosses the anchor `defn`: it starts inside it and ends after it.
+- **Anchors:**
+  - `claim` is a block anchor on paragraph 1 (atoms [0, 52)).
+  - `defn` is a range anchor (atoms [52, 89)): "A margin is the space beside the text".
+  - Their fragments (TR5):
+    - `claim`: `<p>Margin notes help readers <cite>(Smith, Margins and Meaning, p. 45)</cite>, though some disagree <cite>(Doe, Notes on Notes)</cite>.</p>`
+    - `defn`: `<p>A margin is the space beside the text</p>`
+- **Citations:** `b1 b2 b1`. The third citation repeats key and locator, so it reuses b1. The citation list holds b1 (smith2020, p. 45, full) and b2 (doe2021, full).
+- **Bibliography order:** doe2021, essay2025, smith2020. essay2025 is listed because it is excerpt q1's source.
+- **Excerpt q1:** as of 2026-12-10, with link `https://example.org/essay#:~:text=The%20margin-,is%20where%20readers%20think,-.`
+- **Head:** title "Margins and sources"; description from the front matter.
+
+**HTML** (`annref.py render`, Chicago style, unedited; the build later completes the `tx` placeholder, §7.2):
+
+```html
+<article class="ann-entry" data-ann-entry data-requires-js>
+  <header>
+    <h1 class="entry-title" data-ann-in="t1"><span class="ann-seg">Margins and </span><span class="ann-seg" data-ann="t1">sources</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-t1" href="#ann-note-t1" data-ann-ref="t1" role="doc-noteref" aria-label="Note 1" aria-describedby="ann-note-t1-body">1</a></sup></h1>
+  </header>
+  <div class="entry-body">
+    <p id="anchor-claim" data-ann-in="n1"><span class="ann-seg">Margin notes help readers </span><span class="ann-seg"><a class="cite" href="#cite-b1" id="cite-ref-1" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a></span><span class="ann-seg">, though </span><span class="ann-seg" data-ann="n1">some disagree </span><span class="ann-seg" data-ann="n1"><a class="cite" href="#cite-b2" id="cite-ref-2" data-cite="b2" aria-describedby="cite-b2-text">[b2]</a></span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-n1" href="#ann-note-n1" data-ann-ref="n1" role="doc-noteref" aria-label="Note 2" aria-describedby="ann-note-n1-body">2</a></sup><span class="ann-seg">.</span></p>
+    <p data-ann-in="n2"><span class="anchor" id="anchor-defn"></span><span class="ann-seg">A margin is the space </span><span class="ann-seg" data-ann="n2">beside the text, where notes live</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-n2" href="#ann-note-n2" data-ann-ref="n2" role="doc-noteref" aria-label="Note 3" aria-describedby="ann-note-n2-body">3</a></sup><span class="ann-seg"> </span><span class="ann-seg"><a class="cite" href="#cite-b1" id="cite-ref-3" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a></span><span class="ann-seg">.</span></p>
+    <p data-ann-in=""><span class="ann-seg">An earlier post said it best:</span></p>
+    <div class="ann-blk" data-ann-in=""><div class="ann-seg tx" data-tx-entry="01jfz3k2q8m4v7x9b2c5d8e1f9" data-tx-anchor="margins"><!-- build adds data-tx-src, data-tx-hash and the fallback copy (TR5) --></div></div>
+    <p data-ann-in=""><span class="ann-seg">And one essay puts it this way:</span></p>
+    <div class="ann-blk" data-ann-in=""><figure class="ann-seg ex" data-ex="q1"><blockquote cite="https://example.org/essay"><p>The margin is where readers think.</p></blockquote><figcaption class="ex-attr">Source: <a href="https://example.org/essay#:~:text=The%20margin-,is%20where%20readers%20think,-.">Thinking in the Margin</a>, as of <time datetime="2026-12-10">2026-12-10</time>.</figcaption></figure></div>
+  </div>
+  <aside class="ann-notes" aria-label="Notes">
+    <ol>
+      <li class="ann-note" id="ann-note-t1" data-ann-note="t1">
+        <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 1: highlight annotated text">1</button>
+        <span class="ann-note-body" id="ann-note-t1-body">Each source is listed at the end.</span>
+        <span class="ann-sr-only">Annotates: “sources”</span>
+        <a class="ann-backref" href="#ann-ref-t1" aria-label="Back to note 1 in the text">↩</a>
+      </li>
+      <li class="ann-note" id="ann-note-n1" data-ann-note="n1">
+        <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 2: highlight annotated text">2</button>
+        <span class="ann-note-body" id="ann-note-n1-body">Covers a citation whole.</span>
+        <span class="ann-sr-only">Annotates: “some disagree”</span>
+        <a class="ann-backref" href="#ann-ref-n1" aria-label="Back to note 2 in the text">↩</a>
+      </li>
+      <li class="ann-note" id="ann-note-n2" data-ann-note="n2">
+        <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 3: highlight annotated text">3</button>
+        <span class="ann-note-body" id="ann-note-n2-body">Crossed by the anchor <code>defn</code>.</span>
+        <span class="ann-sr-only">Annotates: “beside the text, where notes live”</span>
+        <a class="ann-backref" href="#ann-ref-n2" aria-label="Back to note 3 in the text">↩</a>
+      </li>
+    </ol>
+  </aside>
+  <section class="cite-list" aria-labelledby="cite-list-h">
+    <h2 id="cite-list-h">Citations</h2>
+    <ol>
+      <li id="cite-b1" data-cite="b1"><span class="cite-label">b1.</span> <span class="cite-text" id="cite-b1-text">Jane Smith, Margins and Meaning (2020), p. 45.</span> <a class="cite-back" href="#cite-ref-1" aria-label="Back to citation b1 in the text">↩</a></li>
+      <li id="cite-b2" data-cite="b2"><span class="cite-label">b2.</span> <span class="cite-text" id="cite-b2-text">John Doe, Notes on Notes (2021).</span> <a class="cite-back" href="#cite-ref-2" aria-label="Back to citation b2 in the text">↩</a></li>
+    </ol>
+  </section>
+  <section class="bibliography" aria-labelledby="bib-h">
+    <h2 id="bib-h">Bibliography</h2>
+    <ul>
+      <li id="ref-doe2021"><span id="ref-doe2021-text">Doe, John. Notes on Notes. 2021.</span></li>
+      <li id="ref-essay2025"><span id="ref-essay2025-text">Rivera, Ana. Thinking in the Margin. 2025. https://example.org/essay</span></li>
+      <li id="ref-smith2020"><span id="ref-smith2020-text">Smith, Jane. Margins and Meaning. 2020.</span></li>
+    </ul>
+  </section>
+  <div class="cite-pop" id="cite-pop" role="tooltip" aria-hidden="true" hidden></div>
+</article>
+```
+
+## 7. Draft-3 additions
+
+This section adds anchors, transclusion embeds, citations, the `references` and `excerpts` parts, and the entry header fields. It keeps draft 2's design throughout:
+
+- zero-width L2 tokens are removed before Markdown parsing;
+- positions are gaps between atoms;
+- indivisible atoms are covered whole or not at all (AN8, AN16);
+- each entry is one file with TOML front matter.
+
+Worked example 3 (§6.3, `examples/ex3-margins-and-sources.md`) uses all of these together.
+
+### 7.1 Anchors (TR6)
+
+**Syntax.** Anchors are author-placed L2 tokens of the same form as annotation markers:
+
+| Token | Meaning |
+|---|---|
+| `[]{anchor-start=ID}` … `[]{anchor-end=ID}` | a **range anchor**: the atoms between the two markers |
+| `[]{anchor-block=ID}` | a **block anchor**: the whole block that starts at the token's offset |
+
+Example line: `[]{anchor-start=defn}A margin is the space beside the text[]{anchor-end=defn}, where notes live.`
+
+**IDs.**
+
+- Anchor IDs use the annotation ID syntax `[a-z][a-z0-9-]{0,31}`.
+- They are unique within the entry, and so within its page: range and block anchors share one namespace (E-DUP-ID).
+- That namespace is separate from annotation IDs.
+- The author names an anchor; the editor suggests a name and checks that it's unique.
+- Anchor IDs are stable, because other pages refer to them (`tx:…#ID`).
+
+**Rules.** Anchors follow the annotation markers' rules exactly:
+
+- A marker offset maps to a gap (§1.7). Inside a formula it is E-MATH (AN8), inside code E-CODE (AN16), inside any other atom E-ATOM.
+- Range-anchor markers pair like annotation markers (E-UNMATCHED-START, E-UNMATCHED-END, E-END-BEFORE-START).
+- An anchor stays in one part (E-CROSS-PART) and covers at least one atom (E-EMPTY).
+- Anchors are allowed in the title, the subtitle and the body. In the notes they are E-NOTE-MARKER; the data parts aren't lexed.
+
+**Block anchors.**
+
+- A block anchor's offset must equal a block's **start offset**: the first character of the block's first line, after any container prefixes (such as a block quote's `>` or a list item's `-`, with the space after them) and indentation. Examples: the `#` of a heading, the opening fence of a code block, the `!` of a picture paragraph, the first character of a paragraph. Any other offset is E-ANCHOR-BLOCK.
+- The anchor names the **outermost** block that starts at that offset. For a list that is the list itself, not its first item; to anchor a single item, use a range anchor.
+- In the editor a block anchor stays attached to its block as the block is edited (§7.7), which is why it is a separate form from "a range around the block".
+
+**Interaction with annotations.**
+
+- Anchors and annotations are independent. An anchor may nest in, cross, contain or coincide with annotation spans and other anchors.
+- Anchors never change annotation numbers, cover sets or focus sets, and readers never see them.
+- At a shared offset the canonical order is §1.9 rule 3, so an anchor encloses an annotation with the same extent (v30).
+
+**Markup.**
+
+- A range anchor renders as an empty `<span class="anchor" id="anchor-ID"></span>` immediately before its first atom. That position is a segment boundary (§3.1).
+- A block anchor adds `id="anchor-ID"` to its block element: `div.ann-blk` for pictures, formulas, code blocks and embeds.
+- Anchor ends have no markup.
+- Either way, `page/#anchor-ID` links to the anchored place.
+
+**Fragment profile (TR5).** The fallback copy of an anchor is the HTML of its atoms, rendered as follows:
+
+- Every block the anchor touches keeps its block element; a partly covered block holds only its covered atoms.
+- There are no annotation wrappers, numbers, note links or anchor spans.
+- Formulas pass through as `.math`, and inline code and pictures as they are.
+- Citations become plain text in the site style's short in-text form, wrapped in `<cite>`, with no b-number and no pop-up. The b-sequence belongs to the source page.
+- A transclusion inside the anchor becomes `<p class="tx-ref" data-tx-entry=… data-tx-anchor=…>`, which the build turns into a link to its source. Only one level is expanded, so transclusion cycles are impossible.
+- An excerpt inside the anchor becomes its `<blockquote>` copy.
+
+Cases v28, v29 and v39 check fragments exactly.
+
+**Editor warning (TR6).** The SiteIndex knows every `tx:` reference (01 §3.3), so the editor warns before an anchor that other pages use is renamed or deleted.
+
+### 7.2 Transclusion embeds (TR1–TR6)
+
+**Syntax.** A transclusion is an image atom with the reserved scheme `tx:`, alone in a body paragraph:
+
+```text
+![](tx:01jfz3k2q8m4v7x9b2c5d8e1f9#margins)
+```
+
+- `ENTRY` is the source entry's stable `id` (§7.6, 01 §5.1), and `ANCHOR` is an anchor ID in that entry.
+- Only entries can be named, so a source is always on this site (TR4), and the reference survives the source page moving.
+- The alt text is empty.
+- Errors: E-EMBED-INLINE (not alone in its paragraph), E-EMBED-SYNTAX, E-EMBED-PART (outside the body).
+- A missing source entry or anchor is a site-level check, outside the single-file checker. The build reports W-TX-MISSING and renders the TR2 message, in the editor too (01 §3.3).
+- An annotation can cover a transclusion whole (v31). An anchor can include one, and in a fragment it becomes a link (§7.1).
+
+**The fallback copy (TR5) lives only in the build output, never in the source.**
+
+- Storing it in the entry would freeze it (against TR1) and create a second copy that must be kept in sync.
+- Every save rebuilds the whole site (DEC-14 D5), so the copy is fresh at every publish.
+- In the editor preview, the copy comes from the snapshot SiteIndex (DEC-10).
+
+**Markup.** render-core's entry renderer emits the placeholder:
+
+```html
+<div class="ann-blk" data-ann-in="a">
+  <div class="ann-seg tx" data-ann="a" data-tx-entry="01jfz3k2q8m4v7x9b2c5d8e1f9" data-tx-anchor="margins">
+    <!-- the build adds data-tx-src, data-tx-hash and the fallback copy -->
+  </div>NUMBERS
+</div>
+```
+
+The site build then completes it:
+
+- It resolves `data-tx-src` to a **page-relative** URL (`../on-margins/`, 05 B9) and adds `data-tx-hash`.
+- It inserts the source anchor's fragment-profile HTML as the copy, which is shown from first paint (TR5).
+- On the source side, it writes the page's `fragments.json` (`{anchor: {hash, html}}`, a reserved host output name, 05 B26).
+
+The runtime `tx-refresh.js` (01 §3.3; TR1, TR3) may only replace the **children** of `div.tx`, never the element itself. The annotation attributes on it then survive, as they do around KaTeX (§3.5).
+
+- When the source is deleted, the children become `<p class="tx-missing" role="note">` with a link to the source page if it still exists (TR2).
+- On a network failure the copy stays.
+
+### 7.3 Citations (B4–B6)
+
+**Syntax.** A citation is an inline image atom with the reserved scheme `cite:`. Its image description is the optional **locator**:
+
+```text
+Margin notes help readers ![p. 45](cite:smith2020), though some disagree ![](cite:doe2021).
+```
+
+- `KEY` names an item in the `references` part (E-REF-MISSING otherwise).
+- The locator is plain text (`p. 45`, `pp. 33–35`, `chap. 2`): backslash escapes are resolved and runs of whitespace collapse to one space.
+- One citation atom cites one source.
+- Citations appear only in the body. They are not allowed in the title or subtitle (E-EMBED-PART), which keeps head metadata and the b-sequence simple. In notes, images are already E-NOTE-CONTENT, which enforces AN4's "no citations in notes".
+- A citation is one atom, so an annotation covers it whole or not at all (v32).
+
+**Style (B4).** Site-wide: `citation-style = "chicago"` (notes-bibliography) or `"apa"` in the site configuration (01 §5.1); never per entry. render-core formats with Hayagriva and the official CSL styles (01 §3.1). The checker's formatted strings (for example "Jane Smith, Margins and Meaning (2020), p. 45.") are stand-ins: they let the cases check numbering and markup, but the real text is CSL output.
+
+**Numbering (N-CITE, B5).**
+
+- Citations get b-numbers in body order: b1, b2, ….
+- The sequence is separate from annotation numbers, which don't change.
+- A citation with the same key **and** the same locator reuses its b-number; a different locator gets a new one.
+- A source's first b-number uses Chicago's full note, and its later b-numbers use the short note (v32: `b1 b2 b1 b3`, with b3 short).
+- In APA mode the numbers exist in the model but are never shown.
+
+**Adjacent citations (DEC-15).** Two citation atoms are **adjacent** when **all** of these hold:
+
+1. They are in the same block. A block boundary always separates citations.
+2. Every atom between them is whitespace: a space, a tab or a soft line break. Any other content stops a group, including punctuation (`![](cite:a), ![](cite:b)` doesn't merge).
+3. They, and the whitespace between them, have the same inline element path (the same `em`, `strong` and link instances) and the same annotation cover set. So an annotation boundary between them stops a group, as does emphasis around only one of them.
+4. No range-anchor boundary (start or end) falls between them, so a group never straddles an anchor's edge.
+
+A **group** is a maximal chain of adjacent citations; a single citation is not a group. Grouping doesn't depend on the style, so segments and focus sets are the same in APA and Chicago (N-CITE-GROUP).
+
+Citations that are not adjacent render separately, each with its own parentheses, with the source text between them unchanged.
+
+- **APA.** A group renders as **one parenthetical**: `(Doe, 2021, p. 4; Smith, 2020)`.
+  - The members go to CSL as one citation cluster, so the style decides their order and any collapsing. APA 7 orders by author and collapses repeated authors ("Smith, 2020, 2021"). DEC-15's example "(Smith, 2020; Doe, 2021)" therefore renders as "(Doe, 2021; Smith, 2020)".
+  - The checker's stand-in sorts by family name, year and title, and doesn't collapse.
+  - The whitespace between members is absorbed into the group.
+- **Chicago.** Unchanged: each member keeps its own b-number marker, with the whitespace between them kept (`[b1] [b2]`).
+
+**Group markup (APA).** The group is one segment (`span.ann-seg`), holding:
+
+```html
+<span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2"
+  data-cite-ref="doe2021" aria-describedby="ref-doe2021-text">Doe, 2021, p. 4</a>; <a class="cite"
+  href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">Smith, 2020</a>)</span>
+```
+
+- The parentheses and the semicolon separators are text outside the links.
+- `data-cite-refs` lists the members in rendered order.
+- Each member is its own link, keeping its `cite-ref-N` from body order.
+
+**Pop-ups for a group.** Each member link behaves like a single citation marker: hover, click, tap or focus on "Doe, 2021, p. 4" shows Doe's reference. Keyboard users tab through the members one by one. `cite-popup.js` needs no change. The browser check verifies this on v40.
+
+**Fragments.** In the fragment profile (§7.1), an APA group becomes one `<cite>(…; …)</cite>`; in Chicago, one `<cite>` per member. Because no anchor boundary can fall inside a group, a fragment never splits one (v42, v43).
+
+**Markup.**
+
+| Thing | Markup |
+|---|---|
+| Chicago marker | `<a class="cite" href="#cite-b1" id="cite-ref-1" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a>`, inside its segment span. `cite-ref-N` counts citation atoms in body order, so a repeated b-number still has a unique `id`. |
+| APA marker | `<a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">(Smith, 2020, p. 45)</a>` |
+| Citation list (Chicago only) | `<section class="cite-list" aria-labelledby="cite-list-h"><h2 id="cite-list-h">Citations</h2><ol>`, then per b-number `<li id="cite-b1" data-cite="b1"><span class="cite-label">b1.</span> <span class="cite-text" id="cite-b1-text">NOTE</span> <a class="cite-back" href="#cite-ref-1" aria-label="Back to citation b1 in the text">↩</a></li>`. The list is labelled "Citations", not "Notes" (05 B31). |
+| Bibliography (both styles) | `<section class="bibliography" aria-labelledby="bib-h"><h2 id="bib-h">Bibliography</h2><ul>` (APA: "References"), then per item `<li id="ref-KEY"><span id="ref-KEY-text">ENTRY</span></li>`. It lists every item in the `references` part, in the style's order; the checker sorts by family name, year and title. |
+| Pop-up | one per entry: `<div class="cite-pop" id="cite-pop" role="tooltip" aria-hidden="true" hidden></div>` |
+
+- **DOM order:** header, body, notes aside, citation list, bibliography, pop-up. So the list and the bibliography sit at the bottom of the entry (B5).
+- **Copy:** "Citations", "Bibliography", "References" and "↩" are placeholder copy.
+- **Screen readers.** The marker's `aria-describedby` gives screen readers the citation text on focus. The visual pop-up is therefore `aria-hidden`, so nothing is read twice.
+
+**Pop-up behaviour (B5, B6).** `cite-popup.js` (below) copies the text of the element named by the marker's `aria-describedby` (the list entry in Chicago, the bibliography entry in APA) into the shared pop-up.
+
+| Event | Effect |
+|---|---|
+| Mouse hovers a marker | Open. Moving the pointer into the pop-up keeps it open (WCAG 1.4.13, hoverable); leaving both closes it. |
+| Click on a marker (mouse or Enter) | Open, **without navigating**: the page doesn't scroll (B5). |
+| Tap on a marker (touch) | Open; a second tap on it, or a tap elsewhere, closes it. |
+| Keyboard focus on a marker | Open; blur or Escape closes it. |
+| Click or tap anywhere else; window resize | Close |
+
+- **Placement.** The script sets `--cite-x` and `--cite-y` on the pop-up (the marker's bottom-left corner, relative to the entry root). The Figma CSS places the pop-up from them.
+- **Annotation focus.** A click on a citation marker counts as a click elsewhere, so it clears any annotation focus (AN18). A citation marker inside a focused span is lit like any other segment.
+- **Without JavaScript.** The pop-up is hidden along with the article (AN20). For crawlers, the markers are links to the list or the bibliography.
+
+```js
+// cite-popup.js: citation pop-ups (B5, B6). Hover (mouse), tap (touch) and keyboard focus open
+// the pop-up; leaving it, a tap or click elsewhere, blur or Escape close it. The page never
+// scrolls. The script only fills, shows and hides the shared .cite-pop element and sets two
+// custom properties for its placement; its look comes from the Figma CSS.
+(() => {
+  for (const root of document.querySelectorAll("[data-ann-entry]")) {
+    const pop = root.querySelector(".cite-pop");
+    if (!pop) continue;
+    let owner = null, touch = false;
+    const open = (a) => {
+      const src = document.getElementById(a.getAttribute("aria-describedby"));
+      pop.replaceChildren(...[...src.childNodes].map((n) => n.cloneNode(true)));
+      const r = a.getBoundingClientRect(), box = root.getBoundingClientRect();
+      pop.style.setProperty("--cite-x", `${r.left - box.left}px`);
+      pop.style.setProperty("--cite-y", `${r.bottom - box.top}px`);
+      pop.hidden = false;
+      owner = a;
+    };
+    const close = () => { pop.hidden = true; owner = null; };
+    const marker = (t) => (t instanceof Element ? t.closest(".cite") : null);
+
+    root.addEventListener("pointerover", (e) => {
+      const a = marker(e.target);
+      if (a && e.pointerType === "mouse" && root.contains(a)) open(a);
+    });
+    root.addEventListener("pointerout", (e) => {           // hoverable: moving into the pop-up keeps it
+      if (e.pointerType !== "mouse" || !owner || touch) return;
+      const to = e.relatedTarget;
+      if (to instanceof Node && (owner.contains(to) || pop.contains(to))) return;
+      if (marker(e.target) === owner || pop.contains(e.target)) close();
+    });
+    document.addEventListener("pointerdown", (e) => { touch = e.pointerType === "touch"; }, true);
+    document.addEventListener("click", (e) => {
+      const a = marker(e.target);
+      if (a && root.contains(a)) {
+        e.preventDefault();                                // no jump to the list: the page stays put
+        if (touch && owner === a) close(); else open(a);
+        return;
+      }
+      if (owner && !pop.contains(e.target)) close();       // a tap or click elsewhere
+    });
+    root.addEventListener("focusin", (e) => {             // keyboard focus (a tap is handled by click)
+      const a = marker(e.target);
+      if (a && !touch) open(a);
+    });
+    root.addEventListener("focusout", (e) => { if (marker(e.target) === owner && !touch) close(); });
+    document.addEventListener("keydown", (e) => {
+      touch = false;
+      if (e.key === "Escape" && owner) close();
+    });
+    addEventListener("resize", () => { if (owner) close(); });
+  }
+})();
+```
+
+### 7.4 The `references` part (B1, B4)
+
+The part holds the TOML form of CSL-JSON:
+
+- Each top-level table is one CSL item.
+- The table key is the item's CSL `id`, which is the citation key. It uses the `RefKey` syntax, so it is also a bare TOML key and safe in HTML ids.
+- Fields are CSL-JSON variables with the same names and value shapes: strings, numbers, arrays of name tables, and `issued = {date-parts = [[2020, 5]]}`. `type` (a CSL type) is required (E-REF-SYNTAX).
+- render-core maps the tables to CSL-JSON one for one before calling Hayagriva. This is the "CSL-JSON mapping" spike item in 01 §3.1.
+
+```toml
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+```
+
+**Why TOML rather than JSON:**
+
+- The file then has one data syntax, the same as the front matter.
+- TOML allows comments, and its line-based layout diffs well in git.
+- The mapping to CSL-JSON is mechanical.
+
+TOML has no null; an absent field simply has no value.
+
+**Round trip.** render-core keeps the part's text verbatim (RT2). The editor's reference form appends new items at the end and rewrites a changed item in place, keeping its field order.
+
+**Use.** Every item appears in the bibliography. An item that is neither cited nor an excerpt's source raises W-REF-UNUSED. References are per entry in this spec; a site-wide library (05 B30) is open question 2.
+
+### 7.5 The `excerpts` part (EX1–EX6): iteration 2 for editor support; format stable
+
+**Status (DEC-15).** External excerpts are deferred to iteration 2 for the editor and fetching: fetch, sanitizing, selectors, re-check and editor UI. The storage format and validation below are final, so iteration 1 already reads, validates and renders `excerpts` parts, and files written later stay compatible.
+
+Each top-level table is one **capture**, keyed by its capture ID (annotation ID syntax). The fields follow the W3C Web Annotation model as Hypothesis uses it (EX6), with the stored copy added.
+
+| Field | Type | Meaning | Web Annotation / Hypothesis |
+|---|---|---|---|
+| (table key) | ID | capture ID, used as `ex:ID` | annotation `id` |
+| `ref` | string | key of the source's item in `references` (EX1: "the source website is added as a reference") | — |
+| `source` | http(s) URL | the page the passage came from | `target.source` |
+| `captured` | TOML date-time or date | when the stored copy was taken; shown as "as of" (EX3) | `created` |
+| `archive` | URL, optional | an archived copy, e.g. the Wayback Machine (EX2) | — |
+| `html` | string (a TOML multi-line literal) | the **sanitized HTML copy** of the passage. HTML rather than Markdown, because it is what the one sanitizer's excerpt profile produces at ingestion (EX4, 05 S6), and it keeps the passage's structure and media. | none: Hypothesis stores no copy (EX6 note) |
+| `selector.quote` | `{exact, prefix, suffix}` | text quote (EX2) | `TextQuoteSelector` |
+| `selector.position` | `{start, end}`, optional | text position | `TextPositionSelector` |
+| `selector.range` | `{startContainer, startOffset, endContainer, endOffset}`, optional | structural range (element paths + offsets) | `RangeSelector` (Hypothesis's form) |
+| `document` | `{title, canonical, doi, …}`, optional | document metadata: title, canonical link, identifiers such as DOI or citation meta tags | Hypothesis `document` |
+| `media` | array of `{src, choice, file}` | the **per-item media choice** (EX4): `choice = "copy"` with `file` (the copy stored next to the entry), or `choice = "omit"` | — |
+
+- **Required fields.** `ref`, `source`, `captured`, `html` and `selector.quote.exact` are required (E-EX-SYNTAX). Every `img`, `video`, `audio` or `source` element in `html` needs a `media` item (E-EX-MEDIA), so hotlinking can't happen by default.
+- **Sanitized at ingestion.** The `html` must already be sanitized (E-EX-UNSAFE).
+- **Not stored here.** The last-checked time and the re-check status are editor state (05 B14). The "check sources" action (EX3) compares the stored quote with the re-fetched page and asks the author before replacing the copy.
+- **Iteration 1.** S11 (05) proposes manual paste only; the part format is the same either way.
+
+**Placement.** `![](ex:ID)`, alone in a body paragraph (E-EMBED-INLINE, E-EX-MISSING). A stored capture that isn't placed raises W-EX-UNUSED. Readers always see the stored copy; nothing refreshes it live (EX3).
+
+```html
+<div class="ann-blk" data-ann-in="">
+  <figure class="ann-seg ex" data-ex="q1">
+    <blockquote cite="https://example.org/essay">…stored HTML, media rewritten…</blockquote>
+    <figcaption class="ex-attr">Source: <a href="https://example.org/essay#:~:text=The%20margin-,is%20where%20readers%20think,-.">Thinking in the Margin</a> (<a href="https://web.archive.org/web/20261210140300/https://example.org/essay">archived copy</a>), as of <time datetime="2026-12-10">2026-12-10</time>.</figcaption>
+  </figure>
+</div>
+```
+
+**Attribution (EX2, EX3, EX4)** is added automatically:
+
+- **Link.** A browser "link to text" URL: `source` without its fragment, then `#:~:text=`, then `[prefix-,]exact[,-suffix]`. Each part is trimmed and percent-encoded, including `-`, `,` and `&`.
+- **Title.** The document title, or the URL when there is none.
+- **Archive.** A link to the archived copy, if there is one.
+- **"As of" date.** The date part of `captured` (UTC), in `<time datetime>`. The visible date format follows the site language; the checker prints ISO.
+- **Copy.** "Source:", "archived copy" and "as of" are placeholder copy.
+- **Bibliography.** The capture's `ref` puts the source in the bibliography.
+
+**Media.**
+
+- **copy:** `src` is rewritten to the local `file`, which the asset pipeline copies with the entry (01 §3.4).
+- **omit:** the element is replaced by `<span class="ex-omitted">[ALT: not copied]</span>`.
+- Media is never loaded from the source site (v36 checks both).
+
+An annotation can cover an excerpt whole. An anchor can include one; in a fragment the excerpt becomes its blockquote copy.
+
+### 7.6 Entry header (A7)
+
+The front matter is a key/value dictionary. Draft 3 fixes the types of the well-known fields. Every field is optional at this layer and **nullable**: TOML has no null, so an absent key means null, and clearing a field removes its key.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | entry ID, `[a-z0-9][a-z0-9-]{0,63}` | Stable entry ID, the target of `tx:`. Required by the site layer (01 §5.1); the editor adds it at the first save of an older entry, so draft-2 files stay valid here. |
+| `module` | string, e.g. `"core.blog@1"` | Required by the site layer; added at the first save, like `id`. |
+| `format` | string | `"blog-entry/1"` |
+| `date`, `updated` | TOML date or date-time | published and modified; feed `article:*_time` (§3.9) |
+| `draft` | boolean | `true`: the entry never leaves the machine and is excluded from publishing (DEC-14 D9, R3 as amended) |
+| `tags` | array of strings | |
+| `series` | string | One series per entry. Composites that use it are deferred (DEC-14 D4). |
+| `part` | integer or float | position in the series |
+| `description`, `image`, `image_alt`, `lang` | string | page head (§3.9) |
+
+- **Types.** A well-known field with the wrong type is E-HEADER-TYPE (e46).
+- **Free-form keys.** Any other top-level non-table key is free-form, of any TOML type. render-core ignores it; it is available to site queries (A2).
+- **`slug`.** Derived from the entry's path (01 §5.1). A stored `slug`, as in draft-2 example 1, is just an ignored free-form key.
+- **Module keys.** A top-level TOML **table** is a module namespace: for example, `[blog]` holds `theme-note = "…"` (v38) and `[minibook]` holds `chapter = "c1s3"`. Its keys and types are declared in that module's manifest, which isn't designed yet, and the site layer validates them, not this spec.
+- **Requires JavaScript (M7).** The blog module declares requires-JavaScript in its manifest. That declaration, not anything in the entry, triggers the AN20 noscript treatment (§3.9), and render-core adds `data-requires-js` because of it (05 B10). The manifest field itself is left to the manifest design.
+
+### 7.7 Editor mapping (DEC-6)
+
+| Source construct | Tiptap / ProseMirror |
+|---|---|
+| Range anchor | A mark `anchor{id}`, separate from `annotation`, with `excludes: ""` and `inclusive: false`. The rules I2 (one continuous range per ID; copies get fresh IDs) and I5 (snap outward over code and formulas) apply to it too. Its block atoms carry it as a node mark, as in §4.3. |
+| Block anchor | A node attribute `anchor` on block nodes (paragraph, heading, list, blockquote, codeBlock, image, blockMath, embed). The attribute moves with its block; the serializer writes `[]{anchor-block=…}` at the block's start offset. |
+| Citation | An inline atom node `citation{key, locator}`, inserted with a picker over the `references` part |
+| Transclusion, excerpt | One block atom node `embed{kind: "tx" \| "ex", entry, anchor, capture}` with one picker (05 S10). It is added to I1's list of block atoms that can carry `annotation` node marks. |
+| `references`, `excerpts` | Not document nodes. The editor keeps them as structured data next to the ProseMirror document (reference form, excerpt panel), and the adapter puts them into the model JSON (§4.6). |
+
+The round-trip guarantees RT1–RT4 (§4.7) cover these constructs. The data parts round-trip verbatim.
+
+### 7.8 Verification of draft 3
+
+- **Cases.** 34 new cases (§5): v28–v39, e25–e46. At approval (DEC-15), four more: v40–v43, for adjacent-citation groups. Every new rule and every draft-3 requirement ID has at least one case. All 56 draft-2 cases pass unchanged, and draft-2 example 1 renders byte-identically.
+- **Mutations.** Each of these one-rule faults was caught by failing cases:
+  - no b-number reuse (v32, v33);
+  - inline embeds allowed (e33);
+  - wrong anchor order at a shared offset (v30);
+  - omitted media hotlinked (v36);
+  - fragments without block elements (v28, v29);
+  - block anchors accepted anywhere (e28, v29);
+  - group adjacency ignoring the cover set, ignoring anchors, or letting punctuation through (v40–v42).
+- **Browser.** `browser_check.mjs` adds 16 checks of `cite-popup.js` on worked example 3, in both styles, with mouse, keyboard and touch. They check that hover, click, focus and tap open the pop-up with the right text, that the page never scrolls or navigates, and that moving away, a click or tap elsewhere and Escape close it. Two faults were each caught: no `preventDefault` and no open on focus. Three more checks (DEC-15) confirm that each member of a merged APA group opens its own reference and can be reached by keyboard: 74/74 in total.
+- **Not covered by the checker** (site level, 01): resolving `tx:` targets, W-TX-MISSING, `fragments.json`, `tx-refresh.js`, real CSL text, fetching and re-checking excerpts.
+
+## 8. Open questions
+
+### Draft 3 (answered by the user, DEC-15)
+
+| Draft-3 question | Answer | Where |
+|---|---|---|
+| 1. Citation syntax | Keep the image form `![locator](cite:key)` | §7.3 |
+| 2. References per entry or site-wide | Per entry now; a site-wide library later | §7.4 |
+| 3. Several sources in one citation | Adjacent APA citations merge into one parenthetical; Chicago keeps one b-number each | §7.3 (adjacent citations), N-CITE-GROUP |
+
+No questions are open.
+
+### Draft 1 (answered, folded into draft 2)
 
 | Draft-1 question | Answer | Where |
 |---|---|---|
@@ -1428,15 +2310,15 @@ The five questions in draft 1 are answered and folded in:
 | 4. What dims | Everything in the entry outside the span, title and subtitle included; never the notes list; cleared by a click or tap elsewhere or by Escape (AN18) | §3.6 |
 | 5. Without JavaScript | A noscript notice; content kept in the HTML and hidden only without scripts; page-head metadata (AN20), triggered by the module's requires-JavaScript declaration (M7) | §3.9 |
 
-No new questions. Remaining work that doesn't need a decision from the user:
+Remaining work that doesn't need a decision from the user:
 
-- the module-manifest form of the M7 declaration (manifest format not designed yet);
-- the Tiptap prototype that verifies RT1 (§4.7);
-- a run with real KaTeX, once the network is available.
+- the module-manifest form of the M7 declaration;
+- the Tiptap prototype that verifies RT1 (§4.7), now including anchors, embeds and citations;
+- runs with real KaTeX and with Hayagriva's CSL output, once packages can be installed.
 
 ---
 
-### Sources (editor facts in §4)
+### Sources (editor facts in §4; draft-3 inputs)
 
 - ProseMirror reference manual (NodeSpec.marks, MarkSpec.excludes / inclusive, Transform.addMark / addNodeMark / removeNodeMark): https://prosemirror.net/docs/ref/
 - prosemirror-transform changelog (1.7.0, 2022-08-16: AddNodeMarkStep, addNodeMark/removeNodeMark): https://app.unpkg.com/prosemirror-transform@1.10.4/files/CHANGELOG.md
@@ -1445,3 +2327,6 @@ No new questions. Remaining work that doesn't need a decision from the user:
 - "Danger: marks on block nodes" (2018, invalid HTML around list items): https://discuss.prosemirror.net/t/danger-marks-on-block-nodes/1310
 - Tiptap node settings (`marks`): https://tiptap.dev/docs/editor/extensions/custom-extensions/create-new/node.md
 - Tiptap sources via jsDelivr: `@tiptap/extension-code` (`excludes: '_'`), `@tiptap/extension-code-block` (`marks: ''`), `@tiptap/extension-image` (`inline` option, default false), `@tiptap/extension-mathematics` 3.31.4 (`inlineMath`, `blockMath`, `latex` attribute, Markdown tokenizer patterns).
+- Draft-3 inputs: REQUIREMENTS.md (TR1–TR6, EX1–EX6, B1–B6, A7, M7, R3 as amended); ARCHITECTURE_NOTES.md DEC-14; design/01-system-architecture.md §3.1, §3.3, §3.5, §5.1; design/05-simplifications.md S10, S11, B7–B10, B14, B25, B26, B30–B32.
+- W3C Web Annotation Data Model (TextQuoteSelector, TextPositionSelector, RangeSelector): https://www.w3.org/TR/annotation-model/ (background for EX6; not re-fetched for this draft).
+- URL text fragments (`#:~:text=`): https://wicg.github.io/scroll-to-text-fragment/ (background for EX2; not re-fetched for this draft).

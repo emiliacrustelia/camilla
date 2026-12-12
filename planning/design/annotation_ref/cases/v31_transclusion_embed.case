@@ -1,0 +1,40 @@
+name: v31_transclusion_embed
+covers: TR4 TR5 AN1 AN13
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Transclusion
+:::
+::: body
+Before.
+
+[]{ann-start=a}![](tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins)[]{ann-end=a}
+
+After.
+:::
+::: notes
+[^a]: Covers a transcluded fragment whole.
+:::
+----- expect
+{
+ "valid": true,
+ "numbers": {
+  "a": 1
+ },
+ "markers": {
+  "body": "Before. ¶ [tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins][1] ¶ After."
+ },
+ "focus": {
+  "a": [
+   "[tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins]"
+  ]
+ },
+ "html_has": [
+  "class=\"ann-seg tx\"",
+  "data-tx-entry=\"01jfz3k2q8m4v7x9b2c5d8e1f0\"",
+  "data-tx-anchor=\"margins\""
+ ]
+}

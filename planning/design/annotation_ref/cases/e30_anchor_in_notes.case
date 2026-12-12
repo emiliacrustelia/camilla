@@ -1,0 +1,22 @@
+name: e30_anchor_in_notes
+covers: TR6 E-NOTE-MARKER
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+X []{ann-start=a}y[]{ann-end=a}.
+:::
+::: notes
+[^a]: Note []{anchor-start=n}x[]{anchor-end=n}.
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-NOTE-MARKER"
+ ]
+}

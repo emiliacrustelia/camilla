@@ -1,5 +1,6 @@
 // browser_check.mjs: OPTIONAL check of reader behaviour in headless Chromium: focus
-// (AN10-AN12, AN18), narrow screens (AN19) and the no-JavaScript treatment (AN20).
+// (AN10-AN12, AN18), narrow screens (AN19), the no-JavaScript treatment (AN20) and the
+// citation pop-ups (B5, B6) of draft 3.
 // It is not part of the stdlib-only Python checker; it needs Playwright and a Chromium
 // build. It renders a whole page with `annref.py page` (head metadata, noscript treatment,
 // ann-focus.js inlined) and checks it against the segment model from `annref.py check`.
@@ -7,7 +8,7 @@
 // and without a side margin; they are not visual design.
 // Usage: node browser_check.mjs [ENTRY.md]
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -161,6 +162,79 @@ const og = await nojs.$eval('meta[property="og:title"]', (m) => m.content);
 const desc = await nojs.$eval('meta[name="description"]', (m) => m.content);
 check("head metadata matches the checker (og:title, description)",
   og === model.meta.title && desc === model.meta.description);
+
+// B5, B6: citation pop-ups on worked example 3, in both site styles.
+const ex3 = join(here, "examples", "ex3-margins-and-sources.md");
+for (const style of ["chicago", "apa"]) {
+  const f = join(dirname(file), `ex3-${style}.html`);
+  writeFileSync(f, execFileSync("python3", ["-I", join(here, "annref.py"), "page", ex3, "--style", style],
+    { encoding: "utf8" }));
+  for (const touchMode of [false, true]) {
+    const pg = await browser.newPage({ viewport: { width: 900, height: 500 }, hasTouch: touchMode });
+    await pg.goto(pathToFileURL(f).href);
+    await pg.addStyleTag({ content: ".entry-body { padding-bottom: 2000px }" });  // a jump would scroll
+    const pop = () => pg.evaluate(() => {
+      const p = document.querySelector(".cite-pop");
+      return { shown: !p.hidden, text: p.textContent, y: scrollY, hash: location.hash };
+    });
+    const textFor = (i) => pg.evaluate((n) => {
+      const a = document.querySelectorAll(".entry-body a.cite")[n];
+      return document.getElementById(a.getAttribute("aria-describedby")).textContent;
+    }, i);
+    const cite = (i) => pg.locator(".entry-body a.cite").nth(i);
+    const tag = `${style}${touchMode ? " touch" : ""}`;
+    if (!touchMode) {
+      await cite(0).hover();
+      let st = await pop();
+      check(`${tag}: hover opens the pop-up with the citation, page does not scroll`,
+        st.shown && st.text === (await textFor(0)) && st.y === 0, JSON.stringify(st));
+      await pg.hover("h1");
+      check(`${tag}: moving away closes it`, !(await pop()).shown);
+      await cite(1).click();
+      st = await pop();
+      check(`${tag}: click opens it without jumping to the list`, st.shown && st.hash === "" && st.y === 0, JSON.stringify(st));
+      await pg.mouse.click(5, 5);
+      check(`${tag}: click elsewhere closes it`, !(await pop()).shown);
+      await cite(1).focus();
+      st = await pop();
+      check(`${tag}: keyboard focus opens it`, st.shown && st.text === (await textFor(1)));
+      await pg.keyboard.press("Escape");
+      check(`${tag}: Escape closes it`, !(await pop()).shown);
+    } else {
+      await cite(0).tap();
+      let st = await pop();
+      check(`${tag}: tap opens the pop-up, page does not scroll`,
+        st.shown && st.text === (await textFor(0)) && st.y === 0 && st.hash === "", JSON.stringify(st));
+      await pg.tap("h1");
+      check(`${tag}: tap elsewhere closes it`, !(await pop()).shown);
+    }
+    await pg.close();
+  }
+}
+
+// DEC-15: a merged APA group keeps one link per source; each opens its own pop-up.
+{
+  const src = readFileSync(join(here, "cases", "v40_apa_adjacent_merge.case"), "utf8")
+    .split("----- source\n")[1].split("----- expect")[0];
+  const entryFile = join(dirname(file), "v40.md"), pageFile = join(dirname(file), "v40-apa.html");
+  writeFileSync(entryFile, src);
+  writeFileSync(pageFile, execFileSync("python3", ["-I", join(here, "annref.py"), "page", entryFile, "--style", "apa"],
+    { encoding: "utf8" }));
+  const pg = await browser.newPage();
+  await pg.goto(pathToFileURL(pageFile).href);
+  for (const key of ["doe2021", "smith2020"]) {
+    await pg.hover(`.cite-group a[data-cite-ref="${key}"]`);
+    const st = await pg.evaluate((k) => ({
+      shown: !document.querySelector(".cite-pop").hidden,
+      text: document.querySelector(".cite-pop").textContent,
+      want: document.getElementById(`ref-${k}-text`).textContent }), key);
+    check(`APA group: hovering ${key} shows its own reference`, st.shown && st.text === st.want, JSON.stringify(st));
+  }
+  await pg.focus('.cite-group a[data-cite-ref="smith2020"]');
+  check("APA group: keyboard reaches each member link", await pg.evaluate(() =>
+    document.activeElement.dataset.citeRef === "smith2020" && !document.querySelector(".cite-pop").hidden));
+  await pg.close();
+}
 
 await browser.close();
 console.log(`\n${passed}/${passed + failed} browser checks pass`);

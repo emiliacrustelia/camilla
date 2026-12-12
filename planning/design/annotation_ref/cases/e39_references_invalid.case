@@ -1,0 +1,23 @@
+name: e39_references_invalid
+covers: B1 E-REF-SYNTAX
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+See ![](cite:smith2020).
+:::
+::: references
+[smith2020]
+title = "No type"
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-REF-SYNTAX"
+ ]
+}

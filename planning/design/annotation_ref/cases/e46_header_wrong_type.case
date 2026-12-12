@@ -1,0 +1,21 @@
+name: e46_header_wrong_type
+covers: A7 E-HEADER-TYPE
+----- source
++++
+format = "blog-entry/1"
+part = "two"
+draft = "yes"
++++
+::: title
+Invalid
+:::
+::: body
+Body.
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-HEADER-TYPE"
+ ]
+}

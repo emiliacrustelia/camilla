@@ -1,0 +1,64 @@
+name: v37_excerpt_unused_warning
+covers: EX3 W-EX-UNUSED
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Unused excerpt
+:::
+::: body
+No excerpt placed.
+:::
+::: references
+[essay2025]
+type = "webpage"
+title = "Thinking in the Margin"
+author = [{family = "Rivera", given = "Ana"}]
+issued = {date-parts = [[2025]]}
+URL = "https://example.org/essay"
+:::
+::: excerpts
+[q2]
+ref = "essay2025"
+source = "https://example.org/essay"
+captured = 2026-12-10T14:03:00Z
+archive = "https://web.archive.org/web/20261210140300/https://example.org/essay"
+html = '''<p>The margin is where readers think.</p><img src="https://example.org/fig1.png" alt="A margin"><img src="https://example.org/ad.png" alt="Ad">'''
+
+[q2.selector.quote]
+exact = "is where readers think"
+prefix = "The margin "
+suffix = "."
+
+[q2.selector.position]
+start = 1042
+end = 1064
+
+[q2.selector.range]
+startContainer = "/main[1]/p[3]"
+startOffset = 11
+endContainer = "/main[1]/p[3]"
+endOffset = 33
+
+[q2.document]
+title = "Thinking in the Margin"
+canonical = "https://example.org/essay"
+
+[[q2.media]]
+src = "https://example.org/fig1.png"
+choice = "copy"
+file = "q2-fig1.png"
+
+[[q2.media]]
+src = "https://example.org/ad.png"
+choice = "omit"
+:::
+----- expect
+{
+ "valid": true,
+ "warnings": [
+  "W-EX-UNUSED"
+ ]
+}

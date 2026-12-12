@@ -8,8 +8,9 @@ Always run with -I (isolated mode):
   python3 -I annref.py check  FILE          validate one entry; print the derived model as JSON
   python3 -I annref.py render FILE          print the HTML sketch render-core would emit
   python3 -I annref.py canon  FILE          print the canonical source
-  python3 -I annref.py page   FILE          print a whole test page: head metadata, noscript
-                                            treatment (AN20) and ann-focus.js inlined
+  python3 -I annref.py page   FILE [--style apa|chicago]
+                                            print a whole test page: head metadata, noscript
+                                            treatment (AN20), ann-focus.js and cite-popup.js inlined
 
 Scope: the envelope, the annotation layer and the notes part are implemented
 exactly as specified. Markdown is a documented SUBSET (spec section 5.4):
@@ -25,15 +26,27 @@ import os
 import re
 import sys
 import tomllib
+import urllib.parse
 
-PARTS = ("title", "subtitle", "body", "notes")
+PARTS = ("title", "subtitle", "body", "notes", "references", "excerpts")
+DATA_PARTS = ("references", "excerpts")          # draft 3: TOML data, not lexed by L2
 SPAN_PARTS = ("title", "subtitle", "body")
 PART_RANK = {"title": 0, "subtitle": 1, "body": 2}
 ID = r"[a-z][a-z0-9-]{0,31}"
 SIGIL = "[]{"
 ESC_TOKEN = "[]{ann-esc}"
-TOKEN = re.compile(r"\[\]\{(?:(ann-start|ann-end)=(" + ID + r")|(ann-esc))\}")
-FENCE = re.compile(r"::: (title|subtitle|body|notes)")
+TOKEN = re.compile(r"\[\]\{(?:(ann-start|ann-end|anchor-start|anchor-end|anchor-block)=(" + ID + r")"
+                   r"|(ann-esc))\}")
+FENCE = re.compile(r"::: (title|subtitle|body|notes|references|excerpts)")
+REF_KEY = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+ENTRY_ID = r"[a-z0-9][a-z0-9-]{0,63}"
+CITE_DEST = re.compile(r"cite:(" + REF_KEY + ")")
+TX_DEST = re.compile(r"tx:(" + ENTRY_ID + r")#(" + ID + ")")
+EX_DEST = re.compile(r"ex:(" + ID + ")")
+SCHEMES = ("cite:", "tx:", "ex:")                # reserved image schemes (draft 3)
+STYLES = ("chicago", "apa")                      # site-wide citation style (B4)
+MEDIA_SRC = re.compile(r"<(?:img|video|audio|source)\b[^>]*?\bsrc=\"([^\"]*)\"", re.I)
+UNSAFE = re.compile(r"<\s*/?\s*(?:script|style|iframe|object|embed|form)\b|\son[a-z]+\s*=|javascript:", re.I)
 ENV_ESC = re.compile(r"\\*:::")     # written with one extra leading backslash
 ENV_UNESC = re.compile(r"\\+:::")   # read: drop one leading backslash
 NOTE_DEF = re.compile(r"\[\^(" + ID + r")\]:(?:[ \t]+(.*))?")
@@ -125,7 +138,8 @@ def lex(text):
             out.append(SIGIL)
             n += 3
         else:
-            markers.append({"kind": "start" if m.group(1) == "ann-start" else "end",
+            fam, kind = m.group(1).split("-")
+            markers.append({"kind": kind, "family": "ann" if fam == "ann" else "anchor",
                             "id": m.group(2), "off": n})
         i = m.end()
     return "".join(out), markers, bad
@@ -261,7 +275,10 @@ def parse_inline(s, lo, hi, mask):
                 i += 1
         elif c == "!" and s.startswith("![", i) and scan_link(s, i + 1, hi):
             tlo, thi, href, end = scan_link(s, i + 1, hi)
-            items.append({"kind": "image", "start": i, "end": end, "alt": s[tlo:thi],
+            kind = "image"                       # draft 3: reserved schemes make other atoms
+            if href.startswith(SCHEMES):
+                kind = "cite" if href.startswith("cite:") else "embed"
+            items.append({"kind": kind, "start": i, "end": end, "alt": s[tlo:thi],
                           "src": href, "rel": ()})
             i = end
         elif c == "[" and scan_link(s, i, hi):
@@ -368,7 +385,10 @@ def inline_block(s, rows, typ):
             typ = "figure"
         elif atoms[0]["kind"] == "math" and atoms[0]["display"]:
             typ = "mathblock"
-    return {"type": typ, "atoms": atoms}
+        elif atoms[0]["kind"] == "embed":
+            typ = "embed"                         # tx: / ex: alone in a paragraph
+    start = lo + len(rows[0][1]) - len(rows[0][1].lstrip(" \t"))
+    return {"type": typ, "atoms": atoms, "start": start}
 
 
 def parse_body(s):
@@ -389,13 +409,13 @@ def parse_body(s):
             atom = {"kind": "codeblock", "start": off, "end": last[0] + len(last[1]),
                     "info": m.group(2).strip(), "path": (),
                     "text": "".join(t2 + "\n" for _, t2 in rows[i + 1:j])}
-            blocks.append({"type": "codeblock", "atoms": [atom]})   # AN16: one block atom
+            blocks.append({"type": "codeblock", "atoms": [atom], "start": off})   # AN16: one atom
             i = j + 1
             continue
         m = ATX.match(t)
         if m:
             b = inline_block(s, [(off + m.end(), t[m.end():])], "heading")
-            b["level"] = len(m.group(1))
+            b["level"], b["start"] = len(m.group(1)), off
             blocks.append(b)
             i += 1
             continue
@@ -412,7 +432,7 @@ def parse_inline_part(s, name, diags):
     rows = line_table(s)
     nonblank = [k for k, (_, t) in enumerate(rows) if t.strip()]
     if not nonblank:
-        return {"type": name, "atoms": []}
+        return {"type": name, "atoms": [], "start": 0}
     rows = rows[nonblank[0]:nonblank[-1] + 1]
     if any(not t.strip() for _, t in rows):
         diag(diags, "E-ENV", f"part '{name}' must be a single paragraph", name)
@@ -428,7 +448,17 @@ def atom_text(a):
         return "`%s`" % a["text"]
     if a["kind"] == "codeblock":
         return "```%s\n%s```" % (a["info"], a["text"])
+    if a["kind"] == "cite":
+        loc = locator(a)
+        return "[@%s%s]" % (a["src"][5:], ", " + loc if loc else "")
+    if a["kind"] == "embed":
+        return "[%s]" % a["src"]
     return a["text"]
+
+
+def locator(a):
+    """Locator of a cite: atom = its image description, escapes resolved, spaces collapsed."""
+    return " ".join(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", a["alt"]).split())
 
 
 INDIVISIBLE = {"math": "E-MATH", "code": "E-CODE", "codeblock": "E-CODE"}   # AN8, AN16
@@ -447,6 +477,8 @@ def load_parts(src, diags):
     except tomllib.TOMLDecodeError as e:
         diag(diags, "E-ENV", f"front matter is not valid TOML: {e}")
         return None
+    check_header(doc["fm"], diags)
+    doc["raw"] = {k: raw[k] for k in DATA_PARTS if k in raw}
     for name in SPAN_PARTS:
         text = raw.get(name, "")
         clean, markers, bad = lex(text)
@@ -460,6 +492,7 @@ def load_parts(src, diags):
                 atoms.append(a)
         doc["parts"][name] = {"src": text, "clean": clean, "blocks": block, "atoms": atoms,
                               "markers": markers}
+        check_embeds(name, block, diags)
     # notes part
     clean, markers, bad = lex(raw.get("notes", ""))
     for k in bad:
@@ -485,11 +518,121 @@ def load_parts(src, diags):
         for a in atoms:
             a["path"] = a.pop("rel")
             bad_el = [e[0] for e in a["path"] if e[0] not in NOTE_ELEMENTS]
-            if a["kind"] in ("image", "html", "soft", "codeblock") or (a["kind"] == "math" and a["display"]) or bad_el:
+            if a["kind"] in ("image", "cite", "embed", "html", "soft", "codeblock") \
+                    or (a["kind"] == "math" and a["display"]) or bad_el:
                 diag(diags, "E-NOTE-CONTENT",
                      f"note '{nid}': {a['kind']} {atom_text(a)!r} is not allowed (AN4)", "notes")
         doc["note_atoms"][nid] = atoms
+    doc["invalid"] = set()        # present but invalid: reported once, never also as missing
+    doc["refs"] = load_references(doc["raw"].get("references", ""), diags, doc["invalid"])
+    doc["captures"] = load_excerpts(doc["raw"].get("excerpts", ""), diags, doc["invalid"])
     return doc
+
+
+HEADER_TYPES = {   # A7 well-known fields (all optional at this layer; absent means null)
+    "id": "entry-id", "module": str, "format": str, "date": "date", "updated": "date",
+    "draft": bool, "tags": "strings", "series": str, "part": "number",
+    "description": str, "image": str, "image_alt": str, "lang": str}
+
+
+def check_header(fm, diags):
+    import datetime as dt
+    for key, want in HEADER_TYPES.items():
+        if key not in fm:
+            continue
+        v = fm[key]
+        ok = {"entry-id": lambda: isinstance(v, str) and re.fullmatch(ENTRY_ID, v),
+              "date": lambda: isinstance(v, (dt.date, dt.datetime)),
+              "strings": lambda: isinstance(v, list) and all(isinstance(x, str) for x in v),
+              "number": lambda: isinstance(v, (int, float)) and not isinstance(v, bool)}.get(
+            want, lambda: isinstance(v, want) and (want is not int or not isinstance(v, bool)))()
+        if not ok:
+            diag(diags, "E-HEADER-TYPE", f"header field '{key}' has the wrong type: {v!r}")
+
+
+def check_embeds(name, blocks, diags):
+    """Placement and syntax of cite:, tx: and ex: atoms (draft 3)."""
+    for b in blocks:
+        for a in b["atoms"]:
+            if a["kind"] not in ("cite", "embed"):
+                continue
+            if name != "body":
+                diag(diags, "E-EMBED-PART", f"{a['src']!r} is allowed only in the body", name)
+                continue
+            if a["kind"] == "cite":
+                if not CITE_DEST.fullmatch(a["src"]):
+                    diag(diags, "E-EMBED-SYNTAX", f"bad citation target {a['src']!r}", name)
+                continue
+            if not (TX_DEST.fullmatch(a["src"]) or EX_DEST.fullmatch(a["src"])) or a["alt"].strip():
+                diag(diags, "E-EMBED-SYNTAX", f"bad embed {atom_text(a)!r}", name)
+            elif b["type"] != "embed":
+                diag(diags, "E-EMBED-INLINE", f"{a['src']!r} must be alone in its paragraph", name)
+
+
+def load_references(text, diags, invalid):
+    if not text.strip():
+        return {}
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        diag(diags, "E-REF-SYNTAX", f"references part is not valid TOML: {e}", "references")
+        return {}
+    refs = {}
+    for key, item in data.items():
+        if not re.fullmatch(REF_KEY, key) or not isinstance(item, dict) \
+                or not isinstance(item.get("type"), str):
+            diag(diags, "E-REF-SYNTAX", f"reference '{key}' needs a key like 'smith2020' and a CSL 'type'",
+                 "references")
+            invalid.add(("ref", key))
+            continue
+        refs[key] = item
+    return refs
+
+
+def load_excerpts(text, diags, invalid):
+    import datetime as dt
+    if not text.strip():
+        return {}
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        diag(diags, "E-EX-SYNTAX", f"excerpts part is not valid TOML: {e}", "excerpts")
+        return {}
+    caps = {}
+    for cid, c in data.items():
+        def bad(why):
+            diag(diags, "E-EX-SYNTAX", f"excerpt '{cid}': {why}", "excerpts")
+        invalid.add(("ex", cid))          # removed again below if the capture is valid
+        if not re.fullmatch(ID, cid) or not isinstance(c, dict):
+            bad("capture IDs follow the annotation ID syntax and hold a table")
+            continue
+        sel = c.get("selector", {})
+        quote = sel.get("quote", {}) if isinstance(sel, dict) else {}
+        need = [("ref", str), ("source", str), ("html", str)]
+        if any(not isinstance(c.get(k), t) for k, t in need) \
+                or not isinstance(c.get("captured"), (dt.date, dt.datetime)) \
+                or not isinstance(quote.get("exact"), str) \
+                or not re.match(r"https?://", c.get("source", "")):
+            bad("needs ref, source (http/https), captured (date), html and selector.quote.exact")
+            continue
+        media = c.get("media", [])
+        if not isinstance(media, list) or any(
+                not isinstance(m, dict) or not isinstance(m.get("src"), str)
+                or m.get("choice") not in ("copy", "omit")
+                or (m["choice"] == "copy" and not isinstance(m.get("file"), str)) for m in media):
+            bad("media items need src and choice = \"copy\" (with file) or \"omit\"")
+            continue
+        if UNSAFE.search(c["html"]):
+            diag(diags, "E-EX-UNSAFE", f"excerpt '{cid}': stored HTML is not sanitized", "excerpts")
+            continue
+        chosen = {m["src"] for m in media}
+        missing = [u for u in MEDIA_SRC.findall(c["html"]) if u not in chosen]
+        if missing:
+            diag(diags, "E-EX-MEDIA", f"excerpt '{cid}': no copy/omit choice for {missing} (EX4)", "excerpts")
+            continue
+        caps[cid] = c
+        invalid.discard(("ex", cid))
+    return caps
 
 
 def locate(atoms, off):
@@ -504,7 +647,7 @@ def analyse(src):
     doc = load_parts(src, diags)
     if doc is None:
         return {"diags": diags, "ok": False}
-    spans = {}
+    spans, araw = {}, {}
     for name in SPAN_PARTS:
         p = doc["parts"][name]
         for m in p["markers"]:
@@ -512,9 +655,13 @@ def analyse(src):
             m["part"], m["gap"] = name, gap
             if inside is not None:
                 code = INDIVISIBLE.get(inside["kind"], "E-ATOM")
-                diag(diags, code, f"{m['kind']} marker of '{m['id']}' falls inside "
+                diag(diags, code, f"{m['family']} {m['kind']} marker '{m['id']}' falls inside "
                                   f"{inside['kind']} {atom_text(inside)!r}", name)
-            spans.setdefault(m["id"], {"start": [], "end": []})[m["kind"]].append(m)
+            if m["family"] == "ann":
+                spans.setdefault(m["id"], {"start": [], "end": []})[m["kind"]].append(m)
+            else:
+                araw.setdefault(m["id"], {"start": [], "end": [], "block": []})[m["kind"]].append(m)
+    doc["anchors"] = pair_anchors(doc, araw, diags)
     ann = {}
     for aid, d in spans.items():
         if len(d["start"]) > 1 or len(d["end"]) > 1:
@@ -545,6 +692,7 @@ def analyse(src):
     for nid in sorted(set(doc["notes"]) - set(spans)):
         diag(diags, "E-NOTE-ORPHAN", f"note '{nid}' has no span")
     doc["ann"] = ann
+    check_sources(doc, diags)
     doc = finish(doc)
     if doc["ok"]:
         norm = src.replace("\r\n", "\n")
@@ -552,6 +700,93 @@ def analyse(src):
         if canonical(doc) != norm:
             diag(diags, "W-NONCANON", "source is valid but not in canonical form")
     return doc
+
+
+def pair_anchors(doc, araw, diags):
+    """TR6: range anchors pair like annotation markers; a block anchor names a whole block."""
+    anchors = {}
+    for xid, d in araw.items():
+        if len(d["start"]) > 1 or len(d["end"]) > 1 or len(d["block"]) > 1 \
+                or (d["block"] and (d["start"] or d["end"])):
+            diag(diags, "E-DUP-ID", f"anchor ID '{xid}' is used more than once in this entry")
+            continue
+        if d["block"]:
+            m = d["block"][0]
+            if m["gap"] is None:
+                continue
+            p = doc["parts"][m["part"]]
+            hit = [bi for bi, b in enumerate(p["blocks"]) if b.get("start") == m["off"]]
+            if not hit:
+                diag(diags, "E-ANCHOR-BLOCK", f"block anchor '{xid}' is not at the start of a block")
+                continue
+            ats = p["blocks"][hit[0]]["atoms"]
+            if not ats:
+                diag(diags, "E-EMPTY", f"block anchor '{xid}' names an empty block")
+                continue
+            anchors[xid] = {"kind": "block", "part": m["part"], "block": hit[0],
+                            "gs": ats[0]["idx"], "ge": ats[-1]["idx"] + 1}
+            continue
+        if not d["start"]:
+            diag(diags, "E-UNMATCHED-END", f"anchor end '{xid}' has no start")
+            continue
+        if not d["end"]:
+            diag(diags, "E-UNMATCHED-START", f"anchor start '{xid}' has no end")
+            continue
+        s, e = d["start"][0], d["end"][0]
+        if s["part"] != e["part"]:
+            diag(diags, "E-CROSS-PART", f"anchor '{xid}' starts in {s['part']} and ends in {e['part']}")
+            continue
+        if s["gap"] is None or e["gap"] is None:
+            continue
+        if e["off"] < s["off"]:
+            diag(diags, "E-END-BEFORE-START", f"anchor end '{xid}' precedes its start")
+            continue
+        if e["gap"] <= s["gap"]:
+            diag(diags, "E-EMPTY", f"anchor '{xid}' covers no content")
+            continue
+        anchors[xid] = {"kind": "range", "part": s["part"], "gs": s["gap"], "ge": e["gap"]}
+    return anchors
+
+
+def check_sources(doc, diags):
+    """Citations and excerpts against the references and excerpts parts (B1, B5, EX1)."""
+    refs, caps, used_refs, placed = doc["refs"], doc["captures"], set(), set()
+    for a in doc["parts"]["body"]["atoms"]:
+        if a["kind"] == "cite" and CITE_DEST.fullmatch(a["src"]):
+            key = a["src"][5:]
+            used_refs.add(key)
+            if key not in refs and ("ref", key) not in doc["invalid"]:
+                diag(diags, "E-REF-MISSING", f"citation of '{key}' has no entry in the references part")
+        elif a["kind"] == "embed" and EX_DEST.fullmatch(a["src"]):
+            cid = a["src"][3:]
+            placed.add(cid)
+            if cid not in caps and ("ex", cid) not in doc["invalid"]:
+                diag(diags, "E-EX-MISSING", f"excerpt '{cid}' is not in the excerpts part")
+    for cid, c in caps.items():
+        used_refs.add(c["ref"])
+        if c["ref"] not in refs and ("ref", c["ref"]) not in doc["invalid"]:
+            diag(diags, "E-REF-MISSING", f"excerpt '{cid}' names reference '{c['ref']}', which is missing")
+        if cid not in placed:
+            diag(diags, "W-EX-UNUSED", f"excerpt '{cid}' is stored but not placed in the body")
+    for key in sorted(set(refs) - used_refs):
+        diag(diags, "W-REF-UNUSED", f"reference '{key}' is neither cited nor an excerpt's source")
+
+
+def number_citations(doc):
+    """B5: b-numbers in body order; same key + same locator reuse the number."""
+    seen, firsts, lst, per_atom = {}, set(), [], {}
+    for a in doc["parts"]["body"]["atoms"]:
+        if a["kind"] != "cite":
+            continue
+        key = (a["src"][5:], locator(a))
+        if key not in seen:
+            seen[key] = "b%d" % (len(seen) + 1)
+            lst.append((seen[key], key[0], key[1], "short" if key[0] in firsts else "full"))
+            firsts.add(key[0])
+        per_atom[a["idx"]] = seen[key]
+        doc.setdefault("cite_occ", {})[a["idx"]] = len(per_atom)
+        doc.setdefault("cite_first", {}).setdefault(seen[key], len(per_atom))
+    doc["cite_of"], doc["citation_list"] = per_atom, lst
 
 
 def is_error(d):
@@ -564,6 +799,8 @@ def finish(doc):
     if not doc["ok"]:
         return doc
     ann = doc["ann"]
+    doc.setdefault("anchors", {})
+    number_citations(doc)
     order = sorted(ann, key=lambda i: (PART_RANK[ann[i]["part"]], ann[i]["gs"], ann[i]["ge"], i))
     doc["numbers"] = {aid: n for n, aid in enumerate(order, 1)}
     num = doc["numbers"]
@@ -575,7 +812,17 @@ def finish(doc):
             if ann[aid]["part"] == name:
                 for a in p["atoms"][ann[aid]["gs"]:ann[aid]["ge"]]:
                     a["cover"] += (aid,)
-        p["segments"] = build_segments(p["atoms"])
+        p["anchor_starts"], p["block_anchor"] = {}, {}
+        for xid in sorted(doc["anchors"]):
+            x = doc["anchors"][xid]
+            if x["part"] == name and x["kind"] == "range":
+                p["anchor_starts"].setdefault(x["gs"], []).append(xid)
+            elif x["part"] == name:
+                p["block_anchor"][x["block"]] = xid
+        bounds = {g for x in doc["anchors"].values() if x["part"] == name and x["kind"] == "range"
+                  for g in (x["gs"], x["ge"])}
+        p["groups"] = cite_groups(p["atoms"], bounds)
+        p["segments"] = build_segments(p["atoms"], set(p["anchor_starts"]), p["groups"])
         p["ends_after"] = {}
         for aid in order:
             if ann[aid]["part"] == name:
@@ -590,12 +837,54 @@ def finish(doc):
     return doc
 
 
-def build_segments(atoms):
-    segs = []
+def is_space(a):
+    return a["kind"] == "soft" or (a["kind"] == "text" and a["text"] in (" ", "\t"))
+
+
+def cite_groups(atoms, bounds):
+    """DEC-15: maximal runs of adjacent citations, as {first idx: last idx}. Adjacent = same block,
+    only whitespace atoms between, the same element path and cover set throughout, and no range
+    anchor boundary (gap) between the first and the last member. Style-independent."""
+    groups, cur, pending = {}, None, []
+    def close():
+        if cur and len(cur) > 1:
+            groups[cur[0]["idx"]] = cur[-1]["idx"]
     for a in atoms:
+        if a["kind"] == "cite":
+            last = cur[-1] if cur else None
+            ok = last is not None and all(
+                x["block"] == last["block"] and x["path"] == last["path"] and x["cover"] == last["cover"]
+                for x in pending + [a]) and not any(last["idx"] < g <= a["idx"] for g in bounds)
+            if ok:
+                cur.append(a)
+            else:
+                close()
+                cur = [a]
+            pending = []
+        elif cur and is_space(a):
+            pending.append(a)
+        else:
+            close()
+            cur, pending = None, []
+    close()
+    return groups
+
+
+def build_segments(atoms, cuts=frozenset(), groups=None):
+    """cuts: atom indices where a range anchor starts; they also start a segment (draft 3).
+    groups: adjacent-citation groups (DEC-15); each becomes one segment."""
+    segs, groups, skip_to = [], groups or {}, -1
+    for a in atoms:
+        if a["idx"] <= skip_to:
+            continue
+        if a["idx"] in groups:
+            skip_to = groups[a["idx"]]
+            segs.append({"key": None, "solo": True, "atoms": atoms[a["idx"]:skip_to + 1], "block": a["block"],
+                         "path": a["path"], "cover": a["cover"]})
+            continue
         key = (a["block"], a["path"], a["cover"])
-        solo = a["kind"] in ("math", "image", "html", "code", "codeblock")
-        if solo or not segs or segs[-1]["solo"] or segs[-1]["key"] != key:
+        solo = a["kind"] in ("math", "image", "html", "code", "codeblock", "cite", "embed")
+        if solo or not segs or segs[-1]["solo"] or segs[-1]["key"] != key or a["idx"] in cuts:
             segs.append({"key": key, "solo": solo, "atoms": [a], "block": a["block"],
                          "path": a["path"], "cover": a["cover"]})
         else:
@@ -637,11 +926,21 @@ def segment_list(p):
 # --------------------------------------------------------------------------
 def annotate_part(doc, name):
     p, num, inserts = doc["parts"][name], doc["numbers"], []
+    # Order at one offset (§1.9): annotation ends, anchor ends, block anchors, anchor starts,
+    # annotation starts; annotations by number, anchors by ID.
     for aid, a in doc["ann"].items():
         if a["part"] != name:
             continue
-        inserts.append((p["atoms"][a["gs"]]["start"], (1, num[aid]), "[]{ann-start=%s}" % aid))
-        inserts.append((p["atoms"][a["ge"] - 1]["end"], (0, num[aid]), "[]{ann-end=%s}" % aid))
+        inserts.append((p["atoms"][a["gs"]]["start"], (4, num[aid], ""), "[]{ann-start=%s}" % aid))
+        inserts.append((p["atoms"][a["ge"] - 1]["end"], (0, num[aid], ""), "[]{ann-end=%s}" % aid))
+    for xid, x in doc.get("anchors", {}).items():
+        if x["part"] != name:
+            continue
+        if x["kind"] == "block":
+            inserts.append((p["blocks"][x["block"]]["start"], (2, 0, xid), "[]{anchor-block=%s}" % xid))
+            continue
+        inserts.append((p["atoms"][x["gs"]]["start"], (3, 0, xid), "[]{anchor-start=%s}" % xid))
+        inserts.append((p["atoms"][x["ge"] - 1]["end"], (1, 0, xid), "[]{anchor-end=%s}" % xid))
     return annotate(p["clean"], inserts)
 
 
@@ -664,6 +963,13 @@ def canonical(doc):
         for nid in sorted(doc["notes"], key=lambda i: doc["numbers"].get(i, 0)):
             out.append(("[^%s]: %s" % (nid, doc["notes"][nid].replace(SIGIL, ESC_TOKEN))).rstrip())
         out.append(":::")
+    for name in DATA_PARTS:            # data parts are written back verbatim (TOML, §1.11)
+        text = doc.get("raw", {}).get(name, "")
+        if text.strip():
+            lines = text.split("\n")
+            if lines and lines[-1] == "":
+                lines.pop()
+            out += ["::: " + name] + ["\\" + l if ENV_ESC.match(l) else l for l in lines] + [":::"]
     return "\n".join(out) + "\n"
 
 
@@ -672,7 +978,9 @@ def model_key(doc):
             tuple(doc["parts"][n]["clean"] if (n != "subtitle" or doc["parts"][n]["clean"].strip())
                   else "" for n in SPAN_PARTS),
             tuple(sorted((k, v["part"], v["gs"], v["ge"]) for k, v in doc["ann"].items())),
-            tuple(sorted((k, v.strip()) for k, v in doc["notes"].items())))
+            tuple(sorted((k, v.strip()) for k, v in doc["notes"].items())),
+            tuple(sorted((k, v["kind"], v["part"], v["gs"], v["ge"]) for k, v in doc["anchors"].items())),
+            tuple(sorted((k, v.strip()) for k, v in doc.get("raw", {}).items())))
 
 
 def from_model(clean_src, coverage):
@@ -704,7 +1012,8 @@ def from_model(clean_src, coverage):
         diag(diags, "E-NOTE-MISSING", f"'{aid}' has no note")
     for nid in sorted(set(doc["notes"]) - set(coverage)):
         diag(diags, "E-NOTE-ORPHAN", f"note '{nid}' has no span")
-    doc["ann"] = ann
+    doc["ann"], doc["anchors"] = ann, {}
+    check_sources(doc, diags)
     return finish(doc)
 
 
@@ -736,7 +1045,7 @@ def marker_html(aid, n):
             'aria-describedby="ann-note-%s-body">%d</a></sup>' % (aid, aid, aid, n, aid, n))
 
 
-def inline_html(segs, ends_after, num, with_segments=True):
+def inline_html(segs, ends_after, num, with_segments=True, ctx=None):
     out, cur = [], ()
     for sg in segs:
         path, c = sg["path"], 0
@@ -746,7 +1055,13 @@ def inline_html(segs, ends_after, num, with_segments=True):
         out += [open_tag(el) for el in path[c:]]
         cur = path
         a = sg["atoms"][0]
-        if a["kind"] == "math":
+        if ctx and with_segments:
+            out += [anchor_span(x) for x in ctx["part"]["anchor_starts"].get(a["idx"], [])]
+        if a["kind"] == "cite" and len(sg["atoms"]) > 1:
+            inner = group_html(ctx, sg["atoms"])
+        elif a["kind"] == "cite":
+            inner = cite_html(ctx, a)
+        elif a["kind"] == "math":
             inner = math_html(a)
         elif a["kind"] == "image":
             inner = '<img src="%s" alt="%s">' % (esc(a["src"]), esc(a["alt"]))
@@ -770,26 +1085,189 @@ def union(segs):
     return ' data-ann-in="%s"' % " ".join(seen)       # present (maybe empty) on every block
 
 
-def render_block(p, bi, b, num, indent):
+def anchor_span(xid):
+    return '<span class="anchor" id="anchor-%s"></span>' % xid
+
+
+def render_block(p, bi, b, num, indent, ctx=None):
+    ctx = dict(ctx or {"doc": None, "style": "chicago"}, part=p)
     segs = [sg for sg in p["segments"] if sg["block"] == bi]
     ea = p["ends_after"]
-    if b["type"] in ("figure", "mathblock", "codeblock"):
+    bid = p.get("block_anchor", {}).get(bi)
+    idattr = ' id="anchor-%s"' % bid if bid else ""
+    if b["type"] in ("figure", "mathblock", "codeblock", "embed"):
         sg = segs[0]
         a = sg["atoms"][0]
         marks = "".join(marker_html(x, num[x]) for x in ea.get(a["idx"], []))
+        spans = "".join(anchor_span(x) for x in p.get("anchor_starts", {}).get(a["idx"], []))
         if b["type"] == "figure":
             inner = '<figure%s><img src="%s" alt="%s"></figure>' % (
                 seg_attrs(sg["cover"]), esc(a["src"]), esc(a["alt"]))
         elif b["type"] == "codeblock":
             inner = "<pre%s><code>%s</code></pre>" % (seg_attrs(sg["cover"]), esc(a["text"]))
+        elif b["type"] == "embed":
+            inner = embed_html(ctx, a, sg["cover"])
         else:
             inner = "<div%s>%s</div>" % (seg_attrs(sg["cover"]), math_html(a, "div"))
-        return '%s<div class="ann-blk"%s>%s%s</div>' % (indent, union(segs), inner, marks)
-    body = inline_html(segs, ea, num)
+        return '%s<div class="ann-blk"%s%s>%s%s%s</div>' % (indent, idattr, union(segs), spans, inner, marks)
+    body = inline_html(segs, ea, num, ctx=ctx)
     tag = {"heading": "h%d" % (b.get("level", 1) + 1), "para": "p", "title": "h1",
            "subtitle": "p"}[b["type"]]
     cls = {"title": ' class="entry-title"', "subtitle": ' class="entry-subtitle"'}.get(b["type"], "")
-    return "%s<%s%s%s>%s</%s>" % (indent, tag, cls, union(segs), body, tag)
+    return "%s<%s%s%s%s>%s</%s>" % (indent, tag, cls, idattr, union(segs), body, tag)
+
+
+# ---- citations (B4-B6). Formatted text is a stand-in for Hayagriva's CSL output. ----
+def ref_bits(ref):
+    au = (ref.get("author") or [{}])[0]
+    fam = au.get("family") or au.get("literal") or ref.get("title", "")
+    try:
+        year = str(ref["issued"]["date-parts"][0][0])
+    except (KeyError, IndexError, TypeError):
+        year = "n.d."
+    return fam, au.get("given", ""), year, ref.get("title", "")
+
+
+def chicago_note(ref, loc, form):
+    fam, given, year, title = ref_bits(ref)
+    tail = ", " + loc if loc else ""
+    if form == "short":
+        return "%s, %s%s." % (fam, title, tail)
+    return "%s, %s (%s)%s." % ((given + " " + fam).strip(), title, year, tail)
+
+
+def apa_intext(ref, loc):
+    fam, _, year, _ = ref_bits(ref)
+    return "(%s, %s%s)" % (fam, year, ", " + loc if loc else "")
+
+
+def bib_entry(ref, style):
+    fam, given, year, title = ref_bits(ref)
+    url = (" " + ref["URL"]) if ref.get("URL") else ""
+    if style == "apa":
+        return "%s, %s (%s). %s.%s" % (fam, (given[:1] + ".") if given else "", year, title, url)
+    return "%s, %s. %s. %s.%s" % (fam, given, title, year, url)
+
+
+def bib_order(doc):
+    return sorted(doc["refs"], key=lambda k: (ref_bits(doc["refs"][k])[0].lower(), ref_bits(doc["refs"][k])[2],
+                                              ref_bits(doc["refs"][k])[3].lower(), k))
+
+
+def cite_html(ctx, a):
+    doc, style = ctx["doc"], ctx["style"]
+    key, loc = a["src"][5:], locator(a)
+    ref = doc["refs"][key]
+    if ctx.get("fragment"):          # fragment profile: plain text, no numbers or pop-up
+        text = apa_intext(ref, loc) if style == "apa" else "(%s)" % chicago_note(ref, loc, "short")[:-1]
+        return "<cite>%s</cite>" % esc(text)
+    occ = doc["cite_occ"][a["idx"]]
+    if style == "apa":
+        return ('<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" '
+                'aria-describedby="ref-%s-text">%s</a>' % (key, occ, key, key, esc(apa_intext(ref, loc))))
+    b = doc["cite_of"][a["idx"]]
+    return ('<a class="cite" href="#cite-%s" id="cite-ref-%d" data-cite="%s" '
+            'aria-describedby="cite-%s-text">[%s]</a>' % (b, occ, b, b, b))
+
+
+def group_html(ctx, atoms):
+    """DEC-15: APA merges a group into one parenthetical (members in CSL cluster order; the
+    checker sorts by author, year, title). Chicago keeps one marker each, whitespace kept."""
+    cites = [a for a in atoms if a["kind"] == "cite"]
+    if ctx["style"] != "apa":
+        return "".join(cite_html(ctx, a) if a["kind"] == "cite" else esc(a["text"]) for a in atoms)
+    refs = ctx["doc"]["refs"]
+    order = sorted(cites, key=lambda a: ref_bits(refs[a["src"][5:]])[:1] + ref_bits(refs[a["src"][5:]])[2:]
+                   + (a["src"][5:],))
+    inner = [apa_intext(refs[a["src"][5:]], locator(a))[1:-1] for a in order]
+    if ctx.get("fragment"):
+        return "<cite>(%s)</cite>" % esc("; ".join(inner))
+    links = ['<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" aria-describedby="ref-%s-text">%s</a>'
+             % (a["src"][5:], ctx["doc"]["cite_occ"][a["idx"]], a["src"][5:], a["src"][5:], esc(t))
+             for a, t in zip(order, inner)]
+    return '<span class="cite-group" data-cite-refs="%s">(%s)</span>' % (
+        " ".join(a["src"][5:] for a in order), "; ".join(links))
+
+
+# ---- embeds: transclusion placeholders and excerpts (TR, EX) ----
+def as_of(c):
+    v = c["captured"]
+    return (v.date() if hasattr(v, "date") else v).isoformat()
+
+
+def text_fragment_link(c):
+    q = c["selector"]["quote"]
+    enc = lambda t: urllib.parse.quote(t, safe="").replace("-", "%2D")
+    pre, suf = q.get("prefix", "").strip(), q.get("suffix", "").strip()
+    d = (enc(pre) + "-," if pre else "") + enc(q["exact"].strip()) + (",-" + enc(suf) if suf else "")
+    return c["source"].split("#")[0] + "#:~:text=" + d
+
+
+def excerpt_body(c):
+    media = {m["src"]: m for m in c.get("media", [])}
+
+    def sub(mo):
+        m = media[mo.group(1)]
+        if m["choice"] == "copy":
+            return mo.group(0).replace('src="%s"' % mo.group(1), 'src="%s"' % m["file"])
+        alt = re.search(r'alt="([^"]*)"', mo.group(0))
+        return '<span class="ex-omitted">[%s: not copied]</span>' % (alt.group(1) if alt else "media")
+    return re.sub(r'<(?:img|video|audio|source)\b[^>]*?\bsrc="([^"]*)"[^>]*>', sub, c["html"], flags=re.I)
+
+
+def embed_html(ctx, a, cover):
+    dann = ' data-ann="%s"' % " ".join(cover) if cover else ""
+    m = TX_DEST.fullmatch(a["src"])
+    if m:
+        return ('<div class="ann-seg tx"%s data-tx-entry="%s" data-tx-anchor="%s">'
+                "<!-- build adds data-tx-src, data-tx-hash and the fallback copy (TR5) --></div>"
+                % (dann, m.group(1), m.group(2)))
+    cid = a["src"][3:]
+    c = ctx["doc"]["captures"][cid]
+    link, day = text_fragment_link(c), as_of(c)
+    cap = 'Source: <a href="%s">%s</a>' % (esc(link), esc(c.get("document", {}).get("title") or c["source"]))
+    if c.get("archive"):
+        cap += ' (<a href="%s">archived copy</a>)' % esc(c["archive"])
+    cap += ', as of <time datetime="%s">%s</time>.' % (day, day)
+    return ('<figure class="ann-seg ex"%s data-ex="%s"><blockquote cite="%s">%s</blockquote>'
+            '<figcaption class="ex-attr">%s</figcaption></figure>'
+            % (dann, cid, esc(c["source"]), excerpt_body(c), cap))
+
+
+def fragment_html(doc, xid, style="chicago"):
+    """Fragment profile (TR5): the anchored range as plain HTML, no annotation markup."""
+    x = doc["anchors"][xid]
+    p = doc["parts"][x["part"]]
+    atoms = p["atoms"][x["gs"]:x["ge"]]
+    ctx = {"doc": doc, "style": style, "fragment": True}
+    out = []
+    for bi in sorted({a["block"] for a in atoms}):
+        b, ats = p["blocks"][bi], [a for a in atoms if a["block"] == bi]
+        t, a = b["type"], ats[0]
+        if t == "figure":
+            out.append('<figure><img src="%s" alt="%s"></figure>' % (esc(a["src"]), esc(a["alt"])))
+        elif t == "mathblock":
+            out.append(math_html(a, "div"))
+        elif t == "codeblock":
+            out.append("<pre><code>%s</code></pre>" % esc(a["text"]))
+        elif t == "embed" and TX_DEST.fullmatch(a["src"]):   # nested transclusion: link only
+            m = TX_DEST.fullmatch(a["src"])
+            out.append('<p class="tx-ref" data-tx-entry="%s" data-tx-anchor="%s"></p>' % (m.group(1), m.group(2)))
+        elif t == "embed":
+            c = doc["captures"][a["src"][3:]]
+            out.append('<blockquote cite="%s">%s</blockquote>' % (esc(c["source"]), excerpt_body(c)))
+        else:
+            segs, skip_to = [], -1
+            for y in ats:
+                if y["idx"] <= skip_to:
+                    continue
+                end = min(p["groups"].get(y["idx"], y["idx"]), x["ge"] - 1)
+                skip_to = end
+                grp = p["atoms"][y["idx"]:end + 1]
+                segs.append({"path": y["path"], "atoms": grp, "cover": (), "text": "".join(map(atom_text, grp))})
+            tag = "h%d" % (b.get("level", 1) + 1) if t == "heading" else "p"
+            out.append("<%s>%s</%s>" % (tag, inline_html(segs, {}, {}, with_segments=False, ctx=ctx), tag))
+    return "".join(out)
 
 
 def plain_text(atoms):
@@ -800,8 +1278,8 @@ def plain_text(atoms):
             parts.append(" ")
         prev = x["block"]
         k = x["kind"]
-        parts.append(x["tex"] if k == "math" else x["alt"] if k == "image" else "" if k == "html"
-                     else x["text"])
+        parts.append(x["tex"] if k == "math" else x["alt"] if k == "image"
+                     else "" if k in ("html", "cite", "embed") else x["text"])
     return " ".join("".join(parts).split())
 
 
@@ -842,7 +1320,7 @@ def page_meta(doc):
 NOTICE = "This entry needs JavaScript. Turn on JavaScript in your browser to read it."
 
 
-def render_page(doc, script):
+def render_page(doc, script, style="chicago"):
     m = page_meta(doc)
     head = ['<meta charset="utf-8">',
             '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -862,7 +1340,7 @@ def render_page(doc, script):
     return "\n".join(["<!doctype html>", "<html>", "<head>"] + ["  " + h for h in head] +
                       ["</head>", "<body>",
                        '<noscript><div class="requires-js-notice"><p>%s</p></div></noscript>' % NOTICE,
-                       render(doc), "<script>", script.rstrip("\n"), "</script>", "</body>", "</html>"])
+                       render(doc, style), "<script>", script.rstrip("\n"), "</script>", "</body>", "</html>"])
 
 
 def note_html(doc, nid):
@@ -871,17 +1349,18 @@ def note_html(doc, nid):
     return inline_html(segs, {}, doc["numbers"], with_segments=False)
 
 
-def render(doc):
+def render(doc, style="chicago"):
     num, out = doc["numbers"], ['<article class="ann-entry" data-ann-entry data-requires-js>', "  <header>"]
+    ctx = {"doc": doc, "style": style}
     for name in ("title", "subtitle"):
         p = doc["parts"][name]
         if name == "subtitle" and not p["atoms"]:
             continue
-        out.append(render_block(p, 0, p["blocks"][0], num, "    "))
+        out.append(render_block(p, 0, p["blocks"][0], num, "    ", ctx))
     out += ["  </header>", '  <div class="entry-body">']
     p = doc["parts"]["body"]
     for bi, b in enumerate(p["blocks"]):
-        out.append(render_block(p, bi, b, num, "    "))
+        out.append(render_block(p, bi, b, num, "    ", ctx))
     out += ["  </div>", '  <aside class="ann-notes" aria-label="Notes">', "    <ol>"]
     for nid in sorted(doc["notes"], key=num.get):
         n = num[nid]
@@ -893,7 +1372,27 @@ def render(doc):
                 '        <a class="ann-backref" href="#ann-ref-%s" aria-label="Back to note %d in the text">'
                 '↩</a>' % (nid, n),
                 "      </li>"]
-    out += ["    </ol>", "  </aside>", "</article>"]
+    out += ["    </ol>", "  </aside>"]
+    refs = doc["refs"]
+    if style == "chicago" and doc["citation_list"]:        # B5: citation list, b1., b2., ...
+        out += ['  <section class="cite-list" aria-labelledby="cite-list-h">',
+                '    <h2 id="cite-list-h">Citations</h2>', "    <ol>"]
+        for b, key, loc, form in doc["citation_list"]:
+            out.append('      <li id="cite-%s" data-cite="%s"><span class="cite-label">%s.</span> '
+                       '<span class="cite-text" id="cite-%s-text">%s</span> <a class="cite-back" '
+                       'href="#cite-ref-%d" aria-label="Back to citation %s in the text">\u21a9</a></li>'
+                       % (b, b, b, b, esc(chicago_note(refs[key], loc, form)), doc["cite_first"][b], b))
+        out += ["    </ol>", "  </section>"]
+    if refs:                                                # B4: bibliography or reference list
+        out += ['  <section class="bibliography" aria-labelledby="bib-h">',
+                '    <h2 id="bib-h">%s</h2>' % ("References" if style == "apa" else "Bibliography"), "    <ul>"]
+        for key in bib_order(doc):
+            out.append('      <li id="ref-%s"><span id="ref-%s-text">%s</span></li>'
+                       % (key, key, esc(bib_entry(refs[key], style))))
+        out += ["    </ul>", "  </section>"]
+    if doc["citation_list"]:                               # one shared pop-up (B5, B6)
+        out.append('  <div class="cite-pop" id="cite-pop" role="tooltip" aria-hidden="true" hidden></div>')
+    out.append("</article>")
     return "\n".join(out)
 
 
@@ -904,10 +1403,41 @@ RULES = ["E-ENV", "E-LEX", "E-UNMATCHED-START", "E-UNMATCHED-END", "E-END-BEFORE
          "E-DUP-ID", "E-CROSS-PART", "E-MATH", "E-CODE", "E-ATOM", "E-EMPTY", "E-NOTE-MISSING",
          "E-NOTE-ORPHAN", "E-NOTE-DUP", "E-NOTE-SYNTAX", "E-NOTE-MARKER", "E-NOTE-CONTENT",
          "E-DISCONTIGUOUS", "W-NONCANON", "W-NOTE-EMPTY", "N-ORDER", "N-TIE", "N-MARKER",
-         "N-ESC", "N-ENV-ESC", "N-CANON", "N-META"]
+         "N-ESC", "N-ENV-ESC", "N-CANON", "N-META",
+         # draft 3
+         "E-ANCHOR-BLOCK", "E-EMBED-INLINE", "E-EMBED-SYNTAX", "E-EMBED-PART", "E-REF-MISSING",
+         "E-REF-SYNTAX", "E-EX-MISSING", "E-EX-SYNTAX", "E-EX-MEDIA", "E-EX-UNSAFE", "E-HEADER-TYPE",
+         "W-REF-UNUSED", "W-EX-UNUSED", "N-CITE", "N-CITE-GROUP"]
 # AN6 is the suite itself. AN19 is behaviour only and is checked by browser_check.mjs, which
 # also re-checks AN10, AN11, AN18 and the noscript half of AN20 in a real browser.
-REQS = ["AN%d" % i for i in range(1, 21) if i not in (6, 19)]
+REQS = ["AN%d" % i for i in range(1, 21) if i not in (6, 19)] + [
+    "TR4", "TR5", "TR6", "B1", "B4", "B5", "B6", "EX1", "EX2", "EX3", "EX4", "EX6", "A7"]
+
+
+def derived_views(doc, style="chicago"):
+    """Draft-3 views compared against case expectations."""
+    body = doc["parts"]["body"]
+    anchors = {}
+    for xid, x in doc["anchors"].items():
+        p, out, prev = doc["parts"][x["part"]], [], None
+        for a in p["atoms"][x["gs"]:x["ge"]]:
+            if prev is not None and a["block"] != prev:
+                out.append(" \u00b6 ")
+            prev = a["block"]
+            out.append(atom_text(a))
+        anchors[xid] = {"kind": x["kind"], "part": x["part"], "text": "".join(out)}
+    return {
+        "anchors": anchors,
+        "fragments": {xid: fragment_html(doc, xid, style) for xid in doc["anchors"]},
+        "cites": [doc["cite_of"][a["idx"]] for a in body["atoms"] if a["kind"] == "cite"],
+        "citation_list": {b: [k, loc, form] for b, k, loc, form in doc["citation_list"]},
+        "bibliography": bib_order(doc),
+        "cite_groups": [[a["src"][5:] for a in body["atoms"][i:j + 1] if a["kind"] == "cite"]
+                        for i, j in sorted(body["groups"].items())],
+        "excerpts": {cid: {"as_of": as_of(c), "ref": c["ref"], "link": text_fragment_link(c),
+                           "media": {m["src"]: m["choice"] for m in c.get("media", [])}}
+                     for cid, c in doc["captures"].items()},
+    }
 
 
 def read_case(path):
@@ -974,6 +1504,17 @@ def check_case(path):
         got = note_html(doc, nid)
         if got != want:
             fails.append("notes_html[%s] %r, expected %r" % (nid, got, want))
+    style = head.get("style", "chicago")
+    for key, got in derived_views(doc, style).items():
+        if key in exp and got != exp[key]:
+            fails.append("%s %s, expected %s" % (key, got, exp[key]))
+    html_out = render(doc, style)
+    for frag in exp.get("html_has", []):
+        if frag not in html_out:
+            fails.append("HTML lacks %r" % frag)
+    for frag in exp.get("html_lacks", []):
+        if frag in html_out:
+            fails.append("HTML must not contain %r" % frag)
     if "meta" in exp and page_meta(doc) != exp["meta"]:
         fails.append("meta %s, expected %s" % (page_meta(doc), exp["meta"]))
     if "notes_order" in exp:
@@ -992,7 +1533,7 @@ def check_case(path):
             fails.append("canonical form is not idempotent")
         if any(d["code"] == "W-NONCANON" for d in doc2["diags"]):
             fails.append("canonical form reported W-NONCANON")
-        if render(doc2) != render(doc):
+        if render(doc2, style) != render(doc, style):
             fails.append("canonical form renders differently")
     if "canonical" in sec and canon != sec["canonical"]:
         fails.append("canonical source differs:\n--- got\n%s--- expected\n%s" % (canon, sec["canonical"]))
@@ -1049,10 +1590,14 @@ def main(argv):
         print(render(doc))
     elif cmd == "canon":
         sys.stdout.write(canonical(doc))
-    elif cmd == "page":
+    elif cmd == "page":            # test page: both runtime scripts inlined; --style apa|chicago
         here = os.path.dirname(os.path.abspath(__file__))
-        with open(os.path.join(here, "ann-focus.js"), encoding="utf-8") as f:
-            print(render_page(doc, f.read()))
+        scripts = []
+        for name in ("ann-focus.js", "cite-popup.js"):
+            with open(os.path.join(here, name), encoding="utf-8") as f:
+                scripts.append(f.read())
+        style = argv[argv.index("--style") + 1] if "--style" in argv else "chicago"
+        print(render_page(doc, "\n".join(scripts), style))
     elif cmd == "check":
         print(json.dumps({
             "numbers": doc["numbers"],

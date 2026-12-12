@@ -1,0 +1,40 @@
+name: v35_unused_reference_warning
+covers: B1 W-REF-UNUSED
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Unused
+:::
+::: body
+Only Smith ![](cite:smith2020).
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on Notes"
+author = [{family = "Doe", given = "John"}]
+issued = {date-parts = [[2021]]}
+:::
+----- expect
+{
+ "valid": true,
+ "warnings": [
+  "W-REF-UNUSED"
+ ],
+ "cites": [
+  "b1"
+ ],
+ "bibliography": [
+  "doe2021",
+  "smith2020"
+ ]
+}

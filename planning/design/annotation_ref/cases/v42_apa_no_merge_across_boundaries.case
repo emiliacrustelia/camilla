@@ -1,0 +1,78 @@
+name: v42_apa_no_merge_across_boundaries
+covers: B6 N-CITE-GROUP AN12 TR6
+canonical: yes
+style: apa
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+No merge
+:::
+::: body
+Comma ![](cite:smith2020), ![](cite:doe2021).
+
+Note []{ann-start=a}![](cite:smith2020)[]{ann-end=a} ![](cite:doe2021).
+
+Block end ![](cite:smith2020)
+
+![](cite:doe2021) block start.
+
+Emphasis *![](cite:smith2020)* ![](cite:doe2021).
+
+Anchor ![](cite:smith2020) []{anchor-start=k}![](cite:doe2021) ![](cite:essay2025)[]{anchor-end=k}.
+:::
+::: notes
+[^a]: Covers only the first citation, so nothing merges.
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on Notes"
+author = [{family = "Doe", given = "John"}]
+issued = {date-parts = [[2021]]}
+
+[essay2025]
+type = "webpage"
+title = "Thinking in the Margin"
+author = [{family = "Rivera", given = "Ana"}]
+issued = {date-parts = [[2025]]}
+:::
+----- expect
+{
+ "valid": true,
+ "numbers": {
+  "a": 1
+ },
+ "cite_groups": [
+  [
+   "doe2021",
+   "essay2025"
+  ]
+ ],
+ "focus": {
+  "a": [
+   "[@smith2020]"
+  ]
+ },
+ "anchors": {
+  "k": {
+   "kind": "range",
+   "part": "body",
+   "text": "[@doe2021] [@essay2025]"
+  }
+ },
+ "fragments": {
+  "k": "<p><cite>(Doe, 2021; Rivera, 2025)</cite></p>"
+ },
+ "html_has": [
+  ">(Smith, 2020)</a></span><span class=\"ann-seg\">, </span>",
+  "data-cite-refs=\"doe2021 essay2025\""
+ ]
+}

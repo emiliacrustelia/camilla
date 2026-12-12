@@ -1,121 +1,142 @@
 # 02 · Edit → render → publish, user journeys, GitHub storage and CI/CD
 
-Status: design draft for review, 2026-12-11. This doc builds on `01-system-architecture.md` (01) and stays within its interfaces (01 §8). **PROPOSAL** marks my own ideas; **CONFLICT** marks a tension with a requirement, a decision or 01. GitHub facts were checked against docs.github.com in December 2026 (see Sources).
-
-**Working defaults.** 01's open questions are still with the user, so this doc assumes 01's proposals. In particular, Q6 is a per-user module install with only a lockfile in the repo. CI therefore can't rebuild a site that uses user modules, and verifies integrity instead (§3.3).
+Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D18 and the accepted technical choices) and the fixes from 05 Part B are applied. This doc builds on `01-system-architecture.md` (01) and stays within its interfaces (01 §8). **PROPOSAL** marks my own ideas; **CONFLICT** marks a tension with a requirement, a decision or 01. GitHub facts were checked against docs.github.com in December 2026 (see Sources and 06).
 
 **Key decisions**
-1. **One open save per site.** A re-save appends a commit to the same `save/*` branch (DEC-13).
-2. **Squash-only merges into a protected `main`.** Auto-merge is enabled when the PR is opened. One stable required check, `site-checks`, comes from GitHub Actions.
-3. **The tree is composed in memory:** `_source/` from the workspace, `site/` and `.site/` from the build, all other paths from the base commit (R3, R4, R6).
-4. **Playwright** checks Chromium, Firefox and WebKit (P8). It is vendored into the repo as an editor-owned, versioned file.
-5. **Deploys are convergent.** Each deploy publishes all of `site/`, so the next deploy heals a failed one (DEC-11).
+1. **One open save per site; each Save is one fresh commit.** The commit is composed on a freshly fetched `origin/main` and force-pushed with lease to the open `save/*` branch (DEC-14 D12, amending DEC-13 step 3).
+2. **Squash-only merges into a protected `main`.** Auto-merge is enabled for each pushed head. One stable required check, `site-checks`, comes from GitHub Actions.
+3. **Only published content is committed.** `_source/` in the commit is the **publish view**: published entries, the media they use and `_source/_site/`. Draft entries never leave the machine (D9, R3 as amended).
+4. **Pre-flight runs locally before anything is pushed:** full build (D5), validation, policy, location/camera metadata warnings (D10), and the responsive probes in the author's own browser (D11).
+5. **Playwright checks every page on every Save** in Chromium, Firefox and WebKit (P8, D16), inside the digest-pinned Playwright image. The harness is an editor-owned, versioned file set, shipped with a workflow lockfile.
+6. **Setup-only permissions are dropped after setup** and requested again when needed (D14).
+7. **Deploys are convergent.** Each deploy publishes all of `site/`, so the next deploy heals a failed one (DEC-11).
 
 ---
 
 ## 1. User journeys
 
-These steps describe behaviour only. The screens are Figma requests 9 and 10 (G6).
+These steps describe behaviour only. The screens are Figma requests 9, 10 and 27 (G6).
 
-### J1 · First run (R1, R2, R5, DEC-2, DEC-3, DEC-11)
+### J1 · First run (R1, R2, R5, DEC-2, DEC-3, DEC-11, D14)
 
 1. **Install and launch** the signed installer (§5.3). `site-editor open` binds `127.0.0.1:0` and opens the boot page (01 §6.4). Setup is a resumable state machine (`state/setup.json`). Each step reads GitHub's current state and applies only what is missing.
-2. **Register the GitHub App (DEC-3).** The UI lists each permission with its reason. A page then auto-POSTs `manifest` + `state` to `https://github.com/settings/apps/new?state=…`. The manifest:
+2. **Register the GitHub App (DEC-3).** The UI lists each permission with its reason and marks the setup-only ones (J7). A page then auto-POSTs `manifest` + `state` to `https://github.com/settings/apps/new?state=…`. The manifest:
    - `name: site-editor-<login>-<rand4>`, `public: false`
    - `redirect_url` on this session's port
    - `callback_urls: ["http://127.0.0.1/api/v1/oauth/callback"]`
    - inactive webhook
-   - permissions: metadata read; contents, pull requests, workflows, administration, pages and repository creation write; checks and statuses read; **PROPOSAL:** actions read (§4.5)
+   - permissions kept: metadata read; contents and pull requests write; checks, statuses and **actions read** (D15, §4.5)
+   - permissions for setup only: administration, workflows, pages and repository creation write
 
    On return, the editor checks `state` and calls `POST /app-manifests/{code}/conversions`, within one hour of starting. `client_id`/`client_secret` go to the keychain; `pem` and `webhook_secret` are zeroized (DEC-3). **Spike:** does GitHub accept a loopback `redirect_url`? If not, the user pastes the code manually.
 3. **Sign in (DEC-2):** web flow with `state` and PKCE `S256` to loopback. The refresh token goes to the keychain; the access token stays in memory. `GET /user` confirms the connection (R2).
 4. **Repo (R2).**
    - **Existing:** the user installs the app on the repo at `github.com/apps/<slug>/installations/new`. **PROPOSAL:** no `setup_url`, since its port would be stale; the editor polls `GET /user/installations/{id}/repositories`. The repo must be empty, be an earlier editor site (`.site/build.json`), or have no conflicting paths and the user's confirmation.
-   - **New:** a name and visibility (public by default). Choosing private triggers a warning: Pages needs a paid plan, attestations need Enterprise Cloud, push protection needs Secret Protection. Install the app, then `POST /user/repos` with the app user token; GitHub states that an app gets access to repos it creates only for the new **Repository creation** permission (`repository_creation:write`). **Spike, test early (unconfirmed):** can an app user token create a repo on a personal account, and can an installation start with zero repos? Manual fallback: the user creates the repo on github.com (a prefilled `github.com/new` link) and adds it to the installation, then continue as *Existing*.
-5. **Bootstrap (R5)**, one progress row per step:
-   1. **Commit A**, pushed to `main` before any ruleset exists: `.github/` (workflows, harness, `dependabot.yml`), `.gitattributes`, `README.md`, `_source/_site/config.toml`. Deploy finds no `.site/build.json` and does nothing.
+   - **New:** a name and visibility (public by default). Choosing private triggers a warning: Pages needs a paid plan, attestations need Enterprise Cloud, push protection needs Secret Protection. Install the app, then `POST /user/repos` with the app user token; GitHub states that an app gets access to repos it creates only for the **Repository creation** permission (`repository_creation:write`). **Spike, test early (unconfirmed):** can an app user token create a repo on a personal account, and can an installation start with zero repos? Manual fallback: the user creates the repo on github.com (a prefilled `github.com/new` link) and adds it to the installation, then continue as *Existing*.
+5. **Bootstrap (R5)**, one progress row per step, in this order (03 Design 9 follows it, 05 B19):
+   1. **Commit A**, pushed to `main` before any ruleset exists: `.github/` (both workflows, `workflows/actions.lock`, the harness), `.gitattributes`, `README.md`, `_source/_site/config.toml`. No `site/` yet: deploy finds no `.site/build.json` and does nothing.
    2. **Repo:** squash merges only, `allow_auto_merge`, `delete_branch_on_merge`, squash title and body from the PR.
    3. **Actions:**
       - only GitHub-owned actions, with `sha_pinning_required` on;
+      - **"Require lockfile"** on, so runs use `actions.lock` (05 B3, 04 M15);
       - read-only default token, and Actions can't approve PRs;
       - fork-PR approval for all external contributors.
-   4. **Security:** secret scanning and push protection (default-on for new public personal repos); Dependabot alerts and security updates.
+   4. **Security:** secret scanning and push protection (default-on for new public personal repos); Dependabot alerts on. No `dependabot.yml` and no Dependabot security updates: every dependency in the site repo sits in an editor-owned file, and the editor ships fixes through template upgrades (D17, §4.9).
    5. **Pages:** `POST …/pages {build_type: "workflow"}` (DEC-11). The `github-pages` environment is restricted to `main`.
    6. **Ruleset** `site-main` (§4.7).
-   7. **Seed (W1):** `_source/index.md` (`core.spa`) and the lock, published by a normal Save (J5). **PROPOSAL:** this first Save is the pipeline's end-to-end test; setup ends when the page is live.
+   7. **First Save (W1):** the seed `_source/index.md` (`core.spa`) and the lock go through a normal Save (J5), which builds `site/` for the first time. **PROPOSAL:** this Save is the pipeline's end-to-end test; the page must go live before setup continues.
    8. **Custom domain (G2, optional):**
-      - Domain verification has no API, so the editor shows the `_github-pages-challenge-<login>` TXT record and links to the profile settings.
+      - Domain verification has no API, so the editor shows the `_github-pages-challenge-<login>` TXT record and links to the profile settings (04 M17 asks for verification first).
       - It shows the DNS records, then calls `PUT /pages {cname}`.
       - It polls `GET /pages/health` and `GET /pages` until the certificate is approved, then sets `https_enforced`.
-      - A domain change triggers a full rebuild.
+      - A domain changes only canonical and Open Graph URLs (page-relative URLs elsewhere); the next Save rebuilds the site anyway (D5).
+   9. **Drop the setup-only permissions (D14, J7).** The editor guides the user to remove Administration, Workflows, Pages and Repository creation, verifies the result, and refreshes the token. Setup ends here.
 
-**PROPOSAL (interface to 01 §3.2 step 5):** render-core emits **page-relative URLs** (`../../shared/…`). The same `site/` then works under `https://<login>.github.io/<repo>/` before the domain is live. Only canonical and Open Graph URLs use the configured origin.
+**Page-relative URLs (DEC-14 technical choice):** render-core emits page-relative URLs (`../../shared/…`, 01 §3.2 step 5). The same `site/` then works under `https://<login>.github.io/<repo>/` before the domain is live. Only canonical and Open Graph URLs use the configured origin.
 
 ### J2 · Building the site from the default SPA (W1, S1, D1–D3)
 
-After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (hero, layout, footer), and the worker renders the preview (E5). Site settings (title, `lang`, domain, citation style B4) are written to `_source/_site/config.toml`. Saving (J5) replaces the seed page. After that, the user can create entries (J3) and install modules (J4).
+After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (hero, layout, footer), and the worker renders the preview (E5). The page works without JavaScript and is enhanced when it runs (D7). Site settings (title, `lang`, domain, citation style B4) are written to `_source/_site/config.toml`. Saving (J5) replaces the seed page. After that, the user can create entries (J3) and install modules (J4).
 
 ### J3 · Creating and editing entries with live preview (E5, DEC-10)
 
 1. **New entry:** choose a module and a path. Paths are lowercase, unique, with no leading `_`. `POST /entries` mints the ULID and writes `_source/<path>.md`.
 2. **Edit:** each change goes to the worker as `apply-delta` and renders into the frame; the server is not involved (DEC-10).
-3. **Autosave:** a debounced `PUT /entries/{id}` with `If-Match` (§2.1). A 412 (the file changed on disk) asks: mine, theirs, or a text merge.
-4. **Media** go next to the entry (R6). Files over 1 MB get a warning (R7 suggestion); files over 100 MB are refused because GitHub rejects them.
-5. **Move:** the ID is kept, and dependent anchors are warned about (TR6). Entries that differ from `main` show as **unpublished**.
+3. **Autosave:** a debounced `PUT /entries/{id}` with `If-Match` writes the workspace atomically (§2.1). A 412 (the file changed on disk) asks: mine, theirs, or a text merge against the `main` version.
+4. **Media** go next to the entry (R6). Files over 1 MB get a warning (R7, confirmed in DEC-15); files over 100 MB are refused because GitHub rejects them. **Location and camera metadata (D10):** a photo with GPS/location data, owner name or device serials raises a warning at upload with **Strip location and camera data** (lossless; pixels untouched, 01 §3.4). The warning comes back at pre-flight if the author keeps the data.
+5. **Draft (D9):** `draft = true` keeps the entry on this machine; it is never committed. Media used only by draft entries stay local too. Marking a live entry as draft takes it offline at the next save (DEC-15).
+6. **Move:** the ID is kept, and dependent anchors are warned about (TR6).
+7. **Entry states (05 B6):** *unsaved*, *changed since live*, *in review* (in an open save PR), *draft*.
 
 ### J4 · Installing a module (M2, P5, SEC5)
 
-1. **Install** a `.sitemod` (or `module link`). Validation (01 §2.1) shows id, version, parent chain, `requires-js`, imports, header keys, checks and waivers with reasons. The author approves (SEC5). The editor installs, precompiles and transpiles it, and the worker reloads.
+1. **Install** a `.sitemod` (or `module link`). Validation (01 §2.1) shows id, version, parent chain, `requires-js`, imports, header keys, contributions, checks and waivers with reasons. The author approves (SEC5). The editor installs, precompiles and transpiles it, and the worker reloads.
 2. **Instance:** for contributing or singleton modules (e.g. `core.feed`), the editor offers to create the instance; contributions come only from instances (A5).
-3. **Lock:** when an entry first uses the module, `modules.lock` records its id, version and sha256, with parents. The next Save rebuilds the affected pages (§2.2) and carries the module's check probes to CI (§4.4).
+3. **Lock (D8):** when an entry first uses the module, `modules.lock` records its id, version, sha256 and source, with parents. The next Save rebuilds the whole site (§2.2) and carries the module's check probes to CI (§4.4).
 
-### J5 · Save and publish (P2, P3, EX3, DEC-11)
+### J5 · Save and publish (P2, P3, DEC-11, D11)
 
-1. **Pre-flight:** `POST /publish` runs an incremental build, validation (any E- diagnostic blocks), policy checks (§2.6) and the excerpt re-check.
-2. **EX3 re-check (PROPOSAL):**
+1. **Build and pre-flight (local; nothing leaves the machine).** `POST /publish` starts a job: a full build of the publish view (D5, D9), validation (any E- diagnostic blocks), policy checks (§2.6), the location/camera metadata scan (D10).
+2. **EX3 re-check (iteration 2, DEC-15; not built in iteration 1, where entry files still parse and validate the `excerpts` part per the approved spec):**
    - covers excerpts in the entries this Save changes: parallel, rate-limited per host, 10 s budget, with the rest queued for "check sources";
    - each excerpt comes back *changed* (diff; Update/Keep), *disappeared* (Keep/Remove) or *fetch error*;
    - never blocks; Update edits the entry before the commit.
 
-   **CONFLICT (minor, 01 §5.1):** a `last-checked`/`status` stored in the entry would change the source on every save. Proposal: keep `captured-at` (the "as of" label) in the entry and put check status in local `state/excerpts/`.
-3. **Dialog:** changed entries, warnings and excerpt results. `job.progress` then streams build → push → pr → checks (per engine and shard) → merged → deployed → **live**. **PROPOSAL:** "live" means each changed page fetched with `?v=<hash>` returns the built bytes.
-4. **After the merge,** the drafts it covers are cleared and GitHub deletes the branch.
+   The entry keeps `captured-at` (the "as of" label); check status lives in local `state/excerpts/`, so re-checks never change the source (05 B14).
+3. **Local responsive checks (D11, 01 §7.6).** The host UI runs the in-page probes on every page whose output changed, at the seven P6 widths, in the author's browser. Findings stop the Save with **Keep editing** (the job ends `stopped-locally`) or **Push anyway**. **Push anyway** is never one click: it opens a confirmation (what was found, Confirm / Cancel), and only a confirmed push continues to the commit (DEC-15; CI's result stays authoritative).
+4. **Dialog** (03 Design 10): the changed entries; live entries that will go offline because they are now drafts; how many drafts and unused files stay on this machine; metadata warnings with Strip; size warnings; local check results; the confirmed Push anyway choice when local findings exist; and the notice: *"Saving publishes this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard."* (D11, 04 M12c; the private-repo wording drops "public").
+5. **Progress** (01 §6.3): commit → push → pr → checks (per engine and shard) → merged → deployed → **live**. **PROPOSAL:** "live" means each changed page fetched with `?v=<hash>` returns the built bytes.
+6. **After the merge,** GitHub deletes the branch and local `main` moves to the squash commit.
 
-### J6 · Failed checks (DEC-13)
+### J6 · Failed checks (DEC-13, D12, D13, D15)
 
-1. **Panel:** failing viewports × criteria × engine × page, each marked waivable or not, with the run link (§4.5). The live site is untouched.
+1. **Panel:** failing findings by page × engine × viewport × criterion, each marked waivable or not, with screenshots downloaded through Actions: read (D15, §4.5) and the run link. Without screenshots (artifact expired, download failed) the panel shows the text report. The live site is untouched.
 2. **Keep editing:** the PR stays open with auto-merge on. Each finding links to its entry (through `.site/build.json`) and its P6 preview preset.
-3. **Save again:** a new commit on the same branch. The concurrency group cancels the stale run, and auto-merge completes once the checks pass.
-4. **Discard:** closes the PR and deletes the branch. **PROPOSAL:** the entries also revert to their live versions; the pre-discard versions stay in `drafts/trash/` for 30 days (open question 2).
-5. **Couldn't complete** (`cancelled` or `timed_out`) is a separate state, not a failure. "Run again" pushes an empty commit (needs only Contents: write).
+3. **Save again:** pre-flight runs again, then a fresh commit on `origin/main` is force-pushed with lease to the same branch (D12). The concurrency group cancels the stale run, auto-merge is re-enabled with the new `expectedHeadOid`, and it completes once the checks pass.
+4. **Discard (DEC-13, D13):** closes the PR and deletes the branch. The entries the save covered **revert to their live versions**; entries that were new in the save are removed from the workspace. The pre-discard versions are kept in the local ref `refs/site-editor/discarded/<job>` for **30 days**. The confirmation says that the pushed version stays reachable through the closed PR (RR2, 05 B18).
+5. **Recover (D13):** *Recently discarded* lists the discards of the last 30 days. Restore writes their entries back into the workspace as *changed since live*; an entry changed since the discard asks mine, theirs or merge. Restoring publishes nothing.
+6. **Couldn't complete** is a separate state, not a failure (§2.5 timeouts). **Run again** creates a fresh commit with the same tree and force-pushes it; this is the one exception to "an unchanged tree makes no commit" (05 B35). It needs only Contents: write.
 
-### J7 · Permissions change (R5)
+### J7 · Permissions: step-down and re-request (R5, DEC-2, D14, D15)
 
-1. **Detect:** each editor release declares a versioned permission set. The editor compares it with the installation's `permissions` (`GET /user/installations`) and reads `X-Accepted-GitHub-Permissions` on any 403.
-2. **Guided path:** a banner says what is missing and why. The user adds it at `github.com/settings/apps/<slug>/permissions`, then accepts it on the installation (until then, installations keep the old permissions). The editor polls, then refreshes the token.
-3. **Script path:** `site-editor doctor --permissions` prints and verifies those steps. **PROPOSAL:** `doctor --re-register` reruns the manifest flow with the new set and installs the new app on the repo; the user deletes the old one. No API edits an app's registration (unverified; confirm in spike).
-4. **PROPOSAL (DEC-2 mitigation):** drop Administration after setup and ask for it again only for settings, ruleset or template changes (§4.9).
+One list for every doc (05 B11, as decided by D14):
+
+| Permission | At setup | After setup | Requested again for |
+|---|---|---|---|
+| Metadata: read | yes | kept | — |
+| Contents: write | yes | kept | — |
+| Pull requests: write | yes | kept | — |
+| Checks: read · Commit statuses: read | yes | kept | — |
+| Actions: read | yes | kept (D15) | — |
+| Administration: write | yes | **dropped** | repo settings and ruleset changes; with Pages, a domain change (the Pages API needs both) |
+| Workflows: write | yes | **dropped** | template upgrades (§4.9) |
+| Pages: write | yes | **dropped** | custom domain or Pages settings |
+| Repository creation: write | yes | **dropped** | creating another site repo |
+
+1. **Detect:** each editor release declares a versioned permission set (kept and per-task). The editor compares it with the installation's `permissions` (`GET /user/installations`) and reads `X-Accepted-GitHub-Permissions` on any 403. `GET /api/v1/github/permissions` exposes the result to the UI.
+2. **Step-down:** at the end of setup, and after each task that needed a re-grant, the editor asks the user to set the dropped permissions to *No access* at `github.com/settings/apps/<slug>/permissions`. Removal takes effect immediately and needs no approval. The editor polls until the installation shows the reduced set, then refreshes the token. If the user skips it, a persistent notice and `doctor` flag the elevated permissions (04 M13).
+3. **Re-request:** when a task needs a dropped permission (template upgrade, domain change, settings change), a dialog says which permission, for what, and for how long. The user adds it on the app's settings page, then approves it on the installation (until then, installations keep the old permissions). The editor polls, refreshes the token, runs the task, and returns to step 2.
+4. **Script path:** `site-editor doctor --permissions` prints and verifies those steps. **PROPOSAL:** `doctor --re-register` reruns the manifest flow with the new set and installs the new app on the repo; the user deletes the old one. No API edits an app's registration (unverified; confirm in spike).
 
 ### J8 · Recovery after a crash or restart
 
 1. **Process:** a lock file plus a socket keep one instance; a stale lock is taken over. `LocalFs` writes are atomic, and leftover temp files are deleted.
-2. **Drafts:** `drafts/<id>/meta.json` is reconciled with the workspace, and newer snapshots are restored ("recovered N entries"). At most one autosave interval (about 1 s) of typing is lost; an optional OPFS cache could cover it (DEC-13).
-3. **Git, jobs, auth:** fetch `origin` and reconcile `main` (§2.4). Unfinished jobs resume from their journal (§2.5). A dead refresh token reruns only sign-in.
-4. **New machine:** "Connect existing site" re-registers the app (secrets can't be recovered), clones the repo and installs the locked modules. An open `save/*` PR is offered as "continue the unfinished save", with its `_source/` checked out into the workspace; this is DEC-13's cross-machine store.
+2. **Workspace:** autosave writes the workspace atomically, and it is the draft store (05 S7), so there is nothing to reconcile. At most one autosave interval (about 1 s) of typing is lost; an optional OPFS cache could cover it (DEC-13).
+3. **Git, jobs, auth:** fetch `origin` and reconcile `main` (§2.4). Unfinished jobs resume from their journal (§2.5). Discarded-save refs older than 30 days are pruned. A dead refresh token reruns only sign-in.
+4. **New machine:** "Connect existing site" re-registers the app (secrets can't be recovered), clones the repo and installs the locked modules. An open `save/*` PR is offered as "continue the unfinished save", with its `_source/` checked out into the workspace; this is DEC-13's cross-machine store. **Drafts and discarded saves stay on the machine that made them** (D9, D13); the editor says so and points to the data directory for backups.
 
 ---
 
 ## 2. Pipeline
 
-### 2.1 Local draft store (DEC-13, E4)
+### 2.1 Local state (DEC-13, E4)
 
-| Store namespace (01 §5.3) | Holds | Written |
+| Where | Holds | Written |
 |---|---|---|
-| `workspace/` | git working tree: `main` plus the author's `_source/` edits | autosave |
-| `drafts/<entry-id>/` | `meta.json` (path, base blob, workspace ETag, `in_job`); zstd snapshot ring (20 versions or 7 days) | autosave, **before** the workspace write |
-| `drafts/trash/` | versions removed by Discard (30 days) | discard |
+| Store `workspace/` | git working tree: `main` plus the author's edits, drafts included; DEC-13's server-side draft store (05 S7) | autosave (temp + rename) |
+| local refs `refs/site-editor/discarded/<job>` | pre-discard versions of the entries a Discard reverted, on top of the save commit; never pushed | Discard; pruned after 30 days (D13) |
 | `state/jobs/<job>.json` | publish journal (§2.5) | each stage |
-| `cache/build/` | dependency graph and output hashes of the last published build | build |
+| `state/excerpts/` | iteration 2: excerpt `last-checked` and status (B14) | re-check |
 
 ```mermaid
 sequenceDiagram
@@ -128,118 +149,124 @@ sequenceDiagram
   UI->>W: apply-delta (gen n)
   W-->>UI: html, diagnostics (stale gens dropped)
   UI->>S: PUT /entries/{id} If-Match (debounced)
-  S->>St: drafts/{id}: append snapshot (write-ahead)
   S->>St: workspace/_source/...: temp + rename
-  S-->>UI: 200 + ETag; SSE snapshot.delta (own echo ignored)
+  S-->>UI: 200 + ETag; change feed snapshot.delta (own echo ignored)
 ```
 
-### 2.2 Builds: incremental by default, full when needed
+### 2.2 Builds: full rebuild on every Save (D5)
 
-`engine::build(&Store, Profile::Publish)` (01 §8) starts from the **dirty set**: entries whose blob differs from the base commit, plus media, config and the lock. It re-renders everything reachable through reverse edges recorded during rendering. Propagation stops at any re-render whose value didn't change (**early cutoff**).
+`engine::build(&Store, Profile::Publish)` (01 §8) serializes the publish snapshot (drafts absent, D9), loads it into a fresh `render-core.wasm` instance, renders **every** instance in the publish view, assembles each page, writes the host outputs (`index.json`, `fragments.json`) and executes the copy plan. `site/` is always the exact output map, so moved or deleted entries leave no orphans, and a module that fails to render fails the build (no stale page can reach the site). Estimated 2–4 s for 200 entries, to be measured; media are reused git blobs.
 
-| Edge (recorded by) | Re-render when |
-|---|---|
-| page → own entry | entry changed |
-| page → (entry, anchor) (`transclusion.embed`, TR5) | that fragment's hash changed |
-| page → query (`site.find`/`get`, A2) | the result summaries changed |
-| composite → member (`member-main`, phase 2) | the member's rendered `main` changed |
-| page → asset | bytes changed |
-| targeted page → contributing instance (A5) | contributions changed |
-| instance → module chain | the locked version of the module or an ancestor changed |
+**Later: incremental builds** (only once a Save's build is measured above about 10 s). Start from a **dirty set** (entries whose blob differs from the base commit, plus media, config and the lock), re-render everything reachable through reverse edges recorded during rendering, and stop at any re-render whose value didn't change (early cutoff). Edges: page → own entry; page → (entry, anchor) for transclusion copies; page → query result summaries; page → asset bytes; page → contributing instance's manifest; instance → locked module chain; in iteration 2, composite → member `main`. A full build would still run after any version change, a `config.toml` change, or on request, and framework CI would assert incremental == full, byte for byte.
 
-A **full build** runs after a version change (editor, render-core, KaTeX), a change to `config.toml`, a missing graph, or on request. `site/` is always the exact output map, so moved or deleted entries leave no orphans. **Invariant (CI, §5.1):** incremental == full, byte for byte.
+### 2.3 Commit composition (R3, R4, R6, D9, D12)
 
-### 2.3 Commit composition (R3, R4, R6)
-
-`publish::save(tree, message)` writes git objects and builds the tree in memory, without touching the index or the working tree.
+`publish::save` writes git objects with **git2** and builds the tree in memory, without touching the index or the working tree. The commit's only parent is a freshly fetched `origin/main` (D12).
 
 | Path | Source |
 |---|---|
-| `_source/**` | workspace (keys validated; OS junk dropped) |
+| `_source/**` | the **publish view**: published entries, the media they use, and `_source/_site/**` (config, lock). Drafts, media only drafts use and unreferenced files stay local (D9) |
 | `site/**`, `.site/build.json`, `.site/check-plan.json`, `.site/checks/**` | build |
-| `.github/**`, `.site/templates.json` | base commit, except in template-upgrade PRs (§4.9) |
-| anything else | base commit (the user's own files) |
+| `.github/**`, `.site/templates.json` | `origin/main`, except in template-upgrade PRs (§4.9) |
+| anything else | `origin/main` (the user's own files) |
 
-An unchanged tree produces no commit. The message is `Save: <n> entries (<paths>)` with trailers `Site-Editor:`, `Render-Core:`, `Source-Tree:` and `Job:`. The author is the user's noreply identity, and GitHub signs the squash merge.
+A tree equal to `origin/main`'s produces no commit ("nothing to publish"), except for **Run again** (J6.6, 05 B35). The message is `Save: <n> entries (<paths>)` with trailers `Site-Editor:`, `Render-Core:`, `Source-Tree:` and `Job:`. The author is the user's noreply identity, and GitHub signs the squash merge.
 
-**CONFLICT (01 §1.2, "git (gix)"):** gitoxide doesn't push yet. **Proposal:** gix for objects, fetch and checkout; `git2` for push only, using an in-process credential callback so the token is never in a URL or argv. Revisit when gix supports push. The Git Data API is no substitute, because content creation is limited to about 80 requests per minute.
+**git2 for all git work (DEC-14 technical choice, 05 S13, B1):** fetch, objects, tree building and push, with an in-process credential callback so the token is never in a URL or argv. gitoxide can't push yet (06 #39); revisit when it can. The Git Data API is no substitute, because content creation is limited to about 80 requests per minute. The push names exactly one ref (`refs/heads/save/…`); `refs/site-editor/*` are never pushed.
 
 ### 2.4 Branch → PR → auto-merge → deploy → cleanup
 
-**Branches:** `save/<yyyymmdd-hhmmss>-<rand4>`; template upgrades use `site-editor/templates-v<N>` (§4.9). **The parent of a save commit:**
-- with no open save: a freshly fetched `origin/main`;
-- with an open save: the branch tip (DEC-13);
-- if `main` has also moved: both the branch tip and the new `main` (**PROPOSAL**). The tree is composed anyway, so nothing needs conflict resolution.
+**Branches:** `save/<yyyymmdd-hhmmss>-<rand4>`; template upgrades use `site-editor/templates-v<N>` (§4.9). **Each Save (D12, 05 S8):**
+1. Compose one commit on the freshly fetched `origin/main` (§2.3).
+2. `push --force-with-lease`: to a new branch (the lease requires that it doesn't exist), or to the open save branch (the lease expects the tip the editor last pushed).
+3. Find or create the PR.
+4. Enable auto-merge with `SQUASH` and the new `expectedHeadOid` (re-enabled after every force-push). **Spike:** confirm that auto-merge survives a writer's force-push; re-enabling covers it either way.
 
-Remote `_source/` edits (from github.com, or later E3) are merged into the workspace file by file first, and the author resolves any conflicts.
+A PR that falls behind `main` under strict checks recovers the same way: the next Save (or Run again) composes on the new `main`. There are no two-parent commits and no recomposition rules. Remote `_source/` edits (from github.com, or later E3) are merged into the workspace file by file first, and the author resolves any conflicts.
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor A as Author
+  participant UI as Host UI
   participant S as Editor service
   participant G as GitHub (git + REST/GraphQL)
   participant C as Actions: site-checks
   participant D as Actions: site-deploy
   participant P as Pages
-  A->>S: Save
-  S->>S: pre-flight build, validate, policy, EX3
-  S->>S: compose tree, commit, journal
-  S->>G: push save/... (lease: expected old ref)
+  A->>UI: Save
+  UI->>S: POST /publish
+  S->>S: full build, validate, policy, metadata scan
+  S-->>UI: job local-checks (build id, changed pages)
+  UI->>UI: in-page probes at the P6 widths
+  UI->>S: local-results (push)
+  S->>S: fresh commit on origin/main, journal
+  S->>G: push --force-with-lease save/...
   S->>G: find-or-create PR
   S->>G: enablePullRequestAutoMerge(SQUASH, expectedHeadOid)
   G->>C: pull_request opened/synchronize
-  loop until conclusion (conditional polling)
+  loop until conclusion or timeout (conditional polling)
     S->>G: GET commits/{head}/check-runs
-    S-->>A: job.progress (engine, shard)
+    S-->>UI: job checks (engine, shard)
   end
   C->>G: site-checks success + report check run
   G->>G: squash-merge, delete branch
   G->>D: push to main
   D->>P: verify, upload, attest, deploy-pages
-  S->>G: PR merged? deploy job on merge SHA done?
-  S->>S: move local main, clear covered drafts
+  S->>G: PR merged? deploy run on merge SHA done?
+  S->>S: move local main
   S->>P: GET changed pages ?v=hash until bytes match
-  S-->>A: job.progress live
+  S-->>UI: job live
 ```
 
-**After the merge,** local `main` and the index move to the squash commit (its tree equals the save tree). Only `site/`, `.site/` and `.github/` are checked out, so later `_source/` edits stay dirty. **Cleanup:** `delete_branch_on_merge` handles merged branches; Discard deletes the ref. At start, the editor prunes `save/*` branches whose PRs closed more than 7 days ago, never one with an open PR.
+**After the merge,** local `main` and the index move to the squash commit (its tree equals the save tree). Only `site/`, `.site/` and `.github/` are checked out, so later `_source/` edits and drafts stay in the workspace. **Cleanup:** `delete_branch_on_merge` handles merged branches; Discard deletes the ref. At start, the editor prunes `save/*` branches whose PRs closed more than 7 days ago, never one with an open PR, and local discarded refs older than 30 days.
 
-### 2.5 Idempotency, concurrency, partial failure, retries
+### 2.5 Idempotency, concurrency, partial failure, retries, timeouts
 
 **Concurrency:** one publish job per repo (mutex plus `state/publish.lock`; all tabs share the server). A Save during a job:
-- before the PR opens: coalesces (at most one queued, using the latest workspace);
-- during checks or after a failure: becomes the next commit on the branch;
-- between merge and deploy: waits, then branches from the new `main`.
+- before the push: coalesces (at most one queued, using the latest workspace);
+- during checks or after a failure: becomes the next fresh commit on the same branch; the old job ends `superseded`;
+- between merge and deploy: waits, then starts a new branch from the new `main`.
 
 | Step | Idempotency guard | On failure |
 |---|---|---|
-| commit | commit id journaled before the push; reused on resume | recompose |
-| push | lease on the expected old ref (a new branch must not exist) | non-fast-forward: fetch, recompose. GH013 (push protection; code unverified, confirm in spike): stop and show the secret |
+| commit | commit id journaled before the push; reused on resume | recompose on a fresh `origin/main` |
+| push | lease (new branch must not exist; open branch must be at the last pushed tip) | lease rejected: fetch, recompose, push again. GH013 (push protection; code unverified, confirm in spike): stop and show the secret |
 | PR | `GET /pulls?head=<owner>:<branch>&state=open` first | retry |
-| auto-merge | `expectedHeadOid`; no-op if already on | PR already mergeable: `PUT /pulls/{n}/merge`, squash, `sha` guard |
-| checks | read-only polling | `failure` → J6; `cancelled`/`timed_out` → "couldn't complete" |
-| deploy | convergent | show the run link; the next deploy heals it; `workflow_dispatch` re-runs manually |
-| discard | an already-closed PR or a 404 on the ref counts as success | retry |
+| auto-merge | `expectedHeadOid`; no-op if already on for this head | PR already mergeable: `PUT /pulls/{n}/merge`, squash, `sha` guard |
+| checks | read-only polling | `failure` → J6; `cancelled`/`timed_out` → couldn't complete |
+| deploy | convergent | show the run link (re-run on github.com); the next deploy heals it |
+| discard | an already-closed PR or a 404 on the ref counts as success; the local revert and the discarded ref are written first | retry |
+
+**Timeouts → couldn't complete (DEC-14 technical choice, 05 B3).** The job never waits forever:
+- no `site-checks` check run on the head within 10 min of the push (for example a stale lockfile gives `startup_failure`, or Actions is down);
+- checks not concluded within 60 min;
+- no successful `site-deploy` run on the merge commit within 20 min of the merge;
+- changed pages not serving the built bytes within 10 min of the deploy.
+
+Each ends as `couldnt-complete {reason}` with the run link where there is one. Run again applies to the first two.
 
 **Retries:**
 - network errors and 5xx: backoff with jitter, at most 5 times;
 - secondary rate limit: wait for `retry-after`;
 - 401: refresh once, then ask the user to sign in again;
+- 403 with `X-Accepted-GitHub-Permissions`: start the re-request flow (J7);
 - 422: shown to the user, not retried.
 
 **Polling:** conditional requests every 10 s during checks, 30 s otherwise. The user token's budget is 5,000 requests per hour.
 
 ### 2.6 Local pre-flight vs Actions
 
-| Check | Local pre-flight (blocks the push) | Actions (authoritative) |
+| Check | Local pre-flight (before the push) | Actions (authoritative) |
 |---|---|---|
-| render-core and module diagnostics, annotation spec, sanitizer, duplicate IDs | yes | no (needs the modules) |
-| links and assets resolve; check plan valid (every waiver has a reason; no waiver of non-waivable checks) | yes | re-checked (§3.3, §4.4) |
-| secret patterns (`ghu_`, `ghr_`, `github_pat_`, private keys) | yes (localhost-security C.3) | GitHub push protection |
-| file sizes (≤ 100 MB, warning at 50 MB; `site/` < 1 GB); paths (no symlinks; dotfiles only in `site/.well-known/`) | yes | lint |
-| responsive checks (P3–P8, DEC-12) | **PROPOSAL:** the same in-page probes as advisory hints in the preview frame | **required** (§4.2) |
-| EX3 source re-check | yes, never blocking | no |
+| render-core and module diagnostics, annotation spec, sanitizer policy (E-POLICY), duplicate IDs | yes, blocks | no (needs the modules) |
+| links and assets resolve; check plan valid (every waiver has a reason; no waiver of non-waivable checks) | yes, blocks | re-checked (§3.3, §4.4) |
+| drafts left out of the SiteIndex and the commit (D9) | by construction (publish view) | — |
+| location/camera metadata in images (D10) | warning with a lossless strip | — |
+| secret patterns (`ghu_`, `ghr_`, `github_pat_`, private keys) | yes, blocks (localhost-security C.3) | GitHub push protection |
+| file sizes (≤ 100 MB, warning at 50 MB; `site/` < 1 GB); paths (no symlinks; dotfiles only in `site/.well-known/`) | yes, blocks | lint |
+| responsive checks (P3–P8, DEC-12) | in-page probes in the author's browser, on pages whose output changed, at the seven widths (01 §7.6). Criteria 3–10, 12 and module checks stop the Save (Keep editing / confirmed Push anyway); 1 and 11 advisory; 2 CI only | **required**, every page, three engines (§4.2, D16) |
+| EX3 source re-check (iteration 2) | not in iteration 1 | no |
 
 ---
 
@@ -251,9 +278,9 @@ sequenceDiagram
 <repo>/
 ├── README.md                    # written once at setup, then user-owned
 ├── .gitattributes               # site/** -text -diff linguist-generated; _source/**/*.md eol=lf
-├── _source/                     # R4: source, versioned with the output (R3)
+├── _source/                     # R4: published source only (R3 as amended by D9)
 │   ├── _site/config.toml        # domain, title, lang, citation style, slot overrides
-│   ├── _site/modules.lock       # id, exact version, sha256 per module (+ parents)
+│   ├── _site/modules.lock       # D8: id, exact version, sha256, source per module (+ parents)
 │   ├── index.md                 # root SPA entry (core.spa, W1)
 │   └── blog/on-margins.md, blog/fig-1.png    # entry file + its media (R6)
 ├── site/                        # Pages artifact root (DEC-11)
@@ -266,8 +293,8 @@ sequenceDiagram
 │   └── checks/<module>/<version>/*.js        # module check probes (§4.4)
 └── .github/
     ├── workflows/site-checks.yml, workflows/site-deploy.yml
-    ├── site-checks/             # vendored harness: package.json, lockfile, harness.mjs, verify.mjs
-    └── dependabot.yml
+    ├── workflows/actions.lock   # workflow lockfile, shipped with the templates (05 B3)
+    └── site-checks/             # vendored harness: package.json, package-lock.json, harness.mjs, verify.mjs, probes/
 ```
 
 Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so the copy costs no repo space. Pages limits: the repo is recommended to stay under 1 GB, the published site must be under 1 GB, and a deployment times out after 10 minutes.
@@ -278,10 +305,12 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
 |---|---|
 | tokens, client secret | memory or the keychain (DEC-2) |
 | app private key, webhook secret | discarded at registration (DEC-3) |
-| drafts, trash, job journal, excerpt check status | local Store (§2.1) |
-| module packages, `.cwasm`, browser transpiles | per-user `modules/` and `cache/` (01 Q6 working default) |
+| draft entries, media only drafts use, unreferenced files under `_source/` | the local workspace (D9) |
+| discarded saves | local refs, 30 days (D13) |
+| job journal, excerpt check status (iteration 2) | local `state/` (§2.1) |
+| module packages, `.cwasm`, browser transpiles | per-user `modules/` and `cache/`; the repo has only the lock (D8) |
 | preview snapshot, session | memory only |
-| raw HTML of other sites | never stored; only the sanitized copy (EX4) |
+| raw HTML of other sites | iteration 2: never stored; only the sanitized copy (EX4) |
 | screenshots, traces, full reports | Actions artifacts, kept 14 days |
 
 ### 3.3 How CI verifies `site/` without the editor
@@ -292,13 +321,14 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
 2. **Integrity:** the sha256 of `modules.lock` and `check-plan.json` match; plan entries and pages correspond one to one.
 3. **Policy lint:**
    - scripts only from hashed `shared/` files and the runtime; no `on*` or `javascript:`;
-   - internal URLs resolve; no subresources from other origins;
+   - internal URLs resolve (page-relative); no subresources from other origins;
    - file types, sizes and dotfiles as in §2.6.
-4. **PROPOSAL, rebuild check (open question 5):** when every locked module is built-in or vendored (01 Q6), CI downloads the pinned `site-editor` release and verifies its attestation (§5.3). It then runs `build --verify` and diffs the result against `site/`, relying on byte-determinism (01 §1.2).
+
+**No CI rebuild check in iteration 1 (DEC-14 D18).** Hash verification is all CI does. Later option: when every locked module is built-in, CI could download the pinned `site-editor` release, verify its attestation (§5.3), run `build --verify` and diff against `site/`, relying on byte-determinism (01 §3.6). The gap it would close is 04 RR4.
 
 ### 3.4 Reproducibility
 
-`.site/build.json` is deterministic itself: no timestamps, and no record of whether the build was full or incremental.
+`.site/build.json` is deterministic itself: no timestamps.
 
 ```json
 { "schema": 1, "editor": "0.4.1", "render_core": "0.4.1", "host_api": "site:module@0.1.0",
@@ -308,7 +338,7 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
              "resources": ["shared/rt/ann-focus.ab12cd.js"] } } }
 ```
 
-The lock pins each module's exact version and package sha256 (parents included; built-ins as `builtin@<editor version>`). **PROPOSAL:** pages carry `<meta name="generator" content="site-editor 0.4">` (major.minor only, so patch releases don't rewrite every page). The same source tree, lock and editor version always produce the same `site/` tree id, and CI checks this on three OSes (§5.1).
+The lock pins each module's exact version and package sha256, parents included. Built-ins keep their own semver and record the editor that ships them: `{id = "core.blog", version = "1.2.0", source = "builtin", editor = "0.4.1"}` (05 B20). **PROPOSAL:** pages carry `<meta name="generator" content="site-editor 0.4">` (major.minor only, so patch releases don't rewrite every page). The same source tree, lock and editor version always produce the same `site/` tree id; framework CI checks this on three OSes (01 §3.6).
 
 ---
 
@@ -322,18 +352,21 @@ The lock pins each module's exact version and package sha256 (parents included; 
 | chromiumoxide (Rust, CDP) | yes | no | no |
 | fantoccini/thirtyfour (Rust, WebDriver) | yes | geckodriver | no (`safaridriver` needs macOS runners) |
 
-**Decision: Playwright.** It is the only option that meets P8 on Linux runners, with one API for viewport, DPR, touch, network interception, screenshots and video. G5 (Rust) targets the framework; the harness is a small TS package in `ui/`, and its in-page probes are plain JS that the preview reuses. Playwright ships its own builds of Firefox (which "relies on patches") and WebKit (derived from WebKit main), which meets P8's "each browser's engine". Reports record exact engine versions, and template releases track Playwright releases.
+**Decision: Playwright.** It is the only option that meets P8 on Linux runners, with one API for viewport, DPR, touch, network interception, screenshots and video. G5 (Rust) targets the framework. Playwright ships its own builds of Firefox (which "relies on patches") and WebKit (derived from WebKit main), which meets P8's "each browser's engine". Reports record exact engine versions, and template releases track Playwright releases.
+
+**Where it lives (05 B21).** The harness is the `ui/site-checks` package in the framework repo (01 §1.2), built and locked there, where the pnpm policies of 04 M21 apply. Each template version vendors the compiled `harness.mjs`, `verify.mjs`, the in-page probes and an npm `package-lock.json` whose only dependency is `playwright`. Site CI runs `npm ci --ignore-scripts` inside the digest-pinned Playwright image of the same version. The probes are plain in-page JS: CI injects them with `addInitScript`, and the local pre-flight runner reuses them (01 §7.6).
 
 ### 4.2 `site-checks.yml` (PRs into `main`)
 
 ```yaml
+# Managed by site-editor (template site-checks v<N>)
 name: site-checks
 on:
   pull_request: { branches: [main] }
 permissions: {}
 concurrency:
   group: site-checks-${{ github.event.pull_request.number }}
-  cancel-in-progress: true            # a re-save supersedes the stale run (DEC-13)
+  cancel-in-progress: true            # a re-save supersedes the stale run (DEC-13, D12)
 jobs:
   plan:
     runs-on: ubuntu-24.04
@@ -345,27 +378,23 @@ jobs:
         with: { fetch-depth: 0, persist-credentials: false }
       - run: node .github/site-checks/verify.mjs --base "$BASE"
         env: { BASE: "${{ github.event.pull_request.base.sha }}" }
-      - id: plan
-        run: node .github/site-checks/harness.mjs plan --base "$BASE" >> "$GITHUB_OUTPUT"
-        env: { BASE: "${{ github.event.pull_request.base.sha }}" }
+      - id: plan                      # every page × 7 viewports, split into shards (D16)
+        run: node .github/site-checks/harness.mjs plan >> "$GITHUB_OUTPUT"
   responsive:
     needs: plan
     if: needs.plan.outputs.matrix != '[]'
     strategy: { fail-fast: false, matrix: { include: "${{ fromJSON(needs.plan.outputs.matrix) }}" } }
     runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v<ver>-noble@sha256:<digest>   # digest-pinned (B21, 04 M15)
+      options: --user 1001
     timeout-minutes: 30
     permissions: { contents: read }
     defaults: { run: { working-directory: .github/site-checks } }
     steps:
       - uses: actions/checkout@<sha> # v6
         with: { persist-credentials: false }
-      - uses: actions/setup-node@<sha> # v7
-        with: { node-version-file: .github/site-checks/.nvmrc }
       - run: npm ci --ignore-scripts
-      - uses: actions/cache@<sha> # v5
-        with: { path: ~/.cache/ms-playwright, key: "pw-${{ hashFiles('.github/site-checks/package-lock.json') }}-${{ matrix.engine }}" }
-      - run: npx playwright install --with-deps "$ENGINE"     # skips the download on a cache hit
-        env: { ENGINE: "${{ matrix.engine }}" }
       - run: node harness.mjs run --engine "$ENGINE" --shard "$SHARD"
         env: { ENGINE: "${{ matrix.engine }}", SHARD: "${{ matrix.shard }}" }
       - uses: actions/upload-artifact@<sha> # v7
@@ -390,64 +419,67 @@ jobs:
           GH_TOKEN: "${{ github.token }}"   # creates the report check run only
 ```
 
-- **Aggregator with `if: always()`:** without it, a skipped required job could let a failure through. It fails unless `plan` succeeded and `responsive` succeeded (or was skipped because nothing changed). There are no path filters: a skipped workflow leaves its required check pending.
-- **Browser cache:** Playwright advises against caching browsers (a restore takes about as long as a download, and OS dependencies can't be cached). Keep the cache only if measurements show a gain. The alternative is the digest-pinned `mcr.microsoft.com/playwright:v<ver>-noble` image.
-- **Affected set (`plan`, PROPOSAL, open question 3):**
-  - pages whose HTML, whose `resources` (a changed `shared/` file) or whose plan entry changed, plus the root page;
-  - the whole site after any `.github/**` or `.site/checks/**` change, or when more than 200 pages are affected;
-  - 3 engines × up to 6 shards of about 60 page-viewport pairs;
-  - a weekly full run on `main` that reports engine drift without blocking.
+- **Aggregator with `if: always()`:** without it, a skipped required job could let a failure through. It fails unless `plan` succeeded and `responsive` succeeded (or was skipped because the site has no pages). There are no path filters: a skipped workflow leaves its required check pending.
+- **Pinning:** action SHAs plus `.github/workflows/actions.lock` with "Require lockfile" (§4.8). A stale lockfile makes the run fail to start; the editor's 10-minute timeout turns that into *couldn't complete* (§2.5).
+- **Browsers:** the digest-pinned image replaces `setup-node`, the browser cache and `playwright install --with-deps` (05 B21, S12). The image's Playwright version matches the lockfile's.
+- **Scope (D16): every page, every Save, while the site is small.** 3 engines × shards of about 100 page-viewport pairs, at most 10 shards per engine; jobs beyond the plan's concurrency limit queue. **Revisit** when a Save's checks take more than about 15 minutes (estimate: around 150–200 pages). The fallback, which needs the user's sign-off, is the former affected-set plan: pages whose HTML, `resources` or plan entry changed, plus the root page, the whole site after any `.github/**` or `.site/checks/**` change, and a scheduled full run.
 - **Static server:** the harness serves `site/` like Pages does (`dir/` → `index.html`, `dir` → 301, 404s, MIME types). Requests to other origins are aborted and recorded.
 
 ### 4.3 Measuring the DEC-12 criteria (P4, P6, P7)
 
 **Per page and P6 viewport:** a fresh context with viewport, `deviceScaleFactor` and, on tablets and phones, `hasTouch` (per-engine mobile emulation is a spike). Load, then wait for fonts, KaTeX-ready and tx-refresh, then a scripted scroll, a resize and an orientation swap, then measure. A failure is retried twice: 2 of 3 failing fails; 1 of 3 is reported as *flaky*.
 
-| # | Criterion | Method |
-|---|---|---|
-| 1 | layout shift ≤ 0.1 | Chromium: `layout-shift` session windows (load, scroll, resize). Firefox/WebKit: probe computing impact × distance from rAF-sampled rects |
-| 2 | blank/unstyled (**non-waivable**) | frames during load: near-uniform after first paint; sentinel CSS property missing at first paint; font-swap reflow |
-| 3 | overlap | intersecting text `Range` rects and replaced-element boxes (excluding ancestors, exemptions, declared overlays), at several scroll positions |
-| 4 | horizontal overflow | `scrollWidth > innerWidth`; culprit = outermost protruding element outside `overflow-x: auto/scroll` |
-| 5 | clipped content | `overflow: hidden/clip` text boxes whose scroll size exceeds the client size |
-| 6 | small text | computed size < 12 CSS px on phones (configurable) |
-| 7 | tap targets | < 24×24 CSS px without WCAG 2.2 SC 2.5.8 spacing; inline links exempt |
-| 8 | media | no width/height or aspect ratio; ratio > 1% off natural without `object-fit` |
-| 9 | resize/rotation | swap w↔h and back; re-run 1, 3, 4 |
-| 10 | under fixed/sticky | navigate to each `#id` target (incl. AN19 notes); `elementFromPoint` at the target's top |
-| 11 | jank > 50 ms | Chromium: Long Animation Frames. Firefox/WebKit: probe on gaps between rAF callbacks |
-| 12 | broken resources (**non-waivable**) | `requestfailed`, HTTP ≥ 400, console errors, `pageerror`, `naturalWidth == 0`, blocked off-origin requests |
-| 13–16 | blog checks | `core.blog` probes (§4.4); for 16, a perturbed `fragments.json` forces a swap |
+**One number ↔ id table (05 B12).** Manifests, check plans and reports use the id; the UI shows both.
+
+| # | id | Criterion | Method (CI) | Local pre-flight |
+|---|---|---|---|---|
+| 1 | `layout-shift` | layout shift ≤ 0.1 | Chromium: `layout-shift` session windows (load, scroll, resize). Firefox/WebKit: probe computing impact × distance from rAF-sampled rects | advisory |
+| 2 | `blank-screen` (**non-waivable**) | blank or unstyled frames | frames during load: near-uniform after first paint; sentinel CSS property missing at first paint; font-swap reflow | CI only |
+| 3 | `overlap` | unintended overlap | intersecting text `Range` rects and replaced-element boxes (excluding ancestors, exemptions, declared overlays), at several scroll positions | yes |
+| 4 | `horizontal-overflow` | page wider than viewport | `scrollWidth > innerWidth`; culprit = outermost protruding element outside `overflow-x: auto/scroll` | yes |
+| 5 | `clipped-content` | clipped content | `overflow: hidden/clip` text boxes whose scroll size exceeds the client size | yes |
+| 6 | `small-text` | text too small on phones | computed size < 12 CSS px on phones (configurable) | yes |
+| 7 | `tap-targets` | tap targets | < 24×24 CSS px without WCAG 2.2 SC 2.5.8 spacing; inline links exempt | yes |
+| 8 | `media-size` | distorted or unsized media | no width/height or aspect ratio; ratio > 1% off natural without `object-fit` | yes |
+| 9 | `resize-rotation` | breaks after resize or rotation | swap w↔h and back; re-run 1, 3, 4 | yes (width swap) |
+| 10 | `hidden-under-fixed` | content under fixed/sticky elements | navigate to each `#id` target (incl. AN19 notes); `elementFromPoint` at the target's top | yes |
+| 11 | `jank` | main-thread tasks > 50 ms | Chromium: Long Animation Frames. Firefox/WebKit: probe on gaps between rAF callbacks | advisory |
+| 12 | `broken-resources` (**non-waivable**) | broken resources | `requestfailed`, HTTP ≥ 400, console errors, `pageerror`, `naturalWidth == 0`, blocked off-origin requests | yes (in-page signals) |
+| 13 | `blog-wide-math` | wide formulas scroll in their own box | `core.blog` probe (§4.4) | yes |
+| 14 | `blog-margin-notes` | notes aligned, not overlapping, reachable on narrow screens | `core.blog` probe | yes |
+| 15 | `blog-focus-shift` | focus causes no layout shift | `core.blog` probe | yes |
+| 16 | `blog-render-complete` | no raw LaTeX after KaTeX; transcluded fragments fill reserved space | `core.blog` probe; a perturbed `fragments.json` forces a swap | yes |
 
 **CONFLICT (fidelity, P8 vs DEC-12 1 and 11):** only Chromium implements Layout Instability and Long Animation Frames. In Firefox and WebKit, criteria 1 and 11 are approximations: calibrated against Chromium in the harness suite (§5.1) and labelled "approx." in reports.
 
 ### 4.4 Module checks, waivers, non-waivable checks (P5)
 
-- **Module checks (P5b, PROPOSAL).** A module package may ship `checks/<name>.js`, a pure in-page probe `(ctx) => Finding[]` with no Node access. The build copies the probes of every locked module into `.site/checks/<module>/<version>/`, so CI can run them without the editor. Checks 13–16 ship this way. Under SEC5, a probe is trusted as much as its module.
-- **Plan (01 §3.2 step 8).** For each page: the checks, page-wide waivers `{check, module, reason}` and element exemptions `{check, selector, module, reason}`. Exempt elements also carry `data-check-exempt`.
-- **Outcomes.** Each finding is *waived* (reported with module and reason), *exempt* (the element matches) or *failing*. Contributions can't waive page-wide (01 §3.2).
+- **Module checks (P5b, PROPOSAL).** A module package may ship `checks/<id>.js`, a pure in-page probe `(ctx) => Finding[]` with no Node access. The build copies the probes of every locked module into `.site/checks/<module>/<version>/`, so CI can run them without the editor. Checks 13–16 ship this way. Under SEC5, a probe is trusted as much as its module.
+- **Plan (01 §3.2 step 8).** For each page: the checks by id, page-wide waivers `{check, module, reason}` and element exemptions `{check, selector, module, reason}`. Exemptions exist **only in the plan**; no attribute marks exempt elements (05 B13).
+- **Outcomes.** Each finding is *waived* (reported with module and reason), *exempt* (the element matches a plan selector) or *failing*. Contributions can't waive page-wide (01 §3.2).
 - **Non-waivable checks (P5e).** Checks 2 and 12 are hard-coded in the harness. A plan that waives either one fails as `invalid-waiver`, even though install-time validation should already have rejected it.
 
-### 4.5 Reporting back to the editor (DEC-13)
+### 4.5 Reporting back to the editor (DEC-13, D15)
 
 The `site-checks` job creates a **`site-checks report`** check run on the PR head:
 
 | Field | Content |
 |---|---|
-| `output.summary` | markdown grid of viewports × criteria |
-| `output.text` | JSON (`site-checks-report/1`, ≤ 65,535 chars, `truncated` flag). Per finding: page, entry ID, engine, viewport, criterion, waivable, value, threshold, selector, screenshot names |
+| `output.summary` | markdown grid per engine: viewports × criteria, with failing page counts (05 B17) |
+| `output.text` | JSON (`site-checks-report/1`, ≤ 65,535 chars, `truncated` flag). Per finding: page, entry ID, engine, viewport, criterion id and number, waivable, value, threshold, selector, screenshot names |
 | annotations | at most 50 per request; one per failing entry, on `_source/<path>.md` |
 | `details_url` | the run |
 
-The editor reads it with **Checks: read**, which it already has (DEC-2), and polls `GET …/commits/{head}/check-runs` for per-job progress (e.g. `responsive (webkit, 2)`). **PROPOSAL (open question 1):** adding **Actions: read** would let it download screenshots, the full JSON and traces (unverified; confirm in spike). This extends DEC-2's list (via J7); without it, J6 shows the text report and the run link.
+The editor reads it with **Checks: read** and polls `GET …/commits/{head}/check-runs` for per-job progress (e.g. `responsive (webkit, 2)`). With **Actions: read** (DEC-14 D15, kept after setup, J7) it downloads the `results-*` artifacts: screenshots, the full JSON and traces, for the failed-check panel. **Spike:** confirm the artifact endpoints and that Actions: read suffices (06 #9 unverifiable). Without the artifacts (expired after 14 days, or the download fails) the panel shows the text report and the run link.
 
 ### 4.6 `site-deploy.yml` (push to `main`, DEC-11)
 
 ```yaml
+# Managed by site-editor (template site-deploy v<N>)
 name: site-deploy
 on:
   push: { branches: [main] }
-  workflow_dispatch: {}              # manual redeploy; the environment admits main only
+  workflow_dispatch: {}              # manual redeploy on github.com; the environment admits main only
 permissions: {}
 concurrency: { group: pages, cancel-in-progress: false }   # let a running deploy finish
 jobs:
@@ -482,7 +514,7 @@ jobs:
 - **No build step:** no Jekyll (G3), no `configure-pages`. The domain is set by API, so a CNAME file wouldn't matter.
 - **Dotfiles:** `upload-pages-artifact` v4 dropped dotfiles with no option; v5 adds `include-hidden-files` (default false), which this template sets when hidden files are needed (`.git` and `.github` are always dropped). Verify sets the flag only when `site/.well-known/` exists.
 - **Attestation:** covers the exact tar that was deployed (`gh attestation verify artifact.tar -R <owner>/<repo>`). It works for public repos on all current plans; private repos need Enterprise Cloud. `actions/attest` v4 with `subject-path` is documented, but GitHub's docs don't describe attesting the Pages artifact specifically, and `deploy-pages` does not verify attestations. **Spike:** verify the artifact path (`${{ runner.temp }}/artifact.tar` is an implementation detail of `upload-pages-artifact`; pin it from the action's source or use the `artifact_id` output).
-- **Environment:** `github-pages` is limited to `main`, with no reviewers or wait timer, so deploys stay automatic (P3).
+- **Environment:** `github-pages` is limited to `main`, with no reviewers or wait timer, so deploys stay automatic (P3). The ruleset (no bypass actors) already ensures that `main` only receives PR merges.
 
 ### 4.7 Ruleset, merge method, settings
 
@@ -504,11 +536,13 @@ jobs:
 |---|---|
 | merge method | squash only: one commit per Save, linear history |
 | `required_signatures` | **PROPOSAL:** on. GitHub signs squash merges; commit A predates the ruleset. **Spike:** do auto-merge commits satisfy the rule? |
-| strict checks | on: what was tested is exactly what lands; the editor handles branches that fall behind (§2.4) |
+| strict checks | on: what was tested is exactly what lands; a branch that falls behind gets a fresh commit on the new `main` (§2.4) |
 | `integration_id` | GitHub Actions' id, so a same-named commit status can't pass |
 | bypass actors | none; recovery means editing the ruleset on github.com |
-| auto-merge | `allow_auto_merge`; set per PR with `SQUASH` + `expectedHeadOid` (P3) |
+| auto-merge | `allow_auto_merge`; set per pushed head with `SQUASH` + `expectedHeadOid` (P3); a mock-GitHub test checks that a mismatched head is refused (04 M10, 05 B2) |
 | branches | `delete_branch_on_merge` (DEC-13); squash title and body from the PR (`Save: …`) |
+
+Changing these later needs Administration: write, which the editor requests again for the task (J7).
 
 ### 4.8 Hardening (site repo)
 
@@ -520,31 +554,31 @@ jobs:
 | `deploy` | `pages: write`, `id-token: write` |
 
 - **Permissions:** `permissions: {}` at the top level; per-job grants as in the table above.
-- **Pinning:** full 40-character SHAs with version comments, enforced by `sha_pinning_required`; only GitHub-owned actions.
+- **Pinning:** full 40-character SHAs with version comments, enforced by `sha_pinning_required`, **plus the workflow lockfile** `.github/workflows/actions.lock` with "Require lockfile" (05 B3, 04 M15): SHA pins give immutability, the lockfile adds provenance for transitive actions. Only GitHub-owned actions. The Playwright image is pinned by digest.
 - **Credentials and inputs:** `persist-credentials: false`; untrusted values reach `run:` only through `env:`. Framework CI lints the templates with actionlint and zizmor (§5.1).
-- **Runs:** a timeout on every job; concurrency groups.
+- **Runs:** a timeout on every job; concurrency groups; the editor's job timeouts on top (§2.5).
 - **Triggers and secrets:** no `pull_request_target`, no `workflow_run`, no repo secrets.
 - **Defaults:** read-only default token; Actions can't approve PRs; external contributors need approval.
 - **Secret leaks:** secret scanning and push protection, plus the editor's pre-push scan.
-- **Dependencies:** Dependabot alerts and security updates. `dependabot.yml` covers `github-actions` and the harness's `npm`: weekly, grouped, default 3-day cooldown.
+- **Dependencies (D17):** Dependabot alerts on; no Dependabot version or security updates in the site repo, because every dependency there is editor-owned. Fixes arrive as template upgrades (§4.9), which the framework repo's own Dependabot and release process produce (§5.1).
 - **Provenance:** attestation of the deployed tar; artifacts kept 14 days.
 
-### 4.9 Editor-owned files: install, upgrade, drift (R5)
+### 4.9 Editor-owned files: install, upgrade, drift (R5, D17)
 
-- **Templates** ship in the editor binary (`templates/v<N>/`). Their parameters are visibility (the attest step), the harness version and the Playwright version.
-- **Owned files** (both workflows, `.github/site-checks/**`, `dependabot.yml`, `.gitattributes`) start with `# Managed by site-editor (template <id> v<N>)`.
-- **`.site/templates.json`** holds each file's template id, version and a **normalized hash**, which treats every `uses: x/y@<sha>` as `x/y@PIN`.
+- **Templates** ship in the editor binary (`templates/v<N>/`), each with its `actions.lock` (05 B3). Their parameters are visibility (the attest step), the harness version and the Playwright version and image digest.
+- **Owned files** (both workflows, `workflows/actions.lock`, `.github/site-checks/**`, `.gitattributes`) start with `# Managed by site-editor (template <id> v<N>)` where the format allows comments.
+- **`.site/templates.json`** holds each owned file's template id, version and exact sha256. Nothing else edits pins (D17), so there is no normalization.
 
 Drift is checked at start and before every Save, against `main`:
 
 | State | Meaning | Action |
 |---|---|---|
 | in sync | hashes match | none |
-| pins ahead | only action pins differ (Dependabot) | accept; upgrades keep the newer pin |
+| behind | `main` has an older template version than this editor ships | offer an upgrade PR |
 | modified | anything else differs | show the diff; *restore* (via PR) or *adopt as user-owned*. Adopted files get no more upgrades, and the editor warns that it can no longer vouch for DEC-12/P5 |
 | missing | file was deleted | restore via PR |
 
-**Upgrades (PROPOSAL)** go in **their own PR** (`site-editor/templates-v<N>`), never mixed with content. The PR runs the new checks on the current site and auto-merges when they pass. New permissions go through J7 first. Settings and ruleset changes are applied via the API after the merge (needs Administration). The required context `site-checks` never changes, so the ruleset never needs migrating.
+**Upgrades (PROPOSAL)** go in **their own PR** (`site-editor/templates-v<N>`), never mixed with content. Pushing workflow changes needs Workflows: write, and settings or ruleset changes need Administration: write, so the editor requests them first and asks to drop them afterwards (J7). The PR runs the new checks on the current site and auto-merges when they pass. The required context `site-checks` never changes, so the ruleset never needs migrating.
 
 ---
 
@@ -555,16 +589,16 @@ Drift is checked at start and before every Save, against `main`:
 | Job | Contents |
 |---|---|
 | lint | `cargo fmt --check`, `clippy -D warnings`, `tsc`, ESLint; actionlint + **zizmor** on the repo's workflows **and the site templates** |
-| build | Linux, macOS, Windows; `render-core` for `wasm32-unknown-unknown`, asserting it imports only our WIT, no WASI (01 §1.2) |
-| golden (DEC-1) | 01 §3.6 suites: native, WASM in Node, and WASM in a Playwright worker on all three engines, compared byte for byte; a meta-test checks that every WIT function has a fixture (DEC-10) |
-| annotation conformance | `annref.py test` is the oracle (56/56); render-core must match its models and canonical output on the same `.case` files; `browser_check.mjs` covers AN10–AN19 |
-| build properties | incremental == full after random edits; identical `tests/sites/*` tree ids on all three OSes |
-| harness conformance | known-good and known-bad pages per criterion × engine × viewport; calibrates criteria 1 and 11 |
-| templates | every variant rendered and linted; nightly end-to-end run on a sandbox repo, with credentials in an `e2e` environment |
+| build | Linux, macOS, Windows; `render-core.wasm` for `wasm32-unknown-unknown`, asserting that the component imports nothing (01 §1.2) |
+| golden (D1) | 01 §3.6 suites against `render-core.wasm` in wasmtime; a meta-test checks that every WIT function has a fixture (DEC-10) |
+| determinism (D1) | 01 §3.6: repeated builds and three OSes give identical `tests/sites/*` tree ids; a jco smoke subset in Chromium, Firefox and WebKit matches wasmtime byte for byte |
+| annotation conformance | `annref.py test` is the oracle (56/56 today; draft-3 cases once approved); render-core must match its models and canonical output on the same `.case` files; `browser_check.mjs` covers AN10–AN19 |
+| harness conformance | known-good and known-bad pages per criterion × engine × viewport; calibrates criteria 1 and 11; the same probes run in the pre-flight runner |
+| templates | every variant rendered and linted; each template's `actions.lock` regenerated and verified (`gh actions-lock`), a stale lock fails; nightly end-to-end run on a sandbox repo, with credentials in an `e2e` environment |
 | supply chain | `cargo deny check`, `cargo audit`, `pnpm audit --prod`, `--locked` / `--frozen-lockfile` |
-| fuzz (nightly) | parser, sanitizer, TOML header, `.sitemod` unpacking |
+| fuzz (nightly) | parser, sanitizer profiles, TOML header, `.sitemod` unpacking, image metadata stripper |
 
-The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-actions` with cooldown; a ruleset on `main` (PR, CI, linear history); CODEOWNERS on `.github/`, `templates/`, `wit/` and `render-core/`; and a weekly OpenSSF Scorecard run.
+The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-actions` with cooldown (this is where template pins and the harness lockfile get updated); a ruleset on `main` (PR, CI, linear history); CODEOWNERS on `.github/`, `templates/`, `wit/` and `render-core/`; and a weekly OpenSSF Scorecard run.
 
 ### 5.2 SBOM and reproducible builds
 
@@ -578,12 +612,14 @@ The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-
 |---|---|
 | macOS | Developer ID codesign with hardened runtime; `notarytool` + staple (01 §1.4). Credentials live only in a `release` environment (required reviewer, `v*` tags only) |
 | Windows | **Azure Artifact Signing** (formerly Trusted Signing) via OIDC, with RFC 3161 timestamps; no long-lived certificate. GA since January 2026, but individuals are limited to the USA and Canada (organizations: USA, Canada, EU, UK), a constraint on Windows signing. **Spike:** availability to an individual in the user's region; fallback is an OV certificate in a cloud HSM |
-| Linux | checksums + Sigstore attestations; signed `.deb`/`.rpm` repos later |
+| Linux | checksums + Sigstore attestations; **attested `.deb` and `.rpm` files in v1**; signed apt/rpm repositories later (05 B22) |
 | all | **immutable releases** (locked tag and assets, plus a release attestation), `actions/attest` per asset, `SHA256SUMS`; crates.io and npm via **trusted publishing** (OIDC, no registry tokens) |
 
-### 5.4 Update channel
+### 5.4 Update channel (05 B4)
 
-- **v1 has no auto-update** (01 §1.4). If the user opts in, the editor checks `releases/latest` (unauthenticated, at most daily) and shows a notice; security releases get a banner. Homebrew and winget update themselves. Channels: `stable` and `beta`.
+- **v1 has no auto-update** (01 §1.4).
+- **Security-release check, on by default:** one unauthenticated GET a day to the releases API; no telemetry; a banner when a release fixing a security issue is out. The user can turn it off.
+- **Other release notices are opt-in.** Homebrew updates itself; winget comes later (B22). Channels: `stable` and `beta`.
 - **PROPOSAL, later:** in-app updates via dist's updater (axoupdater), verifying attestations against the pinned signer (this repo and its release workflow).
 - Editor updates also deliver new templates and harness versions to site repos, through the upgrade PR (§4.9).
 
@@ -597,31 +633,30 @@ The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-
 ### 5.6 Module supply chain, later (SEC1, SEC3)
 
 - **Publisher identity:** a module is built and attested in its own repo's CI, and `module install` verifies the attestation's repo, workflow and ref.
-- **Re-approval:** any upgrade that changes the module's imports, `requires-js`, waivers or probes needs approval again.
+- **Re-approval:** any upgrade that changes the module's imports, `requires-js`, contributions, waivers or probes needs approval again.
 - **Vetting (SEC3):** a curated index with cargo-vet-style audit records, plus a revocation list that the editor checks.
 - **Check probes** become a SEC1 attack surface once third-party modules exist.
 
 ---
 
-## 6. Open questions for the user
+## 6. Decisions taken and remaining questions
 
-1. **Actions: read.** May the GitHub App also get Actions: read, so the failed-check panel can show screenshots and the full report (§4.5)? Without it, the panel shows the text report and a link to the run.
-2. **Discard.** Should Discard also revert the discarded entries to their live versions (recoverable for 30 days, as proposed), or only close the PR and keep the local edits?
-3. **Check scope.** Should each Save check only the affected pages (plus pages that use changed shared files), with a weekly full-site run? Or should it check every page every time, which is slower?
-4. **Dependabot in the site repo.** May it bump the action pins in editor-owned files (drift-tolerant, §4.9)? Or should workflows change only through editor releases?
-5. **CI rebuild check.** When every module is built-in (or vendored, per 01 Q6), should CI's rebuild of `site/` be a *required* check, or only informational?
+The five questions of the first draft were answered by DEC-14: Actions: read (D15, §4.5); Discard reverts local edits, recoverable for 30 days (D13, J6); every page on every Save while the site is small (D16, §4.2); no Dependabot on editor-owned files (D17, §4.8); no CI rebuild check in iteration 1 (D18, §3.3).
+
+Decided (DEC-15): external excerpts (fetch, sanitizing, selectors, re-check, editor UI) are iteration 2; spec draft 3 is approved. Spikes: loopback `redirect_url`; repo creation with a user token; auto-merge after a force-push; Actions: read for artifact download; the Pages artifact path for attestation; `required_signatures` with auto-merge; per-engine mobile emulation; Azure Artifact Signing availability.
 
 ## Sources
 
-- Inputs: REQUIREMENTS.md, ARCHITECTURE_NOTES.md (DEC-1 to DEC-13), design/01-system-architecture.md, design/03-figma-design-requests.md, design/annotation_ref/, research/localhost-security.md, research/failed-saves-and-viewports.md, research/wasm-modules.md.
+- Inputs: REQUIREMENTS.md, ARCHITECTURE_NOTES.md (DEC-1 to DEC-14), design/01-system-architecture.md, design/03-figma-design-requests.md, design/05-simplifications.md, design/06-fact-check.md, design/annotation_ref/, research/localhost-security.md, research/failed-saves-and-viewports.md, research/wasm-modules.md.
 - GitHub App manifest flow: https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest
-- App permissions, `X-Accepted-GitHub-Permissions`, approving permission changes: https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app
+- App permissions, `X-Accepted-GitHub-Permissions`, approving permission changes: https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app ; removing permissions takes effect immediately: https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration
 - Repository creation permission (2026-10-13): https://github.blog/changelog/2026-10-13-github-app-improvements-for-least-privilege-and-management
 - Rulesets REST API: https://docs.github.com/en/rest/repos/rules
 - Actions permissions REST API (`sha_pinning_required`, workflow permissions, fork-PR approval): https://docs.github.com/en/rest/actions/permissions ; https://github.blog/changelog/2025-08-15-github-actions-policy-now-supports-blocking-and-sha-pinning-actions/
+- Workflow lockfiles (`.github/workflows/actions.lock`, "Require lockfile"): https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available ; operational notes (`startup_failure` on a stale lock): https://dev.classmethod.jp/en/articles/github-actions-lockfile-ga-operations/
 - Auto-merge: https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/automatically-merging-a-pull-request ; `EnablePullRequestAutoMergeInput`: https://docs.github.com/en/graphql/reference/pulls
 - Required status checks (skipped jobs, expected app): https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks
-- Check runs API: https://docs.github.com/en/rest/checks/runs
+- Check runs API: https://docs.github.com/en/rest/checks/runs ; Actions artifacts API: https://docs.github.com/en/rest/actions/artifacts
 - `GITHUB_TOKEN`: https://docs.github.com/en/actions/concepts/security/github_token
 - REST rate limits: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
 - Pages: https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages ; https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site ; https://docs.github.com/en/rest/pages/pages ; https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits ; https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages
@@ -630,7 +665,7 @@ The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-
 - Secret scanning defaults: https://github.blog/changelog/2024-03-11-secret-scanning-and-push-protection-are-enabled-by-default-on-new-public-repositories/ ; https://docs.github.com/en/code-security/secret-scanning/enabling-secret-scanning-features/enabling-push-protection-for-your-repository
 - Dependabot: https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference ; https://github.blog/changelog/2026-07-14-dependabot-version-updates-introduce-default-package-cooldown/
 - Immutable releases: https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases ; https://github.blog/changelog/2025-10-28-immutable-releases-are-now-generally-available/
-- Playwright: https://playwright.dev/docs/ci ; https://playwright.dev/docs/emulation ; https://playwright.dev/docs/api/class-browser
+- Playwright: https://playwright.dev/docs/ci ; https://playwright.dev/docs/docker ; https://playwright.dev/docs/emulation ; https://playwright.dev/docs/api/class-browser
 - Browser support: https://web-platform-dx.github.io/web-features-explorer/features/layout-instability ; https://web-platform-dx.github.io/web-features-explorer/features/long-animation-frames ; https://www.debugbear.com/blog/firefox-safari-web-vitals
 - gitoxide status: https://raw.githubusercontent.com/GitoxideLabs/gitoxide/main/README.md
 - zizmor: https://docs.zizmor.sh/
@@ -645,3 +680,24 @@ The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-
 - §4.6: dotfiles note corrected (v4 dropped them; v5 adds `include-hidden-files`); attestation note added (Pages artifact not described in GitHub docs; artifact path to verify in a spike).
 - §5.3: Azure Artifact Signing is GA but individuals are limited to the USA and Canada.
 - Unverified notes added: Actions: read for artifact download (§4.5), GH013 code (§2.5), no API for app registration (J7).
+
+## Revision 2026-12-11 (resolution pass)
+
+Applies DEC-14 and 05 Part B.
+
+- **Key decisions** rewritten. "Working defaults" removed: the defaults became decisions (D8, D18).
+- **D5:** §2.2 is a full rebuild on every Save; the incremental design (dirty set, edges, early cutoff, incremental == full) moved to a "Later" note. `cache/build/` removed.
+- **D9:** the commit's `_source/` is the publish view; drafts, media only drafts use and unreferenced files stay local (§2.3, §3.1, §3.2, J3.5, J8.4).
+- **D10:** metadata warning and lossless strip at upload and pre-flight (J3.4, J5, §2.6).
+- **D11:** local pre-flight with in-browser responsive probes before any push (J5.3, §2.6, §4.3 column); the Save dialog's public notice (J5.4). Failed saves visible in the PR are accepted (04 RR2).
+- **D12:** one fresh commit on `origin/main`, force-pushed with lease; the three parent rules, two-parent commits and the behind-branch handling removed (§2.3–§2.5).
+- **D13:** Discard reverts the save's entries, keeps pre-discard versions in local refs for 30 days; Recover flow (J6.4–J6.5, §2.1).
+- **D14/D15:** one permission list with step-down and re-request (J7, J1.5.9); Actions: read used for screenshots (§4.5).
+- **D16:** every page on every Save with sharding; affected-set plan kept only as a fallback note (§4.2). **D17:** no `dependabot.yml`, no "pins ahead" drift state (a "behind" state offers the upgrade PR instead), exact hashes in `templates.json` (§4.8, §4.9). Of 05 S12, the lockfile, the image and dropping the deploy-side check are applied; `actions/attest` and the `required_signatures` proposal are kept, since DEC-14 doesn't cover them. **D18:** rebuild check removed from iteration 1 (§3.3).
+- Technical choices: git2 only (§2.3, B1); page-relative URLs decided (J1); `actions.lock` in commit A, owned files and templates, "Require lockfile" in J1.5.3, job timeouts ending in *couldn't complete* (§2.5, B3); security-release check on by default (§5.4, B4); long-poll change feed instead of SSE (diagrams).
+- Other 05 Part B fixes: B2 (`expectedHeadOid` test, §4.7); B6 entry states; B11 one permission list; B12 number ↔ id table (§4.3); B13 exemptions only in the plan; B14 excerpt status local; B16 job states (01 §6.3); B17 report grid by engine; B18 Discard warning; B19 bootstrap order; B20 built-in lock rows; B21 harness in `ui/site-checks`, `npm ci --ignore-scripts`, digest-pinned image; B22 attested `.deb`/`.rpm` in v1, repos and winget later; B35 Run again exception. B33 (excerpts) remains open (§6).
+
+## Revision 2026-12-11 (DEC-15)
+
+- External excerpts deferred to iteration 2: EX3 re-check removed from the iteration 1 pre-flight (key decision 4, J5, §2.6, dialog); iteration 1 still parses and validates the `excerpts` part per the approved spec. S11 closed.
+- J5.3 and the dialog: **Push anyway** needs a confirmation. Draft-only media stay local; marking a live entry as draft takes it offline at the next save; 1 MB large-file warning confirmed.
