@@ -87,6 +87,34 @@ jobs:
       - name: Install zizmor
         run: pipx install "zizmor==${ZIZMOR_VERSION}"
       - name: actionlint
-        run: "$(go env GOPATH)/bin/actionlint"
+        run: '"$(go env GOPATH)/bin/actionlint"'
       - name: zizmor
         run: zizmor --offline .github/workflows
+      # Workflow lockfile (02 §4.8, 04 M15): fails when actions.lock is stale or a
+      # locked pin no longer verifies upstream. Regenerate with
+      # `gh actions-lock --no-narrow` so uses: lines keep their full SHAs.
+      - name: Verify actions.lock
+        uses: github/gh-actions-lock@5fa07d19c267d19e29f4341f10fdf7f516375038 # verify/v0.5.1
+        with:
+          version: v0.5.1
+
+  supply-chain:
+    name: supply-chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      CARGO_DENY_VERSION: 0.22.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      # cargo-deny is built from crates.io with its own lockfile (--locked), not
+      # fetched through a third-party action (workflows.md, 04 M21).
+      - name: Install cargo-deny
+        run: cargo install --locked "cargo-deny@${CARGO_DENY_VERSION}"
+      - name: cargo deny (advisories, licences, bans, sources)
+        run: cargo deny --locked check
