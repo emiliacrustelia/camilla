@@ -1,0 +1,21 @@
+name: v15_adjacent_spans
+covers: N-MARKER
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Adjacent
+:::
+::: body
+[]{ann-start=a}left[]{ann-end=a}[]{ann-start=b}right[]{ann-end=b} done.
+:::
+::: notes
+[^a]: Left.
+[^b]: Right.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "left[1]right[2] done."},
+ "focus": {"a": ["left"], "b": ["right"]}}

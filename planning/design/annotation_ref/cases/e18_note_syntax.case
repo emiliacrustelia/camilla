@@ -1,0 +1,18 @@
+name: e18_note_syntax
+covers: E-NOTE-SYNTAX
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+X []{ann-start=a}y[]{ann-end=a}.
+:::
+::: notes
+[^a]: Fine.
+stray text
+:::
+----- expect
+{"valid": false, "errors": ["E-NOTE-SYNTAX"]}

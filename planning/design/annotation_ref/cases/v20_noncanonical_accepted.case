@@ -1,0 +1,32 @@
+name: v20_noncanonical_accepted
+covers: AN5 W-NONCANON N-CANON
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Non-canonical
+:::
+::: body
+Plain []{ann-start=a}**bold**[]{ann-end=a} text.
+:::
+::: notes
+[^a]: Markers outside the delimiters.
+:::
+----- canonical
++++
+format = "blog-entry/1"
++++
+::: title
+Non-canonical
+:::
+::: body
+Plain **[]{ann-start=a}bold[]{ann-end=a}** text.
+:::
+::: notes
+[^a]: Markers outside the delimiters.
+:::
+----- expect
+{"valid": true, "warnings": ["W-NONCANON"], "numbers": {"a": 1},
+ "markers": {"body": "Plain bold[1] text."},
+ "focus": {"a": ["bold"]}}

@@ -1,0 +1,19 @@
+name: e11_empty_across_blank_line
+covers: E-EMPTY
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+First.[]{ann-start=a}
+
+[]{ann-end=a}Second.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-EMPTY"]}

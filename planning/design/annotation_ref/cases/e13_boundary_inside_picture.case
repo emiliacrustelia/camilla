@@ -1,0 +1,17 @@
+name: e13_boundary_inside_picture
+covers: AN1 E-ATOM
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+![A []{ann-start=a}cat](cat.png) and more[]{ann-end=a}.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-ATOM"]}

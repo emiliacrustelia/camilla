@@ -1,0 +1,20 @@
+name: v19_dollar_not_math
+covers: AN8
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Dollars
+:::
+::: body
+Prices: $20 and []{ann-start=a}$30[]{ann-end=a} today.
+:::
+::: notes
+[^a]: Not math, so a boundary next to the dollar sign is fine.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "markers": {"body": "Prices: $20 and $30[1] today."},
+ "focus": {"a": ["$30"]}}

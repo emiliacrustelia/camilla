@@ -1,0 +1,14 @@
+name: e14_malformed_token
+covers: E-LEX
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+Bad []{ann-start=A1}token[]{ann-end=A1}.
+:::
+----- expect
+{"valid": false, "errors": ["E-LEX"]}

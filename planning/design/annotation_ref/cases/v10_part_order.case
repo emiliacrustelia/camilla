@@ -1,0 +1,26 @@
+name: v10_part_order
+covers: AN1 AN3 AN18 N-ORDER
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Title []{ann-start=z}word[]{ann-end=z}
+:::
+::: subtitle
+[]{ann-start=y}Sub[]{ann-end=y}title
+:::
+::: body
+[]{ann-start=x}First[]{ann-end=x} body word.
+:::
+::: notes
+[^z]: Title note, numbered first.
+[^y]: Subtitle note, numbered second.
+[^x]: Body note, numbered third although it starts at the body's first word.
+:::
+----- expect
+{"valid": true, "numbers": {"z": 1, "y": 2, "x": 3},
+ "markers": {"title": "Title word[1]", "subtitle": "Sub[2]title", "body": "First[3] body word."},
+ "notes_order": ["z", "y", "x"],
+ "focus": {"z": ["word"], "y": ["Sub"], "x": ["First"]}}

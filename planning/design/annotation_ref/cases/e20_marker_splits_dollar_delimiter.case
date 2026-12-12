@@ -1,0 +1,17 @@
+name: e20_marker_splits_dollar_delimiter
+covers: AN8 E-MATH
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+[]{ann-start=a}$[]{ann-end=a}$x$$
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-MATH"]}

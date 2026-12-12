@@ -1,0 +1,17 @@
+name: e05_two_spans_one_id
+covers: AN15 E-DUP-ID
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+[]{ann-start=a}one[]{ann-end=a} and []{ann-start=a}two[]{ann-end=a}.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-DUP-ID"]}

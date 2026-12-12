@@ -1,0 +1,23 @@
+name: e02_boundary_inside_display_formula
+covers: AN8 E-MATH
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+Text here.
+
+$$
+a + []{ann-start=a}b
+$$
+
+More[]{ann-end=a}.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-MATH"]}

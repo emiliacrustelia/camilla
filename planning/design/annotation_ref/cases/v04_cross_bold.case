@@ -1,0 +1,22 @@
+name: v04_cross_bold
+covers: AN2
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Crossing bold
+:::
+::: body
+Plain **bold []{ann-start=a}start** and after[]{ann-end=a} end.
+:::
+::: notes
+[^a]: Starts inside bold, ends after it.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "markers": {"body": "Plain bold start and after[1] end."},
+ "segments": {"body": [["Plain ", "", []], ["bold ", "strong", []], ["start", "strong", ["a"]],
+                       [" and after", "", ["a"]], [" end.", "", []]]},
+ "focus": {"a": ["start", " and after"]}}

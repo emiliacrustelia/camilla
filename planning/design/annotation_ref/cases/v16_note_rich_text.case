@@ -1,0 +1,20 @@
+name: v16_note_rich_text
+covers: AN4 AN7 AN9
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Rich notes
+:::
+::: body
+Some []{ann-start=a}claim[]{ann-end=a}.
+:::
+::: notes
+[^a]: See **bold**, *italic*, `code`, [a link](https://example.org) and $x^2$.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "notes_html": {"a": "See <strong>bold</strong>, <em>italic</em>, <code>code</code>, <a href=\"https://example.org\">a link</a> and <span class=\"math math-inline\">x^2</span>."},
+ "focus": {"a": ["claim"]}}

@@ -1,0 +1,33 @@
+name: m01_serialize_cross_bold
+kind: model
+covers: AN2 AN5 N-CANON
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Model case
+:::
+::: body
+Plain **bold start** and after end.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- coverage
+{"a": [["body", 11, 26]]}
+----- canonical
++++
+format = "blog-entry/1"
++++
+::: title
+Model case
+:::
+::: body
+Plain **bold []{ann-start=a}start** and after[]{ann-end=a} end.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1}, "focus": {"a": ["start", " and after"]}}

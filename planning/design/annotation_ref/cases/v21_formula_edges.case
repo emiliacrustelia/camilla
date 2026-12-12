@@ -1,0 +1,21 @@
+name: v21_formula_edges
+covers: AN8 N-MARKER
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Edges
+:::
+::: body
+See []{ann-start=a}$x$[]{ann-end=a}[]{ann-start=b} and $y$[]{ann-end=b}.
+:::
+::: notes
+[^a]: Ends exactly at a closing dollar.
+[^b]: Starts exactly there.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "See $x$[1] and $y$[2]."},
+ "focus": {"a": ["$x$"], "b": [" and ", "$y$"]}}

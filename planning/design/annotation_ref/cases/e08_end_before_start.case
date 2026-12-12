@@ -1,0 +1,17 @@
+name: e08_end_before_start
+covers: E-END-BEFORE-START
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+[]{ann-end=a}backwards[]{ann-start=a}.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-END-BEFORE-START"]}

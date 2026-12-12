@@ -1,0 +1,11 @@
+name: e17_missing_body
+covers: E-ENV
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Only a title
+:::
+----- expect
+{"valid": false, "errors": ["E-ENV"]}

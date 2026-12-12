@@ -1,0 +1,21 @@
+name: v01_single_span
+covers: AN1 AN3 AN7 AN9 AN10 AN11
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+A post
+:::
+::: body
+Alpha []{ann-start=a}beta gamma[]{ann-end=a} delta.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "markers": {"title": "A post", "body": "Alpha beta gamma[1] delta."},
+ "focus": {"a": ["beta gamma"]},
+ "notes_order": ["a"]}

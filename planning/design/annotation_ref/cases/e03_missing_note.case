@@ -1,0 +1,14 @@
+name: e03_missing_note
+covers: AN7 E-NOTE-MISSING
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+X []{ann-start=a}y[]{ann-end=a}.
+:::
+----- expect
+{"valid": false, "errors": ["E-NOTE-MISSING"]}

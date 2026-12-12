@@ -1,0 +1,17 @@
+name: e21_marker_inside_inline_code
+covers: AN16 E-CODE
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+Call `foo([]{ann-start=a}bar)` now[]{ann-end=a}.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-CODE"]}

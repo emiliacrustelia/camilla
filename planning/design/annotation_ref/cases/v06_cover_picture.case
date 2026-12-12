@@ -1,0 +1,27 @@
+name: v06_cover_picture
+covers: AN1 AN13
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Pictures
+:::
+::: body
+Before []{ann-start=b}the picture.
+
+[]{ann-start=a}![A cat](cat.png)[]{ann-end=a}
+
+After[]{ann-end=b} it.
+:::
+::: notes
+[^b]: Runs through the picture.
+[^a]: Covers exactly the picture.
+:::
+----- expect
+{"valid": true, "numbers": {"b": 1, "a": 2},
+ "markers": {"body": "Before the picture. ¶ ![A cat][2] ¶ After[1] it."},
+ "segments": {"body": [["Before ", "", []], ["the picture.", "", ["b"]], ["![A cat]", "", ["b", "a"]],
+                       ["After", "", ["b"]], [" it.", "", []]]},
+ "focus": {"b": ["the picture.", "![A cat]", "After"], "a": ["![A cat]"]}}

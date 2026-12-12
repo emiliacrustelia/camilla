@@ -1,0 +1,17 @@
+name: e23_marker_splits_backticks
+covers: AN16 E-CODE
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+x `[]{ann-start=a}`code`` y[]{ann-end=a}.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-CODE"]}

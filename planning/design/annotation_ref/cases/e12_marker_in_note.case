@@ -1,0 +1,17 @@
+name: e12_marker_in_note
+covers: E-NOTE-MARKER
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+X []{ann-start=a}y[]{ann-end=a}.
+:::
+::: notes
+[^a]: Note with []{ann-start=b}marker[]{ann-end=b}.
+:::
+----- expect
+{"valid": false, "errors": ["E-NOTE-MARKER"]}
