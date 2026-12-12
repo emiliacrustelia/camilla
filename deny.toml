@@ -1,0 +1,43 @@
+# cargo-deny policy for the Camilla workspace (04 M21, 02 §5.1 "supply chain").
+# Run with `cargo deny check`. Adding a crate also needs the user's OK (.claude/rules/rust.md).
+
+[graph]
+all-features = true
+
+[advisories]
+# Every advisory in the RustSec database fails the check, including
+# unmaintained and unsound crates. Ignore an advisory only with a reason
+# and the user's OK, e.g. { id = "RUSTSEC-YYYY-NNNN", reason = "..." }.
+version = 2
+unmaintained = "all"
+yanked = "deny"
+ignore = []
+
+[licenses]
+version = 2
+# Phase 00 task 5: permissive licences only.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+]
+confidence-threshold = 0.93
+# Workspace crates are publish = false; check them as MIT like everything else.
+private = { ignore = false }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# crates.io only: no git dependencies, no other registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -1,0 +1,14 @@
+# Code owners (02 §5.1). Changes to CI, site templates, the WIT package and
+# render-core need the owner's review. Phase 30 makes this a ruleset requirement.
+/.github/             @emiliacrustelia
+/templates/           @emiliacrustelia
+/wit/                 @emiliacrustelia
+/crates/render-core/  @emiliacrustelia
+
+# Supply-chain policy and agent configuration (04 M15, M21).
+/Cargo.toml           @emiliacrustelia
+/Cargo.lock           @emiliacrustelia
+/deny.toml            @emiliacrustelia
+/rust-toolchain.toml  @emiliacrustelia
+/.cargo/              @emiliacrustelia
+/.claude/             @emiliacrustelia

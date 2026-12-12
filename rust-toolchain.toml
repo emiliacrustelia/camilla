@@ -1,0 +1,7 @@
+# Pinned toolchain (phase 00, 02 §5.2 reproducibility inputs). Recorded 2026-12-11:
+# current stable is 1.100.1. Bump deliberately, in its own PR.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"
