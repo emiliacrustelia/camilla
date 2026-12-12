@@ -1,0 +1,22 @@
+# Dependabot for the framework repo (02 §5.1, 04 M21). D17's "no Dependabot"
+# applies only to site repos. The cooldown keeps brand-new releases out for a
+# while, so a compromised release has time to be caught before it lands here.
+# npm for /ui is added in phase 15, when the pnpm workspace exists.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
