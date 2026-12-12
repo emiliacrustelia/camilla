@@ -1,14 +1,14 @@
 # Blog module: annotation syntax (design spec)
 
-Status: **Draft 3, pending user approval (2026-12-11).** Draft 2 was approved by the user on 2026-12-11. Draft 3 is the amendment agreed in DEC-14 D3: anchors (TR6), transclusion embeds (TR1–TR6), citation markers (B4–B6), and the `references` and `excerpts` parts (B1, EX1–EX6), plus the well-known header fields (A7). Composite modules are deferred (DEC-14 D4) and are not covered. Covers REQUIREMENTS §5.2 (B1–B6), §5.2.1 (AN1–AN20), TR1–TR6, EX1–EX6, A7, with P4, M1 and M7. Builds on ARCHITECTURE_NOTES DEC-6, DEC-7, DEC-8, DEC-10 and DEC-14, and on `design/01-system-architecture.md`. No visual design (G6, X3): this spec sets markup and behaviour only. Colours, sizes and layout come from Figma.
+Status: **Draft 3, approved by the user 2026-12-11 (DEC-15).** Draft 2 was approved earlier the same day. Draft 3 is the amendment agreed in DEC-14 D3, finalized with the DEC-15 answers (image-form citations, references per entry, adjacent APA citations merged). External excerpts are **iteration 2 for editor support; format stable** (DEC-15). Draft 3 covers: anchors (TR6), transclusion embeds (TR1–TR6), citation markers (B4–B6), and the `references` and `excerpts` parts (B1, EX1–EX6), plus the well-known header fields (A7). Composite modules are deferred (DEC-14 D4) and are not covered. Covers REQUIREMENTS §5.2 (B1–B6), §5.2.1 (AN1–AN20), TR1–TR6, EX1–EX6, A7, with P4, M1 and M7. Builds on ARCHITECTURE_NOTES DEC-6, DEC-7, DEC-8, DEC-10 and DEC-14, and on `design/01-system-architecture.md`. No visual design (G6, X3): this spec sets markup and behaviour only. Colours, sizes and layout come from Figma.
 
 Verification (AN6): a reference checker lives in `design/annotation_ref/`.
 
 ```text
-python3 -I design/annotation_ref/annref.py test      ->  90/90 cases pass, every AN, rule and draft-3 requirement covered
-node design/annotation_ref/browser_check.mjs         ->  71/71 checks pass in headless Chromium (optional):
+python3 -I design/annotation_ref/annref.py test      ->  94/94 cases pass, every AN, rule and draft-3 requirement covered
+node design/annotation_ref/browser_check.mjs         ->  74/74 checks pass in headless Chromium (optional):
                                                           focus, narrow screens, JavaScript on and off,
-                                                          citation pop-ups
+                                                          citation pop-ups, merged APA groups
 ```
 
 **Backward compatibility.** Every draft-2 file stays valid and means the same thing. Draft 3 only adds token names and atom schemes that draft 2 rejected (E-LEX) or had no meaning for. All 56 draft-2 cases pass unchanged, and draft-2 entries render byte-identically.
@@ -27,6 +27,10 @@ node design/annotation_ref/browser_check.mjs         ->  71/71 checks pass in he
 | §7.3 | Citation markup (b-numbers or APA in-text), one shared pop-up, the citation list and the bibliography; `cite-popup.js`. | B4–B6; 05 B31 |
 | §7.7 | Editor mapping for anchors, embeds, citations and the data parts. | DEC-6 |
 | §5, §6.3 | 34 new cases (90 in total) and worked example 3. The browser check covers the citation pop-ups. | AN6 |
+| §2, §3.1, §7.3 | **Added at approval:** adjacent APA citations merge into one parenthetical (N-CITE-GROUP), with a precise adjacency rule, the group markup and pop-ups per member. Chicago keeps one b-number each. Four cases (v40–v43; 94 in total) and three browser checks. | DEC-15 |
+| §7.5 | External excerpts: **iteration 2 for editor support; format stable.** The `excerpts` part format and its validation stay as specified; fetching, sanitizing, selectors, re-check and the editor UI move to iteration 2. | DEC-15 |
+| §5.8 | Golden tests run the single `render-core.wasm`; a determinism test requires byte-identical output in wasmtime and in the browser, and across repeated runs. | DEC-14 D1 |
+| §8 | The three draft-3 questions are answered (DEC-15). | DEC-15 |
 
 ---
 
@@ -45,7 +49,7 @@ node design/annotation_ref/browser_check.mjs         ->  71/71 checks pass in he
 | D8 | **Editor:** a Tiptap mark `annotation{id}` with `excludes: ""` and `inclusive: false`. Pictures, display formulas and code blocks carry the same mark as a ProseMirror *node mark*, which is allowed when the parent node permits it (§4.3). An annotation covers a run of inline code whole (§4.5, I5). |
 | D11 | **Anchors (TR6)** are author-placed zero-width L2 tokens, either a range (`anchor-start`/`anchor-end`) or a whole block (`anchor-block`). They follow the same atom rules as annotation markers and are independent of annotations. |
 | D12 | **Transclusions, excerpts and citations reuse the image atom with reserved schemes** (`tx:`, `ex:`, `cite:`), following 05's S10. This adds no new grammar, and the atoms are indivisible by construction. Images are already forbidden in notes, which gives AN4's "no citations in notes" for free. |
-| D13 | **Structured data parts.** `references` (CSL-JSON as TOML) and `excerpts` (W3C Web Annotation captures as TOML) live in the same file after `notes`. A transclusion's fallback copy is **not** stored: it exists only in the build output (TR5, §7.2). |
+| D13 | **Structured data parts.** `references` (CSL-JSON as TOML) and `excerpts` (W3C Web Annotation captures as TOML) live in the same file after `notes`. A transclusion's fallback copy is **not** stored: it exists only in the build output (TR5, §7.2). Excerpts are iteration 2 for editor support; their format is stable (DEC-15). |
 | D10 | **No JavaScript (AN20, M7).** The blog module declares that it requires JavaScript; that declaration triggers the noscript treatment. The entry stays in the HTML, a `<noscript>` notice replaces it only when scripts are off, and the page head carries title, description and preview-image metadata (§3.9). |
 
 **Assumptions**
@@ -333,6 +337,7 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
   - Ties never depend on the order of markers in the source: v11 writes them in the "wrong" order and gets the same numbers.
 - **N-MARKER (AN14).** The number for annotation X goes immediately after X's last atom, inside the innermost element that contains that atom. Several numbers after the same atom appear in ascending order (v12: `hello[1][2]`).
 - **N-META (AN20).** Page-head metadata is derived from the entry as set out in §3.9 (v24, v26, v27).
+- **N-CITE-GROUP (B6, DEC-15).** Adjacent citations (§7.3) form a group. In APA a group renders as one parenthetical; in Chicago nothing changes. Grouping doesn't depend on the style, so segments and focus sets are the same in both (v40–v43).
 - **N-CITE (B5, draft 3).** Citations are numbered b1, b2, … in body order, separately from annotation numbers. A citation with the same key and the same locator (after collapsing spaces) reuses its b-number; a new locator gets a new number. The first b-number of a source uses the full note, and later ones use the short note (v32, v33, v39). §7.3.
 
 ---
@@ -341,7 +346,7 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
 
 ### 3.1 Segments
 
-For each part, render-core walks the atoms. A **segment** is a maximal run of consecutive text atoms that share the same block, the same inline element path (the particular `strong`, `em` and link instances) and the same **cover set** (the IDs covering them). Each non-text atom (formula, inline code span, code block, image, HTML, and since draft 3 citation, transclusion and excerpt atoms) is a segment on its own.
+For each part, render-core walks the atoms. A **segment** is a maximal run of consecutive text atoms that share the same block, the same inline element path (the particular `strong`, `em` and link instances) and the same **cover set** (the IDs covering them). Each non-text atom (formula, inline code span, code block, image, HTML, and since draft 3 citation, transclusion and excerpt atoms) is a segment on its own. A group of adjacent citations (§7.3, DEC-15) is one segment, including the whitespace between its members.
 
 Invariants, all checked by the reference checker on every valid case:
 
@@ -530,7 +535,7 @@ Behavioural constraints on that CSS:
 - A `#ann-note-p4` deep link focuses p4.
 - Narrow and wide layouts (§3.7) and JavaScript on and off (§3.9).
 
-Result: these 55 checks pass (71/71 in total with the draft-3 citation checks, §7.8). Five deliberate faults were each caught: notes dimmed, clearing only inside the entry, no scroll to the note, no noscript style, and the notice outside `<noscript>`.
+Result: these 55 checks pass (74/74 in total with the draft-3 citation and group checks, §7.8). Five deliberate faults were each caught: notes dimmed, clearing only inside the entry, no scroll to the note, no noscript style, and the notice outside `<noscript>`.
 
 ### 3.7 Narrow screens (AN19)
 
@@ -772,15 +777,15 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 ```text
 design/annotation_ref/
   annref.py             reference checker (stdlib only): test | check | render | canon | page FILE
-  cases/*.case          90 cases: v* valid, e* invalid, m* model-to-source (serializer);
-                        draft 3 added v28-v39 and e25-e46
+  cases/*.case          94 cases: v* valid, e* invalid, m* model-to-source (serializer);
+                        draft 3 added v28-v43 and e25-e46
   examples/*.md         worked examples (ex1 is case v24, ex3 is case v39)
   ann-focus.js          the focus script quoted in §3.6
   cite-popup.js         the citation pop-up script quoted in §7.3 (draft 3)
   browser_check.mjs     optional: drives both scripts in headless Chromium (Playwright)
 ```
 
-Run with `python3 -I design/annotation_ref/annref.py test`. The output ends with the coverage matrix and `90/90 cases pass`.
+Run with `python3 -I design/annotation_ref/annref.py test`. The output ends with the coverage matrix and `94/94 cases pass`.
 
 ### 5.2 Case format and what a case asserts
 
@@ -797,6 +802,7 @@ For a **valid** case the runner checks:
   - `anchors`: kind, part and covered text;
   - `fragments`: the fragment-profile HTML of each anchor;
   - `cites`: the b-number of each citation in body order;
+  - `cite_groups`: the adjacent-citation groups, as keys in source order (DEC-15);
   - `citation_list`: key, locator and note form per b-number;
   - `bibliography`: order;
   - `excerpts`: "as of" date, ref, text-fragment link and media choices;
@@ -1393,6 +1399,69 @@ meta:     description = Why margin notes help, with sources.
 meta:     published = 2026-12-11
 ````
 
+**v40_apa_adjacent_merge** (B6 N-CITE-GROUP; style: apa)
+
+````text
+title:    APA groups
+body:     Margins help ![](cite:smith2020) ![p. 4](cite:doe2021) and also ![](cite:essay2025).
+(+ references part: doe2021, essay2025, smith2020)
+groups:   [smith2020 doe2021]
+html has: <span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2" data-cite-ref="doe2021" aria-describedby="ref-doe2021-text">Doe, 2021, p. 4</a>; <a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">Smith, 2020</a>)</span>
+html has: >(Rivera, 2025)</a>
+````
+
+**v41_chicago_adjacent_unchanged** (B5 N-CITE-GROUP)
+
+````text
+title:    Chicago groups
+body:     Margins help ![](cite:smith2020) ![p. 4](cite:doe2021) and also ![](cite:essay2025).
+(+ references part: doe2021, essay2025, smith2020)
+cites:    b1 b2 b3
+groups:   [smith2020 doe2021]
+html has: aria-describedby="cite-b1-text">[b1]</a> <a class="cite" href="#cite-b2"
+html lacks: class="cite-group"
+````
+
+**v42_apa_no_merge_across_boundaries** (B6 N-CITE-GROUP AN12 TR6; style: apa)
+
+````text
+title:    No merge
+body:     Comma ![](cite:smith2020), ![](cite:doe2021).
+
+          Note []{ann-start=a}![](cite:smith2020)[]{ann-end=a} ![](cite:doe2021).
+
+          Block end ![](cite:smith2020)
+
+          ![](cite:doe2021) block start.
+
+          Emphasis *![](cite:smith2020)* ![](cite:doe2021).
+
+          Anchor ![](cite:smith2020) []{anchor-start=k}![](cite:doe2021) ![](cite:essay2025)[]{anchor-end=k}.
+(+ references part: doe2021, essay2025, smith2020)
+numbers:  a=1
+bright:   a → "[@smith2020]"
+anchor:   k (range, body) = "[@doe2021] [@essay2025]"
+fragment: k = <p><cite>(Doe, 2021; Rivera, 2025)</cite></p>
+groups:   [doe2021 essay2025]
+html has: >(Smith, 2020)</a></span><span class="ann-seg">, </span>
+html has: data-cite-refs="doe2021 essay2025"
+````
+
+**v43_apa_group_three_annotated** (B6 N-CITE-GROUP AN12 TR5; style: apa)
+
+````text
+title:    Three
+body:     []{anchor-block=p}See []{ann-start=a}![](cite:smith2020)
+          ![](cite:doe2021) ![](cite:essay2025)[]{ann-end=a}.
+(+ references part: doe2021, essay2025, smith2020)
+numbers:  a=1
+markers:  body: See [@smith2020]⏎[@doe2021] [@essay2025][1].
+bright:   a → "[@smith2020]⏎[@doe2021] [@essay2025]"
+fragment: p = <p>See <cite>(Doe, 2021; Rivera, 2025; Smith, 2020)</cite>.</p>
+groups:   [smith2020 doe2021 essay2025]
+html has: <span class="ann-seg" data-ann="a"><span class="cite-group" data-cite-refs="doe2021 essay2025 smith2020">(
+````
+
 ### 5.4 Model cases (editor to source, serializer)
 
 `coverage` gives each ID's covered atoms as half-open atom-index ranges in one part, which is what the editor adapter hands to `serialize`.
@@ -1521,7 +1590,7 @@ Unless shown otherwise, each case has the title `Invalid` and a notes part conta
 AN6 is the suite itself, so it isn't listed. The N- rows are the derivation and escaping rules. AN19, and the browser halves of AN20, B5 and B6, are checked by `browser_check.mjs`.
 
 ```text
-Coverage: 31 requirement IDs, 41 rules; uncovered: none
+Coverage: 31 requirement IDs, 42 rules; uncovered: none
   AN1                  e13_boundary_inside_picture m04_serialize_picture v01_single_span v06_cover_picture v07_cover_inline_formula v08_cover_display_formula v09_title_annotation v10_part_order v18_cover_inline_code v24_worked_example_1 v25_cover_code_block v31_transclusion_embed
   AN2                  m01_serialize_cross_bold v02_crossing_ab v03_nesting v04_cross_bold v14_three_way_overlap v24_worked_example_1 v39_worked_example_3
   AN3                  v01_single_span v09_title_annotation v10_part_order v11_same_start_tie v13_out_of_order_numbers v24_worked_example_1
@@ -1532,7 +1601,7 @@ Coverage: 31 requirement IDs, 41 rules; uncovered: none
   AN9                  v01_single_span v16_note_rich_text
   AN10                 v01_single_span v02_crossing_ab
   AN11                 v01_single_span v02_crossing_ab
-  AN12                 v02_crossing_ab v03_nesting v12_identical_extent v13_out_of_order_numbers v14_three_way_overlap v24_worked_example_1 v32_citations_chicago v39_worked_example_3
+  AN12                 v02_crossing_ab v03_nesting v12_identical_extent v13_out_of_order_numbers v14_three_way_overlap v24_worked_example_1 v32_citations_chicago v39_worked_example_3 v42_apa_no_merge_across_boundaries v43_apa_group_three_annotated
   AN13                 m04_serialize_picture v05_across_paragraphs v06_cover_picture v08_cover_display_formula v22_heading_through_code_block v24_worked_example_1 v31_transclusion_embed
   AN14                 m04_serialize_picture v03_nesting v13_out_of_order_numbers v24_worked_example_1
   AN15                 e05_two_spans_one_id m02_discontiguous
@@ -1541,12 +1610,12 @@ Coverage: 31 requirement IDs, 41 rules; uncovered: none
   AN18                 v10_part_order v24_worked_example_1
   AN20                 v24_worked_example_1 v26_meta_from_front_matter v27_meta_body_fallback
   TR4                  e33_transclusion_inline e34_transclusion_bad_target e35_embed_in_title v31_transclusion_embed v39_worked_example_3
-  TR5                  v28_anchor_range v29_anchor_block v31_transclusion_embed v39_worked_example_3
-  TR6                  e25_anchor_inside_math e26_anchor_inside_code e27_anchor_duplicate_id e28_block_anchor_not_at_block_start e29_anchor_cross_part e30_anchor_in_notes e31_anchor_unmatched e32_anchor_empty v28_anchor_range v29_anchor_block v30_anchor_marker_order v39_worked_example_3
+  TR5                  v28_anchor_range v29_anchor_block v31_transclusion_embed v39_worked_example_3 v43_apa_group_three_annotated
+  TR6                  e25_anchor_inside_math e26_anchor_inside_code e27_anchor_duplicate_id e28_block_anchor_not_at_block_start e29_anchor_cross_part e30_anchor_in_notes e31_anchor_unmatched e32_anchor_empty v28_anchor_range v29_anchor_block v30_anchor_marker_order v39_worked_example_3 v42_apa_no_merge_across_boundaries
   B1                   e36_citation_key_missing e39_references_invalid v32_citations_chicago v35_unused_reference_warning v36_excerpt v39_worked_example_3
   B4                   v32_citations_chicago v34_citations_apa v39_worked_example_3
-  B5                   e38_citation_in_title e40_citation_bad_key v32_citations_chicago v33_citation_locator_normalized v39_worked_example_3
-  B6                   v34_citations_apa
+  B5                   e38_citation_in_title e40_citation_bad_key v32_citations_chicago v33_citation_locator_normalized v39_worked_example_3 v41_chicago_adjacent_unchanged
+  B6                   v34_citations_apa v40_apa_adjacent_merge v42_apa_no_merge_across_boundaries v43_apa_group_three_annotated
   EX1                  e41_excerpt_missing e44_excerpt_ref_missing v36_excerpt v39_worked_example_3
   EX2                  v36_excerpt
   EX3                  v36_excerpt v37_excerpt_unused_warning v39_worked_example_3
@@ -1594,6 +1663,7 @@ Coverage: 31 requirement IDs, 41 rules; uncovered: none
   W-REF-UNUSED         v35_unused_reference_warning
   W-EX-UNUSED          v37_excerpt_unused_warning
   N-CITE               v32_citations_chicago v33_citation_locator_normalized v39_worked_example_3
+  N-CITE-GROUP         v40_apa_adjacent_merge v41_chicago_adjacent_unchanged v42_apa_no_merge_across_boundaries v43_apa_group_three_annotated
   AN19                 browser_check.mjs only (narrow-screen scroll)
   AN20                 + browser_check.mjs (notice shown and article hidden only without JS)
 ```
@@ -1613,7 +1683,14 @@ Front matter and the data parts are parsed with Python's `tomllib`, for E-ENV, E
 
 ### 5.8 Porting to render-core
 
-The `.case` files are the golden tests for render-core. Since DEC-14 D1 there is one WASM artifact: run each case in wasmtime (the site build) and in the browser (the editor preview), and compare diagnostics, numbers, number positions, focus sets, b-numbers, anchors, fragments and canonical output with the expectations. Formatted citation text is the exception: it is Hayagriva's CSL output, so render-core's own tests check it against the CSL test suite rather than these placeholders (§7.3). Cases added for real Markdown constructs (lists, block quotes, tables) should be added here first and run through the checker, so the spec, the checker and render-core stay in step.
+The `.case` files are the golden tests for render-core. Since DEC-14 D1 there is a single artifact, `render-core.wasm`, with no native build. The golden tests run each case through it and compare diagnostics, numbers, number positions, focus sets, b-numbers, citation groups, anchors, fragments and canonical output with the expectations.
+
+**Determinism test.** The same `render-core.wasm` must give byte-identical results:
+
+- **In both hosts.** Run every case in wasmtime (the site build) and in the browser through the jco bindings (the editor preview). The outputs compared are `serialize-entry` source, `render-preview` HTML, the diagnostics list (codes, locations, order) and the model JSON.
+- **Across runs.** Repeated runs in the same host must also match. So no hash-map iteration order, clock, locale, random seed or host floating-point formatting may reach the output.
+
+The test fails on any byte difference. It replaces draft 2's native-versus-WASM comparison. Formatted citation text is the exception: it is Hayagriva's CSL output, so render-core's own tests check it against the CSL test suite rather than these placeholders (§7.3). Cases added for real Markdown constructs (lists, block quotes, tables) should be added here first and run through the checker, so the spec, the checker and render-core stay in step.
 
 ---
 
@@ -1964,6 +2041,39 @@ Margin notes help readers ![p. 45](cite:smith2020), though some disagree ![](cit
 - A source's first b-number uses Chicago's full note, and its later b-numbers use the short note (v32: `b1 b2 b1 b3`, with b3 short).
 - In APA mode the numbers exist in the model but are never shown.
 
+**Adjacent citations (DEC-15).** Two citation atoms are **adjacent** when **all** of these hold:
+
+1. They are in the same block. A block boundary always separates citations.
+2. Every atom between them is whitespace: a space, a tab or a soft line break. Any other content stops a group, including punctuation (`![](cite:a), ![](cite:b)` doesn't merge).
+3. They, and the whitespace between them, have the same inline element path (the same `em`, `strong` and link instances) and the same annotation cover set. So an annotation boundary between them stops a group, as does emphasis around only one of them.
+4. No range-anchor boundary (start or end) falls between them, so a group never straddles an anchor's edge.
+
+A **group** is a maximal chain of adjacent citations; a single citation is not a group. Grouping doesn't depend on the style, so segments and focus sets are the same in APA and Chicago (N-CITE-GROUP).
+
+Citations that are not adjacent render separately, each with its own parentheses, with the source text between them unchanged.
+
+- **APA.** A group renders as **one parenthetical**: `(Doe, 2021, p. 4; Smith, 2020)`.
+  - The members go to CSL as one citation cluster, so the style decides their order and any collapsing. APA 7 orders by author and collapses repeated authors ("Smith, 2020, 2021"). DEC-15's example "(Smith, 2020; Doe, 2021)" therefore renders as "(Doe, 2021; Smith, 2020)".
+  - The checker's stand-in sorts by family name, year and title, and doesn't collapse.
+  - The whitespace between members is absorbed into the group.
+- **Chicago.** Unchanged: each member keeps its own b-number marker, with the whitespace between them kept (`[b1] [b2]`).
+
+**Group markup (APA).** The group is one segment (`span.ann-seg`), holding:
+
+```html
+<span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2"
+  data-cite-ref="doe2021" aria-describedby="ref-doe2021-text">Doe, 2021, p. 4</a>; <a class="cite"
+  href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">Smith, 2020</a>)</span>
+```
+
+- The parentheses and the semicolon separators are text outside the links.
+- `data-cite-refs` lists the members in rendered order.
+- Each member is its own link, keeping its `cite-ref-N` from body order.
+
+**Pop-ups for a group.** Each member link behaves like a single citation marker: hover, click, tap or focus on "Doe, 2021, p. 4" shows Doe's reference. Keyboard users tab through the members one by one. `cite-popup.js` needs no change. The browser check verifies this on v40.
+
+**Fragments.** In the fragment profile (§7.1), an APA group becomes one `<cite>(…; …)</cite>`; in Chicago, one `<cite>` per member. Because no anchor boundary can fall inside a group, a fragment never splits one (v42, v43).
+
 **Markup.**
 
 | Thing | Markup |
@@ -2077,7 +2187,9 @@ TOML has no null; an absent field simply has no value.
 
 **Use.** Every item appears in the bibliography. An item that is neither cited nor an excerpt's source raises W-REF-UNUSED. References are per entry in this spec; a site-wide library (05 B30) is open question 2.
 
-### 7.5 The `excerpts` part (EX1–EX6)
+### 7.5 The `excerpts` part (EX1–EX6): iteration 2 for editor support; format stable
+
+**Status (DEC-15).** External excerpts are deferred to iteration 2 for the editor and fetching: fetch, sanitizing, selectors, re-check and editor UI. The storage format and validation below are final, so iteration 1 already reads, validates and renders `excerpts` parts, and files written later stay compatible.
 
 Each top-level table is one **capture**, keyed by its capture ID (annotation ID syntax). The fields follow the W3C Web Annotation model as Hypothesis uses it (EX6), with the stored copy added.
 
@@ -2164,24 +2276,29 @@ The round-trip guarantees RT1–RT4 (§4.7) cover these constructs. The data par
 
 ### 7.8 Verification of draft 3
 
-- **Cases.** 34 new cases (§5): v28–v39, e25–e46. Every new rule and every draft-3 requirement ID has at least one case. All 56 draft-2 cases pass unchanged, and draft-2 example 1 renders byte-identically.
+- **Cases.** 34 new cases (§5): v28–v39, e25–e46. At approval (DEC-15), four more: v40–v43, for adjacent-citation groups. Every new rule and every draft-3 requirement ID has at least one case. All 56 draft-2 cases pass unchanged, and draft-2 example 1 renders byte-identically.
 - **Mutations.** Each of these one-rule faults was caught by failing cases:
   - no b-number reuse (v32, v33);
   - inline embeds allowed (e33);
   - wrong anchor order at a shared offset (v30);
   - omitted media hotlinked (v36);
   - fragments without block elements (v28, v29);
-  - block anchors accepted anywhere (e28, v29).
-- **Browser.** `browser_check.mjs` adds 16 checks of `cite-popup.js` on worked example 3, in both styles, with mouse, keyboard and touch. They check that hover, click, focus and tap open the pop-up with the right text, that the page never scrolls or navigates, and that moving away, a click or tap elsewhere and Escape close it. Two faults were each caught: no `preventDefault` and no open on focus.
+  - block anchors accepted anywhere (e28, v29);
+  - group adjacency ignoring the cover set, ignoring anchors, or letting punctuation through (v40–v42).
+- **Browser.** `browser_check.mjs` adds 16 checks of `cite-popup.js` on worked example 3, in both styles, with mouse, keyboard and touch. They check that hover, click, focus and tap open the pop-up with the right text, that the page never scrolls or navigates, and that moving away, a click or tap elsewhere and Escape close it. Two faults were each caught: no `preventDefault` and no open on focus. Three more checks (DEC-15) confirm that each member of a merged APA group opens its own reference and can be reached by keyboard: 74/74 in total.
 - **Not covered by the checker** (site level, 01): resolving `tx:` targets, W-TX-MISSING, `fragments.json`, `tx-refresh.js`, real CSL text, fetching and re-checking excerpts.
 
 ## 8. Open questions
 
-### Draft 3 (for the user)
+### Draft 3 (answered by the user, DEC-15)
 
-1. **Citation syntax.** This draft follows 05's S10: `![p. 45](cite:smith2020)`. It needs no new grammar, the atom is indivisible by construction, older files can't change meaning, and notes can't cite for free. 01 proposed Pandoc's `[@smith2020, p. 45]`, which is better known but needs a new inline construct, and could turn literal `[@…]` text in existing entries into citations. Keep the image form?
-2. **References per entry or site-wide.** This draft keeps references in each entry's `references` part. 05 B30 proposes a site-wide library (`_source/_site/references.json`) shared by all entries. Per entry for now, with a site-wide library later?
-3. **Several sources in one citation.** One citation atom cites one source, so APA renders "(Smith, 2020)(Doe, 2021)" where you might want "(Smith, 2020; Doe, 2021)", and Chicago gives two b-numbers. Is that acceptable for iteration 1, or should a citation atom accept several keys?
+| Draft-3 question | Answer | Where |
+|---|---|---|
+| 1. Citation syntax | Keep the image form `![locator](cite:key)` | §7.3 |
+| 2. References per entry or site-wide | Per entry now; a site-wide library later | §7.4 |
+| 3. Several sources in one citation | Adjacent APA citations merge into one parenthetical; Chicago keeps one b-number each | §7.3 (adjacent citations), N-CITE-GROUP |
+
+No questions are open.
 
 ### Draft 1 (answered, folded into draft 2)
 

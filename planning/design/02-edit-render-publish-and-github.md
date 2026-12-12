@@ -6,7 +6,7 @@ Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D1
 1. **One open save per site; each Save is one fresh commit.** The commit is composed on a freshly fetched `origin/main` and force-pushed with lease to the open `save/*` branch (DEC-14 D12, amending DEC-13 step 3).
 2. **Squash-only merges into a protected `main`.** Auto-merge is enabled for each pushed head. One stable required check, `site-checks`, comes from GitHub Actions.
 3. **Only published content is committed.** `_source/` in the commit is the **publish view**: published entries, the media they use and `_source/_site/`. Draft entries never leave the machine (D9, R3 as amended).
-4. **Pre-flight runs locally before anything is pushed:** full build (D5), validation, policy, location/camera metadata warnings (D10), excerpt re-check, and the responsive probes in the author's own browser (D11).
+4. **Pre-flight runs locally before anything is pushed:** full build (D5), validation, policy, location/camera metadata warnings (D10), and the responsive probes in the author's own browser (D11).
 5. **Playwright checks every page on every Save** in Chromium, Firefox and WebKit (P8, D16), inside the digest-pinned Playwright image. The harness is an editor-owned, versioned file set, shipped with a workflow lockfile.
 6. **Setup-only permissions are dropped after setup** and requested again when needed (D14).
 7. **Deploys are convergent.** Each deploy publishes all of `site/`, so the next deploy heals a failed one (DEC-11).
@@ -63,8 +63,8 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 1. **New entry:** choose a module and a path. Paths are lowercase, unique, with no leading `_`. `POST /entries` mints the ULID and writes `_source/<path>.md`.
 2. **Edit:** each change goes to the worker as `apply-delta` and renders into the frame; the server is not involved (DEC-10).
 3. **Autosave:** a debounced `PUT /entries/{id}` with `If-Match` writes the workspace atomically (§2.1). A 412 (the file changed on disk) asks: mine, theirs, or a text merge against the `main` version.
-4. **Media** go next to the entry (R6). Files over 1 MB get a warning (R7 suggestion); files over 100 MB are refused because GitHub rejects them. **Location and camera metadata (D10):** a photo with GPS/location data, owner name or device serials raises a warning at upload with **Strip location and camera data** (lossless; pixels untouched, 01 §3.4). The warning comes back at pre-flight if the author keeps the data.
-5. **Draft (D9):** `draft = true` keeps the entry on this machine; it is never committed. Marking a live entry as draft takes it off the site at the next Save.
+4. **Media** go next to the entry (R6). Files over 1 MB get a warning (R7, confirmed in DEC-15); files over 100 MB are refused because GitHub rejects them. **Location and camera metadata (D10):** a photo with GPS/location data, owner name or device serials raises a warning at upload with **Strip location and camera data** (lossless; pixels untouched, 01 §3.4). The warning comes back at pre-flight if the author keeps the data.
+5. **Draft (D9):** `draft = true` keeps the entry on this machine; it is never committed. Media used only by draft entries stay local too. Marking a live entry as draft takes it offline at the next save (DEC-15).
 6. **Move:** the ID is kept, and dependent anchors are warned about (TR6).
 7. **Entry states (05 B6):** *unsaved*, *changed since live*, *in review* (in an open save PR), *draft*.
 
@@ -74,17 +74,17 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 2. **Instance:** for contributing or singleton modules (e.g. `core.feed`), the editor offers to create the instance; contributions come only from instances (A5).
 3. **Lock (D8):** when an entry first uses the module, `modules.lock` records its id, version, sha256 and source, with parents. The next Save rebuilds the whole site (§2.2) and carries the module's check probes to CI (§4.4).
 
-### J5 · Save and publish (P2, P3, EX3, DEC-11, D11)
+### J5 · Save and publish (P2, P3, DEC-11, D11)
 
-1. **Build and pre-flight (local; nothing leaves the machine).** `POST /publish` starts a job: a full build of the publish view (D5, D9), validation (any E- diagnostic blocks), policy checks (§2.6), the location/camera metadata scan (D10) and the excerpt re-check.
-2. **EX3 re-check (PROPOSAL):**
+1. **Build and pre-flight (local; nothing leaves the machine).** `POST /publish` starts a job: a full build of the publish view (D5, D9), validation (any E- diagnostic blocks), policy checks (§2.6), the location/camera metadata scan (D10).
+2. **EX3 re-check (iteration 2, DEC-15; not built in iteration 1, where entry files still parse and validate the `excerpts` part per the approved spec):**
    - covers excerpts in the entries this Save changes: parallel, rate-limited per host, 10 s budget, with the rest queued for "check sources";
    - each excerpt comes back *changed* (diff; Update/Keep), *disappeared* (Keep/Remove) or *fetch error*;
    - never blocks; Update edits the entry before the commit.
 
    The entry keeps `captured-at` (the "as of" label); check status lives in local `state/excerpts/`, so re-checks never change the source (05 B14).
-3. **Local responsive checks (D11, 01 §7.6).** The host UI runs the in-page probes on every page whose output changed, at the seven P6 widths, in the author's browser. Findings stop the Save with **Keep editing** (the job ends `stopped-locally`) or **Push anyway**.
-4. **Dialog** (03 Design 10): the changed entries; live entries that will go offline because they are now drafts; how many drafts and unused files stay on this machine; metadata warnings with Strip; size warnings; excerpt results; local check results; and the notice: *"Saving publishes this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard."* (D11, 04 M12c; the private-repo wording drops "public").
+3. **Local responsive checks (D11, 01 §7.6).** The host UI runs the in-page probes on every page whose output changed, at the seven P6 widths, in the author's browser. Findings stop the Save with **Keep editing** (the job ends `stopped-locally`) or **Push anyway**. **Push anyway** is never one click: it opens a confirmation (what was found, Confirm / Cancel), and only a confirmed push continues to the commit (DEC-15; CI's result stays authoritative).
+4. **Dialog** (03 Design 10): the changed entries; live entries that will go offline because they are now drafts; how many drafts and unused files stay on this machine; metadata warnings with Strip; size warnings; local check results; the confirmed Push anyway choice when local findings exist; and the notice: *"Saving publishes this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard."* (D11, 04 M12c; the private-repo wording drops "public").
 5. **Progress** (01 §6.3): commit → push → pr → checks (per engine and shard) → merged → deployed → **live**. **PROPOSAL:** "live" means each changed page fetched with `?v=<hash>` returns the built bytes.
 6. **After the merge,** GitHub deletes the branch and local `main` moves to the squash commit.
 
@@ -136,7 +136,7 @@ One list for every doc (05 B11, as decided by D14):
 | Store `workspace/` | git working tree: `main` plus the author's edits, drafts included; DEC-13's server-side draft store (05 S7) | autosave (temp + rename) |
 | local refs `refs/site-editor/discarded/<job>` | pre-discard versions of the entries a Discard reverted, on top of the save commit; never pushed | Discard; pruned after 30 days (D13) |
 | `state/jobs/<job>.json` | publish journal (§2.5) | each stage |
-| `state/excerpts/` | excerpt `last-checked` and status (B14) | re-check |
+| `state/excerpts/` | iteration 2: excerpt `last-checked` and status (B14) | re-check |
 
 ```mermaid
 sequenceDiagram
@@ -196,7 +196,7 @@ sequenceDiagram
   participant P as Pages
   A->>UI: Save
   UI->>S: POST /publish
-  S->>S: full build, validate, policy, metadata scan, EX3
+  S->>S: full build, validate, policy, metadata scan
   S-->>UI: job local-checks (build id, changed pages)
   UI->>UI: in-page probes at the P6 widths
   UI->>S: local-results (push)
@@ -265,8 +265,8 @@ Each ends as `couldnt-complete {reason}` with the run link where there is one. R
 | location/camera metadata in images (D10) | warning with a lossless strip | — |
 | secret patterns (`ghu_`, `ghr_`, `github_pat_`, private keys) | yes, blocks (localhost-security C.3) | GitHub push protection |
 | file sizes (≤ 100 MB, warning at 50 MB; `site/` < 1 GB); paths (no symlinks; dotfiles only in `site/.well-known/`) | yes, blocks | lint |
-| responsive checks (P3–P8, DEC-12) | in-page probes in the author's browser, on pages whose output changed, at the seven widths (01 §7.6). Criteria 3–10, 12 and module checks stop the Save (Keep editing / Push anyway); 1 and 11 advisory; 2 CI only | **required**, every page, three engines (§4.2, D16) |
-| EX3 source re-check | yes, never blocking | no |
+| responsive checks (P3–P8, DEC-12) | in-page probes in the author's browser, on pages whose output changed, at the seven widths (01 §7.6). Criteria 3–10, 12 and module checks stop the Save (Keep editing / confirmed Push anyway); 1 and 11 advisory; 2 CI only | **required**, every page, three engines (§4.2, D16) |
+| EX3 source re-check (iteration 2) | not in iteration 1 | no |
 
 ---
 
@@ -307,10 +307,10 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
 | app private key, webhook secret | discarded at registration (DEC-3) |
 | draft entries, media only drafts use, unreferenced files under `_source/` | the local workspace (D9) |
 | discarded saves | local refs, 30 days (D13) |
-| job journal, excerpt check status | local `state/` (§2.1) |
+| job journal, excerpt check status (iteration 2) | local `state/` (§2.1) |
 | module packages, `.cwasm`, browser transpiles | per-user `modules/` and `cache/`; the repo has only the lock (D8) |
 | preview snapshot, session | memory only |
-| raw HTML of other sites | never stored; only the sanitized copy (EX4) |
+| raw HTML of other sites | iteration 2: never stored; only the sanitized copy (EX4) |
 | screenshots, traces, full reports | Actions artifacts, kept 14 days |
 
 ### 3.3 How CI verifies `site/` without the editor
@@ -643,7 +643,7 @@ The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-
 
 The five questions of the first draft were answered by DEC-14: Actions: read (D15, §4.5); Discard reverts local edits, recoverable for 30 days (D13, J6); every page on every Save while the site is small (D16, §4.2); no Dependabot on editor-owned files (D17, §4.8); no CI rebuild check in iteration 1 (D18, §3.3).
 
-Still open: whether iteration 1 keeps the server fetch and EX3 re-check for excerpts, or starts with manual paste only (05 S11, not yet put to the user; this doc keeps EX2/EX3 as written). Spikes: loopback `redirect_url`; repo creation with a user token; auto-merge after a force-push; Actions: read for artifact download; the Pages artifact path for attestation; `required_signatures` with auto-merge; per-engine mobile emulation; Azure Artifact Signing availability.
+Decided (DEC-15): external excerpts (fetch, sanitizing, selectors, re-check, editor UI) are iteration 2; spec draft 3 is approved. Spikes: loopback `redirect_url`; repo creation with a user token; auto-merge after a force-push; Actions: read for artifact download; the Pages artifact path for attestation; `required_signatures` with auto-merge; per-engine mobile emulation; Azure Artifact Signing availability.
 
 ## Sources
 
@@ -696,3 +696,8 @@ Applies DEC-14 and 05 Part B.
 - **D16:** every page on every Save with sharding; affected-set plan kept only as a fallback note (§4.2). **D17:** no `dependabot.yml`, no "pins ahead" drift state (a "behind" state offers the upgrade PR instead), exact hashes in `templates.json` (§4.8, §4.9). Of 05 S12, the lockfile, the image and dropping the deploy-side check are applied; `actions/attest` and the `required_signatures` proposal are kept, since DEC-14 doesn't cover them. **D18:** rebuild check removed from iteration 1 (§3.3).
 - Technical choices: git2 only (§2.3, B1); page-relative URLs decided (J1); `actions.lock` in commit A, owned files and templates, "Require lockfile" in J1.5.3, job timeouts ending in *couldn't complete* (§2.5, B3); security-release check on by default (§5.4, B4); long-poll change feed instead of SSE (diagrams).
 - Other 05 Part B fixes: B2 (`expectedHeadOid` test, §4.7); B6 entry states; B11 one permission list; B12 number ↔ id table (§4.3); B13 exemptions only in the plan; B14 excerpt status local; B16 job states (01 §6.3); B17 report grid by engine; B18 Discard warning; B19 bootstrap order; B20 built-in lock rows; B21 harness in `ui/site-checks`, `npm ci --ignore-scripts`, digest-pinned image; B22 attested `.deb`/`.rpm` in v1, repos and winget later; B35 Run again exception. B33 (excerpts) remains open (§6).
+
+## Revision 2026-12-11 (DEC-15)
+
+- External excerpts deferred to iteration 2: EX3 re-check removed from the iteration 1 pre-flight (key decision 4, J5, §2.6, dialog); iteration 1 still parses and validates the `excerpts` part per the approved spec. S11 closed.
+- J5.3 and the dialog: **Push anyway** needs a confirmation. Draft-only media stay local; marking a live entry as draft takes it offline at the next save; 1 MB large-file warning confirmed.

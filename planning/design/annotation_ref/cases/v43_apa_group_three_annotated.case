@@ -1,0 +1,65 @@
+name: v43_apa_group_three_annotated
+covers: B6 N-CITE-GROUP AN12 TR5
+canonical: yes
+style: apa
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Three
+:::
+::: body
+[]{anchor-block=p}See []{ann-start=a}![](cite:smith2020)
+![](cite:doe2021) ![](cite:essay2025)[]{ann-end=a}.
+:::
+::: notes
+[^a]: Covers a whole group of three.
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on Notes"
+author = [{family = "Doe", given = "John"}]
+issued = {date-parts = [[2021]]}
+
+[essay2025]
+type = "webpage"
+title = "Thinking in the Margin"
+author = [{family = "Rivera", given = "Ana"}]
+issued = {date-parts = [[2025]]}
+:::
+----- expect
+{
+ "valid": true,
+ "numbers": {
+  "a": 1
+ },
+ "cite_groups": [
+  [
+   "smith2020",
+   "doe2021",
+   "essay2025"
+  ]
+ ],
+ "markers": {
+  "body": "See [@smith2020]\n[@doe2021] [@essay2025][1]."
+ },
+ "focus": {
+  "a": [
+   "[@smith2020]\n[@doe2021] [@essay2025]"
+  ]
+ },
+ "fragments": {
+  "p": "<p>See <cite>(Doe, 2021; Rivera, 2025; Smith, 2020)</cite>.</p>"
+ },
+ "html_has": [
+  "<span class=\"ann-seg\" data-ann=\"a\"><span class=\"cite-group\" data-cite-refs=\"doe2021 essay2025 smith2020\">("
+ ]
+}

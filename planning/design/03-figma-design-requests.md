@@ -1,8 +1,8 @@
 # Figma design requests
 
-Numbered so you can reply "Design 7 is attached". Ordered by priority for iteration 1 (**I1**). **I1, second wave** can follow the first batch. **ITERATION 2** marks composite modules, deferred by DEC-14 D4. **LATER** can wait beyond that. Structure and behaviour only: every look is yours (G6).
+Numbered so you can reply "Design 7 is attached". Ordered by priority for iteration 1 (**I1**). **I1, second wave** can follow the first batch. **ITERATION 2** marks composite modules (DEC-14 D4) and external excerpts (DEC-15). **LATER** can wait beyond that. Structure and behaviour only: every look is yours (G6).
 
-Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 21, 22 and 25 changed, Designs 23–24 moved to the Iteration 2 section, and Design 27 (permission requests) is new.
+Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 21, 22 and 25 changed, Designs 23–24 (and, by DEC-15, 25) moved to the Iteration 2 section, and Design 27 (permission requests) is new.
 
 ## Conventions used in every request
 
@@ -119,8 +119,8 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 - **Traces to**: P3, P5, P6, P7, R7, DEC-11, DEC-12, DEC-13, DEC-14 D9–D13, D15.
 - **Frames**:
   - **Save button** states.
-  - **Save dialog**: changed entries; **live entries that go offline** because they are now drafts; a count of drafts and unused files that stay on this computer; warnings: **photo location/camera data** (per image: what was found, e.g. GPS position or camera serial, with **Strip** and **Keep**, plus "Strip all"), large files; excerpt re-check results; and the **public notice**: "Saving publishes this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard." (private-repo variant without "public"). No commit-message field: the message is generated.
-  - **Local pre-flight**: progress "checking N pages at 7 widths in this browser"; **local results panel** (findings by page × width × criterion, advisory items marked, "only checked in this browser" note) with **Keep editing** (default) and **Push anyway**; all-clear variant that continues automatically.
+  - **Save dialog**: changed entries; **live entries that go offline** because they are now drafts; a count of drafts and unused files that stay on this computer; warnings: **photo location/camera data** (per image: what was found, e.g. GPS position or camera serial, with **Strip** and **Keep**, plus "Strip all"), large files; (no excerpt results in iteration 1, DEC-15); and the **public notice**: "Saving publishes this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard." (private-repo variant without "public"). No commit-message field: the message is generated.
+  - **Local pre-flight**: progress "checking N pages at 7 widths in this browser"; **local results panel** (findings by page × width × criterion, advisory items marked, "only checked in this browser" note) with **Keep editing** (default) and **Push anyway**, which opens a **confirmation step** ("Push anyway?" with what was found, then Confirm / Cancel; DEC-15); all-clear variant that continues automatically.
   - **Progress sheet**: build, local checks, commit, push, pull request, checks **per engine with shard progress** (e.g. "WebKit 3 of 8"), merging, deploying, live.
   - **Success**: link to the live page, time.
   - **"Didn't pass responsive checks" panel**: grid of **page × engine × viewport × criterion**, filterable by page and engine; each failure card with its **screenshot** (from the Actions run) and a "no screenshot available" variant (text only, after 14 days or if the download fails); waivable vs non-waivable marking; link to the Actions run; notice that the live site is untouched; actions **Keep editing** / **Discard**.
@@ -130,7 +130,7 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
   - Re-save after fix; network failure while saving.
 - **Components**: primary save button with status badge, save dialog sections, metadata warning row with Strip/Keep, public notice block, progress stepper with sub-rows, result grid with page and engine filters, failure card with screenshot or text fallback, local results panel, confirm dialog, discarded-saves list, toast.
 - **States**: idle; unsaved; changed since live; building; local checks; local findings; pushing; checks running; passed; live; failed; couldn't complete; discarded; restored; error.
-- **Interactions**: prototype the happy path; local findings -> keep editing; local findings -> push anyway; CI failure -> keep editing -> resave -> pass; CI failure -> discard -> restore. Cancelling once pushed is not offered (say so in a note).
+- **Interactions**: prototype the happy path; local findings -> keep editing; local findings -> push anyway -> confirm; CI failure -> keep editing -> resave -> pass; CI failure -> discard -> restore. Cancelling once pushed is not offered (say so in a note).
 - **Responsive**: laptop and tablet.
 - **Accessibility**: progress announced via live region; results not colour-only (icon and text); table semantics for the grid; screenshots have text alternatives (page, viewport, criterion).
 - **Tokens**: `--ed-check-{pass,fail,pending,waived,advisory}-*`, `--ed-notice-public-*`.
@@ -149,7 +149,7 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 ## 12. Blog editor (Tiptap): canvas, toolbar, math, pictures, code (I1)
 - **Purpose**: the writing surface.
 - **Traces to**: DEC-6, B1, B2, AN8, AN16, DEC-7, R7, DEC-14 D10.
-- **Frames**: empty entry; entry with title, subtitle, body; toolbar (marks, headings, lists, link, picture, code, math, annotation, citation, transclusion, excerpt); inline math insert (popover with LaTeX field and live KaTeX preview, error underline); display math edit; picture insert with alt text, **large-file warning** and **location/camera data warning** with Strip/Keep; code block with language; block selection; **atomic-node selection** (formulas, code selected as a unit). The citation, transclusion and excerpt buttons insert constructs defined by **annotation spec draft 3 (pending approval)**; draw them, but expect behaviour notes to follow the approved spec.
+- **Frames**: empty entry; entry with title, subtitle, body; toolbar (marks, headings, lists, link, picture, code, math, annotation, citation, transclusion); inline math insert (popover with LaTeX field and live KaTeX preview, error underline); display math edit; picture insert with alt text, **large-file warning** and **location/camera data warning** with Strip/Keep; code block with language; block selection; **atomic-node selection** (formulas, code selected as a unit). The citation, transclusion and excerpt buttons insert constructs defined by **annotation spec draft 3 (approved)**; the excerpt button is iteration 2 (DEC-15), so draw it disabled or omit it.
 - **Components**: toolbar button, toggle button, dropdown, bubble menu on selection, math popover, picture dialog with warning rows, node view chrome (formula, picture, code), slash menu (**PROPOSAL**), drag handle.
 - **States**: toolbar button standard + toggled; disabled when not allowed, with reason tooltip; math valid/error; node selected.
 - **Interactions**: type `$`, edit formula, arrow into and out of a math node; paste.
@@ -248,7 +248,7 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 ## 21. Transcluded fragments and missing-content message (published and editor) (I1, second wave)
 - **Purpose**: same-site fragments.
 - **Traces to**: TR1-TR6.
-- **Frames**: fragment in text (copy shown, live update replaces it); fragment attribution/link to source; **missing-content message** (reader and editor variants); update flash (no layout shift); editor: anchor placement (range or block markers in the source page, with ID label; marker syntax per **annotation spec draft 3, pending approval**), anchor-delete warning (references exist), **transclusion picker** (site tree -> page -> anchor list with preview), picked fragment node in editor with status.
+- **Frames**: fragment in text (copy shown, live update replaces it); fragment attribution/link to source; **missing-content message** (reader and editor variants); update flash (no layout shift); editor: anchor placement (range or block markers in the source page, with ID label; marker syntax per **annotation spec draft 3, approved (DEC-15)**), anchor-delete warning (references exist), **transclusion picker** (site tree -> page -> anchor list with preview), picked fragment node in editor with status.
 - **Components**: fragment container, source link, missing message, anchor marker, picker dialog, preview card.
 - **States**: embedded copy; refreshed; loading; network failure (copy stays); missing; editor: valid/missing/stale.
 - **Interactions**: pick anchor; follow source; restore after fixing.
@@ -267,17 +267,6 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 - **Accessibility**: icon-only needs text label.
 - **Tokens**: `--site-slot-*`, `--site-icon-size`.
 
-## 25. External excerpts, published and editor (I1, second wave; pending the S11 decision)
-- **Traces to**: EX1-EX4, EX6.
-- **Status**: EX2 and EX3 (server fetch and re-check on save) are confirmed requirements, so this design is in iteration 1 unless the user decides to start with manual paste only (05 S11, not yet decided). If that happens, the fetch, re-check, diff and fetch-error frames move to LATER.
-- **Frames**: published excerpt with "as of <date>" label, source attribution and link-to-text link, optional archive link, excerpt with image (per-item allowed) and math; editor: capture by URL and selection, **manual paste** with sanitisation preview, media per-item choice, metadata fill-in, **re-check notifications** on save and "check sources" (changed, disappeared; actions Update / Keep / Remove), diff view, fetch error. Excerpt insertion in the body follows **annotation spec draft 3 (pending approval)**.
-- **Components**: excerpt block (quote styling), attribution line, date label, excerpt editor node, diff viewer, notification list item.
-- **States**: current; changed; disappeared; checking; fetch error; media blocked.
-- **Interactions**: accept or reject a change.
-- **Responsive**: V7 for published.
-- **Accessibility**: quote semantics; diff not colour-only.
-- **Tokens**: `--site-excerpt-*`, `--ed-diff-{add,remove}`.
-
 ## 27. Permission requests: removing setup permissions and asking again (I1)
 - **Purpose**: DEC-14 D14. After setup the editor keeps only what saving needs; for occasional tasks it asks for more and then asks to remove it again.
 - **Traces to**: R5, DEC-2, DEC-14 D14, D15; 02 J7.
@@ -293,7 +282,7 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 
 ## Iteration 2: composite modules (deferred by DEC-14 D4)
 
-Designs 23 and 24 are kept here so the work can start in iteration 2. They are not needed for iteration 1.
+Designs 23, 24 and 25 (external excerpts, deferred by DEC-15) are kept here so the work can start in iteration 2. They are not needed for iteration 1.
 
 ## 23. Composite modules, published: multi-part blog navigation, minibook TOC (ITERATION 2)
 - **Traces to**: M3, A6, A7.
@@ -314,6 +303,17 @@ Designs 23 and 24 are kept here so the work can start in iteration 2. They are n
 - **Responsive**: laptop, tablet.
 - **Accessibility**: keyboard reorder with announcements.
 - **Tokens**: reuse `--ed-block-*`.
+
+## 25. External excerpts, published and editor (ITERATION 2)
+- **Traces to**: EX1-EX4, EX6.
+- **Status**: deferred to iteration 2 (DEC-15). Excerpt fetching, sanitizing, selectors, re-check and the editor UI are not built in iteration 1. Iteration 1 only parses and validates the `excerpts` part of an entry file, per the approved spec.
+- **Frames**: published excerpt with "as of <date>" label, source attribution and link-to-text link, optional archive link, excerpt with image (per-item allowed) and math; editor: capture by URL and selection, **manual paste** with sanitisation preview, media per-item choice, metadata fill-in, **re-check notifications** on save and "check sources" (changed, disappeared; actions Update / Keep / Remove), diff view, fetch error. Excerpt insertion in the body follows **annotation spec draft 3 (approved, draft 3)**.
+- **Components**: excerpt block (quote styling), attribution line, date label, excerpt editor node, diff viewer, notification list item.
+- **States**: current; changed; disappeared; checking; fetch error; media blocked.
+- **Interactions**: accept or reject a change.
+- **Responsive**: V7 for published.
+- **Accessibility**: quote semantics; diff not colour-only.
+- **Tokens**: `--site-excerpt-*`, `--ed-diff-{add,remove}`.
 
 ---
 
@@ -345,14 +345,19 @@ Designs 23 and 24 are kept here so the work can start in iteration 2. They are n
 
 Applies DEC-14 and the 03-related items of 05 Part B.
 
-- **Counts:** 27 requests: 24 for iteration 1 (1–22, 25 in the second wave, 27), 2 for iteration 2 (23–24), 1 LATER (26).
+- **Counts:** 27 requests: 23 for iteration 1 (1–22, 27), 3 for iteration 2 (23–25), 1 LATER (26).
 - **Design 10** rewritten: Save dialog with the public notice (D11), photo location/camera warnings with Strip (D10), drafts going offline or held back (D9); local pre-flight progress and results with Keep editing / Push anyway (D11); progress per engine and shard, no commit-message field (B16); result grid by page × engine × viewport × criterion (B17) with screenshots and a text fallback (D15); Discard confirmation that states the revert, the 30-day restore and the public PR (D13, B18); Recently discarded and Restore (D13); Couldn't complete with Run again (B35, publish timeout).
 - **Design 9:** step order follows 02 J1 (Pages and protection rule in setup, then first Save, then domain; B19); setup writes no pages; setup-only permission markers and a final "remove setup permissions" step (D14).
 - **Design 27** (new): removing setup permissions, the persistent notice, and the request-again flow (D14).
 - **Design 11:** entry states unsaved / changed since live / in review / draft (B6); Draft switch and the "taken off the site" note for live entries (D9).
-- **Designs 12 and 15:** metadata warning with Strip (D10); citation, transclusion and excerpt constructs follow spec draft 3, pending approval (B7).
+- **Designs 12 and 15:** metadata warning with Strip (D10); citation and transclusion constructs follow the approved spec draft 3 (B7); excerpt constructs are iteration 2 (DEC-15).
 - **Design 13:** selections snap outward over formulas and code instead of being refused; orphan notes only in the raw-source view (B29).
 - **Design 14:** media placeholders when the server is unreachable (D6). **Design 16:** no-JS frames, since the default page works without JavaScript (D7).
 - **Design 18:** site-wide view over per-entry references, "all entries / this entry" edit scope (B30 as resolved in 01 §5.2). **Design 19:** waivers read-only except dev-linked modules (B28); lockfile install prompt (D8).
 - **Designs 2 and 22:** the feed link sits in the `header` slot; standard slots listed (B24). **Design 6:** the Chicago list is labelled "Citations" (B31).
-- **Designs 23–24** moved to the Iteration 2 section (D4). **Design 25** marked I1 second wave pending the S11 decision (B33, unresolved).
+- **Designs 23–24** moved to the Iteration 2 section (D4). **Design 25** moved there too by DEC-15.
+
+## Revision 2026-12-11 (DEC-15)
+
+- Design 25 (external excerpts) moved to the Iteration 2 section; counts now 23 iteration 1, 3 iteration 2, 1 LATER. Excerpt button and excerpt results removed from Designs 10 and 12 for iteration 1.
+- Design 10: **Push anyway** opens a confirmation step. Spec draft 3 is approved (Designs 6, 12, 15, 21 references updated). Large-file warnings are confirmed, not proposals.

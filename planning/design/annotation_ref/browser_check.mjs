@@ -8,7 +8,7 @@
 // and without a side margin; they are not visual design.
 // Usage: node browser_check.mjs [ENTRY.md]
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -210,6 +210,30 @@ for (const style of ["chicago", "apa"]) {
     }
     await pg.close();
   }
+}
+
+// DEC-15: a merged APA group keeps one link per source; each opens its own pop-up.
+{
+  const src = readFileSync(join(here, "cases", "v40_apa_adjacent_merge.case"), "utf8")
+    .split("----- source\n")[1].split("----- expect")[0];
+  const entryFile = join(dirname(file), "v40.md"), pageFile = join(dirname(file), "v40-apa.html");
+  writeFileSync(entryFile, src);
+  writeFileSync(pageFile, execFileSync("python3", ["-I", join(here, "annref.py"), "page", entryFile, "--style", "apa"],
+    { encoding: "utf8" }));
+  const pg = await browser.newPage();
+  await pg.goto(pathToFileURL(pageFile).href);
+  for (const key of ["doe2021", "smith2020"]) {
+    await pg.hover(`.cite-group a[data-cite-ref="${key}"]`);
+    const st = await pg.evaluate((k) => ({
+      shown: !document.querySelector(".cite-pop").hidden,
+      text: document.querySelector(".cite-pop").textContent,
+      want: document.getElementById(`ref-${k}-text`).textContent }), key);
+    check(`APA group: hovering ${key} shows its own reference`, st.shown && st.text === st.want, JSON.stringify(st));
+  }
+  await pg.focus('.cite-group a[data-cite-ref="smith2020"]');
+  check("APA group: keyboard reaches each member link", await pg.evaluate(() =>
+    document.activeElement.dataset.citeRef === "smith2020" && !document.querySelector(".cite-pop").hidden));
+  await pg.close();
 }
 
 await browser.close();

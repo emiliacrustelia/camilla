@@ -819,7 +819,10 @@ def finish(doc):
                 p["anchor_starts"].setdefault(x["gs"], []).append(xid)
             elif x["part"] == name:
                 p["block_anchor"][x["block"]] = xid
-        p["segments"] = build_segments(p["atoms"], set(p["anchor_starts"]))
+        bounds = {g for x in doc["anchors"].values() if x["part"] == name and x["kind"] == "range"
+                  for g in (x["gs"], x["ge"])}
+        p["groups"] = cite_groups(p["atoms"], bounds)
+        p["segments"] = build_segments(p["atoms"], set(p["anchor_starts"]), p["groups"])
         p["ends_after"] = {}
         for aid in order:
             if ann[aid]["part"] == name:
@@ -834,10 +837,51 @@ def finish(doc):
     return doc
 
 
-def build_segments(atoms, cuts=frozenset()):
-    """cuts: atom indices where a range anchor starts; they also start a segment (draft 3)."""
-    segs = []
+def is_space(a):
+    return a["kind"] == "soft" or (a["kind"] == "text" and a["text"] in (" ", "\t"))
+
+
+def cite_groups(atoms, bounds):
+    """DEC-15: maximal runs of adjacent citations, as {first idx: last idx}. Adjacent = same block,
+    only whitespace atoms between, the same element path and cover set throughout, and no range
+    anchor boundary (gap) between the first and the last member. Style-independent."""
+    groups, cur, pending = {}, None, []
+    def close():
+        if cur and len(cur) > 1:
+            groups[cur[0]["idx"]] = cur[-1]["idx"]
     for a in atoms:
+        if a["kind"] == "cite":
+            last = cur[-1] if cur else None
+            ok = last is not None and all(
+                x["block"] == last["block"] and x["path"] == last["path"] and x["cover"] == last["cover"]
+                for x in pending + [a]) and not any(last["idx"] < g <= a["idx"] for g in bounds)
+            if ok:
+                cur.append(a)
+            else:
+                close()
+                cur = [a]
+            pending = []
+        elif cur and is_space(a):
+            pending.append(a)
+        else:
+            close()
+            cur, pending = None, []
+    close()
+    return groups
+
+
+def build_segments(atoms, cuts=frozenset(), groups=None):
+    """cuts: atom indices where a range anchor starts; they also start a segment (draft 3).
+    groups: adjacent-citation groups (DEC-15); each becomes one segment."""
+    segs, groups, skip_to = [], groups or {}, -1
+    for a in atoms:
+        if a["idx"] <= skip_to:
+            continue
+        if a["idx"] in groups:
+            skip_to = groups[a["idx"]]
+            segs.append({"key": None, "solo": True, "atoms": atoms[a["idx"]:skip_to + 1], "block": a["block"],
+                         "path": a["path"], "cover": a["cover"]})
+            continue
         key = (a["block"], a["path"], a["cover"])
         solo = a["kind"] in ("math", "image", "html", "code", "codeblock", "cite", "embed")
         if solo or not segs or segs[-1]["solo"] or segs[-1]["key"] != key or a["idx"] in cuts:
@@ -1013,7 +1057,9 @@ def inline_html(segs, ends_after, num, with_segments=True, ctx=None):
         a = sg["atoms"][0]
         if ctx and with_segments:
             out += [anchor_span(x) for x in ctx["part"]["anchor_starts"].get(a["idx"], [])]
-        if a["kind"] == "cite":
+        if a["kind"] == "cite" and len(sg["atoms"]) > 1:
+            inner = group_html(ctx, sg["atoms"])
+        elif a["kind"] == "cite":
             inner = cite_html(ctx, a)
         elif a["kind"] == "math":
             inner = math_html(a)
@@ -1124,6 +1170,25 @@ def cite_html(ctx, a):
             'aria-describedby="cite-%s-text">[%s]</a>' % (b, occ, b, b, b))
 
 
+def group_html(ctx, atoms):
+    """DEC-15: APA merges a group into one parenthetical (members in CSL cluster order; the
+    checker sorts by author, year, title). Chicago keeps one marker each, whitespace kept."""
+    cites = [a for a in atoms if a["kind"] == "cite"]
+    if ctx["style"] != "apa":
+        return "".join(cite_html(ctx, a) if a["kind"] == "cite" else esc(a["text"]) for a in atoms)
+    refs = ctx["doc"]["refs"]
+    order = sorted(cites, key=lambda a: ref_bits(refs[a["src"][5:]])[:1] + ref_bits(refs[a["src"][5:]])[2:]
+                   + (a["src"][5:],))
+    inner = [apa_intext(refs[a["src"][5:]], locator(a))[1:-1] for a in order]
+    if ctx.get("fragment"):
+        return "<cite>(%s)</cite>" % esc("; ".join(inner))
+    links = ['<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" aria-describedby="ref-%s-text">%s</a>'
+             % (a["src"][5:], ctx["doc"]["cite_occ"][a["idx"]], a["src"][5:], a["src"][5:], esc(t))
+             for a, t in zip(order, inner)]
+    return '<span class="cite-group" data-cite-refs="%s">(%s)</span>' % (
+        " ".join(a["src"][5:] for a in order), "; ".join(links))
+
+
 # ---- embeds: transclusion placeholders and excerpts (TR, EX) ----
 def as_of(c):
     v = c["captured"]
@@ -1192,7 +1257,14 @@ def fragment_html(doc, xid, style="chicago"):
             c = doc["captures"][a["src"][3:]]
             out.append('<blockquote cite="%s">%s</blockquote>' % (esc(c["source"]), excerpt_body(c)))
         else:
-            segs = [{"path": y["path"], "atoms": [y], "cover": (), "text": atom_text(y)} for y in ats]
+            segs, skip_to = [], -1
+            for y in ats:
+                if y["idx"] <= skip_to:
+                    continue
+                end = min(p["groups"].get(y["idx"], y["idx"]), x["ge"] - 1)
+                skip_to = end
+                grp = p["atoms"][y["idx"]:end + 1]
+                segs.append({"path": y["path"], "atoms": grp, "cover": (), "text": "".join(map(atom_text, grp))})
             tag = "h%d" % (b.get("level", 1) + 1) if t == "heading" else "p"
             out.append("<%s>%s</%s>" % (tag, inline_html(segs, {}, {}, with_segments=False, ctx=ctx), tag))
     return "".join(out)
@@ -1335,7 +1407,7 @@ RULES = ["E-ENV", "E-LEX", "E-UNMATCHED-START", "E-UNMATCHED-END", "E-END-BEFORE
          # draft 3
          "E-ANCHOR-BLOCK", "E-EMBED-INLINE", "E-EMBED-SYNTAX", "E-EMBED-PART", "E-REF-MISSING",
          "E-REF-SYNTAX", "E-EX-MISSING", "E-EX-SYNTAX", "E-EX-MEDIA", "E-EX-UNSAFE", "E-HEADER-TYPE",
-         "W-REF-UNUSED", "W-EX-UNUSED", "N-CITE"]
+         "W-REF-UNUSED", "W-EX-UNUSED", "N-CITE", "N-CITE-GROUP"]
 # AN6 is the suite itself. AN19 is behaviour only and is checked by browser_check.mjs, which
 # also re-checks AN10, AN11, AN18 and the noscript half of AN20 in a real browser.
 REQS = ["AN%d" % i for i in range(1, 21) if i not in (6, 19)] + [
@@ -1360,6 +1432,8 @@ def derived_views(doc, style="chicago"):
         "cites": [doc["cite_of"][a["idx"]] for a in body["atoms"] if a["kind"] == "cite"],
         "citation_list": {b: [k, loc, form] for b, k, loc, form in doc["citation_list"]},
         "bibliography": bib_order(doc),
+        "cite_groups": [[a["src"][5:] for a in body["atoms"][i:j + 1] if a["kind"] == "cite"]
+                        for i, j in sorted(body["groups"].items())],
         "excerpts": {cid: {"as_of": as_of(c), "ref": c["ref"], "link": text_fragment_link(c),
                            "media": {m["src"]: m["choice"] for m in c.get("media", [])}}
                      for cid, c in doc["captures"].items()},

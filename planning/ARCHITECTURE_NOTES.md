@@ -65,10 +65,18 @@ These are candidate architectures the user has floated for quick feedback. They 
   - D16 **Every page checked on every save** while the site is small. D17 **Dependabot does not update editor-owned workflow pins**; the editor updates its own templates. D18 **No CI rebuild check** in iteration 1; hash verification only.
   - Technical choices accepted (no objection): git2 for all git work; page-relative URLs; slot contributions declared in the manifest; one sanitizer with profiles at ingestion; security-release update check on by default, other notices opt-in; workflow lockfile shipped with each template, plus a publish timeout ending in "couldn't complete".
 
+- **DEC-15 (2026-12-11): Follow-up confirmations, all recommendations accepted by the user.**
+  - **Annotation spec draft 3 approved**, including: citations written in the image form `![locator](cite:key)`; references kept **per entry** for now (site-wide library later); **adjacent APA citations merge** into one parenthetical, e.g. "(Smith, 2020; Doe, 2021)" (Chicago keeps one b-number each).
+  - **External excerpts (EX1–EX6) deferred to iteration 2** (fetching, sanitizing, selectors, re-check, editor UI). The storage format in spec draft 3 stays as specified.
+  - Entry files are `_source/path/to/entry.md` (R4).
+  - Drafts: media used only by draft entries stay local; marking a live entry as draft takes it offline at the next save (R3, DEC-14 D9).
+  - Images (R7): always emit width/height, lazy-load images further down the page, and warn about very large files.
+  - Local pre-flight (DEC-14 D11): after local findings, offer a confirmed **"Push anyway"**.
+
 **Design package (2026-12-11):** `design/00-overview.md` indexes 01–06. Decisions D1–D18 were accepted (DEC-14); resolution pass in progress.
 
 **Approved designs**
-- `design/annotation-syntax.md`: annotation syntax spec (Q7, AN1–AN20), **draft 2 approved by the user, 2026-12-11**. Reference checker in `design/annotation_ref/` (`python3 -I design/annotation_ref/annref.py test`): **Draft 2 (2026-12-11)** includes the user's answers (AN16–AN20, M7); 56/56 conformance cases pass (re-run by the orchestrator), and the focus-script browser check passes 55/55. Not yet tested: Tiptap round-trip and real KaTeX (needs package installs).
+- `design/annotation-syntax.md`: annotation syntax spec (Q7, AN1–AN20, TR6, B4–B6, EX storage, A7). **Draft 3 approved by the user, 2026-12-11 (DEC-15)**; draft 2 was approved earlier. Reference checker in `design/annotation_ref/` (`python3 -I design/annotation_ref/annref.py test`): **Draft 2 (2026-12-11)** includes the user's answers (AN16–AN20, M7); 56/56 conformance cases pass (re-run by the orchestrator), and the focus-script browser check passes 55/55. Not yet tested: Tiptap round-trip and real KaTeX (needs package installs).
 
 **Under investigation (2026-12-09)**: see `research/`:
 - `module-editor-ui.md`: Web Components contract for module editors, plus a shared theme and widget kit for module authors.

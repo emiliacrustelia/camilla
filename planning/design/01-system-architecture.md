@@ -14,14 +14,14 @@ One Rust binary on the author's desktop, loopback only, serves an embedded Vue 3
 
 | Component | Runs in | Responsibility | Traces |
 |---|---|---|---|
-| **Editor service** | one native process, `127.0.0.1` only | HTTP API + long-poll change feed, session, workspace storage, module registry and wasmtime host (modules and `render-core.wasm`), site build, publish jobs, GitHub, excerpt fetch | E1, E6, M2, P2, DEC-1, D1 |
+| **Editor service** | one native process, `127.0.0.1` only | HTTP API + long-poll change feed, session, workspace storage, module registry and wasmtime host (modules and `render-core.wasm`), site build, publish jobs, GitHub (excerpt fetch: iteration 2, DEC-15) | E1, E6, M2, P2, DEC-1, D1 |
 | **Host UI** | browser tab | Vue 3 app shell, entry tree, setup wizard, publish panel, local pre-flight runner (§7.6); mounts module editors | E1, DEC-4, DEC-5, D2, D11 |
 | **Module editors** | host UI realm (a frame shim later) | one custom element per module, using the `editor-api` contract; a generated `<ek-form>` is the default | M1a, DEC-4 |
 | **Preview worker** | dedicated Web Worker | runs `render-core.wasm` plus the module components (JS glue made by jco's transpiler) against a site snapshot | E5, DEC-1, DEC-10 |
 | **Preview frame** | sandboxed iframe with an opaque origin | shows the rendered page with the real site CSS, libraries and KaTeX; media through cached capability URLs (D6) | D3, DEC-7, E5 |
 | **Page runtime** | published site | `ann-focus.js`, `cite-popup.js`, `tx-refresh.js`, `list-search.js`, KaTeX bootstrap | AN10–AN19, B5–B6, TR3, A3, DEC-7 |
 | **GitHub integration** | inside the service | App manifest flow, OAuth + PKCE, tokens and permission step-down, git (git2), PR/auto-merge, repo automation | R1–R5, DEC-2, DEC-3, DEC-11, DEC-13, D14 |
-| **Capture extension** (later) | author's Chrome or Firefox | captures excerpts and posts them to the service after pairing | EX5, EX6 |
+| **Capture extension** (iteration 2 or later, DEC-15) | author's Chrome or Firefox | captures excerpts and posts them to the service after pairing | EX5, EX6 |
 
 ```mermaid
 flowchart LR
@@ -57,7 +57,7 @@ flowchart LR
 | `module-host` | packages, install, manifests, inheritance, wasmtime linker, limits, precompile cache, browser transpile; instantiates `render-core.wasm` and forwards module imports to it | native |
 | `store` | `Store` trait, `LocalFs`; S3 later | native |
 | `engine` | snapshot export, publish view, full build orchestration, copy-plan execution, tree output, check plan | native |
-| `excerpts` | EX2/EX3 fetch, selectors, re-checks (sanitizing is render-core's `excerpt` profile) | native |
+| `excerpts` | **Iteration 2 (DEC-15):** EX2/EX3 fetch, selectors, re-checks (sanitizing is render-core's `excerpt` profile). Not built in iteration 1 | native |
 | `github` | App manifest flow, OAuth + PKCE, keyring, permissions, REST/GraphQL, git via **git2** | native |
 | `publish` | publish view → commit (source + site) → force-push with lease → PR → auto-merge; discard and recovery | native |
 | `api` | routes, session, change feed, preview bundle, capability route, embedded UI | native |
@@ -275,11 +275,11 @@ export_module!(Recipe);
 
 | Area | What it does | Traces |
 |---|---|---|
-| Envelope | **PROPOSAL:** every entry format reuses the approved envelope (TOML front matter + named `::: part`s); each format lists its parts. New parts (`references`, `excerpts`) come with **spec draft 3 (pending approval)** | A7, spec §1.3, D3 |
+| Envelope | **PROPOSAL:** every entry format reuses the approved envelope (TOML front matter + named `::: part`s); each format lists its parts. New parts (`references`, `excerpts`) come with **spec draft 3 (approved, DEC-15)**. Iteration 1 parses and validates the `excerpts` part per the approved spec, but does not fetch, sanitize or render excerpts (iteration 2) | A7, spec §1.3, D3 |
 | Markdown | CommonMark + GFM + the §1.8 math tokenizer; profiles inline, block, note, fragment; atoms with byte ranges (spec §1.7). Parser (pulldown-cmark offsets vs comrak sourcepos) chosen by a spike against the cases | B2, AN8 |
-| Annotations | the approved spec (draft 2) in full: tokens, positions, validation, numbering, segments, markup, canonical serializer, editor model JSON; plus the draft-3 additions once approved | AN1–AN20, DEC-8, D3 |
+| Annotations | the approved spec (draft 2) in full: tokens, positions, validation, numbering, segments, markup, canonical serializer, editor model JSON; plus the approved draft-3 additions | AN1–AN20, DEC-8, D3 |
 | Citations | CSL via **Hayagriva** (official CSL styles; ~100 bundled, incl. APA and Chicago). References are CSL-JSON items in the entry's `references` part (§5.2; the CSL-JSON mapping is a spike item). render-core assigns b-numbers (B5: same source + locator reuses, a new locator gets a new number in short form); APA in-text "(Smith, 2020)" (B6). Emits markers with pop-up text, the "Citations" endnote list (05 B31) and the bibliography; `cite-popup.js` does hover/tap/focus/Escape; without JS a marker is a link to its endnote | B4–B6 |
-| Sanitizer | **one sanitizer, `sanitize(html, profile)`, applied where bytes enter** (DEC-14 technical choice, 05 S6): `module` (module output at the host boundary; manifest custom elements allowed), `excerpt` (captures and pastes, at ingestion; stored clean and cleaned again at render, since the repo can be hand-edited) and `svg` (uploaded SVG, likewise). Allowlist (ammonia/html5ever style): standard elements, ARIA, `data-*` where the profile allows; never `script`, `style`, `on*`, `iframe`, `javascript:`. **Reserved runtime vocabulary** (`data-tx-*`, `data-ann*`, `data-requires-js`, `data-field`, classes `tx`, `ann-*`, `math`) is stripped by `excerpt` and `svg`. In iteration 1 the `module` profile allows it, because module output embeds render-core's own annotation markup (SEC5, 05 B10); before third-party modules, host markup moves to placeholders (`<site-frag>`, like `<site-slot>`) and `module` strips it too (04 M6). render-core's own templates are not re-sanitized; the final pass only asserts policy (§3.2 step 7) | SEC5, EX4, A5 |
+| Sanitizer | **one sanitizer, `sanitize(html, profile)`, applied where bytes enter** (DEC-14 technical choice, 05 S6): `module` (module output at the host boundary; manifest custom elements allowed), `excerpt` (iteration 2: captures and pastes, at ingestion; stored clean and cleaned again at render, since the repo can be hand-edited) and `svg` (uploaded SVG, likewise). Allowlist (ammonia/html5ever style): standard elements, ARIA, `data-*` where the profile allows; never `script`, `style`, `on*`, `iframe`, `javascript:`. **Reserved runtime vocabulary** (`data-tx-*`, `data-ann*`, `data-requires-js`, `data-field`, classes `tx`, `ann-*`, `math`) is stripped by `excerpt` and `svg`. In iteration 1 the `module` profile allows it, because module output embeds render-core's own annotation markup (SEC5, 05 B10); before third-party modules, host markup moves to placeholders (`<site-frag>`, like `<site-slot>`) and `module` strips it too (04 M6). render-core's own templates are not re-sanitized; the final pass only asserts policy (§3.2 step 7) | SEC5, EX4, A5 |
 | SiteIndex | entries by stable ID, path, header, tags, typed properties; queries; anchors; reference graph; asset metadata. **One code path:** always loaded from a snapshot (`snapshot.load`), on the server and in the browser | A2, A6, A7 |
 | Publish view | in the Publish profile, entries with `draft = true` are absent from the SiteIndex, so no module, query, feed or index sees them; render-core also reports which `_source/` files the commit may carry (§5.1) | D9, R3 |
 | Contributions | expands the manifests' `[[contributions]]` per contributing instance, filters by target and `requires-js`, orders them (§3.2 step 2) | A5 |
@@ -288,7 +288,7 @@ export_module!(Recipe);
 | Search index | host output `index.json` `{id, url, title, subtitle, date, tags}` for a page whose module returns a `search-index` query; Pagefind later for full text | A3 |
 | Diagnostics | one type: code, severity, location (entry, part, range), origin (`render-core`, `module:<id>`, `host`) | AN6, SEC5 |
 
-**Citation markers.** The marker syntax comes with **spec draft 3 (pending approval)**. Whatever form is approved, a citation is one indivisible inline atom: an annotation boundary can't fall inside it (E-ATOM), and AN4 keeps citations out of notes. 05 S10 proposes reusing the image atom with reserved schemes (`cite:`, `tx:`, `ex:`); draft 3 decides.
+**Citation markers.** The marker syntax is fixed by **spec draft 3 (approved, DEC-15)**: the image form `![locator](cite:key)`, with references kept per entry and adjacent APA citations merged into one parenthetical (Chicago keeps one b-number each). A citation is one indivisible inline atom: an annotation boundary can't fall inside it (E-ATOM), and AN4 keeps citations out of notes. The image atom with reserved schemes (`cite:`, `tx:`, `ex:`) follows 05 S10.
 
 ### 3.2 Page assembly
 
@@ -305,7 +305,7 @@ export_module!(Recipe);
 
 ### 3.3 Transclusion (TR1–TR6)
 
-- **Anchors (TR6):** zero-width start/end markers in the L2 token layer, under the same atom rules as annotation markers (E-MATH, E-CODE, E-ATOM); a block anchor is a range covering the block; IDs unique per entry. The token syntax is part of **spec draft 3 (pending approval)**; 05 S10 proposes `[]{anchor-start=ID}` … `[]{anchor-end=ID}`. HTML IDs or block attributes can't express ranges across blocks.
+- **Anchors (TR6):** zero-width start/end markers in the L2 token layer, under the same atom rules as annotation markers (E-MATH, E-CODE, E-ATOM); a block anchor is a range covering the block; IDs unique per entry. The token syntax is part of **spec draft 3 (approved, DEC-15)**; 05 S10 proposes `[]{anchor-start=ID}` … `[]{anchor-end=ID}`. HTML IDs or block attributes can't express ranges across blocks.
 - **Addressing:** a `transclusion` field (or the body embed defined by draft 3) holds `entry-id#anchor-id`. Stable IDs survive moves, and only entries can be named, so sources are same-site by construction (TR4).
 - **Build (`transclusion.embed`):** render-core renders the anchored range with the **fragment profile** (no annotation wrappers, numbers or note links; math passes through; citations become text) and returns `<div class="tx" data-tx-src="../../blog/on-margins/" data-tx-anchor="a1" data-tx-hash="sha256-…">COPY</div>` (TR5), with a page-relative source. A missing source yields the TR2 message plus `W-TX-MISSING`, shown in the editor too.
 - **Source side:** a page with anchors gets the host output `fragments.json` (`{anchor: {hash, html}}`) in its folder.
@@ -316,7 +316,7 @@ export_module!(Recipe);
 
 - **Entry media:** resolved relative to the entry's source directory (missing = error) and copied into `site/<entry>/` for each published entry that uses it (R6). Output-name collisions are errors. render-core has no file access on either side: it emits a copy plan, and the host executes it within `SafePath` rules (04 M8).
 - **Module assets:** `module:<path>`, child first then ancestors (M5) → `site/shared/m/<id>/<version>/…`. Libraries, runtime, KaTeX → `site/shared/…`, content-hashed, deduplicated.
-- **PROPOSAL (adopts R7's unconfirmed suggestions):** `width`/`height` from image headers (`imagesize`, pure Rust; the browser reads them from the snapshot), `loading="lazy"` except on the first image in `main`, a warning on files over 1 MB. Video needs an author-supplied aspect ratio in v1. No resizing (R7).
+- **Confirmed (DEC-15; adopts R7's suggestions):** `width`/`height` from image headers (`imagesize`, pure Rust; the browser reads them from the snapshot), `loading="lazy"` except on the first image in `main`, a warning on files over 1 MB (confirmed, DEC-15). Video needs an author-supplied aspect ratio in v1. No resizing (R7).
 - **Location and camera metadata (DEC-14 D10, R7 as amended).** The service (not render-core: this is I/O) scans images at upload and again at pre-flight for EXIF GPS, XMP/IPTC location, owner names and camera or lens serial numbers. It warns, and offers **"Strip location and camera data"**: a lossless rewrite that removes those metadata segments and leaves pixels and orientation untouched, applied to the source file in the workspace. Nothing is stripped without the author's choice.
 - **Uploaded SVG** is sanitized with the `svg` profile on upload and again at render; captured SVG is refused (§3.1).
 
@@ -330,7 +330,7 @@ export_module!(Recipe);
 | Limits | epoch deadline and `StoreLimits` on module **and** render-core Stores | watchdog with the same budget (§4.3) |
 | Asset URLs | page-relative output paths | capability URLs (§6.4) |
 
-`render-core.wasm` exports (a) the host interfaces the modules import; (b) `editor`: `parse-entry`, `serialize-entry`, `render-preview` (DEC-8); (c) `snapshot`: `load`, `apply-delta`, `enter-call`/`exit-call`; (d) `build`: `publish-view`, `assemble-page`, `site-outputs`. The `enter-call`/`exit-call` pair stands in for per-call host state on both sides: the host brackets each module call with the caller's identity, for asset scoping and diagnostic attribution. **Names:** these are the editor-API names 05 B8 settled on; spec draft 3 (pending approval) renames spec §4.6's `parse`/`serialize`/`render` to match and drops `page()`, since pages are built by the module's `render` plus §3.2 assembly.
+`render-core.wasm` exports (a) the host interfaces the modules import; (b) `editor`: `parse-entry`, `serialize-entry`, `render-preview` (DEC-8); (c) `snapshot`: `load`, `apply-delta`, `enter-call`/`exit-call`; (d) `build`: `publish-view`, `assemble-page`, `site-outputs`. The `enter-call`/`exit-call` pair stands in for per-call host state on both sides: the host brackets each module call with the caller's identity, for asset scoping and diagnostic attribution. **Names:** these are the editor-API names 05 B8 settled on; spec draft 3 (approved, DEC-15) renames spec §4.6's `parse`/`serialize`/`render` to match and drops `page()`, since pages are built by the module's `render` plus §3.2 assembly.
 
 Engine keeps only I/O: reading the Store into a snapshot, executing the copy plan, composing the git tree, and EXIF scanning. There is one way to build a SiteIndex (05 S1).
 
@@ -492,18 +492,18 @@ Iteration 2 adds the rules for composite members and `organize` (§10).
 | Asset | source path, sha256, MIME, size, width/height, metadata findings (D10), users | next to the entry | R6, R7 |
 | Anchor | entry ID, anchor ID, part, gap range, inbound references | markers in the entry (draft 3) | TR6 |
 | Reference | CSL-JSON item | the entry's `references` part (§5.2) | B1, B4 |
-| Excerpt capture | ID, source URL, selectors (text quote + prefix/suffix, text position, structural range), document metadata (title, canonical, DOI/citation tags), sanitized HTML copy, per-item media choices, `captured-at` | `excerpts` part; copied media next to the entry. Check status (`last-checked`, `status`) lives in local `state/excerpts/`, so re-checks never change the source (05 B14) | EX2–EX6 |
+| Excerpt capture (**iteration 2**; iteration 1 only parses and validates the part) | ID, source URL, selectors (text quote + prefix/suffix, text position, structural range), document metadata (title, canonical, DOI/citation tags), sanitized HTML copy, per-item media choices, `captured-at` | `excerpts` part; copied media next to the entry. Check status (`last-checked`, `status`) lives in local `state/excerpts/`, so re-checks never change the source (05 B14) | EX2–EX6 |
 | Discarded save | job ID, PR number, pre-discard versions of the entries the save covered, discarded-at | local git ref `refs/site-editor/discarded/<job>`; never pushed; pruned after 30 days | DEC-13, D13 |
 
 There is no separate draft store: the `workspace/` namespace is DEC-13's server-side draft store (05 S7, B15). Autosave writes it atomically, and it maps to S3 later (E4).
 
 **Well-known header fields** (A7): `id`, `module` (required), `format`, `date`, `updated`, `draft`, `tags`, `series` (string or null), `part` (number or null), `description`, `image`, `image_alt`, `lang`. Free-form keys are allowed. Module keys live in TOML tables named for the namespace (`[recipe]`). A wrongly typed key is a validation error.
 
-**`draft = true` (DEC-14 D9, R3 as amended, 05 B5).** A draft entry is not published and never leaves the machine. It is absent from the **publish view**: the Publish-profile SiteIndex (so aggregator lists, `index.json` and `feed.xml` never see it), `site/`, and the commit's `_source/`. Media under `_source/` are committed only when a published entry uses them, so pictures for a draft stay local too. Marking a live entry as draft takes it off the site at the next Save; the Save dialog says so (03 Design 10). The preview (Editor profile) shows drafts.
+**`draft = true` (DEC-14 D9, R3 as amended, 05 B5).** A draft entry is not published and never leaves the machine. It is absent from the **publish view**: the Publish-profile SiteIndex (so aggregator lists, `index.json` and `feed.xml` never see it), `site/`, and the commit's `_source/`. Media under `_source/` are committed only when a published entry uses them, so media used only by draft entries stay local (confirmed, DEC-15). Marking a live entry as draft takes it offline at the next save; the Save dialog says so (03 Design 10). The preview (Editor profile) shows drafts.
 
 **Entry states in the UI (05 B6):** *unsaved* (typing not yet autosaved), *changed since live* (the workspace differs from `main`), *in review* (part of an open save PR), *draft* (`draft = true`). "Unpublished" is not used.
 
-**Entry path.** Logical path `blog/on-margins` is the file `_source/blog/on-margins.md` and renders to `site/blog/on-margins/index.html`; the root entry is `_source/index.md`. **CONFLICT (minor, R4, still open: 05 B34):** R4 stores content "under `_source/path/to/entry`"; the `.md` suffix is my addition (GitHub previews, tooling) and can be dropped if the user prefers. The spec's `slug` key becomes derived (last path segment) and isn't stored; spec draft 3 aligns its example (`id`, `module`, no `slug`).
+**Entry path.** Logical path `blog/on-margins` is the file `_source/blog/on-margins.md` and renders to `site/blog/on-margins/index.html`; the root entry is `_source/index.md`. **Decided (DEC-15, R4):** entry files are `_source/path/to/entry.md`; the suffix question (05 B34) is closed. The spec's `slug` key becomes derived (last path segment) and isn't stored; spec draft 3 aligns its example (`id`, `module`, no `slug`).
 
 ```toml
 +++
@@ -521,9 +521,9 @@ part = 3
 
 ### 5.2 Field binding and references
 
-A schema field binds to a header key (scalars, entry or media references, organization) or a section (Markdown, annotated parts, `references`, `excerpts`). The blog keeps the spec's parts plus `references` and `excerpts`, which spec draft 3 adds (pending approval, D3). The SPA stores `hero`, `layout` (JSON) and `footer` as parts.
+A schema field binds to a header key (scalars, entry or media references, organization) or a section (Markdown, annotated parts, `references`, `excerpts`). The blog keeps the spec's parts plus `references` and `excerpts`, which the approved spec draft 3 adds (D3, DEC-15). Excerpt handling beyond parsing and validation is iteration 2. The SPA stores `hero`, `layout` (JSON) and `footer` as parts.
 
-**References (05 B30, resolved with D3).** Each entry's `references` part holds the CSL-JSON items it cites, so an entry renders from its own file plus the snapshot. The references manager (03 Design 18) is a **site-wide view** over all entries' items: it groups duplicates (DOI, else URL, else title + year), counts uses from the SiteIndex, and inserts an existing item into another entry by copying it. Editing an item that several entries use asks "all entries" or "this entry only". DOI and URL imports go through the safe fetcher (`POST /references/import`, 04 M18). **PROPOSAL** in place of 05 B30's site-wide `references.json`, because D3 keeps a per-entry `references` part; the user may still prefer one library file.
+**References (05 B30, resolved with D3).** Each entry's `references` part holds the CSL-JSON items it cites, so an entry renders from its own file plus the snapshot. The references manager (03 Design 18) is a **site-wide view** over all entries' items: it groups duplicates (DOI, else URL, else title + year), counts uses from the SiteIndex, and inserts an existing item into another entry by copying it. Editing an item that several entries use asks "all entries" or "this entry only". DOI and URL imports go through the safe fetcher (`POST /references/import`, 04 M18). Decided (DEC-15): references stay per entry, with a site-wide library possible later.
 
 ### 5.3 Storage abstraction (E4)
 
@@ -565,8 +565,8 @@ Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 dra
 | `GET /discarded` · `POST /discarded/{job}/restore` | discarded saves of the last 30 days · restore their entries as unsaved changes (D13) |
 | `GET, POST /setup/*` · `GET /oauth/callback` | onboarding steps · loopback OAuth redirect (`state` + PKCE) |
 | `GET /github/permissions` | current vs needed permissions; drives the step-down and re-request flows (D14, 02 J7) |
-| `POST /excerpts/fetch` · `POST /excerpts/recheck` | EX2 server fetch · EX3 "check sources" |
-| `POST /captures` | EX5 extension (paired token) |
+| `POST /excerpts/fetch` · `POST /excerpts/recheck` | **Iteration 2 (DEC-15):** EX2 server fetch · EX3 "check sources" |
+| `POST /captures` | **Iteration 2 or later (DEC-15):** EX5 extension (paired token) |
 | `POST /auth/logout` | revoke the token, delete it from the keyring, zeroize, end sessions |
 | `GET /p/{cap}/…` (outside `/api`) | preview resources and pre-flight build pages (§6.4) |
 
@@ -586,7 +586,7 @@ Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 dra
 
 | State | Meaning |
 |---|---|
-| `build` | full build (D5), validation, policy, location/camera scan, excerpt re-check |
+| `build` | full build (D5), validation, policy, location/camera scan (excerpt re-check: iteration 2) |
 | `local-checks` | waiting for the UI's in-browser probes on pages whose output changed (§7.6) |
 | `stopped-locally` | terminal: the author chose Keep editing after local findings; nothing left the machine |
 | `commit`, `push`, `pr` | fresh commit on `origin/main`, force-push with lease, find or create the PR (02 §2.4) |
@@ -648,7 +648,7 @@ Before anything is pushed, the host UI runs the responsive probes on the pages w
 - A hidden `sandbox="allow-scripts"` frame loads each page from `/p/{cap}/build/<build-id>/<path>/` (page-relative URLs make the built tree work under any prefix) at each P6 width. The route injects the probe bundle as the first script; CI injects the same bundle with `addInitScript` (02 §4.1).
 - It runs the baseline probes plus the page's module probes, as listed in the check plan, and posts findings over a MessageChannel.
 - **Coverage:** the author's own browser engine only, widths without DPR or touch emulation. Criteria 3–10, 12 and module checks count; 1 (layout shift) and 11 (jank) are advisory locally, since they depend on the machine; 2 (blank screen) needs screenshots and runs only in CI (02 §2.6, §4.3).
-- **Result:** no findings → the job continues to `commit`. Findings → the UI shows them (03 Design 10) with **Keep editing** (the job ends `stopped-locally`) or **Push anyway** (CI's result is authoritative).
+- **Result:** no findings → the job continues to `commit`. Findings → the UI shows them (03 Design 10) with **Keep editing** (the job ends `stopped-locally`) or **Push anyway**, which needs a confirmation step (DEC-15; CI's result is authoritative).
 
 ---
 
@@ -666,12 +666,12 @@ The six questions of the first draft were answered by DEC-14:
 |---|---|
 | Host UI framework | Vue 3 (D2) |
 | Composites | deferred to iteration 2 (D4); design kept in §10 |
-| Spec amendment | spec draft 3 to be written, checker cases first, user approval needed (D3); this doc points to it |
+| Spec amendment | spec draft 3 approved (D3, DEC-15) |
 | E5 strictness | media through cached URLs (D6) |
 | Default SPA without JavaScript | works without JavaScript, enhanced when available (D7) |
 | Module packages | lockfile in the repo (D8) |
 
-Still open: the `.md` suffix (05 B34, §5.1); references as per-entry parts plus a site-wide view, or one library file (§5.2); and the spikes named in §2.2, §3.5 and §4.4.
+Decided since (DEC-15): the `.md` suffix (§5.1) and per-entry references (§5.2). Still open: the spikes named in §2.2, §3.5 and §4.4.
 
 ---
 
@@ -721,7 +721,7 @@ world composite-module { include content-module; import org-write; export organi
 
 ## Sources
 
-- Inputs: REQUIREMENTS.md, ARCHITECTURE_NOTES.md (DEC-1 to DEC-14), design/annotation-syntax.md (draft 2; draft 3 pending), design/05-simplifications.md, design/06-fact-check.md, research/wasm-modules.md, research/module-editor-ui.md, research/localhost-security.md, research/failed-saves-and-viewports.md, research/rich-text-editors.md.
+- Inputs: REQUIREMENTS.md, ARCHITECTURE_NOTES.md (DEC-1 to DEC-14), design/annotation-syntax.md (draft 3, approved), design/05-simplifications.md, design/06-fact-check.md, research/wasm-modules.md, research/module-editor-ui.md, research/localhost-security.md, research/failed-saves-and-viewports.md, research/rich-text-editors.md.
 - Hayagriva README (CSL styles, bundled archive): https://docs.rs/crate/hayagriva/latest/source/README.md
 - citationberg crate docs: https://docs.rs/citationberg/latest/citationberg/
 - jco transpiling (`--instantiation sync|async`, imports object, `--map`): https://bytecodealliance.github.io/jco/transpiling.html
@@ -740,10 +740,15 @@ world composite-module { include content-module; import org-write; export organi
 Applies DEC-14 and 05 Part B.
 
 - **D1:** `render-core` ships only as `render-core.wasm`; the server runs it in wasmtime and forwards module imports to it (§1.2, §3.5). Native build, native-vs-WASM golden runners and the parity sentinel removed; a determinism test added (§3.6). One SiteIndex path (`snapshot.load`).
-- **D2:** Vue 3 decided (§1.1). **D3:** anchors, citation markers, embeds and the new parts now point to spec draft 3 (pending approval); the CONFLICT on anchors is withdrawn. Editor API names follow 05 B8 (`parse-entry`, `serialize-entry`, `render-preview`; `page()` dropped).
+- **D2:** Vue 3 decided (§1.1). **D3:** anchors, citation markers, embeds and the new parts now point to spec draft 3 (approved, DEC-15); the CONFLICT on anchors is withdrawn. Editor API names follow 05 B8 (`parse-entry`, `serialize-entry`, `render-preview`; `page()` dropped).
 - **D4:** composites, `member-main`, `org-write`, `organizer`, `PATCH /org`, two-phase builds and site-unique IDs moved to §10 (Iteration 2). **D5:** no incremental graph in `engine`; no "last good page" (§4.3).
 - **D6:** media through cached capability URLs (§6.2, §7.4). **D7:** `core.spa` does not require JavaScript (§2.7). **D8:** lockfile decided; built-in rows per 05 B20 (§2.2).
 - **D9:** `draft = true` defined as "absent from the publish view" (§3.1, §5.1). **D10:** location/camera metadata scan and lossless strip (§3.4, §6.1). **D11:** local pre-flight runner and `local-checks`/`stopped-locally` states (§6.3, §7.6). **D13:** discarded saves as local refs, restore endpoints (§5.1, §6.1). **D14:** permissions endpoint and the setup order ending in step-down (§6.1).
 - Technical choices: git2 only (05 B1); page-relative URLs and same-origin `tx-refresh.js` (B9); contributions declared in the manifest, `contributor` interface and world removed (S3); one sanitizer with profiles at ingestion and a validating final pass (S6, B10); long-polling replaces SSE, header token on every GET (S9, B23).
 - Other 05 Part B fixes: B6 entry states; B13 exemptions only in the plan; B14 excerpt status in `state/`; B15/S7 no `Draft` entity or `drafts/` namespace; B16 one job-state list; B20 built-in semver; B21 `ui/site-checks`; B22 installers; B24 standard slots listed once; B25 `requires-js`; B26 reserved host output names; B27 one budget in both hosts; B28 read-only waivers; B30 references (resolved with D3, PROPOSAL); B31 "Citations" label; B32 moved to §10; B34 left open.
 - Also fixed while rewriting: `render` now returns an `output` (page optional, aux files always), so `core.feed` can emit `feed.xml` without a page; `index.json` is requested through `page.search-index` instead of being a module aux file.
+
+## Revision 2026-12-11 (DEC-15)
+
+- External excerpts (EX1–EX6) deferred to iteration 2: fetch, selectors, re-check, `/excerpts/*`, `/captures` and the extension are marked; iteration 1 still parses and validates the `excerpts` part per the approved spec.
+- Spec draft 3 approved (image citation form, per-entry references, merged adjacent APA citations); `.md` suffix decided; draft-only media stay local and a live entry marked draft goes offline at the next save; image width/height, lazy loading and large-file warnings confirmed; Push anyway needs confirmation.

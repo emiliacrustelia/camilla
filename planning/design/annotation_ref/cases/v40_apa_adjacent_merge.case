@@ -1,0 +1,76 @@
+name: v40_apa_adjacent_merge
+covers: B6 N-CITE-GROUP
+canonical: yes
+style: apa
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+APA groups
+:::
+::: body
+Margins help ![](cite:smith2020) ![p. 4](cite:doe2021) and also ![](cite:essay2025).
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on Notes"
+author = [{family = "Doe", given = "John"}]
+issued = {date-parts = [[2021]]}
+
+[essay2025]
+type = "webpage"
+title = "Thinking in the Margin"
+author = [{family = "Rivera", given = "Ana"}]
+issued = {date-parts = [[2025]]}
+:::
+----- expect
+{
+ "valid": true,
+ "cite_groups": [
+  [
+   "smith2020",
+   "doe2021"
+  ]
+ ],
+ "segments": {
+  "body": [
+   [
+    "Margins help ",
+    "",
+    []
+   ],
+   [
+    "[@smith2020] [@doe2021, p. 4]",
+    "",
+    []
+   ],
+   [
+    " and also ",
+    "",
+    []
+   ],
+   [
+    "[@essay2025]",
+    "",
+    []
+   ],
+   [
+    ".",
+    "",
+    []
+   ]
+  ]
+ },
+ "html_has": [
+  "<span class=\"cite-group\" data-cite-refs=\"doe2021 smith2020\">(<a class=\"cite\" href=\"#ref-doe2021\" id=\"cite-ref-2\" data-cite-ref=\"doe2021\" aria-describedby=\"ref-doe2021-text\">Doe, 2021, p. 4</a>; <a class=\"cite\" href=\"#ref-smith2020\" id=\"cite-ref-1\" data-cite-ref=\"smith2020\" aria-describedby=\"ref-smith2020-text\">Smith, 2020</a>)</span>",
+  ">(Rivera, 2025)</a>"
+ ]
+}

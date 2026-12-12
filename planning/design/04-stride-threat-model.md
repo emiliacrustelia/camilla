@@ -183,28 +183,28 @@ Columns: L = likelihood, I = impact, R = risk. The last column names the gap and
 | T8.4 | T, D | KaTeX: a compromised release on upgrade; macro DoS from excerpted math (CVE-2024-28243/-28244, fixed in 0.16.10); `trust: true` | A4, A7 | 1 | 3 | M | Pinned and self-hosted (DEC-7, 02 §3.1) | → M16 |
 | T8.5 | S | Domain takeover if verification is skipped (setup step optional) and Pages is later disabled; wildcard DNS | A4 | 1 | 3 | M | TXT shown, HTTPS enforced (02 J1) | → M17 |
 | T8.6 | I | Hotlinked media track readers | A7 | 2 | 1 | L | No external subresources (02 §3.3) | — |
-| T8.7 | T | DOM clobbering through excerpt `id`/`name` | A4 | 2 | 1 | L | `excerpt` profile drops `id`/`name`; duplicate IDs rejected | — |
+| T8.7 | T | **Iteration 2 (DEC-15).** DOM clobbering through excerpt `id`/`name` | A4 | 2 | 1 | L | `excerpt` profile drops `id`/`name`; duplicate IDs rejected | — |
 | T8.8 | D | Heavy pages; fragment fetch storms | A7 | 1 | 1 | L | DEC-12 jank check | Accept |
 
 ### TB9 · Editor ↔ external sites (`excerpts`)
 
-EX2/EX3 server fetch and re-check stay in iteration 1 unless the user defers them (05 S11, not decided). If deferred, T9.1–T9.3 move to "later".
+External excerpt fetching and re-check (EX2/EX3) are **deferred to iteration 2** (DEC-15), so T9.3 and T9.4 are iteration 2. T9.1 and T9.2 stay in iteration 1 because DOI/URL reference imports use the same safe fetcher (M18); their excerpt vectors arrive with iteration 2. Ratings are unchanged.
 
 | ID | STRIDE | Scenario | Assets | L | I | R | Existing | Gap → action |
 |---|---|---|---|---|---|---|---|---|
 | T9.1 | I, E | SSRF: excerpt or reference-import URLs (pasted, captured, or stored and re-fetched on save, EX3; DOI/URL import, 01 §6.1) reach a router, the editor's own port or other local services; the response is stored and pushed publicly | A3, A6 | 1 | 3 | M | none | → M18 |
 | T9.2 | D | Gzip bombs, endless bodies, huge DOMs | A9 | 2 | 1 | L | 10 s budget (02 J5) | Caps (M18) |
-| T9.3 | I | Re-checks reveal the author's IP and activity to cited sites | A3 | 2 | 1 | L | Only entries in the save (02 J5) | Accept |
-| T9.4 | S | Cloaking or forged citation metadata | A4 | 2 | 1 | L | Author review | Accept |
+| T9.3 | I | **Iteration 2 (DEC-15).** Re-checks reveal the author's IP and activity to cited sites | A3 | 2 | 1 | L | Only entries in the save (02 J5) | Accept |
+| T9.4 | S | **Iteration 2 (DEC-15).** Cloaking or forged citation metadata | A4 | 2 | 1 | L | Author review | Accept |
 
-### TB10 · Capture extension (EX5, later)
+### TB10 · Capture extension (EX5; iteration 2 or later, DEC-15)
 
 | ID | STRIDE | Scenario | Assets | L | I | R | Existing | Gap → action |
 |---|---|---|---|---|---|---|---|---|
-| T10.1 | E | A hijacked store account ships a malicious update (as with Cyberhaven, Dec 2024, which stole sessions); broad host permissions let it read the editor DOM (session token) and github.com sessions | A1–A3 | 1 | 3 | M | none | → M19 |
-| T10.2 | S | Impersonating the extension at `/captures`; a loose Origin exception (`null`, `chrome-extension://*`) | A3 | 1 | 2 | L | Pairing + Origin | M19 |
-| T10.3 | I | Page scripts reach the pairing token (content script, `externally_connectable`) | A2 | 1 | 2 | L | none | M19 |
-| T10.4 | T | Page JS falsifies the selection or metadata | A4 | 2 | 1 | L | Sanitizer | Inbox review (M19) |
+| T10.1 | E | **Iteration 2 (DEC-15).** A hijacked store account ships a malicious update (as with Cyberhaven, Dec 2024, which stole sessions); broad host permissions let it read the editor DOM (session token) and github.com sessions | A1–A3 | 1 | 3 | M | none | → M19 |
+| T10.2 | S | **Iteration 2 (DEC-15).** Impersonating the extension at `/captures`; a loose Origin exception (`null`, `chrome-extension://*`) | A3 | 1 | 2 | L | Pairing + Origin | M19 |
+| T10.3 | I | **Iteration 2 (DEC-15).** Page scripts reach the pairing token (content script, `externally_connectable`) | A2 | 1 | 2 | L | none | M19 |
+| T10.4 | T | **Iteration 2 (DEC-15).** Page JS falsifies the selection or metadata | A4 | 2 | 1 | L | Sanitizer | Inbox review (M19) |
 
 ### TB11 · Installer and update channel
 
@@ -235,23 +235,23 @@ EX2/EX3 server fetch and re-check stay in iteration 1 unless the user defers the
 | ID | STRIDE | Scenario | Assets | L | I | R | Existing | Gap → action |
 |---|---|---|---|---|---|---|---|---|
 | T14.1 | E | A non-loopback bind (misconfiguration, the E6 advanced mode) exposes the API over cleartext | A1–A5 | 1 | 3 | M | "Refuse other binds" | Enforce in code → M1 |
-| T14.2 | T | `http://` excerpt sources tampered in transit | A4 | 1 | 1 | L | Sanitizer | HTTPS upgrade (M18) |
+| T14.2 | T | **Iteration 2 (DEC-15).** `http://` excerpt sources tampered in transit | A4 | 1 | 1 | L | Sanitizer | HTTPS upgrade (M18) |
 
 ## 3. Risk summary
 
-76 threats in iteration 1 (T4.10 moved to §5.5 with composites; T6.9 is new).
+68 threats in iteration 1 (T4.10 moved to §5.5 with composites; T6.9 is new). DEC-15 defers external excerpts, so 8 excerpt-only threats (T8.7, T9.3, T9.4, T14.2 and the extension threats T10.1–T10.4) are tagged **Iteration 2** and no longer counted here; no rating changed. T4.5's excerpt vector is iteration 2, but the threat stays (SVG, and the `module` profile, remain).
 
 | Rating | Count | IDs |
 |---|---|---|
 | **High** | 3 | T3.2, T5.1, T12.2 |
-| **Medium** | 29 | T1.1–1.3, T2.2, T3.1, T4.1–4.4, T5.2–5.4, T6.1–6.5, T7.1, T8.1, T8.2, T8.4, T8.5, T9.1, T10.1, T11.1, T12.1, T12.3, T13.1, T14.1 |
-| **Low** | 44 | the rest |
+| **Medium** | 28 | T1.1–1.3, T2.2, T3.1, T4.1–4.4, T5.2–5.4, T6.1–6.5, T7.1, T8.1, T8.2, T8.4, T8.5, T9.1, T11.1, T12.1, T12.3, T13.1, T14.1 |
+| **Low** | 37 | the rest, minus the iteration 2 threats |
 
-Of the 29 Medium threats, 5 score 4 (L2 × I2: T2.2, T3.1, T6.4, T8.1, T8.2) and 24 score 3 (L1 × I3).
+Of the 28 Medium threats, 5 score 4 (L2 × I2: T2.2, T3.1, T6.4, T8.1, T8.2) and 23 score 3 (L1 × I3).
 
 **What changed in the resolution pass** (previously 5 High / 32 Medium / 39 Low): T6.4 (failed saves; drafts resolved by D9, the rest accepted) and T6.5 (metadata warning, D10) drop from High to Medium. T4.5 (sanitizer profiles), T4.6 (render-core under wasmtime limits, D1), T4.7 (drafts excluded, D9), T8.3 (`svg` profile) and T11.2 (update check on by default) drop from Medium to Low. Doc 02's GitHub controls had already lowered T6.6, T7.1–T7.5 and T9.3. With malicious third-party modules, T2.1, T4.1–4.4 and T12.3 become High, and T2.4, T4.5, T4.8 and T7.8 become Medium.
 
-**Top 10** (by score, then impact, then bracketed rating, then ID):
+**Top 10** (unchanged by DEC-15; by score, then impact, then bracketed rating, then ID):
 
 1. T3.2 (H, 6): a top-level `/p/` SVG, `frame.html` or pre-flight page runs at the editor's origin.
 2. T5.1 (H, 6): tokens leak through logs, dumps, the UI or the change feed.
@@ -264,7 +264,7 @@ Of the 29 Medium threats, 5 score 4 (L2 × I2: T2.2, T3.1, T6.4, T8.1, T8.2) and
 9. T4.1 (M [H], 3): wasmtime sandbox escape.
 10. T4.2 (M [H], 3): path traversal publishes private files.
 
-**Impact-3 watch list** (score 3, among the 24): T4.3/T5.3 (writes or reads outside the workspace), T6.5 (location data, if the warning is dismissed), T6.1 (stolen token during a re-grant window), T4.4 (sanitizer bypass) and T7.1 (compromised action).
+**Impact-3 watch list** (score 3, among the 23): T4.3/T5.3 (writes or reads outside the workspace), T6.5 (location data, if the warning is dismissed), T6.1 (stolen token during a re-grant window), T4.4 (sanitizer bypass) and T7.1 (compromised action).
 
 ## 4. Prioritized mitigation actions (all High and Medium risks)
 
@@ -291,7 +291,7 @@ Of the 29 Medium threats, 5 score 4 (L2 × I2: T2.2, T3.1, T6.4, T8.1, T8.2) and
 | **M18** | T9.1 | **Safe fetcher** for excerpts and DOI/URL reference imports. http(s) only; connect to the pinned resolved IP; refuse private, loopback, link-local, CGNAT and metadata ranges (including IPv4-mapped) on every redirect (at most 5); no cookies; size and DOM caps | `excerpts` | EX2, EX3, EX5, B4 | It1 | Open | SSRF suite (rebinding DNS, `0x7f000001`, `[::ffff:127.0.0.1]`); bomb fixtures |
 | **M20** | T11.1 (T11.2) | **Updates.** The security-release check on by default: one unauthenticated GET a day, no telemetry (adopted, 02 §5.4). v1 ships attested `.deb`/`.rpm` files; signed repositories and winget later (05 B22); auto-update later verifies the attestation | `site-editor`, release CI | E6 | It1; Later | **Adopted** (check); Later (repos, updater) | Banner test; `gh attestation verify` smoke test |
 | **M11** | T12.3 (T4.8, T7.8, T12.4) | **Module identity and JS policy.** Now: `core.*` reserved for built-ins served from the binary; sha256 re-checked at every load; lock changes need confirmation showing hash and source. Pre-3P: 02 §5.6 (attestations, capability diffs, vetting), plus module probes run in a separate browser context from the baseline, and a policy for third-party **libraries** on the site: vetted only, sandboxed iframes, or none (SEC2) | `module-host`, harness | SEC1–SEC3, SEC5, D8 | It1; Pre-3P | Open | A tampered file is refused; a probe can't alter baseline results |
-| **M19** | T10.1 | **Least-privilege extension.** `activeTab` and `scripting`; host permission for `http://127.0.0.1/*` only; no `externally_connectable`; the token only in the service worker; code-confirmed, revocable pairing; captures go to an inbox; MFA on store accounts. **PROPOSAL:** native messaging (`allowed_origins` pins the ID, so there is no HTTP ingress) | extension, `api` | EX5, EX6 | Later | Open | Manifest lint; a hostile page can't message the extension |
+| **M19** | T10.1 | (Iteration 2, DEC-15.) **Least-privilege extension.** `activeTab` and `scripting`; host permission for `http://127.0.0.1/*` only; no `externally_connectable`; the token only in the service worker; code-confirmed, revocable pairing; captures go to an inbox; MFA on store accounts. **PROPOSAL:** native messaging (`allowed_origins` pins the ID, so there is no HTTP ingress) | extension, `api` | EX5, EX6 | Later | Open | Manifest lint; a hostile page can't message the extension |
 | **M9** | T4.6 (now Low) | **Host budgets, reduced by D1.** render-core's loops run under the epoch deadline and `StoreLimits`, so no in-code deadline is needed. What remains: depth and annotation caps per entry (`E-BUDGET`), a per-call cap on bytes returned to the guest, and a per-build time limit | `render-core`, `module-host` | SEC5, D1 | It1 | Reduced | The quadratic corpus is interrupted by the deadline or returns `E-BUDGET` |
 
 ### 4.1 Cheap now, expensive to retrofit
@@ -439,3 +439,8 @@ Applies DEC-14 and 05 Part B.
 - **§4:** Status column added. Adopted by DEC-14: M12 (D9–D11), M13 (D14), M10 (05 B2), M15 (lockfile, image; the deploy-side check dropped per 05 B36), M20 (update check; repos later per B22), M6 (profiles at ingestion; verification open). M9 reduced by D1. M7's URL part adopted (B9). Rows reordered by priority.
 - **Boundaries:** TB1 long-polling with the session header on every request (05 S9, B23); TB4 render-core.wasm under the same limits; TB6 step-down and publish view; TB7 lockfile and digest-pinned image; TB8 page-relative URLs. Pre-flight frames added to TB3 (T3.2, T3.5).
 - **§5:** all three conflicts resolved (R3, R7, DEC-13); findings table updated; RR2 accepted; RR4 notes D18; RR6 includes M6 Pre-3P; assumption 7 (drafts are local) added; Sources: the GHES 3.7 link replaced by the github.com reference (05 B2).
+
+## Revision 2026-12-11 (DEC-15)
+
+- External excerpts (EX1–EX6) deferred to iteration 2: T8.7, T9.3, T9.4, T14.2 and T10.1–T10.4 (extension) tagged Iteration 2, TB9 and TB10 headers updated, M19 marked. T9.1/T9.2 stay (reference import shares the safe fetcher).
+- No rating changed. Counts recomputed: **3 High / 28 Medium / 37 Low** (68 in iteration 1, 8 in iteration 2); 23 Medium at score 3; top 10 unchanged.
