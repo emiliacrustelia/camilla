@@ -2,6 +2,8 @@
 # applies only to site repos. The cooldown keeps brand-new releases out for a
 # while, so a compromised release has time to be caught before it lands here.
 # npm for /ui is added in phase 15, when the pnpm workspace exists.
+# Linter versions pinned in ci.yml env (actionlint, zizmor, cargo-deny) are
+# not seen by Dependabot; review them by hand with each toolchain bump.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -19,4 +21,5 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+      semver-major-days: 14
     open-pull-requests-limit: 5
