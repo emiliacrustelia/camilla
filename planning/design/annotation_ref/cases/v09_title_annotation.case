@@ -1,0 +1,21 @@
+name: v09_title_annotation
+covers: AN1 AN3
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+A []{ann-start=t}remarkable[]{ann-end=t} title
+:::
+::: body
+Body []{ann-start=a}text[]{ann-end=a}.
+:::
+::: notes
+[^t]: A note on the title.
+[^a]: A note on the body.
+:::
+----- expect
+{"valid": true, "numbers": {"t": 1, "a": 2},
+ "markers": {"title": "A remarkable[1] title", "body": "Body text[2]."},
+ "focus": {"t": ["remarkable"], "a": ["text"]}}

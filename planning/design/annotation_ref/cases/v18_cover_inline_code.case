@@ -1,0 +1,23 @@
+name: v18_cover_inline_code
+covers: AN1 AN16
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Inline code
+:::
+::: body
+Call []{ann-start=a}`foo(bar)`[]{ann-end=a} now, and []{ann-start=b}then `baz()` too[]{ann-end=b}.
+:::
+::: notes
+[^a]: Covers exactly one code span.
+[^b]: Text plus a whole code span.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "Call `foo(bar)`[1] now, and then `baz()` too[2]."},
+ "segments": {"body": [["Call ", "", []], ["`foo(bar)`", "", ["a"]], [" now, and ", "", []],
+                       ["then ", "", ["b"]], ["`baz()`", "", ["b"]], [" too", "", ["b"]], [".", "", []]]},
+ "focus": {"a": ["`foo(bar)`"], "b": ["then ", "`baz()`", " too"]}}

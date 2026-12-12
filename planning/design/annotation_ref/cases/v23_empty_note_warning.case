@@ -1,0 +1,18 @@
+name: v23_empty_note_warning
+covers: W-NOTE-EMPTY
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Empty note
+:::
+::: body
+X []{ann-start=a}y[]{ann-end=a}.
+:::
+::: notes
+[^a]:
+:::
+----- expect
+{"valid": true, "warnings": ["W-NOTE-EMPTY"], "numbers": {"a": 1}, "focus": {"a": ["y"]}}

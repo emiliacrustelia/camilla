@@ -1,0 +1,35 @@
+name: m05_serialize_tie
+kind: model
+covers: AN17 N-TIE N-CANON
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Model case
+:::
+::: body
+alpha beta gamma.
+:::
+::: notes
+[^a]: Longer.
+[^b]: Shorter.
+:::
+----- coverage
+{"a": [["body", 0, 10]], "b": [["body", 0, 5]]}
+----- canonical
++++
+format = "blog-entry/1"
++++
+::: title
+Model case
+:::
+::: body
+[]{ann-start=b}[]{ann-start=a}alpha[]{ann-end=b} beta[]{ann-end=a} gamma.
+:::
+::: notes
+[^b]: Shorter.
+[^a]: Longer.
+:::
+----- expect
+{"valid": true, "numbers": {"b": 1, "a": 2}, "markers": {"body": "alpha[1] beta[2] gamma."}}

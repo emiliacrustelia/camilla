@@ -1,0 +1,19 @@
+name: v24_worked_example_1
+covers: AN1 AN2 AN3 AN4 AN8 AN18 AN20 N-META AN12 AN13 AN14
+canonical: yes
+source-file: ../examples/ex1-on-margins.md
+----- expect
+{"valid": true,
+ "meta": {"title": "On margins", "description": "Why notes belong beside the text",
+          "image": "margin.png", "image_alt": "A page with notes in the margin", "published": "2026-12-09"},
+ "numbers": {"t7": 1, "s2": 2, "k3": 3, "q9": 4, "n5": 5, "p4": 6},
+ "markers": {"title": "On margins[1]",
+             "subtitle": "Why notes belong beside the text[2]",
+             "body": "Readers skim. A margin note lets them choose how deep to go[3], and $e^{i\\pi}+1=0$ stays whole[4]. ¶ A second paragraph ¶ ![A page with notes in the margin][6] ¶ ends here[5]."},
+ "notes_order": ["t7", "s2", "k3", "q9", "n5", "p4"],
+ "focus": {"t7": ["margins"],
+           "s2": ["beside the text"],
+           "k3": ["lets them", " choose how ", "deep to go"],
+           "q9": ["deep to go", ", and ", "$e^{i\\pi}+1=0$", " stays whole"],
+           "n5": ["A second paragraph", "![A page with notes in the margin]", "ends here"],
+           "p4": ["![A page with notes in the margin]"]}}

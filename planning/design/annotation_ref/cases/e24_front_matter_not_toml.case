@@ -1,0 +1,14 @@
+name: e24_front_matter_not_toml
+covers: E-ENV
+----- source
++++
+format = blog-entry/1
++++
+::: title
+Bad front matter
+:::
+::: body
+Text.
+:::
+----- expect
+{"valid": false, "errors": ["E-ENV"]}

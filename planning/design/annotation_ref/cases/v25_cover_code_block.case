@@ -1,0 +1,26 @@
+name: v25_cover_code_block
+covers: AN1 AN16
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Code block
+:::
+::: body
+Build it:
+
+[]{ann-start=a}```sh
+cargo build
+```[]{ann-end=a}
+
+Done.
+:::
+::: notes
+[^a]: Covers exactly one code block, fences included.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "markers": {"body": "Build it: ¶ ```sh\ncargo build\n```[1] ¶ Done."},
+ "focus": {"a": ["```sh\ncargo build\n```"]}}

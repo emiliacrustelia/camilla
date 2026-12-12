@@ -1,0 +1,21 @@
+name: v07_cover_inline_formula
+covers: AN1 AN8
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Formulas
+:::
+::: body
+Euler: []{ann-start=a}$e^{i\pi}+1=0$[]{ann-end=a} is neat, and []{ann-start=b}so is $a^2+b^2=c^2$ here[]{ann-end=b}.
+:::
+::: notes
+[^a]: Exactly one formula.
+[^b]: Text plus a whole formula.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "Euler: $e^{i\\pi}+1=0$[1] is neat, and so is $a^2+b^2=c^2$ here[2]."},
+ "focus": {"a": ["$e^{i\\pi}+1=0$"], "b": ["so is ", "$a^2+b^2=c^2$", " here"]}}

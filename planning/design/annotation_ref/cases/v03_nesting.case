@@ -1,0 +1,21 @@
+name: v03_nesting
+covers: AN2 AN12 AN14
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Nesting
+:::
+::: body
+[]{ann-start=a}Alpha []{ann-start=b}beta[]{ann-end=b} gamma[]{ann-end=a} delta.
+:::
+::: notes
+[^a]: Outer.
+[^b]: Inner.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "Alpha beta[2] gamma[1] delta."},
+ "focus": {"a": ["Alpha ", "beta", " gamma"], "b": ["beta"]}}

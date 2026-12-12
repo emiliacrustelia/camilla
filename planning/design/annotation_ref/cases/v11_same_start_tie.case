@@ -1,0 +1,34 @@
+name: v11_same_start_tie
+covers: AN3 AN17 N-TIE W-NONCANON N-CANON
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Tie
+:::
+::: body
+[]{ann-start=a}[]{ann-start=b}alpha[]{ann-end=b} beta[]{ann-end=a} gamma.
+:::
+::: notes
+[^a]: Longer span.
+[^b]: Shorter span, same start.
+:::
+----- canonical
++++
+format = "blog-entry/1"
++++
+::: title
+Tie
+:::
+::: body
+[]{ann-start=b}[]{ann-start=a}alpha[]{ann-end=b} beta[]{ann-end=a} gamma.
+:::
+::: notes
+[^b]: Shorter span, same start.
+[^a]: Longer span.
+:::
+----- expect
+{"valid": true, "warnings": ["W-NONCANON"], "numbers": {"b": 1, "a": 2},
+ "markers": {"body": "alpha[1] beta[2] gamma."},
+ "focus": {"a": ["alpha", " beta"], "b": ["alpha"]}}

@@ -1,0 +1,21 @@
+name: v27_meta_body_fallback
+covers: AN20 N-META
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+No subtitle
+:::
+::: body
+Margin notes let a reader choose how deep to go. This paragraph is long enough that the []{ann-start=a}description[]{ann-end=a} has to be cut at a word boundary close to one hundred and sixty characters.
+:::
+::: notes
+[^a]: The description comes from the body when there is no front-matter description and no subtitle.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "meta": {"title": "No subtitle",
+          "description": "Margin notes let a reader choose how deep to go. This paragraph is long enough that the description has to be cut at a word boundary close to one hundred and…"},
+ "focus": {"a": ["description"]}}

@@ -1,0 +1,11 @@
+name: e19_parts_out_of_order
+covers: E-ENV
+----- source
+::: body
+Body first.
+:::
+::: title
+Title second
+:::
+----- expect
+{"valid": false, "errors": ["E-ENV"]}

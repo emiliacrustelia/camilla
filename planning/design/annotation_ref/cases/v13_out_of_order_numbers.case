@@ -1,0 +1,22 @@
+name: v13_out_of_order_numbers
+covers: AN14 AN3 AN12
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Out of order
+:::
+::: body
+[]{ann-start=a}One []{ann-start=b}two []{ann-start=c}three[]{ann-end=c} four[]{ann-end=b} five[]{ann-end=a}.
+:::
+::: notes
+[^a]: Outermost.
+[^b]: Middle.
+[^c]: Innermost.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2, "c": 3},
+ "markers": {"body": "One two three[3] four[2] five[1]."},
+ "focus": {"a": ["One ", "two ", "three", " four", " five"], "b": ["two ", "three", " four"], "c": ["three"]}}

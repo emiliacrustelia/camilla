@@ -1,0 +1,22 @@
+name: e22_marker_inside_code_block
+covers: AN16 E-CODE
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+## Setup []{ann-start=a}steps
+
+```sh
+cargo build[]{ann-end=a}
+cargo test
+```
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-CODE"]}

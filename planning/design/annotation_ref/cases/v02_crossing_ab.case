@@ -1,0 +1,23 @@
+name: v02_crossing_ab
+covers: AN2 AN10 AN11 AN12
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Crossing
+:::
+::: body
+One []{ann-start=a}two []{ann-start=b}three[]{ann-end=a} four[]{ann-end=b} five.
+:::
+::: notes
+[^a]: Note A.
+[^b]: Note B.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "One two three[1] four[2] five."},
+ "segments": {"body": [["One ", "", []], ["two ", "", ["a"]], ["three", "", ["a", "b"]],
+                       [" four", "", ["b"]], [" five.", "", []]]},
+ "focus": {"a": ["two ", "three"], "b": ["three", " four"]}}

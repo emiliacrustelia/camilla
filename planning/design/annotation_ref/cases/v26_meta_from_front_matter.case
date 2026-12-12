@@ -1,0 +1,32 @@
+name: v26_meta_from_front_matter
+covers: AN20 N-META
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
+description = "A short summary written for link previews."
+image = "cover.png"
+image_alt = "Cover picture"
+date = 2026-12-10
+updated = 2026-12-11
++++
+::: title
+The *[]{ann-start=a}shape[]{ann-end=a}* of $x^2$
+:::
+::: subtitle
+A subtitle that the front-matter description overrides
+:::
+::: body
+![Body picture](body.png)
+
+Text.
+:::
+::: notes
+[^a]: Annotations and notes never reach the metadata.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "markers": {"title": "The shape[1] of $x^2$"},
+ "meta": {"title": "The shape of x^2", "description": "A short summary written for link previews.",
+          "image": "cover.png", "image_alt": "Cover picture", "published": "2026-12-10", "modified": "2026-12-11"},
+ "focus": {"a": ["shape"]}}

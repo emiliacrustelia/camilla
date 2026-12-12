@@ -1,0 +1,24 @@
+name: v14_three_way_overlap
+covers: AN2 AN12
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Chain
+:::
+::: body
+A []{ann-start=p}b []{ann-start=q}c []{ann-start=r}d[]{ann-end=p} e[]{ann-end=q} f[]{ann-end=r} g.
+:::
+::: notes
+[^p]: P.
+[^q]: Q.
+[^r]: R.
+:::
+----- expect
+{"valid": true, "numbers": {"p": 1, "q": 2, "r": 3},
+ "markers": {"body": "A b c d[1] e[2] f[3] g."},
+ "segments": {"body": [["A ", "", []], ["b ", "", ["p"]], ["c ", "", ["p", "q"]], ["d", "", ["p", "q", "r"]],
+                       [" e", "", ["q", "r"]], [" f", "", ["r"]], [" g.", "", []]]},
+ "focus": {"p": ["b ", "c ", "d"], "q": ["c ", "d", " e"], "r": ["d", " e", " f"]}}

@@ -1,0 +1,17 @@
+name: e10_empty_span
+covers: E-EMPTY
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+Here []{ann-start=a}[]{ann-end=a}nothing.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-EMPTY"]}

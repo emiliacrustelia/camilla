@@ -1,0 +1,17 @@
+name: e06_unmatched_start
+covers: E-UNMATCHED-START
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+[]{ann-start=a}never closed.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-UNMATCHED-START"]}

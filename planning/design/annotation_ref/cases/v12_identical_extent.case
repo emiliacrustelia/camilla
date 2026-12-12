@@ -1,0 +1,21 @@
+name: v12_identical_extent
+covers: AN17 N-TIE N-MARKER AN12
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Same extent
+:::
+::: body
+Say []{ann-start=k}[]{ann-start=m}hello[]{ann-end=k}[]{ann-end=m} twice.
+:::
+::: notes
+[^k]: First by ID order.
+[^m]: Second by ID order.
+:::
+----- expect
+{"valid": true, "numbers": {"k": 1, "m": 2},
+ "markers": {"body": "Say hello[1][2] twice."},
+ "focus": {"k": ["hello"], "m": ["hello"]}}

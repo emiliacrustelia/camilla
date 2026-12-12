@@ -1,0 +1,17 @@
+name: e07_unmatched_end
+covers: E-UNMATCHED-END
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+closed but never opened[]{ann-end=a}.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-UNMATCHED-END"]}

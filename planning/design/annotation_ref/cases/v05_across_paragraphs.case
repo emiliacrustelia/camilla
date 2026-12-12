@@ -1,0 +1,22 @@
+name: v05_across_paragraphs
+covers: AN13
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Across paragraphs
+:::
+::: body
+First paragraph []{ann-start=a}ends here.
+
+Second paragraph[]{ann-end=a} continues.
+:::
+::: notes
+[^a]: Runs across a paragraph break.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "markers": {"body": "First paragraph ends here. ¶ Second paragraph[1] continues."},
+ "focus": {"a": ["ends here.", "Second paragraph"]}}

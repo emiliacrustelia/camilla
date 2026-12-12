@@ -1,0 +1,29 @@
+name: v08_cover_display_formula
+covers: AN1 AN8 AN13
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Display math
+:::
+::: body
+We have []{ann-start=a}the identity
+
+$$
+\int_0^1 x\,dx = \tfrac12
+$$
+
+which[]{ann-end=a} is classic.
+
+[]{ann-start=b}$$E = mc^2$$[]{ann-end=b}
+:::
+::: notes
+[^a]: Runs through a display formula.
+[^b]: Covers exactly a display formula.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "We have the identity ¶ $$\\int_0^1 x\\,dx = \\tfrac12$$ ¶ which[1] is classic. ¶ $$E = mc^2$$[2]"},
+ "focus": {"a": ["the identity", "$$\\int_0^1 x\\,dx = \\tfrac12$$", "which"], "b": ["$$E = mc^2$$"]}}

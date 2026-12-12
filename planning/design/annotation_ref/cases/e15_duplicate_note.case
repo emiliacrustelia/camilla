@@ -1,0 +1,18 @@
+name: e15_duplicate_note
+covers: E-NOTE-DUP
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+X []{ann-start=a}y[]{ann-end=a}.
+:::
+::: notes
+[^a]: One.
+[^a]: Two.
+:::
+----- expect
+{"valid": false, "errors": ["E-NOTE-DUP"]}

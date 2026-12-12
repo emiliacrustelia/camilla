@@ -1,0 +1,20 @@
+name: m02_discontiguous
+kind: model
+covers: AN15 E-DISCONTIGUOUS
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Model case
+:::
+::: body
+One two three four.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- coverage
+{"a": [["body", 0, 3], ["body", 8, 13]]}
+----- expect
+{"valid": false, "errors": ["E-DISCONTIGUOUS"]}

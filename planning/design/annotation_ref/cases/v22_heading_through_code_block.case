@@ -1,0 +1,28 @@
+name: v22_heading_through_code_block
+covers: AN13 AN16
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Blocks
+:::
+::: body
+## Setup []{ann-start=a}steps
+
+```sh
+cargo build
+cargo test
+```
+
+Then []{ann-start=b}deploy[]{ann-end=b}.[]{ann-end=a}
+:::
+::: notes
+[^a]: From a heading, through a whole code block, to the next paragraph.
+[^b]: Inside a.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "Setup steps ¶ ```sh\ncargo build\ncargo test\n``` ¶ Then deploy[2].[1]"},
+ "focus": {"a": ["steps", "```sh\ncargo build\ncargo test\n```", "Then ", "deploy", "."], "b": ["deploy"]}}

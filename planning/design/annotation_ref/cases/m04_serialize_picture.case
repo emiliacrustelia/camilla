@@ -1,0 +1,45 @@
+name: m04_serialize_picture
+kind: model
+covers: AN1 AN5 AN13 AN14 N-CANON
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Model case
+:::
+::: body
+Intro.
+
+![Cat](cat.png)
+
+Outro.
+:::
+::: notes
+[^b]: Covers the picture.
+[^a]: Runs through the picture.
+:::
+----- coverage
+{"a": [["body", 3, 13]], "b": [["body", 6, 7]]}
+----- canonical
++++
+format = "blog-entry/1"
++++
+::: title
+Model case
+:::
+::: body
+Int[]{ann-start=a}ro.
+
+[]{ann-start=b}![Cat](cat.png)[]{ann-end=b}
+
+Outro.[]{ann-end=a}
+:::
+::: notes
+[^a]: Runs through the picture.
+[^b]: Covers the picture.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1, "b": 2},
+ "markers": {"body": "Intro. ¶ ![Cat][2] ¶ Outro.[1]"},
+ "focus": {"a": ["ro.", "![Cat]", "Outro."], "b": ["![Cat]"]}}

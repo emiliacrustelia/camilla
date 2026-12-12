@@ -1,0 +1,17 @@
+name: e16_note_disallowed_content
+covers: AN4 E-NOTE-CONTENT
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+X []{ann-start=a}y[]{ann-end=a}.
+:::
+::: notes
+[^a]: Has a picture ![x](x.png).
+:::
+----- expect
+{"valid": false, "errors": ["E-NOTE-CONTENT"]}

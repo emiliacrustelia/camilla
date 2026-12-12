@@ -1,0 +1,17 @@
+name: e09_cross_part
+covers: E-CROSS-PART
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Title []{ann-start=a}starts
+:::
+::: body
+ends[]{ann-end=a} here.
+:::
+::: notes
+[^a]: Note A.
+:::
+----- expect
+{"valid": false, "errors": ["E-CROSS-PART"]}

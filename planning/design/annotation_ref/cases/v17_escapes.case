@@ -1,0 +1,25 @@
+name: v17_escapes
+covers: N-ESC N-ENV-ESC AN16
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Escapes
+:::
+::: body
+Literal []{ann-esc}ann-start=x} text and `[]{ann-esc}}` in code; []{ann-start=a}marked[]{ann-end=a}.
+
+```text
+\:::
+[]{ann-esc} return 1; }
+```
+:::
+::: notes
+[^a]: The only real annotation.
+:::
+----- expect
+{"valid": true, "numbers": {"a": 1},
+ "markers": {"body": "Literal []{ann-start=x} text and `[]{}` in code; marked[1]. ¶ ```text\n:::\n[]{ return 1; }\n```"},
+ "focus": {"a": ["marked"]}}
