@@ -1,0 +1,73 @@
+# Progress
+
+Status values: `not started` · `in progress` · `blocked` (waiting on a checkpoint; see the Checkpoint state column) · `in review` (PR open) · `done` (PR merged). Claude updates this file at each step (CLAUDE.md "Progress tracking"). Dates are YYYY-MM-DD.
+
+Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 🧪 spike result.
+
+## Iteration 1
+
+| Phase | Title | Depends on | Checkpoints | Status | Checkpoint state | PR | Completed |
+|---|---|---|---|---|---|---|---|
+| 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | in progress | ✅ planning docs synced, cleared 2026-12-11. Tools installed 2026-12-11 | | |
+| 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | not started | | | |
+| 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | not started | | | |
+| 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | | | |
+| 04 | Spikes: pre-flight probes, Firefox/WebKit metrics, mobile emulation, metadata stripping (S08, S10, S12, S17) | 00 | 🧪 | not started | | | |
+| 05 | Foundation: `model` and `store` crates | 01 | — | not started | | | |
+| 06 | Foundation: render-core core and the WIT package | 05 | — | not started | | | |
+| 07 | Foundation: module host, render-core.wasm in wasmtime, determinism | 06 | 🔒 | not started | | | |
+| 08 | render-core: annotations and anchors; conformance port | 07 | — | not started | | | |
+| 09 | render-core: sanitizer profiles | 06 | 🔒 | not started | | | |
+| 10 | render-core: references, citations (CSL, APA groups), excerpt storage | 08, 09, 01 | — | not started | | | |
+| 11 | render-core: transclusion embeds and fragments | 08 | — | not started | | | |
+| 12 | render-core: page assembly, slots, head, noscript, CSP | 09, 10, 11 | 🔒 | not started | | | |
+| 13 | Assets, metadata scan, search index, full site build | 12, 04 | — | not started | | | |
+| 14 | Editor service API, session and ingress lockdown | 13 | 🔒 | not started | | | |
+| 15 | Preview worker and sandboxed frame; `ui/` workspace | 14 | 🔒 | not started | | | |
+| 16 | UI shell, tokens, navigator, preview pane | 15 | 🎨 1, 8, 11, 14 | not started | | | |
+| 17 | Module editor widget kit and editor-api | 16 | 🎨 15 | not started | | | |
+| 18 | Blog reader: `core.blog` renderer and page runtime | 13, 16 | 🎨 2, 3, 4, 5, 6, 7 | not started | | | |
+| 19 | Blog editor (Tiptap) and annotation authoring | 17, 18, 02 | 🎨 12, 13 | not started | | | |
+| 20 | Citations UI, references manager, safe fetcher | 19 | 🎨 18 · 🔒 | not started | | | |
+| 21 | Default SPA module and WYSIWYG editor | 17 | 🎨 16, 17 | not started | | | |
+| 22 | Check harness, probes and workflow templates | 18, 04 | 🔒 | not started | | | |
+| 23 | GitHub onboarding, setup and permission step-down | 22, 21, 03 | 🎨 9, 27 · 🔒 | not started | | | |
+| 24 | Publish pipeline: commit, PR, auto-merge, Discard | 23 | 🔒 | not started | | | |
+| 25 | Save UI, local pre-flight, failed checks, recovery | 24 | 🎨 10 · ✅ sandbox end-to-end | not started | | | |
+| 26 | Module management and module authoring CLI | 17 | 🎨 19 | not started | | | |
+| 27 | Aggregator, RSS/Atom module and slots UI | 26, 18 | 🎨 20, 22 | not started | | | |
+| 28 | Transclusion authoring and runtime refresh | 19, 11 | 🎨 21 | not started | | | |
+| 29 | Hardening: STRIDE actions sweep | 20, 21, 25, 27, 28 | 🔒 | not started | | | |
+| 30 | Framework-repo DevSecOps | 29 | 🔒 · ✅ repo settings | not started | | | |
+| 31 | Installers, signing and update check | 30 | ✅ signing accounts · 🧪 S18 | not started | | | |
+| 32 | v0.1 release | 31 | ✅ release | not started | | | |
+
+## Iteration 2
+
+Starts only when phase 32 is `done` and the user says to begin iteration 2.
+
+| Phase | Title | Depends on | Checkpoints | Status | Checkpoint state | PR | Completed |
+|---|---|---|---|---|---|---|---|
+| 40 | Composite modules (multi-part blog, minibook) | 32 | 🎨 23, 24 · ✅ ID strategy · 🔒 | not started | | | |
+| 41 | External excerpts | 32 | 🎨 25 · 🔒 | not started | | | |
+| 42 | Browser capture extension | 41 | 🎨 26 · ✅ transport and store accounts · 🔒 | not started | | | |
+| 43 | Incremental builds | 32 | ✅ measured need | not started | | | |
+| 44 | Site-wide references library | 32 | ✅ spec amendment · 🎨 18 (update) | not started | | | |
+
+## Checkpoint log
+
+Record every checkpoint raised and cleared: date, phase, type, what was asked, the user's answer, who cleared it.
+
+| Date | Phase | Type | Question or need | Answer / outcome | Cleared by |
+|---|---|---|---|---|---|
+| 2026-12-11 | 00 | ✅ | Planning docs synced? First check found DEC-13, spec Draft 2, oracle 56/56, no `.claude/` or `.mcp.json`; asked the user to sync. | Synced by PR #2 (9e503a8): DEC-15 present, spec "Draft 3, approved", oracle 94/94; `.claude/` and `.mcp.json` present. | user (re-ran `/phase 00`), 2026-12-11 |
+| 2026-12-11 | 00 | precondition | Tools missing: `rustup`/`cargo` (needed for every task) and `pnpm`; Playwright browsers not installed (needed from phase 01). Asked the user to install them. | Installed at the user's request: rustup 1.29.3, cargo/rustc 1.100.1 (stable, rustfmt + clippy); pnpm 12.29.0 via `npm install -g`. Playwright browsers still to install before phase 01. | user, 2026-12-11 |
+
+## Decisions during build
+
+Decisions the user made while answering checkpoints that the planning docs don't yet record. They are candidates for the user to fold into `planning/ARCHITECTURE_NOTES.md`.
+
+| Date | Phase | Decision | Affects |
+|---|---|---|---|
+
+## Notes

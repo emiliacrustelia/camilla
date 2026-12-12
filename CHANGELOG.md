@@ -1,0 +1,11 @@
+# Changelog
+
+All notable changes to Camilla are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Requirement and decision IDs (e.g. AN17, DEC-15) refer to `planning/REQUIREMENTS.md` and `planning/ARCHITECTURE_NOTES.md`. Built-in modules keep their own versions (e.g. `core.blog@1.0.0`); changes to them are listed here under the editor release that ships them.
+
+## [Unreleased]
+
+### Added
+
+- Claude Code project setup: `CLAUDE.md`, rules, skills, agents, phase prompts, Figma handover folder and feature documentation index.
