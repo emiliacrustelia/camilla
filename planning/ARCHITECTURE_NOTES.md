@@ -73,6 +73,7 @@ These are candidate architectures the user has floated for quick feedback. They 
   - Images (R7): always emit width/height, lazy-load images further down the page, and warn about very large files.
   - Local pre-flight (DEC-14 D11): after local findings, offer a confirmed **"Push anyway"**.
 
+- **DEC-16 (2026-12-12): Hyphenation via native CSS; justify only above a minimum column width (B7).** Build-time soft hyphens (`render-core`, Knuth–Liang) were considered and not chosen; they remain a possible later switch if cross-browser differences matter. The blog stylesheet sets `hyphens: auto` on body text, `hyphens: manual` on code, math, URLs, headings and markers, and switches `text-align` from `start` to `justify` by a container query or media query at the Design 2 threshold. Add a conformance/browser test for hyphenation across annotation segment boundaries.
 **Design package (2026-12-11):** `design/00-overview.md` indexes 01–06. Decisions D1–D18 were accepted (DEC-14); resolution pass in progress.
 
 **Approved designs**

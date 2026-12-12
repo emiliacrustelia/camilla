@@ -752,3 +752,6 @@ Applies DEC-14 and 05 Part B.
 
 - External excerpts (EX1–EX6) deferred to iteration 2: fetch, selectors, re-check, `/excerpts/*`, `/captures` and the extension are marked; iteration 1 still parses and validates the `excerpts` part per the approved spec.
 - Spec draft 3 approved (image citation form, per-entry references, merged adjacent APA citations); `.md` suffix decided; draft-only media stay local and a live entry marked draft goes offline at the next save; image width/height, lazy loading and large-file warnings confirmed; Push anyway needs confirmation.
+
+## Revision 2026-12-12 (DEC-16)
+- Blog page styles (B7): `hyphens: auto` on body text using the page `lang` (site config or entry header, §5); `hyphens: manual` for code, math, URLs, headings and markers; `text-align: justify` only above the Design 2 minimum column width (container or media query), otherwise `start`. No build-time hyphenation.

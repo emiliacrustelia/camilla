@@ -37,6 +37,8 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 - **Accessibility**: DOM order is body then notes (single-column order must work); heading hierarchy; tab order is numbers in text order, then notes.
 - **Tokens**: `--site-note-width`, `--site-note-gap`, `--site-note-color-*`, `--site-note-active-*` (marks note without dimming others, AN18).
 
+- **Hyphenation and justification (B7, DEC-16):** show body text **justified with automatic hyphenation** at wide column widths and **left-aligned** below a minimum column width. Specify that **threshold** as a token (e.g. `--site-justify-min-inline-size`), and show both variants (justified at 1920×1080 and 1280×800; left-aligned at the phone sizes; the tablet in whichever applies). Mark the elements that never hyphenate: headings, code, math, URLs, annotation and citation markers.
+
 ## 3. Annotation number markers and focus/dim mode (I1)
 - **Purpose**: the most intricate reader interaction.
 - **Traces to**: AN10, AN11, AN12, AN14, AN17, AN18; spec section 3.6.
@@ -361,3 +363,6 @@ Applies DEC-14 and the 03-related items of 05 Part B.
 
 - Design 25 (external excerpts) moved to the Iteration 2 section; counts now 23 iteration 1, 3 iteration 2, 1 LATER. Excerpt button and excerpt results removed from Designs 10 and 12 for iteration 1.
 - Design 10: **Push anyway** opens a confirmation step. Spec draft 3 is approved (Designs 6, 12, 15, 21 references updated). Large-file warnings are confirmed, not proposals.
+
+## Revision 2026-12-12 (DEC-16)
+- Design 2: added justified/left-aligned variants, the minimum-width token, and the no-hyphenation elements (B7).
