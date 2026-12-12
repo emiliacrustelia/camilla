@@ -1,0 +1,16 @@
+[package]
+name = "s13-comp-pulldown"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { workspace = true }
+pulldown-cmark = { workspace = true }
+
+[features]
+# On: export the parser's own HTML renderer too. Off: parse (offsets) only.
+html = ["pulldown-cmark/html"]

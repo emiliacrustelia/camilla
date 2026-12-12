@@ -1,0 +1,25 @@
+# S14 Hayagriva / CSL spike (phase 01). Own workspace and lockfile; excluded from
+# the root workspace. Throwaway code: the result is planning/spikes/S14-hayagriva-csl.md.
+[workspace]
+resolver = "3"
+members = ["bench", "comp"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# Default features are biblatex + archive. biblatex is off (render-core reads CSL-JSON
+# from TOML, spec §7.4); archive stays on for the bundled APA and Chicago styles;
+# csl-json gives `EntryLike for citationberg::json::Item`.
+hayagriva = { version = "=0.10.1", default-features = false, features = ["archive", "csl-json"] }
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+wit-bindgen = { version = "=0.64.1", default-features = false, features = ["macros", "realloc", "std"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

@@ -1,0 +1,10 @@
+// S14: Hayagriva as a component. Must import nothing (01 §1.2, CI "imports nothing at all").
+package s14:csl;
+
+world csl {
+  record cite { key: string, locator: string }
+  /// Render citation clusters and the bibliography for one entry's `references` part
+  /// (spec §7.4). Returns one line per cluster, then one line per bibliography item.
+  export render: func(style: string, references: string, clusters: list<list<cite>>, notes: bool)
+    -> result<list<string>, string>;
+}

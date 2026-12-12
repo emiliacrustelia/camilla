@@ -1,0 +1,9 @@
+[package]
+name = "s13-bench"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+pulldown-cmark = { workspace = true, features = ["html"] }
+comrak = { workspace = true }

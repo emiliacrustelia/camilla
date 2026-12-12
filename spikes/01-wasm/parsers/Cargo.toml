@@ -1,0 +1,21 @@
+# S13 Markdown parser spike (phase 01). Own workspace and lockfile; excluded
+# from the root workspace. Throwaway code: the result is planning/spikes/S13-markdown-parser.md.
+[workspace]
+resolver = "3"
+members = ["bench", "comp-pulldown", "comp-comrak"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+comrak = { version = "=1.4.0", default-features = false }
+wit-bindgen = { version = "=0.64.1", default-features = false, features = ["macros", "realloc", "std"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

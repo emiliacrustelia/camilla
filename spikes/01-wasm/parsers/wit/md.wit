@@ -1,0 +1,9 @@
+// S13: minimal Markdown component, one per parser. No imports (01 §1.2).
+package s13:md;
+
+world md {
+  /// Parse the clean text of one part; return (start, end, kind) triples, flattened.
+  export parse: func(src: string, footnotes: bool) -> list<u32>;
+  /// Parse and render to HTML (the parser's own renderer), for size comparison.
+  export html: func(src: string) -> string;
+}
