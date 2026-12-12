@@ -8,7 +8,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 
 | Phase | Title | Depends on | Checkpoints | Status | Checkpoint state | PR | Completed |
 |---|---|---|---|---|---|---|---|
-| 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | in review | ✅ planning docs synced, cleared 2026-12-11 | (PR pending) | |
+| 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | in review | ✅ planning docs synced, cleared 2026-12-11 | [#3](https://github.com/emiliacrustelia/camilla/pull/3) | |
 | 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | not started | | | |
 | 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | not started | | | |
 | 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | | | |
