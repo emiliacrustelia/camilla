@@ -1,0 +1,48 @@
+name: v28_anchor_range
+covers: TR5 TR6 AN8
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Anchors
+:::
+::: body
+One []{ann-start=a}two []{anchor-start=x}three $x^2$[]{ann-end=a} four.
+
+Five[]{anchor-end=x} six.
+:::
+::: notes
+[^a]: Crossed by an anchor.
+:::
+----- expect
+{
+ "valid": true,
+ "numbers": {
+  "a": 1
+ },
+ "markers": {
+  "body": "One two three $x^2$[1] four. ¶ Five six."
+ },
+ "focus": {
+  "a": [
+   "two ",
+   "three ",
+   "$x^2$"
+  ]
+ },
+ "anchors": {
+  "x": {
+   "kind": "range",
+   "part": "body",
+   "text": "three $x^2$ four. ¶ Five"
+  }
+ },
+ "fragments": {
+  "x": "<p>three <span class=\"math math-inline\">x^2</span> four.</p><p>Five</p>"
+ },
+ "html_has": [
+  "<span class=\"anchor\" id=\"anchor-x\"></span>"
+ ]
+}

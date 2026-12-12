@@ -1,0 +1,19 @@
+name: e25_anchor_inside_math
+covers: TR6 AN8 E-MATH
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+Text $a []{anchor-start=x}+ b$ more[]{anchor-end=x}.
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-MATH"
+ ]
+}

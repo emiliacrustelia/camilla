@@ -1,0 +1,21 @@
+name: e27_anchor_duplicate_id
+covers: TR6 E-DUP-ID
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+[]{anchor-block=x}First.
+
+[]{anchor-start=x}Second[]{anchor-end=x}.
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-DUP-ID"
+ ]
+}

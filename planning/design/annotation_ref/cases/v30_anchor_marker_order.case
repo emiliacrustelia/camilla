@@ -1,0 +1,53 @@
+name: v30_anchor_marker_order
+covers: TR6 W-NONCANON N-CANON
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Order
+:::
+::: body
+[]{ann-start=a}[]{anchor-start=k}Alpha beta[]{anchor-end=k}[]{ann-end=a} gamma.
+:::
+::: notes
+[^a]: Same extent as anchor k.
+:::
+----- canonical
++++
+format = "blog-entry/1"
++++
+::: title
+Order
+:::
+::: body
+[]{anchor-start=k}[]{ann-start=a}Alpha beta[]{ann-end=a}[]{anchor-end=k} gamma.
+:::
+::: notes
+[^a]: Same extent as anchor k.
+:::
+----- expect
+{
+ "valid": true,
+ "warnings": [
+  "W-NONCANON"
+ ],
+ "numbers": {
+  "a": 1
+ },
+ "markers": {
+  "body": "Alpha beta[1] gamma."
+ },
+ "focus": {
+  "a": [
+   "Alpha beta"
+  ]
+ },
+ "anchors": {
+  "k": {
+   "kind": "range",
+   "part": "body",
+   "text": "Alpha beta"
+  }
+ }
+}

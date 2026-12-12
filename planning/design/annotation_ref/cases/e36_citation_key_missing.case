@@ -1,0 +1,19 @@
+name: e36_citation_key_missing
+covers: B1 E-REF-MISSING
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+See ![](cite:nobody2000).
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-REF-MISSING"
+ ]
+}

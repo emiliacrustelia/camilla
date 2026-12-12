@@ -1,0 +1,55 @@
+name: e44_excerpt_ref_missing
+covers: EX1 E-REF-MISSING
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+![](ex:q1)
+:::
+::: excerpts
+[q1]
+ref = "nobody"
+source = "https://example.org/essay"
+captured = 2026-12-10T14:03:00Z
+archive = "https://web.archive.org/web/20261210140300/https://example.org/essay"
+html = '''<p>The margin is where readers think.</p><img src="https://example.org/fig1.png" alt="A margin"><img src="https://example.org/ad.png" alt="Ad">'''
+
+[q1.selector.quote]
+exact = "is where readers think"
+prefix = "The margin "
+suffix = "."
+
+[q1.selector.position]
+start = 1042
+end = 1064
+
+[q1.selector.range]
+startContainer = "/main[1]/p[3]"
+startOffset = 11
+endContainer = "/main[1]/p[3]"
+endOffset = 33
+
+[q1.document]
+title = "Thinking in the Margin"
+canonical = "https://example.org/essay"
+
+[[q1.media]]
+src = "https://example.org/fig1.png"
+choice = "copy"
+file = "q1-fig1.png"
+
+[[q1.media]]
+src = "https://example.org/ad.png"
+choice = "omit"
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-REF-MISSING"
+ ]
+}

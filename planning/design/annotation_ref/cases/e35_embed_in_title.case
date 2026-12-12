@@ -1,0 +1,19 @@
+name: e35_embed_in_title
+covers: TR4 E-EMBED-PART
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+![](tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins)
+:::
+::: body
+Body.
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-EMBED-PART"
+ ]
+}

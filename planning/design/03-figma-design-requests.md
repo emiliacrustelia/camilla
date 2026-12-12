@@ -1,12 +1,16 @@
 # Figma design requests
 
-Numbered so you can reply "Design 7 is attached". Ordered by priority for iteration 1 (I1). Items marked **LATER** can wait. Structure and behaviour only: every look is yours (G6).
+Numbered so you can reply "Design 7 is attached". Ordered by priority for iteration 1 (**I1**). **I1, second wave** can follow the first batch. **ITERATION 2** marks composite modules, deferred by DEC-14 D4. **LATER** can wait beyond that. Structure and behaviour only: every look is yours (G6).
+
+Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 14, 15, 16, 18, 19, 21, 22 and 25 changed, Designs 23–24 moved to the Iteration 2 section, and Design 27 (permission requests) is new.
 
 ## Conventions used in every request
 
 - **V7** = the seven viewports of P6 (CSS px @ DPR): laptop 1920x1080@1, tablet portrait 768x1024@2, tablet landscape 1280x800@2, phone 360x640@3, 390x844@3, 430x932@3, 414x896@3. Only the *editor* designs say "V7 optional"; the editor needs laptop, tablet landscape and tablet portrait at minimum.
 - **Standard states** = default, hover, focus (visible ring), active/pressed, disabled. Listed only when relevant; extra states are named per request.
 - **Tokens**: published site uses `--site-*`, editor and module editors use `--ed-*` (module editor contract). Semantic tokens only; primitives stay inside Figma. Each request lists the tokens it adds beyond Design 1.
+- **Entry states** (used in Designs 8, 10, 11): *unsaved* (typing not yet autosaved), *changed since live*, *in review* (part of an open save), *draft* (never leaves this computer). The word "unpublished" is not used.
+- **Check names**: criteria are shown with number and name, e.g. "4 · horizontal overflow" (02 §4.3).
 - Light and dark modes for every frame (Figma Variables modes -> `[data-theme]`) is **PROPOSAL**; confirm if wanted.
 
 ---
@@ -24,9 +28,9 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 
 ## 2. Blog entry reader: layout, title, subtitle, body, notes list (I1)
 - **Purpose**: the main published view.
-- **Traces to**: B1, AN7, AN9, A7 (header fields shown).
+- **Traces to**: B1, AN7, AN9, A5, A7 (header fields shown).
 - **Frames**: entry with side margin (laptop, tablet landscape); entry with notes list after the body (tablets portrait, phones); entry with no annotations; entry with 1 and with 12 notes; very long note; header with tags and series/part line.
-- **Components**: page header (title, subtitle, date, tags, slot area "feed links"); article body (paragraph, h2-h4, lists, blockquote, link, table); margin notes column / notes list; note (number, text, toggle, back-link); site footer.
+- **Components**: page header (title, subtitle, date, tags, and the `header` slot where contributions such as the feed link appear; see Design 22); article body (paragraph, h2-h4, lists, blockquote, link, table); margin notes column / notes list; note (number, text, toggle, back-link); site footer (with the `footer` slot).
 - **States**: note default, hover (no behaviour, AN10), focus, active (focused note), pressed toggle; back-link states.
 - **Interactions**: highlight how the notes column sits level with its text and what happens when notes would overlap vertically (stack, push down, or scroll; you decide, show it).
 - **Responsive**: V7; mark the breakpoint where the margin collapses to a list below the body.
@@ -69,9 +73,9 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 ## 6. Citations: APA pop-up, Chicago b-markers, pop-up, end list, bibliography (I1)
 - **Purpose**: reader-side reference experience.
 - **Traces to**: B1, B4, B5, B6.
-- **Frames**: (a) APA mode: "(Smith, 2020)" in text, pop-up with full reference; (b) Chicago mode: "[b3]" marker, pop-up, end list "Notes" (b1, b2, ...) beside the annotations (distinct look from AN numbers); (c) bibliography section (both styles; hanging indent for APA); (d) pop-up near right edge and near bottom; (e) touch tap and tap-away.
-- **Components**: in-text citation link; b-marker; floating pop-up (card with arrow, reference text, optional URL/DOI link); end-notes list; bibliography list; back-link from end-note.
-- **States**: citation default, hover, focus, active/open; pop-up open, closing; end-note targeted by hash; marker lit/dimmed under annotation focus.
+- **Frames**: (a) APA mode: "(Smith, 2020)" in text, pop-up with full reference; (b) Chicago mode: "[b3]" marker, pop-up, end list labelled **"Citations"** (b1, b2, ...), distinct from the annotations' "Notes" and from AN numbers; (c) bibliography section (both styles; hanging indent for APA); (d) pop-up near right edge and near bottom; (e) touch tap and tap-away.
+- **Components**: in-text citation link; b-marker; floating pop-up (card with arrow, reference text, optional URL/DOI link); "Citations" end list; bibliography list; back-link from a citation endnote.
+- **States**: citation default, hover, focus, active/open; pop-up open, closing; endnote targeted by hash; marker lit/dimmed under annotation focus.
 - **Interactions**: hover (desktop), tap (touch), focus (keyboard) open; Esc or tap elsewhere closes; pop-up must not trap focus.
 - **Responsive**: V7; pop-up width clamp at 360; flip placement.
 - **Accessibility**: pop-up is a description, not a modal; reachable by keyboard; links inside pop-up focusable; no hover-only.
@@ -91,9 +95,9 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 ## 8. Editor app shell and navigation (I1)
 - **Purpose**: host UI around every module editor.
 - **Traces to**: E1, E5, G6, DEC-5.
-- **Frames**: shell with left navigator, central editor, right panel (notes or properties), preview pane toggle, bottom status bar; collapsed navigator; tablet portrait layout; loading; server-unreachable banner; signed-out.
-- **Components**: top bar (site name, save/publish button, status, account menu), navigator panel, tab strip for open entries, resizable splitter, side panel, status bar, toast, dialog, banner, command menu (**PROPOSAL**).
-- **States**: standard; unsaved changes; saving; offline/server down; toast success/error.
+- **Frames**: shell with left navigator, central editor, right panel (notes or properties), preview pane toggle, bottom status bar; collapsed navigator; tablet portrait layout; loading; server-unreachable banner; signed-out; persistent notice "Setup permissions still granted" (links to Design 27).
+- **Components**: top bar (site name, Save button, save status, account menu), navigator panel, tab strip for open entries, resizable splitter, side panel, status bar, toast, dialog, banner, command menu (**PROPOSAL**).
+- **States**: standard; unsaved changes; saving; save in review (checks running); offline/server down; toast success/error.
 - **Interactions**: open entry from navigator; toggle preview; resize panels; keyboard shortcut overlay.
 - **Responsive**: V7 optional; laptop, 1280, 768 required.
 - **Accessibility**: landmarks, skip link, focus order, splitter keyboard operable.
@@ -101,43 +105,53 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 
 ## 9. Onboarding walkthrough (I1)
 - **Purpose**: first run, from nothing to a working repo and live site.
-- **Traces to**: R1, R2, R5, DEC-2, DEC-3, DEC-11.
-- **Frames** (stepper, one frame per step plus error variant): 1 welcome and what will happen; 2 GitHub App registration via manifest flow (explain, "Register app on GitHub" button, waiting on redirect, success, failure/retry); 3 sign-in (R1) with loopback redirect waiting, success, denied; 4 connection check (R2); 5 choose existing repo (searchable list) or create new (name, visibility); 6 install app on selected repo and permissions summary (R5: what is requested and why, per permission); 7 repo setup progress (writes workflows, `_source/`, `site/`, enables auto-merge and required checks), each sub-step with status; 8 custom domain (optional: domain input, DNS records to copy, verification status, skip); 9 Pages (source = Actions workflow, first deploy status, link to live site); 10 done. Permission-change request later (R5) as a banner version of step 6.
-- **Components**: stepper, step card, status row (pending, running, done, failed), copyable value (DNS record), repo picker, permission list, external-link button with "opens GitHub" hint, inline error with retry, progress list.
+- **Traces to**: R1, R2, R5, DEC-2, DEC-3, DEC-11, DEC-14 D14.
+- **Frames** (stepper, one frame per step plus error variant; order follows 02 J1): 1 welcome and what will happen; 2 GitHub App registration via manifest flow (explain, permission list with **"needed for setup only, you'll remove it at the end"** markers, "Register app on GitHub" button, waiting on redirect, success, failure/retry); 3 sign-in (R1) with loopback redirect waiting, success, denied; 4 connection check (R2); 5 choose existing repo (searchable list) or create new (name, visibility; private-repo warning); 6 install app on the selected repo; 7 repo setup progress (writes the workflow files and their lockfile, configures merges, Actions, security, the Pages source and the protection rule), each sub-step with status; **setup writes no pages**; 8 first Save: the starter page is built, checked and goes live (link to the live site, a short look at the progress steps from Design 10); 9 custom domain (optional: domain input, DNS records to copy, verification status, skip); 10 remove setup permissions (what to untick on GitHub, "Open GitHub", waiting, verified; skip shows a warning; see Design 27); 11 done.
+- **Components**: stepper, step card, status row (pending, running, done, failed), copyable value (DNS record), repo picker, permission list with setup-only badge, external-link button with "opens GitHub" hint, inline error with retry, progress list.
 - **States**: each step: not started, in progress, waiting for user on GitHub, success, error (with cause and next action), skipped.
 - **Interactions**: back/next; resume after closing the tab; retry a failed sub-step; cancel.
 - **Responsive**: laptop, tablet; phone optional.
 - **Accessibility**: live region announcing step status; errors tied to fields; no timeouts hiding information.
 - **Tokens**: `--ed-step-*`, status colours via danger/warning/success roles.
 
-## 10. Save and publish flow incl. failed-check panel (I1)
-- **Purpose**: P3/DEC-13.
-- **Traces to**: P3, P5, P6, P7, DEC-11, DEC-12, DEC-13.
-- **Frames**: Save/Publish button states; publish dialog (summary of changed files, commit message optional); progress sheet (committing, pushing branch, opening PR, checks running per viewport and criterion, auto-merging, deploying); success (link to live page, time); **"didn't pass responsive checks" panel** (list of failing viewports x criteria with thumbnails, waivable vs non-waivable marking, link to the Actions run, notice that live site is untouched, actions Keep editing / Discard); discard confirmation; re-save after fix; network failure while saving; draft kept notice.
-- **Components**: primary save button with status badge, progress stepper with sub-rows, viewport result grid (7 columns x criteria), failure card with screenshot, link row, confirm dialog, toast.
-- **States**: idle; dirty; saving; checks running; passed; failed; discarded; error.
-- **Interactions**: prototype happy path and failure -> keep editing -> resave -> pass; cancel while running (if allowed, say so).
+## 10. Save and publish flow, failed checks, Discard and recover (I1)
+- **Purpose**: P3, DEC-13 and DEC-14 D10–D13: from pressing Save to a live page, or to a clear failure.
+- **Traces to**: P3, P5, P6, P7, R7, DEC-11, DEC-12, DEC-13, DEC-14 D9–D13, D15.
+- **Frames**:
+  - **Save button** states.
+  - **Save dialog**: changed entries; **live entries that go offline** because they are now drafts; a count of drafts and unused files that stay on this computer; warnings: **photo location/camera data** (per image: what was found, e.g. GPS position or camera serial, with **Strip** and **Keep**, plus "Strip all"), large files; excerpt re-check results; and the **public notice**: "Saving publishes this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard." (private-repo variant without "public"). No commit-message field: the message is generated.
+  - **Local pre-flight**: progress "checking N pages at 7 widths in this browser"; **local results panel** (findings by page × width × criterion, advisory items marked, "only checked in this browser" note) with **Keep editing** (default) and **Push anyway**; all-clear variant that continues automatically.
+  - **Progress sheet**: build, local checks, commit, push, pull request, checks **per engine with shard progress** (e.g. "WebKit 3 of 8"), merging, deploying, live.
+  - **Success**: link to the live page, time.
+  - **"Didn't pass responsive checks" panel**: grid of **page × engine × viewport × criterion**, filterable by page and engine; each failure card with its **screenshot** (from the Actions run) and a "no screenshot available" variant (text only, after 14 days or if the download fails); waivable vs non-waivable marking; link to the Actions run; notice that the live site is untouched; actions **Keep editing** / **Discard**.
+  - **Discard confirmation**: "N entries return to their live versions; M new entries are removed from this computer. You can restore them for 30 days. The version you pushed stays visible in the closed pull request on GitHub."
+  - **Recently discarded** list (date, entries, days left) with preview and **Restore**; restore conflict (entry changed since: mine / theirs / merge); restored toast.
+  - **Couldn't complete** (checks never started, timed out, deploy or live step didn't finish) with reason, run link and **Run again**.
+  - Re-save after fix; network failure while saving.
+- **Components**: primary save button with status badge, save dialog sections, metadata warning row with Strip/Keep, public notice block, progress stepper with sub-rows, result grid with page and engine filters, failure card with screenshot or text fallback, local results panel, confirm dialog, discarded-saves list, toast.
+- **States**: idle; unsaved; changed since live; building; local checks; local findings; pushing; checks running; passed; live; failed; couldn't complete; discarded; restored; error.
+- **Interactions**: prototype the happy path; local findings -> keep editing; local findings -> push anyway; CI failure -> keep editing -> resave -> pass; CI failure -> discard -> restore. Cancelling once pushed is not offered (say so in a note).
 - **Responsive**: laptop and tablet.
-- **Accessibility**: progress announced via live region; results not colour-only (icon and text); table semantics for the grid.
-- **Tokens**: `--ed-check-{pass,fail,pending,waived}-*`.
+- **Accessibility**: progress announced via live region; results not colour-only (icon and text); table semantics for the grid; screenshots have text alternatives (page, viewport, criterion).
+- **Tokens**: `--ed-check-{pass,fail,pending,waived,advisory}-*`, `--ed-notice-public-*`.
 
 ## 11. Site and entry navigator, paths and entry headers (I1)
 - **Purpose**: browse `_source/` and edit entry metadata.
-- **Traces to**: R4, A2, A7, M3.
-- **Frames**: tree with folders and entries (module type icon, draft/unsaved dot); path editor ("new entry at path/to/entry"), conflict (path exists); move/rename dialog with reference-warning; empty site; search; entry header editor (title, subtitle, date, tags, `series`, `part`, free-form key/value rows, null fields shown as empty).
-- **Components**: tree item, breadcrumb, path input with validation, new-entry menu (by module), key/value row editor, tag chips input, context menu.
+- **Traces to**: R4, A2, A7, M3, DEC-14 D9.
+- **Frames**: tree with folders and entries (module type icon, entry state: unsaved, changed since live, in review, draft); path editor ("new entry at path/to/entry"), conflict (path exists); move/rename dialog with reference-warning; empty site; search; entry header editor (title, subtitle, date, tags, `series`, `part`, **Draft switch** "Draft: stays on this computer and is never published", free-form key/value rows, null fields shown as empty); Draft switch on a **live** entry with the note "Turning this on takes the page off the site at the next Save".
+- **Components**: tree item with state badge, breadcrumb, path input with validation, new-entry menu (by module), key/value row editor, tag chips input, draft switch, context menu.
 - **States**: standard; selected; drag-over; renaming; empty; loading; error (invalid path).
-- **Interactions**: create, rename, move, delete with warning about incoming references; add custom key.
+- **Interactions**: create, rename, move, delete with warning about incoming references; add custom key; mark as draft.
 - **Responsive**: laptop, tablet landscape and portrait (drawer).
-- **Accessibility**: tree role with arrow-key navigation; drag alternatives.
-- **Tokens**: `--ed-tree-*`, `--ed-chip-*`.
+- **Accessibility**: tree role with arrow-key navigation; drag alternatives; state badges have text.
+- **Tokens**: `--ed-tree-*`, `--ed-chip-*`, `--ed-state-{unsaved,changed,review,draft}`.
 
 ## 12. Blog editor (Tiptap): canvas, toolbar, math, pictures, code (I1)
 - **Purpose**: the writing surface.
-- **Traces to**: DEC-6, B1, B2, AN8, AN16, DEC-7.
-- **Frames**: empty entry; entry with title, subtitle, body; toolbar (marks, headings, lists, link, picture, code, math, annotation, citation, transclusion, excerpt); inline math insert (popover with LaTeX field and live KaTeX preview, error underline); display math edit; picture insert with alt text; code block with language; block selection; **atomic-node selection** (formulas, code selected as a unit).
-- **Components**: toolbar button, toggle button, dropdown, bubble menu on selection, math popover, picture dialog, node view chrome (formula, picture, code), slash menu (**PROPOSAL**), drag handle.
-- **States**: toolbar button standard + toggled; disabled when not allowed (e.g. annotate boundary would split math, AN8, with reason tooltip); math valid/error; node selected.
+- **Traces to**: DEC-6, B1, B2, AN8, AN16, DEC-7, R7, DEC-14 D10.
+- **Frames**: empty entry; entry with title, subtitle, body; toolbar (marks, headings, lists, link, picture, code, math, annotation, citation, transclusion, excerpt); inline math insert (popover with LaTeX field and live KaTeX preview, error underline); display math edit; picture insert with alt text, **large-file warning** and **location/camera data warning** with Strip/Keep; code block with language; block selection; **atomic-node selection** (formulas, code selected as a unit). The citation, transclusion and excerpt buttons insert constructs defined by **annotation spec draft 3 (pending approval)**; draw them, but expect behaviour notes to follow the approved spec.
+- **Components**: toolbar button, toggle button, dropdown, bubble menu on selection, math popover, picture dialog with warning rows, node view chrome (formula, picture, code), slash menu (**PROPOSAL**), drag handle.
+- **States**: toolbar button standard + toggled; disabled when not allowed, with reason tooltip; math valid/error; node selected.
 - **Interactions**: type `$`, edit formula, arrow into and out of a math node; paste.
 - **Responsive**: laptop, tablet.
 - **Accessibility**: toolbar role with roving focus; shortcuts shown in tooltips; errors announced.
@@ -145,9 +159,9 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 
 ## 13. Annotation authoring and notes panel (I1)
 - **Purpose**: create, edit, delete annotations, including crossing spans.
-- **Traces to**: AN1-AN5, AN7, AN12-AN17; spec section 4.
-- **Frames**: select text -> "Add note" bubble; new note in panel being typed; note editor (rich text); span highlighted in text with number at end; **crossing spans** (two highlight colours/patterns; overlapping region); nested spans; span over picture/formula; refused selection (inside math/code) with explanation; edit span ends (drag handles) and re-attach; delete with confirm and undo toast; notes panel: ordered list by number, long list, empty ("No notes yet"), orphan note warning; focus preview mirroring reader dim mode (same logic); numbering preview (out of order allowed).
-- **Components**: bubble button, notes panel, note card (number, text editor, status, delete), span highlight (single, crossing, nested), span end handles, number marker (editor version), validation message, undo toast.
+- **Traces to**: AN1-AN5, AN7, AN12-AN17; spec sections 4.5 and 4.7.
+- **Frames**: select text -> "Add note" bubble; new note in panel being typed; note editor (rich text); span highlighted in text with number at end; **crossing spans** (two highlight colours/patterns; overlapping region); nested spans; span over picture/formula; **selection that starts or ends inside a formula or code**: show how the span **snaps outward** to cover the whole formula or code (spec 4.5), with a brief hint; edit span ends (drag handles) and re-attach; delete with confirm and undo toast; notes panel: ordered list by number, long list, empty ("No notes yet"); focus preview mirroring reader dim mode (same logic); numbering preview (out of order allowed); **raw-source view** for an entry that fails validation (diagnostics list beside the source; this is the only place an orphan note can appear, spec RT4).
+- **Components**: bubble button, notes panel, note card (number, text editor, status, delete), span highlight (single, crossing, nested), span end handles, snap hint, number marker (editor version), validation message, undo toast, raw-source view.
 - **States**: note card default, hover, focus, selected/active (span highlighted in text), editing, invalid, disabled; marker default/hover/focused/active-focus.
 - **Interactions**: click marker <-> note cards cross-highlight; arrow-key movement of span ends; drag reordering is not offered (numbering is computed).
 - **Responsive**: laptop; panel becomes drawer below 1024.
@@ -156,10 +170,10 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 
 ## 14. Preview pane and diagnostics (I1)
 - **Purpose**: live render and error reporting.
-- **Traces to**: E5, DEC-1, DEC-10, P4, Q-checks.
-- **Frames**: side-by-side preview; viewport switcher (the V7 sizes) with device frame; preview loading; stale preview; render error (module failed); diagnostics list (errors, warnings, info) with jump-to-source; inline squiggle examples; empty ("No problems"); validation errors from annotation rules and broken references.
-- **Components**: preview frame, viewport selector, reload, diagnostics list item (severity, code, message, location link), inline marker, badge counts, collapsible bottom panel.
-- **States**: loading, ready, error, offline-ready; list item hover/focus/selected.
+- **Traces to**: E5, DEC-1, DEC-10, DEC-14 D6, P4.
+- **Frames**: side-by-side preview; viewport switcher (the V7 sizes) with device frame; preview loading; stale preview; render error (module failed, or over its time budget); diagnostics list (errors, warnings, info) with jump-to-source; inline squiggle examples; empty ("No problems"); validation errors from annotation rules and broken references; **server unreachable**: the preview still renders, but pictures not yet cached show as placeholders with a short note.
+- **Components**: preview frame, viewport selector, reload, diagnostics list item (severity, code, message, location link), inline marker, badge counts, collapsible bottom panel, media placeholder.
+- **States**: loading, ready, error, server-unreachable (media placeholders); list item hover/focus/selected.
 - **Interactions**: click item scrolls editor to location; switching viewport; open preview in new tab.
 - **Responsive**: laptop, tablet.
 - **Accessibility**: severity by icon + text; live region for count.
@@ -167,10 +181,10 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 
 ## 15. Module editor widget kit and shared theming (I1)
 - **Purpose**: DEC-4 widgets that every module editor uses.
-- **Traces to**: DEC-4, M5, B2, A2.
+- **Traces to**: DEC-4, M5, B2, A2, DEC-14 D10.
 - **Frames**: form generated from a manifest (all field types); a custom-editor example using only kit widgets; dialogs and toasts.
-- **Components**: `ek-text-field` (single, multi-line, with hint and error), `ek-markdown-field` (with annotation and math hooks), `ek-media-picker`, `ek-reference-picker`, `ek-layout-controls`, `ek-form` field wrapper (label, help, error, required), select, checkbox, radio, switch, number, colour (**PROPOSAL**), list/repeater (add, remove, reorder), toolbar, dialog, toast, tabs, disclosure.
-- **States**: standard + empty, loading, error, read-only, invalid, dirty.
+- **Components**: `ek-text-field` (single, multi-line, with hint and error), `ek-markdown-field` (with annotation and math hooks), `ek-media-picker` (with the large-file and location/camera data warnings and Strip action, as in Design 12), `ek-reference-picker`, `ek-layout-controls`, `ek-form` field wrapper (label, help, error, required), select, checkbox, radio, switch, number, colour (**PROPOSAL**), list/repeater (add, remove, reorder), toolbar, dialog, toast, tabs, disclosure.
+- **States**: standard + empty, loading, error, read-only, invalid, dirty, warning.
 - **Interactions**: reorder repeater items by keyboard and drag.
 - **Responsive**: field width 360-1280 container.
 - **Accessibility**: label-for, described-by errors, error summary, focus ring.
@@ -178,11 +192,11 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 
 ## 16. Default SPA (published): hero, layout content area, "how to reach me" footer (I1)
 - **Purpose**: the site front page.
-- **Traces to**: S1, D1, D2, D3.
-- **Frames**: full page; hero (graphics-library area, with static fallback); layout area with 1-, 2-, 3-column and mixed blocks; footer with contact methods; empty site; page loading.
-- **Components**: hero (heading, tagline, graphic slot), layout grid and block, project card, contact footer (links, interactive element), site navigation.
-- **States**: card default/hover/focus; footer link states; hero reduced-motion; loading skeleton.
-- **Interactions**: hero animation outline; footer interaction; block hover (state your intent).
+- **Traces to**: S1, D1, D2, D3, M7, DEC-14 D7.
+- **Frames**: full page; hero (graphics-library area, with static fallback); layout area with 1-, 2-, 3-column and mixed blocks; footer with contact methods; empty site; page loading; **the same page with JavaScript off**: hero, layout and footer fully usable as static content (no notice, no hidden content), so show what the enhanced parts look like before and without their scripts.
+- **Components**: hero (heading, tagline, graphic slot), layout grid and block, project card, contact footer (links, interactive element with a plain-link fallback), site navigation.
+- **States**: card default/hover/focus; footer link states; hero reduced-motion; loading skeleton; no-JS.
+- **Interactions**: hero animation outline; footer interaction; block hover (state your intent). Every interaction must have a no-JS equivalent or be decorative.
 - **Responsive**: V7.
 - **Accessibility**: heading order, motion respects `prefers-reduced-motion`, contact links text not icon-only.
 - **Tokens**: `--site-hero-*`, `--site-layout-{gap,columns}`, `--site-card-*`, `--site-footer-*`.
@@ -201,23 +215,23 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 ## 18. Citations and references manager; site reference style (I1)
 - **Purpose**: manage references and choose APA or Chicago.
 - **Traces to**: B1, B4, B5, B6, EX6.
-- **Frames**: insert citation dialog (search reference, optional page/locator); references manager list (search, filter, count of uses); add reference (manual form, import DOI/URL/BibTeX/CSL-JSON, paste); reference detail with usage list and style preview in both APA and Chicago; unused and duplicate warnings; site settings page with reference style radio (APA / Chicago notes-bibliography) and live preview; style switch confirmation; in-editor citation marker.
-- **Components**: reference row, reference form (typed fields), style preview card, inline citation chip, settings section, radio cards.
-- **States**: standard; empty ("No references yet"); import loading/error; invalid field; in-use delete warning.
+- **Frames**: insert citation dialog (search references across the site, optional page/locator); references manager: one site-wide list built from every entry's references (search, filter, count of uses, duplicates grouped); add reference (manual form, import DOI/URL/BibTeX/CSL-JSON, paste); reference detail with usage list and style preview in both APA and Chicago; **edit a reference used by several entries**: choose "all entries" or "this entry only"; unused and duplicate warnings; site settings page with reference style radio (APA / Chicago notes-bibliography) and live preview; style switch confirmation; in-editor citation marker.
+- **Components**: reference row, reference form (typed fields), style preview card, inline citation chip, scope choice (all entries / this entry), settings section, radio cards.
+- **States**: standard; empty ("No references yet"); import loading/error (the editor fetches DOI/URL data); invalid field; in-use delete warning.
 - **Interactions**: switch style and watch preview change; click chip to edit.
 - **Responsive**: laptop, tablet.
 - **Accessibility**: radio group, form errors.
 - **Tokens**: `--ed-ref-*`.
 
 ## 19. Module management: installed modules, manifest, declared checks, waivers (I1)
-- **Purpose**: see and configure modules.
-- **Traces to**: S2, M1-M7, P5, DEC-4, DEC-9, DEC-12.
-- **Frames**: installed list (name, type, version, parent, status); module detail (manifest summary, fields, JS requirement M7, editor-api version, inheritance chain M5); **checks tab**: baseline checks, added checks, **waivers** (check, scope, stated reason; non-waivable ones locked: blank screen, broken resources); install/uninstall; incompatible-version warning; error loading module.
-- **Components**: list row, detail tabs, check row with toggle and scope picker, waiver reason field, lock indicator, version badge, warning banner.
-- **States**: enabled/disabled/error/incompatible; waiver pending vs set; empty.
-- **Interactions**: add waiver requires reason text; locked checks explain why.
+- **Purpose**: see modules and what they declare.
+- **Traces to**: S2, M1-M7, P5, DEC-4, DEC-9, DEC-12, DEC-14 D8.
+- **Frames**: installed list (name, type, version, parent, status, built-in or package); module detail (manifest summary, fields, JS requirement M7, editor-api version, inheritance chain M5, slot contributions); **checks tab**: baseline checks, added checks, **waivers** (check, scope, stated reason; non-waivable ones locked: blank screen, broken resources). Waivers and checks are **read-only** here, because they come from the module's locked manifest; only a **dev-linked module** (`module link`) shows an "edit in your module folder" hint and reloads on change. Install/uninstall; install prompt for a module the site's lockfile needs (shows version, hash and source); incompatible-version warning; error loading module.
+- **Components**: list row, detail tabs, check row (read-only), waiver row with reason, lock indicator, version badge, warning banner, install prompt.
+- **States**: enabled/error/incompatible/missing (needed by the lockfile); dev-linked; empty.
+- **Interactions**: locked checks explain why; missing module -> install.
 - **Responsive**: laptop, tablet.
-- **Accessibility**: switches with names, lock announced.
+- **Accessibility**: lock announced; read-only state announced.
 - **Tokens**: `--ed-badge-*`, check roles from Design 10.
 
 ## 20. Blog feed list (published): search, filters, "No entries found." (I1)
@@ -234,7 +248,7 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 ## 21. Transcluded fragments and missing-content message (published and editor) (I1, second wave)
 - **Purpose**: same-site fragments.
 - **Traces to**: TR1-TR6.
-- **Frames**: fragment in text (copy shown, live update replaces it); fragment attribution/link to source; **missing-content message** (reader and editor variants); update flash (no layout shift); editor: anchor placement (range or block markers in the source page, with ID label), anchor-delete warning (references exist), **transclusion picker** (site tree -> page -> anchor list with preview), picked fragment node in editor with status.
+- **Frames**: fragment in text (copy shown, live update replaces it); fragment attribution/link to source; **missing-content message** (reader and editor variants); update flash (no layout shift); editor: anchor placement (range or block markers in the source page, with ID label; marker syntax per **annotation spec draft 3, pending approval**), anchor-delete warning (references exist), **transclusion picker** (site tree -> page -> anchor list with preview), picked fragment node in editor with status.
 - **Components**: fragment container, source link, missing message, anchor marker, picker dialog, preview card.
 - **States**: embedded copy; refreshed; loading; network failure (copy stays); missing; editor: valid/missing/stale.
 - **Interactions**: pick anchor; follow source; restore after fixing.
@@ -245,25 +259,53 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 ## 22. Slot management: feed icon and other contributions (I1 minimal, rest LATER)
 - **Purpose**: A5.
 - **Traces to**: A5.
-- **Frames**: published blog header with feed icon in the "feed links" slot, several contributions in one slot; editor slot manager: slots list, contributions per slot, hide, move between slots, reorder; empty slot.
+- **Frames**: published blog header with the feed icon in the **`header` slot**, several contributions in one slot; the standard slots are `head-links` (invisible), `header`, `after-entry` and `footer`; editor slot manager: slots list, contributions per slot (each from a module's declaration), hide, move between slots, reorder; empty slot.
 - **Components**: slot container, contribution icon-link, slot manager row (toggle, drag handle, source module).
-- **States**: contribution default/hover/focus; hidden; moved; conflict.
+- **States**: contribution default/hover/focus; hidden; moved; conflict; dropped (needs JavaScript on a page that works without it, with a warning).
 - **Interactions**: hide, reorder.
 - **Responsive**: published V7; editor laptop.
 - **Accessibility**: icon-only needs text label.
 - **Tokens**: `--site-slot-*`, `--site-icon-size`.
 
-## 23. Composite modules, published: multi-part blog navigation, minibook TOC (LATER)
+## 25. External excerpts, published and editor (I1, second wave; pending the S11 decision)
+- **Traces to**: EX1-EX4, EX6.
+- **Status**: EX2 and EX3 (server fetch and re-check on save) are confirmed requirements, so this design is in iteration 1 unless the user decides to start with manual paste only (05 S11, not yet decided). If that happens, the fetch, re-check, diff and fetch-error frames move to LATER.
+- **Frames**: published excerpt with "as of <date>" label, source attribution and link-to-text link, optional archive link, excerpt with image (per-item allowed) and math; editor: capture by URL and selection, **manual paste** with sanitisation preview, media per-item choice, metadata fill-in, **re-check notifications** on save and "check sources" (changed, disappeared; actions Update / Keep / Remove), diff view, fetch error. Excerpt insertion in the body follows **annotation spec draft 3 (pending approval)**.
+- **Components**: excerpt block (quote styling), attribution line, date label, excerpt editor node, diff viewer, notification list item.
+- **States**: current; changed; disappeared; checking; fetch error; media blocked.
+- **Interactions**: accept or reject a change.
+- **Responsive**: V7 for published.
+- **Accessibility**: quote semantics; diff not colour-only.
+- **Tokens**: `--site-excerpt-*`, `--ed-diff-{add,remove}`.
+
+## 27. Permission requests: removing setup permissions and asking again (I1)
+- **Purpose**: DEC-14 D14. After setup the editor keeps only what saving needs; for occasional tasks it asks for more and then asks to remove it again.
+- **Traces to**: R5, DEC-2, DEC-14 D14, D15; 02 J7.
+- **Frames**: (a) **remove setup permissions** (end of setup, and after any task that needed extra access): the four permissions to set to "No access" on GitHub, why, "Open GitHub", waiting, verified; skip with warning; (b) **persistent notice** when extra permissions are still granted (shell banner, Design 8); (c) **request again**: a task needs a permission (update the site's workflow files; change domain or Pages settings; change repo settings or protection rules), dialog naming the permission, the task and "you can remove it right after", "Open GitHub", **two GitHub steps** (add on the app's settings, then approve on the installation), waiting, granted, task running, then (a); (d) a GitHub error that names a missing permission, leading into (c); (e) permission overview in settings: kept vs setup-only, current state of each.
+- **Components**: permission row (name, why, kept/setup-only badge, current state), two-step checklist, external-link button with "opens GitHub" hint, waiting indicator, banner.
+- **States**: not needed; needed; waiting on GitHub; granted; removal pending; removed; skipped (warning); error.
+- **Interactions**: open GitHub, return, the editor detects the change without a reload; cancel the task.
+- **Responsive**: laptop, tablet.
+- **Accessibility**: live region for waiting/granted; the GitHub steps as an ordered list with text, not icons only.
+- **Tokens**: `--ed-perm-*`, reuse status roles.
+
+---
+
+## Iteration 2: composite modules (deferred by DEC-14 D4)
+
+Designs 23 and 24 are kept here so the work can start in iteration 2. They are not needed for iteration 1.
+
+## 23. Composite modules, published: multi-part blog navigation, minibook TOC (ITERATION 2)
 - **Traces to**: M3, A6, A7.
 - **Frames**: part header ("Part 2 of 5") with prev/next; series contents list; minibook table of contents (chapters, sections, current marker); chapter page with prev/next; missing part.
 - **Components**: series nav bar, contents list item (current, visited, upcoming), TOC tree, prev/next links.
-- **States**: current, hover, focus, unpublished/missing.
+- **States**: current, hover, focus, not yet published/missing.
 - **Interactions**: navigate; collapse/expand TOC on phones.
 - **Responsive**: V7.
 - **Accessibility**: `nav` landmarks, `aria-current`.
 - **Tokens**: `--site-nav-*`.
 
-## 24. Composite module editors: reorder parts, contents list (LATER)
+## 24. Composite module editors: reorder parts, contents list (ITERATION 2)
 - **Traces to**: A6, A7, M3.
 - **Frames**: parts list with reorder; add existing entry as part; contents tree editor (chapters/sections, tags such as "c1s3" mapping); entry's series/part editor; gaps and duplicate part numbers warnings.
 - **Components**: sortable list, tree editor, entry picker, warning row.
@@ -273,15 +315,9 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 - **Accessibility**: keyboard reorder with announcements.
 - **Tokens**: reuse `--ed-block-*`.
 
-## 25. External excerpts, published and editor (LATER)
-- **Traces to**: EX1-EX4, EX6.
-- **Frames**: published excerpt with "as of <date>" label, source attribution and link-to-text link, optional archive link, excerpt with image (per-item allowed) and math; editor: capture by URL and selection, **manual paste** with sanitisation preview, media per-item choice, metadata fill-in, **re-check notifications** on save and "check sources" (changed, disappeared; actions Update / Keep / Remove), diff view, fetch error.
-- **Components**: excerpt block (quote styling), attribution line, date label, excerpt editor node, diff viewer, notification list item.
-- **States**: current; changed; disappeared; checking; fetch error; media blocked.
-- **Interactions**: accept or reject a change.
-- **Responsive**: V7 for published.
-- **Accessibility**: quote semantics; diff not colour-only.
-- **Tokens**: `--site-excerpt-*`, `--ed-diff-{add,remove}`.
+---
+
+## LATER
 
 ## 26. Browser capture extension UI (LATER)
 - **Traces to**: EX5, EX6.
@@ -300,7 +336,23 @@ Numbered so you can reply "Design 7 is attached". Ordered by priority for iterat
 - **Frames**: name `NN / state / viewport`, for example `03 / focused / 390x844`. Use the exact V7 sizes.
 - **Variables**: collections `primitive`, `semantic` (modes Light, Dark), `component`. Use names that map one-to-one to the CSS names above (`site/color/text` -> `--site-color-text`). Please do not leave raw hex values in components.
 - **Components**: use variants for state (`State=default|hover|focus|active|disabled`) and boolean props for optional parts. Keep auto-layout so spacing can be read as tokens.
-- **Prototype links**: for the interactions marked above (3, 4, 6, 9, 10, 13); one flow per interaction, named in the page.
-- **Annotations**: add short Figma notes for behaviours that aren't visible (hover does nothing, scroll target, reduced motion).
-- **Which states matter most**: focus (everywhere), dimmed/lit/active-focus (3), pop-up open (6), error and empty (9, 10, 14, 20), failed-check (10), and narrow-screen frames (4).
-- **If short on time**: send 1, 2, 3, 4, 5, 6, 8, 10 first; then 9, 12, 13; the rest follow.
+- **Prototype links**: for the interactions marked above (3, 4, 6, 9, 10, 13, 27); one flow per interaction, named in the page.
+- **Annotations**: add short Figma notes for behaviours that aren't visible (hover does nothing, scroll target, reduced motion, what happens without JavaScript).
+- **Which states matter most**: focus (everywhere), dimmed/lit/active-focus (3), pop-up open (6), error and empty (9, 10, 14, 20), failed-check and local findings (10), the public notice and metadata warning (10), narrow-screen frames (4), and no-JS (16).
+- **If short on time**: send 1, 2, 3, 4, 5, 6, 8, 10 first; then 9, 12, 13, 27; the rest follow.
+
+## Revision 2026-12-11 (resolution pass)
+
+Applies DEC-14 and the 03-related items of 05 Part B.
+
+- **Counts:** 27 requests: 24 for iteration 1 (1–22, 25 in the second wave, 27), 2 for iteration 2 (23–24), 1 LATER (26).
+- **Design 10** rewritten: Save dialog with the public notice (D11), photo location/camera warnings with Strip (D10), drafts going offline or held back (D9); local pre-flight progress and results with Keep editing / Push anyway (D11); progress per engine and shard, no commit-message field (B16); result grid by page × engine × viewport × criterion (B17) with screenshots and a text fallback (D15); Discard confirmation that states the revert, the 30-day restore and the public PR (D13, B18); Recently discarded and Restore (D13); Couldn't complete with Run again (B35, publish timeout).
+- **Design 9:** step order follows 02 J1 (Pages and protection rule in setup, then first Save, then domain; B19); setup writes no pages; setup-only permission markers and a final "remove setup permissions" step (D14).
+- **Design 27** (new): removing setup permissions, the persistent notice, and the request-again flow (D14).
+- **Design 11:** entry states unsaved / changed since live / in review / draft (B6); Draft switch and the "taken off the site" note for live entries (D9).
+- **Designs 12 and 15:** metadata warning with Strip (D10); citation, transclusion and excerpt constructs follow spec draft 3, pending approval (B7).
+- **Design 13:** selections snap outward over formulas and code instead of being refused; orphan notes only in the raw-source view (B29).
+- **Design 14:** media placeholders when the server is unreachable (D6). **Design 16:** no-JS frames, since the default page works without JavaScript (D7).
+- **Design 18:** site-wide view over per-entry references, "all entries / this entry" edit scope (B30 as resolved in 01 §5.2). **Design 19:** waivers read-only except dev-linked modules (B28); lockfile install prompt (D8).
+- **Designs 2 and 22:** the feed link sits in the `header` slot; standard slots listed (B24). **Design 6:** the Chicago list is labelled "Citations" (B31).
+- **Designs 23–24** moved to the Iteration 2 section (D4). **Design 25** marked I1 second wave pending the S11 decision (B33, unresolved).

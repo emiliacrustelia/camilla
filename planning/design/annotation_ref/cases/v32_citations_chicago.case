@@ -1,0 +1,81 @@
+name: v32_citations_chicago
+covers: B1 B4 B5 N-CITE AN12
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Citations
+:::
+::: body
+Smith argues []{ann-start=a}this ![p. 45](cite:smith2020)[]{ann-end=a}. Doe disagrees ![](cite:doe2021).
+
+Again ![p. 45](cite:smith2020), but later ![p. 50](cite:smith2020).
+:::
+::: notes
+[^a]: Annotation numbers and b-numbers are separate sequences.
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on Notes"
+author = [{family = "Doe", given = "John"}]
+issued = {date-parts = [[2021]]}
+:::
+----- expect
+{
+ "valid": true,
+ "numbers": {
+  "a": 1
+ },
+ "markers": {
+  "body": "Smith argues this [@smith2020, p. 45][1]. Doe disagrees [@doe2021]. ¶ Again [@smith2020, p. 45], but later [@smith2020, p. 50]."
+ },
+ "focus": {
+  "a": [
+   "this ",
+   "[@smith2020, p. 45]"
+  ]
+ },
+ "cites": [
+  "b1",
+  "b2",
+  "b1",
+  "b3"
+ ],
+ "citation_list": {
+  "b1": [
+   "smith2020",
+   "p. 45",
+   "full"
+  ],
+  "b2": [
+   "doe2021",
+   "",
+   "full"
+  ],
+  "b3": [
+   "smith2020",
+   "p. 50",
+   "short"
+  ]
+ },
+ "bibliography": [
+  "doe2021",
+  "smith2020"
+ ],
+ "html_has": [
+  "class=\"cite\" href=\"#cite-b1\"",
+  "data-cite=\"b3\"",
+  "id=\"cite-b2\"",
+  "id=\"ref-smith2020\"",
+  "class=\"cite-list\""
+ ]
+}

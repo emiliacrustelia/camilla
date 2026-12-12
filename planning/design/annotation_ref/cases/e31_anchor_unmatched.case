@@ -1,0 +1,19 @@
+name: e31_anchor_unmatched
+covers: TR6 E-UNMATCHED-START
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+[]{anchor-start=x}open.
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-UNMATCHED-START"
+ ]
+}

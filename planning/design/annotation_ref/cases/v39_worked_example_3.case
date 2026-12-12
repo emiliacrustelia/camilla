@@ -1,0 +1,20 @@
+name: v39_worked_example_3
+covers: TR4 TR5 TR6 B1 B4 B5 EX1 EX3 A7 AN2 AN12 N-CITE
+canonical: yes
+source-file: ../examples/ex3-margins-and-sources.md
+----- expect
+{"valid": true,
+ "numbers": {"t1": 1, "n1": 2, "n2": 3},
+ "markers": {"title": "Margins and sources[1]",
+             "body": "Margin notes help readers [@smith2020, p. 45], though some disagree [@doe2021][2]. ¶ A margin is the space beside the text, where notes live[3] [@smith2020, p. 45]. ¶ An earlier post said it best: ¶ [tx:01jfz3k2q8m4v7x9b2c5d8e1f9#margins] ¶ And one essay puts it this way: ¶ [ex:q1]"},
+ "focus": {"t1": ["sources"], "n1": ["some disagree ", "[@doe2021]"], "n2": ["beside the text, where notes live"]},
+ "anchors": {"claim": {"kind": "block", "part": "body", "text": "Margin notes help readers [@smith2020, p. 45], though some disagree [@doe2021]."},
+             "defn": {"kind": "range", "part": "body", "text": "A margin is the space beside the text"}},
+ "fragments": {"claim": "<p>Margin notes help readers <cite>(Smith, Margins and Meaning, p. 45)</cite>, though some disagree <cite>(Doe, Notes on Notes)</cite>.</p>",
+               "defn": "<p>A margin is the space beside the text</p>"},
+ "cites": ["b1", "b2", "b1"],
+ "citation_list": {"b1": ["smith2020", "p. 45", "full"], "b2": ["doe2021", "", "full"]},
+ "bibliography": ["doe2021", "essay2025", "smith2020"],
+ "excerpts": {"q1": {"as_of": "2026-12-10", "ref": "essay2025",
+                     "link": "https://example.org/essay#:~:text=The%20margin-,is%20where%20readers%20think,-.", "media": {}}},
+ "meta": {"title": "Margins and sources", "description": "Why margin notes help, with sources.", "published": "2026-12-11"}}

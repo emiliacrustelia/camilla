@@ -1,0 +1,33 @@
+name: v38_header_fields
+covers: A7
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
+id = "01jfz3k2q8m4v7x9b2c5d8e1f0"
+module = "core.blog@1"
+date = 2026-12-11
+draft = false
+tags = ["margins", "notes"]
+series = "on-writing"
+part = 2
+mood = "calm"
+
+[blog]
+theme-note = "a namespaced module key"
++++
+::: title
+Header fields
+:::
+::: body
+Body.
+:::
+----- expect
+{
+ "valid": true,
+ "meta": {
+  "title": "Header fields",
+  "description": "Body.",
+  "published": "2026-12-11"
+ }
+}

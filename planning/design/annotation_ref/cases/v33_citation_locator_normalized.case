@@ -1,0 +1,35 @@
+name: v33_citation_locator_normalized
+covers: B5 N-CITE
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Locators
+:::
+::: body
+A ![p.  45 ](cite:smith2020) and B ![p. 45](cite:smith2020).
+:::
+::: references
+[smith2020]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+:::
+----- expect
+{
+ "valid": true,
+ "cites": [
+  "b1",
+  "b1"
+ ],
+ "citation_list": {
+  "b1": [
+   "smith2020",
+   "p. 45",
+   "full"
+  ]
+ }
+}

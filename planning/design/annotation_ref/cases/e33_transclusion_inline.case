@@ -1,0 +1,19 @@
+name: e33_transclusion_inline
+covers: TR4 E-EMBED-INLINE
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+See ![](tx:01jfz3k2q8m4v7x9b2c5d8e1f0#margins) here.
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-EMBED-INLINE"
+ ]
+}

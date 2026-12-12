@@ -1,10 +1,10 @@
 # 01 · Core system architecture
 
-Status: design draft for review, 2026-12-11. Covers components and packaging, the module system, `render-core`, the host API (WIT), the data model, the editor service API and the preview. The publish pipeline, CI/responsive checks and threat model are covered in sibling docs; here they appear only at their interfaces (§8). **PROPOSAL** marks my own ideas. **CONFLICT** marks a tension with a requirement, a decision or the approved annotation spec.
+Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D18 and the accepted technical choices) and the fixes from 05 Part B are applied. Covers components and packaging, the module system, `render-core`, the host API (WIT), the data model, the editor service API and the preview. The publish pipeline, CI/responsive checks and threat model are covered in sibling docs; here they appear only at their interfaces (§8). **PROPOSAL** marks my own ideas. **CONFLICT** marks a tension with a requirement, a decision or the approved annotation spec. Composite modules are deferred to iteration 2 (DEC-14 D4); their design is kept in §10.
 
 ## 0. Shape in one paragraph
 
-One Rust binary on the author's desktop, loopback only, serves an embedded Vue UI, hosts modules as WASM components in wasmtime, builds `site/` and publishes through GitHub. A module is a package (manifest, renderer `.wasm`, TS/CSS libraries, editor custom element) that reaches shared services only through the host imports of one WIT world. Those services live in `render-core`, pure Rust built twice: natively for the server, and as a WASM component that the browser's preview worker uses as host for the same module `.wasm` bytes (DEC-1, DEC-10). Storage sits behind a `Store` trait so S3 can replace the file system later (E4).
+One Rust binary on the author's desktop, loopback only, serves an embedded Vue 3 UI (D2), hosts modules as WASM components in wasmtime, builds `site/` and publishes through GitHub. A module is a package (manifest, renderer `.wasm`, TS/CSS libraries, editor custom element) that reaches shared services only through the host imports of one WIT world. Those services live in `render-core`, which ships as **one artifact, `render-core.wasm`**: the server runs it in wasmtime next to the modules, and the browser's preview worker runs the same bytes through jco (DEC-1 as restated by DEC-14 D1; DEC-10). Storage sits behind a `Store` trait so S3 can replace the file system later (E4).
 
 ---
 
@@ -14,63 +14,63 @@ One Rust binary on the author's desktop, loopback only, serves an embedded Vue U
 
 | Component | Runs in | Responsibility | Traces |
 |---|---|---|---|
-| **Editor service** | one native process, `127.0.0.1` only | HTTP API + SSE, session, workspace storage, module registry and wasmtime host, site build, publish jobs, GitHub, excerpt fetch | E1, E6, M2, P2, DEC-1 |
-| **Host UI** | browser tab | app shell, entry tree, setup wizard, publish panel; mounts module editors | E1, DEC-4, DEC-5 |
+| **Editor service** | one native process, `127.0.0.1` only | HTTP API + long-poll change feed, session, workspace storage, module registry and wasmtime host (modules and `render-core.wasm`), site build, publish jobs, GitHub, excerpt fetch | E1, E6, M2, P2, DEC-1, D1 |
+| **Host UI** | browser tab | Vue 3 app shell, entry tree, setup wizard, publish panel, local pre-flight runner (§7.6); mounts module editors | E1, DEC-4, DEC-5, D2, D11 |
 | **Module editors** | host UI realm (a frame shim later) | one custom element per module, using the `editor-api` contract; a generated `<ek-form>` is the default | M1a, DEC-4 |
 | **Preview worker** | dedicated Web Worker | runs `render-core.wasm` plus the module components (JS glue made by jco's transpiler) against a site snapshot | E5, DEC-1, DEC-10 |
-| **Preview frame** | sandboxed iframe with an opaque origin | shows the rendered page with the real site CSS, libraries and KaTeX | D3, DEC-7 |
+| **Preview frame** | sandboxed iframe with an opaque origin | shows the rendered page with the real site CSS, libraries and KaTeX; media through cached capability URLs (D6) | D3, DEC-7, E5 |
 | **Page runtime** | published site | `ann-focus.js`, `cite-popup.js`, `tx-refresh.js`, `list-search.js`, KaTeX bootstrap | AN10–AN19, B5–B6, TR3, A3, DEC-7 |
-| **GitHub integration** | inside the service | App manifest flow, OAuth + PKCE, tokens, git push, PR/auto-merge, repo automation | R1–R5, DEC-2, DEC-3, DEC-11, DEC-13 |
+| **GitHub integration** | inside the service | App manifest flow, OAuth + PKCE, tokens and permission step-down, git (git2), PR/auto-merge, repo automation | R1–R5, DEC-2, DEC-3, DEC-11, DEC-13, D14 |
 | **Capture extension** (later) | author's Chrome or Firefox | captures excerpts and posts them to the service after pairing | EX5, EX6 |
 
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI[Host UI - Vue] -->|properties / events| ME[Module editor elements]
+    UI[Host UI - Vue 3] -->|properties / events| ME[Module editor elements]
     UI <-->|postMessage| W[Preview worker: render-core.wasm + module wasm]
     W -->|HTML| F[Preview frame, opaque origin]
   end
   subgraph Service[Editor service - one binary]
-    API[api: REST + SSE + session] --> ENG[engine: index, build]
-    ENG --> MH[module-host: wasmtime] --> RC[render-core native]
+    API[api: REST + change feed + session] --> ENG[engine: snapshot, publish view, build]
+    ENG --> MH[module-host: wasmtime] --> RC[render-core.wasm]
     ENG --> ST[(Store: LocalFs / S3 later)]
-    API --> PUB[publish] --> GH[github]
+    API --> PUB[publish] --> GH[github: git2 + REST/GraphQL]
   end
-  UI <-->|REST, SSE| API
+  UI <-->|REST, long-poll| API
   F -->|GET /p/cap/...| API
   EXT[Capture extension] -.->|paired token| API
   GH --> GitHub[(GitHub repo, Actions, Pages)]
 ```
 
-**PROPOSAL: Vue 3 + Vite + TypeScript for the host UI.** Vue's custom-element interop is first-class; React 19 still needs wrappers for typed events (module-editor-ui.md §1). The heavy editors are custom elements, and one generic `<ModuleEditorHost>` mounts any of them, so the choice is cheap to reverse. The editor kit is written in Lit.
+**Host UI: Vue 3 + Vite + TypeScript (DEC-14 D2).** Vue's custom-element interop is first-class (module-editor-ui.md §1). The heavy editors are custom elements, and one generic `<ModuleEditorHost>` mounts any of them, so module authors are not bound to Vue. The editor kit is written in Lit.
 
-**Process model.** tokio + axum. Wasmtime calls are synchronous, so they run on a bounded blocking pool, with one epoch-ticker thread. One instance runs per OS user, guarded by a lock file plus a local socket (localhost-security.md A.3). `site-editor open` asks a running instance for a fresh boot token, or starts one. An in-process broadcast bus feeds SSE (§6.3).
+**Process model.** tokio + axum. Wasmtime calls are synchronous, so they run on a bounded blocking pool, with one epoch-ticker thread shared by module and render-core Stores. One instance runs per OS user, guarded by a lock file plus a local socket (localhost-security.md A.3). `site-editor open` asks a running instance for a fresh boot token, or starts one. An in-process, versioned change log feeds the long-poll endpoint (§6.3).
 
 ### 1.2 Rust workspace
 
 | Crate | Responsibility | Targets |
 |---|---|---|
-| `model` | stable IDs, header, entry, diagnostic and manifest types | native, wasm32 |
-| `render-core` | everything in §3; no I/O | native, wasm32 |
-| `render-core-wasm` | component wrapper: host interfaces plus editor and snapshot APIs | wasm32 component |
-| `module-sdk` | guest crate: bindings, typed fields, native `MockHost` linking the real `render-core` | wasm32, native |
-| `module-host` | packages, install, manifests, inheritance, wasmtime linker, limits, precompile cache, browser transpile | native |
+| `model` | stable IDs, header, entry, diagnostic and manifest types (data only, no rendering logic) | native, wasm32 |
+| `render-core` | everything in §3; no I/O | wasm32 (shipped); native for `cargo test` only |
+| `render-core-wasm` | component wrapper: host interfaces plus `editor`, `snapshot` and `build` exports (§3.5) | wasm32 component → `render-core.wasm` |
+| `module-sdk` | guest crate: bindings, typed fields, native `MockHost` for fast unit tests | wasm32, native |
+| `module-host` | packages, install, manifests, inheritance, wasmtime linker, limits, precompile cache, browser transpile; instantiates `render-core.wasm` and forwards module imports to it | native |
 | `store` | `Store` trait, `LocalFs`; S3 later | native |
-| `engine` | SiteIndex, build phases, incremental graph, check plan, snapshot export | native |
-| `excerpts` | EX2/EX3 fetch, selectors, sanitizing, re-checks | native |
-| `github` | App manifest flow, OAuth + PKCE, keyring, REST, git (gix) | native |
-| `publish` | output → commit (source + site) → branch → PR → auto-merge | native |
-| `api` | routes, session, SSE, preview bundle, capability route, embedded UI | native |
+| `engine` | snapshot export, publish view, full build orchestration, copy-plan execution, tree output, check plan | native |
+| `excerpts` | EX2/EX3 fetch, selectors, re-checks (sanitizing is render-core's `excerpt` profile) | native |
+| `github` | App manifest flow, OAuth + PKCE, keyring, permissions, REST/GraphQL, git via **git2** | native |
+| `publish` | publish view → commit (source + site) → force-push with lease → PR → auto-merge; discard and recovery | native |
+| `api` | routes, session, change feed, preview bundle, capability route, embedded UI | native |
 | `site-editor` (bin) | CLI: `open`, `serve`, `build`, `module {new,build,pack,test,link}`, `doctor` | native |
-| `xtask` | builds UI, wasm and built-in modules; runs golden suites | native |
+| `xtask` | builds UI, wasm and built-in modules; runs golden and determinism suites | native |
 
-Outside the crates: `wit/` (the `site:module` package), `modules/<name>/` (built-in modules: Rust crate, `ts/`, `module.toml`) and `ui/`, a pnpm workspace (`host`, `editor-kit`, `preview-worker`, `page-runtime`).
+Outside the crates: `wit/` (the `site:module` package), `modules/<name>/` (built-in modules: Rust crate, `ts/`, `module.toml`) and `ui/`, a pnpm workspace (`host`, `editor-kit`, `preview-worker`, `page-runtime`, and `site-checks`, the Playwright harness vendored into site repos; 02 §4.1, 05 B21).
 
-**Layering rule.** `render-core` depends only on `model`: no I/O, clock, randomness, tokio or wasmtime, and only ordered maps or fixed-seed hashing. CI builds it for `wasm32-unknown-unknown` and asserts that the component imports nothing outside our WIT (no WASI). Output is byte-deterministic, so re-saving produces no git diff.
+**One render-core artifact (DEC-14 D1).** `render-core` is shipped and run only as `render-core.wasm`. `cargo test` compiles it natively for unit tests and debugging; that build is never shipped and never produces site output, so no native-vs-WASM comparison exists. **Layering rule:** `render-core` depends only on `model`: no I/O, clock, randomness, tokio or wasmtime, and only ordered maps or fixed-seed hashing. CI asserts that the component imports nothing at all (no WASI, no host functions). Output is byte-deterministic, so re-saving produces no git diff (§3.6).
 
 ### 1.3 One binary with embedded assets
 
-`cargo xtask dist` builds `ui/` with Vite; builds `render-core.wasm` and transpiles it with `js-component-bindgen` (jco's transpiler core, a Rust crate with `transpile` and `InstantiationMode`) in **sync** mode; and packs the built-in modules (`.sitemod`, §2.1). `rust-embed` embeds all of it in `api`, served `Cache-Control: immutable`. Built-ins are written read-only to the module store on first start, versioned with the editor.
+`cargo xtask dist` builds `ui/` with Vite; builds `render-core.wasm` and transpiles it with `js-component-bindgen` (jco's transpiler core; sync instantiation, see Sources); and packs the built-in modules (`.sitemod`, §2.1). `rust-embed` embeds all of it in `api`, served `Cache-Control: immutable`. At first start the service precompiles `render-core.wasm` into its own `.cwasm` cache (§2.2). Built-in modules are written read-only to the module store. **Built-ins keep their own semver** (e.g. `core.blog@1.2.0`); the editor release that ships them is recorded beside the version in the lock (05 B20, §2.2).
 
 ### 1.4 Installer (E6: desktop only)
 
@@ -78,9 +78,9 @@ Outside the crates: `wit/` (the `site:module` package), `modules/<name>/` (built
 |---|---|---|
 | macOS | universal binary in a signed, notarized `.app` (dmg); Homebrew formula | the app icon runs `site-editor open` |
 | Windows | signed MSI | Start-menu shortcut |
-| Linux | tarball + shell installer; `.deb`/`.rpm` | `.desktop` file |
+| Linux | tarball + shell installer; attested `.deb` and `.rpm` files | `.desktop` file |
 
-`dist` (formerly cargo-dist) covers shell, PowerShell, Homebrew and MSI installers, but has no macOS pkg/dmg, so the `.app`/dmg is a custom CI step (codesign, notarytool). No auto-update in v1. A Tauri shell stays optional and doesn't change the API.
+`dist` (formerly cargo-dist) covers shell, PowerShell, Homebrew and MSI installers, but has no macOS pkg/dmg, so the `.app`/dmg is a custom CI step (codesign, notarytool). Signed apt/rpm repositories and winget come later (05 B22, 02 §5.3). No auto-update in v1; the security-release check is on by default (02 §5.4). A Tauri shell stays optional and doesn't change the API.
 
 ---
 
@@ -96,6 +96,7 @@ renderer.wasm    component, world site:module/content-module (absent ⇒ inherit
 schema.json      field schema, written by `describe()` at pack time
 editor/          editor custom element (ES module) + CSS          (optional)
 lib/             graphics libraries: ES-module bundles + CSS (M1b)
+checks/          in-page check probes, one file per added check (P5b, 02 §4.4)   (optional)
 assets/          icons and images the renderer references
 browser/         added at install: transpiled glue + core wasm (not shipped)
 ```
@@ -120,20 +121,23 @@ isolation = "none"                       # "frame" once the shim exists (SEC5)
 wasm = "renderer.wasm"
 sha256 = "…"
 
+[limits]                                 # one budget, enforced by both hosts (§4.3)
+deadline-ms = 2000                       # default 2000; at most 10000
+
 [[libraries]]                            # M1b
 name = "recipe-timer"
 script = "lib/recipe-timer.js"
 css = ["lib/recipe-timer.css"]
-custom-elements = ["recipe-timer"]       # extends the sanitizer allowlist
-needs-js = true
+custom-elements = ["recipe-timer"]       # admitted by the `module` sanitizer profile
+requires-js = true                       # one spelling everywhere (05 B25)
 
 [header]                                 # A7: own namespace only
 "recipe.serves" = { type = "integer", nullable = true }
 
-[checks]                                 # P5
-add = ["recipe-steps-visible"]
+[checks]                                 # P5; criterion ids from 02 §4.3
+add = ["recipe-steps-visible"]           # probe in checks/recipe-steps-visible.js
 [[checks.waive]]
-check = "horizontal-overflow"
+check = "horizontal-overflow"            # criterion 4
 scope = { selector = ".recipe-gallery" } # narrow exemption (P5d)
 reason = "Gallery scrolls sideways by design"
 
@@ -144,23 +148,50 @@ provides = ["entry-header"]              # inner slots its pages expose (A5)
 imports = ["content", "site", "assets", "transclusion", "diagnostics", "parent"]
 ```
 
-**Field schema** (M1c): JSON-Schema-like, with kinds `text`, `markdown`, `annotated-entry`, `media-ref`, `entry-ref`, `transclusion`, `references` (CSL-JSON), `layout`, `list`, `group`. Each field binds to a header key or a section (§5.2).
+**Slot contributions are manifest data (A5, DEC-14 technical choice, 05 S3).** A module that adds elements to other modules' pages declares them; render-core expands one set per contributing instance. There is no contribution export and no module call to collect them. Example from `core.feed`:
 
-**Install-time validation:** id and semver syntax; no waiver of `blank-screen` or `broken-resources` (P5e); a reason on every waiver; header keys in the module's own namespace; the component's actual imports ⊆ `capabilities.imports`; `describe()` output equals `schema.json`; supported `host-api` and `editor-api`.
+```toml
+[[contributions]]
+slot = "head-links"
+item = "head-link"
+rel = "alternate"
+mime = "application/atom+xml"
+href = "{instance}/feed.xml"             # resolved to a page-relative URL at assembly
+label = "{title}"                        # from the contributing instance's header
+target = { modules = ["core.blog", "core.aggregator"] }
 
-### 2.2 Installation and discovery (M2)
+[[contributions]]
+slot = "header"
+item = "link"
+href = "{instance}/feed.xml"
+label = "Subscribe"
+icon = "module:feed.svg"
+target = { modules = ["core.blog", "core.aggregator"] }
+order = 100
+requires-js = false
+```
+
+Contributions therefore can't depend on site data in v1. None are planned, and A5 already limits v1 to structured items that render-core renders.
+
+**Field schema** (M1c): JSON-Schema-like, with kinds `text`, `markdown`, `annotated-entry`, `media-ref`, `entry-ref`, `transclusion`, `references` (CSL-JSON), `excerpt`, `layout`, `list`, `group`. Each field binds to a header key or a section (§5.2).
+
+**Install-time validation:** id and semver syntax; `core.*` ids only for built-ins served from the binary (04 M11); no waiver of `blank-screen` or `broken-resources` (P5e); a reason on every waiver; check ids known (baseline table in 02 §4.3, or a probe shipped in `checks/`); header keys in the module's own namespace; contribution slots known (standard or provided by a targeted module), items well formed; the component's actual imports ⊆ `capabilities.imports`; `describe()` output equals `schema.json`; `limits.deadline-ms` ≤ 10,000; supported `host-api` and `editor-api`.
+
+**Waivers are read-only in the editor.** They live in the hash-locked manifest, so the module management screen shows them but can't change them, except for dev-linked modules (`module link`), whose manifest the author edits in place (05 B28, 03 Design 19).
+
+### 2.2 Installation, discovery and the site lock (M2, D8)
 
 - **Install root:** the per-user data directory (e.g. `$XDG_DATA_HOME/site-editor`), reached only through the `Store` namespace `modules/` so E4 can map it to S3. Layout: `modules/<id>/<version>/…`.
-- **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into `cache/…/<wasmtime-version>.cwasm`, deserialized only from our own cache; unsafe-deserialization claim unverified, confirm in spike), transpile for the browser.
+- **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into `cache/…/<wasmtime-version>.cwasm`, deserialized only from our own cache; the unsafe-deserialization claim is unverified, confirm in spike), transpile for the browser.
 - **Discovery:** at start, scan `modules/*/*/module.toml` into the registry. **Dev links** (`module link <dir>`) point at a build directory that is watched and hot-reloaded into open previews.
-- **Site lock (PROPOSAL):** `_source/_site/modules.lock` records id, exact version and sha256 of every module the site uses, parents included; missing or mismatched modules raise an install prompt. `_`-prefixed paths under `_source/` are reserved for system files, so no entry path starts with `_`.
+- **Site lock (DEC-14 D8):** the repo stores `_source/_site/modules.lock`, not module packages. One row per module the site uses, parents included: `{id, version, sha256, source}` where `source` is `"package"` or `"builtin"`; built-in rows add `editor = "<editor version>"` (05 B20). Missing or mismatched modules raise an install prompt that shows the hash and source (04 M11). `_`-prefixed paths under `_source/` are reserved for system files, so no entry path starts with `_`.
 
 ### 2.3 Versioning and compatibility
 
 | Axis | Rule |
 |---|---|
-| Module | semver; a major bump means the field schema or content format changed incompatibly |
-| Entry → module | header `module = "core.blog@1"` (id + major); the lock pins the exact version; an upgrade within a major rebuilds the site |
+| Module | semver, built-ins included; a major bump means the field schema or content format changed incompatibly |
+| Entry → module | header `module = "core.blog@1"` (id + major); the lock pins the exact version; an upgrade within a major rebuilds the site (every Save is a full build anyway, D5) |
 | Content format | `format = "blog-entry/1"` (spec §1.3); a format major bump needs an optional `migrate` export (later); v1 refuses with a diagnostic |
 | Host API | WIT `site:module@0.x`; the host supports the current and previous minor through adapters |
 | Editor API | integer `editor-api`; unsupported versions are refused |
@@ -178,6 +209,7 @@ At load the host builds the parent chain, rejecting a missing parent, an unmet r
 | Assets | `module:` lookups try the child, then ancestors; ancestors never see the child's assets |
 | `requires-js` | inherited; a child may set `false` only with its own renderer |
 | Checks | inherited; the child may add, waive with a reason, or re-enable |
+| Limits | the child's own, else inherited |
 
 At run time each module in the chain is a **separate instance in its own Store**. The host wires the child's `parent` import to the parent instance's `renderer` export, and so on up. No interface lets a parent reach a child (M6).
 
@@ -188,9 +220,8 @@ At run time each module in the chain is a **separate instance in its own Store**
 | install / load | user action / startup | module-host | registry entry, effective manifest, compiled code |
 | `describe` | pack (writes `schema.json`), load (verify) | export | schema, default instance |
 | `validate` | every edit (worker), every build | export | diagnostics; errors block publish |
-| `render` | preview, build | export | `option<page>` |
-| `contribute` | once per contributing instance | optional export | targeted contributions (A5) |
-| `organize` | composite editor action | optional export | organizational changeset (A7) |
+| `render` | preview, build | export | `output`: at most one page plus aux files |
+| contributions | every assembly | render-core, from manifests | slot items (A5) |
 | uninstall | user action | module-host | refused while instances use it |
 
 Every export is a pure function of (instance, read-only site view): no clock, randomness or state between calls.
@@ -198,112 +229,120 @@ Every export is a pure function of (instance, read-only site view): no clock, ra
 ### 2.6 Instance model (M3)
 
 - **Every instance is an entry**: one source file whose header names the module. The default SPA instance is the root entry `_source/index.md`, created by setup (W1).
-- `render` returns `option<page>`: at most one HTML page, at `site/<path>/index.html` (R6).
-- **PROPOSAL:** an instance may also emit **auxiliary non-HTML files** into its own output folder (`feed.xml`, `index.json`, `fragments.json`). They aren't pages, so M3 holds; `.html` auxiliary files are rejected.
-- Other content comes in only through host imports: queries (A2), transclusion (TR) and composite members.
+- `render` returns an `output`: `page` (at most one, at `site/<path>/index.html`, R6) and `aux-files`.
+- **PROPOSAL:** an instance may emit **auxiliary non-HTML files** into its own output folder (e.g. `feed.xml`). They aren't pages, so M3 holds. Names are one segment ending in `.xml`, `.json` or `.txt` (04 M8). **Reserved host names** (`index.html`, `index.json`, `fragments.json`) are refused (05 B26): render-core writes `index.json` for a page that declares a `search-index` query, and `fragments.json` for an entry with anchors.
+- Other content comes in only through host imports: queries (A2) and transclusion (TR). Composite members are iteration 2 (§10).
 
-### 2.7 Built-in modules
+### 2.7 Built-in modules (iteration 1)
 
 | Module | Reqs | Parent | requires-js | Output | Notes |
 |---|---|---|---|---|---|
-| `core.spa` | S1, D1–D3, W1 | none | **PROPOSAL:** no (progressive enhancement) | root page | WYSIWYG element with hero, layout, footer; libraries `spa-hero`, `spa-layout`, `spa-footer` (D2) |
+| `core.spa` | S1, D1–D3, W1 | none | **no** (DEC-14 D7) | root page | WYSIWYG element with hero, layout, footer. Hero, layout and footer render as usable static HTML; the libraries `spa-hero`, `spa-layout`, `spa-footer` (D2) enhance when JavaScript runs. A contribution that requires JavaScript can't be placed on it (A5) |
 | `core.blog` | B1–B6, AN1–AN20 | none | yes (AN20) | page per entry | element wraps Tiptap (DEC-6), loads/saves through `render-core.wasm` (DEC-8); `render` calls `content.annotated` |
-| `core.aggregator` | A1–A3 | none | no | page + `index.json` | full list in the HTML; `list-search.js` adds search, filters, "No entries found."; query-based |
-| `core.feed` | A4, A5 | none | no | no page; `feed.xml` | contributes a `head-link` (`rel=alternate`) and a header feed link to targeted pages |
-| `core.multipart` | A6, A7, M3 | `core.blog` | yes (inherited) | one page | composite; intro via `parent.render`; members by query (`series`, ordered by `part`) or explicit list; reorder via `organize` |
-| `core.minibook` | A6, A7, M3 | none | no (own chrome) | one page | composite; explicit contents tree (A6c); keys like `minibook.chapter` |
+| `core.aggregator` | A1–A3 | none | no | page + `index.json` (host-written) | full list in the HTML; `list-search.js` adds search, filters, "No entries found."; query-based |
+| `core.feed` | A4, A5 | none | no | no page; `feed.xml` | contributions declared in its manifest (§2.1): a `head-links` alternate link and a `header` feed link |
 
-**Composites (PROPOSAL).** Two build phases: leaf instances render first; composites render second, reading each member's rendered `main` through `site.member-main`. In v1 a composite can't contain a composite (diagnostic). The editor mints annotation IDs **site-unique** (it holds the snapshot) and page assembly rejects duplicate DOM IDs, so stitched entries keep the approved markup. M7 works per element (spec §3.9): render-core adds the noscript treatment whenever the page contains a `data-requires-js` element, so a minibook hides only its embedded blog chapters when JavaScript is off.
+`core.multipart` and `core.minibook` (M3's examples) are deferred to iteration 2 (DEC-14 D4); see §10. Iteration 1 still ships what A6a–d need for them later: stable IDs, tags, typed properties (`series`, `part`) and read-only site queries.
 
 ### 2.8 Authoring a user module (M4)
 
-`site-editor module new recipe --parent core.blog` scaffolds a Rust `cdylib` on `module-sdk`, a `ts/` directory (editor and libraries; the author brings Node and a bundler) and a `module.toml`.
+`site-editor module new recipe --parent core.blog` scaffolds a Rust `cdylib` on `module-sdk`, a `ts/` directory (editor, libraries and check probes; the author brings Node and a bundler) and a `module.toml`.
 
 ```rust
 use module_sdk::{prelude::*, content, parent};
 
 struct Recipe;
 impl Renderer for Recipe {
-    fn render(inst: Instance) -> Result<Option<Page>, Vec<Diagnostic>> {
-        let f: RecipeFields = inst.fields()?;                 // typed from the schema
-        let mut page = parent::render(&inst)?.unwrap_or_default();  // delegate (M6)
+    fn render(inst: Instance) -> Result<Output, Vec<Diagnostic>> {
+        let f: RecipeFields = inst.fields()?;                    // typed from the schema
+        let mut out = parent::render(&inst)?;                    // delegate (M6)
+        let page = out.page.get_or_insert_with(Page::default);
         page.main += &content::markdown(&f.method, Profile::Block, None)?;
         page.libraries.push("recipe-timer".into());
-        Ok(Some(page))
+        Ok(out)
     }
 }
 export_module!(Recipe);
 ```
 
-`module build` runs `cargo build --target wasm32-unknown-unknown`, wraps the result as a component (`wit-component`, in-process), runs `describe` to write `schema.json`, and checks the imports. `module pack` makes the `.sitemod`; `module test` runs golden fixtures in wasmtime with fuel; `cargo test` runs natively against `MockHost`; `module link` gives hot reload.
+`module build` runs `cargo build --target wasm32-unknown-unknown`, wraps the result as a component (`wit-component`, in-process), runs `describe` to write `schema.json`, and checks the imports. `module pack` makes the `.sitemod`. `module test` runs golden fixtures in wasmtime against the real `render-core.wasm` with the manifest's budget; this is the authoritative test. `cargo test` runs natively against `MockHost` for fast feedback only. `module link` gives hot reload.
 
 ---
 
-## 3. render-core (DEC-1, DEC-7, DEC-8, DEC-10)
+## 3. render-core (DEC-1/D1, DEC-7, DEC-8, DEC-10)
 
 ### 3.1 Responsibilities
 
 | Area | What it does | Traces |
 |---|---|---|
-| Envelope | **PROPOSAL:** every entry format reuses the approved envelope (TOML front matter + named `::: part`s); each format lists its parts | A7, spec §1.3 |
+| Envelope | **PROPOSAL:** every entry format reuses the approved envelope (TOML front matter + named `::: part`s); each format lists its parts. New parts (`references`, `excerpts`) come with **spec draft 3 (pending approval)** | A7, spec §1.3, D3 |
 | Markdown | CommonMark + GFM + the §1.8 math tokenizer; profiles inline, block, note, fragment; atoms with byte ranges (spec §1.7). Parser (pulldown-cmark offsets vs comrak sourcepos) chosen by a spike against the cases | B2, AN8 |
-| Annotations | the approved spec in full: tokens, positions, validation, numbering, segments, markup, canonical serializer, editor model JSON | AN1–AN20, DEC-8 |
-| Citations | CSL via **Hayagriva** (official CSL styles; ~100 bundled, incl. APA and Chicago). References stored as CSL-JSON in the entry's `references` part (name reserved by the spec); the CSL-JSON mapping is a spike item. render-core assigns b-numbers (B5: same source + locator reuses, new locator gets a new number in short form); APA in-text "(Smith, 2020)" (B6). Emits markers with pop-up text, endnotes and bibliography; `cite-popup.js` does hover/tap/focus/Escape; without JS a marker is a link to its endnote | B4–B6 |
-| Sanitizer | allowlist (ammonia/html5ever style): standard elements, `data-*`, ARIA, manifest custom elements; never `script`, `style`, `on*`, `iframe`, `javascript:`. Applied to all module output, contributions, excerpts | SEC5, EX4 |
-| SiteIndex | entries by stable ID, path, header, tags, typed properties; queries; anchors; reference graph; asset metadata. One code path for server and snapshot | A2, A6, A7 |
+| Annotations | the approved spec (draft 2) in full: tokens, positions, validation, numbering, segments, markup, canonical serializer, editor model JSON; plus the draft-3 additions once approved | AN1–AN20, DEC-8, D3 |
+| Citations | CSL via **Hayagriva** (official CSL styles; ~100 bundled, incl. APA and Chicago). References are CSL-JSON items in the entry's `references` part (§5.2; the CSL-JSON mapping is a spike item). render-core assigns b-numbers (B5: same source + locator reuses, a new locator gets a new number in short form); APA in-text "(Smith, 2020)" (B6). Emits markers with pop-up text, the "Citations" endnote list (05 B31) and the bibliography; `cite-popup.js` does hover/tap/focus/Escape; without JS a marker is a link to its endnote | B4–B6 |
+| Sanitizer | **one sanitizer, `sanitize(html, profile)`, applied where bytes enter** (DEC-14 technical choice, 05 S6): `module` (module output at the host boundary; manifest custom elements allowed), `excerpt` (captures and pastes, at ingestion; stored clean and cleaned again at render, since the repo can be hand-edited) and `svg` (uploaded SVG, likewise). Allowlist (ammonia/html5ever style): standard elements, ARIA, `data-*` where the profile allows; never `script`, `style`, `on*`, `iframe`, `javascript:`. **Reserved runtime vocabulary** (`data-tx-*`, `data-ann*`, `data-requires-js`, `data-field`, classes `tx`, `ann-*`, `math`) is stripped by `excerpt` and `svg`. In iteration 1 the `module` profile allows it, because module output embeds render-core's own annotation markup (SEC5, 05 B10); before third-party modules, host markup moves to placeholders (`<site-frag>`, like `<site-slot>`) and `module` strips it too (04 M6). render-core's own templates are not re-sanitized; the final pass only asserts policy (§3.2 step 7) | SEC5, EX4, A5 |
+| SiteIndex | entries by stable ID, path, header, tags, typed properties; queries; anchors; reference graph; asset metadata. **One code path:** always loaded from a snapshot (`snapshot.load`), on the server and in the browser | A2, A6, A7 |
+| Publish view | in the Publish profile, entries with `draft = true` are absent from the SiteIndex, so no module, query, feed or index sees them; render-core also reports which `_source/` files the commit may carry (§5.1) | D9, R3 |
+| Contributions | expands the manifests' `[[contributions]]` per contributing instance, filters by target and `requires-js`, orders them (§3.2 step 2) | A5 |
 | Page assembly, transclusion, assets | §3.2–§3.4 | A5, AN20, M7, TR, R6, R7 |
 | KaTeX | TeX passes through in `.math` (spec §3.5); pinned KaTeX added only to pages with math | DEC-7 |
-| Search index | `index.json` per aggregator instance `{id, url, title, subtitle, date, tags}`; Pagefind later for full text | A3 |
+| Search index | host output `index.json` `{id, url, title, subtitle, date, tags}` for a page whose module returns a `search-index` query; Pagefind later for full text | A3 |
 | Diagnostics | one type: code, severity, location (entry, part, range), origin (`render-core`, `module:<id>`, `host`) | AN6, SEC5 |
 
-**Citation syntax (PROPOSAL):** Pandoc-style `[@ref-id, p. 45]` as one indivisible inline atom (a marker inside is E-ATOM), to be fixed in the Markdown-profile spec DEC-6 leaves open.
+**Citation markers.** The marker syntax comes with **spec draft 3 (pending approval)**. Whatever form is approved, a citation is one indivisible inline atom: an annotation boundary can't fall inside it (E-ATOM), and AN4 keeps citations out of notes. 05 S10 proposes reusing the image atom with reserved schemes (`cite:`, `tx:`, `ex:`); draft 3 decides.
 
 ### 3.2 Page assembly
 
-1. **Sanitize the module's `page`.** Inner slots in `main` are `<site-slot name="…">` placeholders declared in `slots.provides`.
-2. **Fill slots:** standard `head-links`, `header`, `after-entry`, `footer`, plus inner slots. Contributions are filtered by target; a `needs-js` contribution on a page without JS-requiring content is dropped with a warning (A5, M7). Order: the author's override (`config.toml [slots]`, which can also hide or move), then declared `order`, then module id. v1 items are structured (`head-link`, `link`) and rendered by render-core templates; no raw HTML (A5).
-3. **Head (AN20, N-META):** title, description, Open Graph, canonical URL (domain + path), `lang`, alternate links.
-4. **Noscript (M7):** if any element carries `data-requires-js`, add the head `<style>` and body notice (spec §3.9).
-5. **Scripts:** library names resolve to hashed `/shared/…` URLs, deduplicated across the chain; runtime scripts and KaTeX only when used.
+1. **Sanitize the module's `page`** with the `module` profile (§3.1). Inner slots in `main` are `<site-slot name="…">` placeholders declared in `slots.provides`.
+2. **Fill slots.** The standard slots are, once and for all: `head-links`, `header`, `after-entry`, `footer` (05 B24); modules may add inner slots. Contributions come from manifests (§2.1) and are filtered by target. A `requires-js` contribution on a page whose module doesn't require JavaScript is dropped with a warning (A5, M7). Order: the author's override (`config.toml [slots]`, which can also hide or move), then declared `order`, then module id. v1 items are structured (`head-link`, `link`) and rendered by render-core templates; no raw HTML (A5).
+3. **Head (AN20, N-META):** title, description, Open Graph, canonical URL (configured origin + path), `lang`, alternate links.
+4. **Noscript (M7):** driven by the **manifest**, not by scanning output (05 B10). If the page's module declares `requires-js`, render-core puts `data-requires-js` on the root element of the module's page part (for `core.blog`, the spec's `<article class="ann-entry" …>`, which already carries it) and adds the head `<style>` and body notice (spec §3.9).
+5. **URLs (DEC-14 technical choice, 05 B9):** every internal URL is **page-relative** (`../../shared/…`), so the same `site/` works at `https://<login>.github.io/<repo>/` before the custom domain is live. Only canonical and Open Graph URLs use the configured origin. Library names resolve to hashed `shared/…` files, deduplicated across the chain; runtime scripts and KaTeX only when used.
 6. **Assets:** rewrite references, emit the copy plan, add `width`/`height` (§3.4).
-7. **Final pass:** sanitize the whole body; reject duplicate IDs.
-8. **Check plan:** per page, effective checks, waivers (reason, module) and scoped exemptions, also marked `data-check-exempt="…"` on the element (P5).
+7. **Policy assertion:** `assert_policy` re-checks the whole body against the policy and fails with **E-POLICY** if sanitizing would change anything (template bugs become errors instead of being patched silently); duplicate IDs are rejected.
+8. **Check plan entry:** per page, the effective checks (ids from 02 §4.3), page-wide waivers `{check, module, reason}` and scoped exemptions `{check, selector, module, reason}`. Exemptions live **only in the plan**; no attribute marks exempt elements (05 B13). Also recorded: `requires-js`.
 
 **Waivers on combined pages (A5), PROPOSAL:** the page module's waivers apply page-wide. Contributions can't waive; they may carry element-scoped exemptions inside their own slot, reported under the contributing module.
 
 ### 3.3 Transclusion (TR1–TR6)
 
-- **Anchors (TR6):** zero-width markers `[]{anchor-start=ID}` … `[]{anchor-end=ID}` in the L2 token layer, under the same atom rules (E-MATH, E-CODE, E-ATOM); a block anchor is a range covering the block; IDs unique per entry. **CONFLICT (approved spec):** draft 2 makes any other `[]{` token E-LEX, so anchors need a draft-3 amendment with checker cases. HTML IDs or block attributes can't express ranges across blocks.
-- **Addressing:** a `transclusion` field holds `entry-id#anchor-id`. Stable IDs survive moves, and only entries can be named, so sources are same-site by construction (TR4).
-- **Build (`transclusion.embed`):** render-core renders the anchored range with the **fragment profile** (no annotation wrappers, numbers or note links; math passes through; citations become text), sanitizes it, and returns `<div class="tx" data-tx-src="/blog/on-margins/" data-tx-anchor="a1" data-tx-hash="sha256-…">COPY</div>` (TR5). A missing source yields the TR2 message plus `W-TX-MISSING`, shown in the editor too. Each call records a page → (entry, anchor) dependency.
-- **Source side:** a page with anchors gets `fragments.json` (`{anchor: {hash, html}}`) in its folder.
-- **Runtime `tx-refresh.js` (TR1, TR3):** fetches each source's `fragments.json` once, through the HTTP cache; swaps the copy only if the hash differs (TR5); 404 or missing anchor → TR2 message; network error → keep the copy. Space reservation is DEC-12 check 16 (CI doc). Without JS the copy is the content.
-- **Editor:** inbound anchor references in the SiteIndex drive the warning before a used anchor is renamed or deleted (TR6). Incremental builds re-render dependents, so copies are fresh at every publish; live refresh covers pages not rebuilt.
+- **Anchors (TR6):** zero-width start/end markers in the L2 token layer, under the same atom rules as annotation markers (E-MATH, E-CODE, E-ATOM); a block anchor is a range covering the block; IDs unique per entry. The token syntax is part of **spec draft 3 (pending approval)**; 05 S10 proposes `[]{anchor-start=ID}` … `[]{anchor-end=ID}`. HTML IDs or block attributes can't express ranges across blocks.
+- **Addressing:** a `transclusion` field (or the body embed defined by draft 3) holds `entry-id#anchor-id`. Stable IDs survive moves, and only entries can be named, so sources are same-site by construction (TR4).
+- **Build (`transclusion.embed`):** render-core renders the anchored range with the **fragment profile** (no annotation wrappers, numbers or note links; math passes through; citations become text) and returns `<div class="tx" data-tx-src="../../blog/on-margins/" data-tx-anchor="a1" data-tx-hash="sha256-…">COPY</div>` (TR5), with a page-relative source. A missing source yields the TR2 message plus `W-TX-MISSING`, shown in the editor too.
+- **Source side:** a page with anchors gets the host output `fragments.json` (`{anchor: {hash, html}}`) in its folder.
+- **Runtime `tx-refresh.js` (TR1, TR3):** resolves `data-tx-src` against `location` and refuses anything that isn't the page's own origin (04 M7, 05 B9); fetches each source's `fragments.json` once, through the HTTP cache; swaps the copy only if the hash differs (TR5); 404 or missing anchor → TR2 message; network error → keep the copy. Space reservation is DEC-12 check 16 (02 §4.3). Without JS the copy is the content.
+- **Editor:** inbound anchor references in the SiteIndex drive the warning before a used anchor is renamed or deleted (TR6). Every Save rebuilds the whole site (D5), so every copy is fresh at publish; live refresh covers changes between Saves.
 
 ### 3.4 Asset pipeline (R6, R7)
 
-- **Entry media:** resolved relative to the entry's source directory (missing = error) and copied into `site/<entry>/` for each entry that uses it (R6). Output-name collisions are errors.
+- **Entry media:** resolved relative to the entry's source directory (missing = error) and copied into `site/<entry>/` for each published entry that uses it (R6). Output-name collisions are errors. render-core has no file access on either side: it emits a copy plan, and the host executes it within `SafePath` rules (04 M8).
 - **Module assets:** `module:<path>`, child first then ancestors (M5) → `site/shared/m/<id>/<version>/…`. Libraries, runtime, KaTeX → `site/shared/…`, content-hashed, deduplicated.
-- **PROPOSAL (adopts R7's unconfirmed suggestions):** `width`/`height` from image headers (`imagesize`, pure Rust; the browser reads them from the snapshot), `loading="lazy"` except on the first image in `main`, a warning on uploads over 1 MB. Video needs an author-supplied aspect ratio in v1. No resizing (R7).
+- **PROPOSAL (adopts R7's unconfirmed suggestions):** `width`/`height` from image headers (`imagesize`, pure Rust; the browser reads them from the snapshot), `loading="lazy"` except on the first image in `main`, a warning on files over 1 MB. Video needs an author-supplied aspect ratio in v1. No resizing (R7).
+- **Location and camera metadata (DEC-14 D10, R7 as amended).** The service (not render-core: this is I/O) scans images at upload and again at pre-flight for EXIF GPS, XMP/IPTC location, owner names and camera or lens serial numbers. It warns, and offers **"Strip location and camera data"**: a lossless rewrite that removes those metadata segments and leaves pixels and orientation untouched, applied to the source file in the workspace. Nothing is stripped without the author's choice.
+- **Uploaded SVG** is sanitized with the `svg` profile on upload and again at render; captured SVG is refused (§3.1).
 
-### 3.5 Native and WASM builds
+### 3.5 One artifact, two hosts (DEC-14 D1)
 
-| | Native | WASM |
+| | Server (wasmtime) | Browser (preview worker) |
 |---|---|---|
-| Built as | rlib | `wasm32-unknown-unknown` + wit-bindgen → `wit-component` → `js-component-bindgen` (sync) |
-| Used by | `module-host` (implements the imports in wasmtime) and `engine` (assembly) | preview worker: host for the modules, plus the editor API for Tiptap load/save (DEC-8) |
-| Site data | SiteIndex built by `engine` | the same SiteIndex, loaded from the snapshot plus deltas |
-| Asset URLs | relative output paths | capability URLs (§6.4) |
+| render-core | `render-core.wasm`, embedded in the binary, precompiled to `.cwasm` at first start | the same bytes, through `js-component-bindgen` glue (sync) |
+| Module imports | `module-host` links each import to a forwarding function that calls the matching export of the render-core instance, which lives in its own Store (**spike**, shared with §4.4 rule 2) | glue wires imports **directly** to render-core exports; no hand-written adapters |
+| Site data | `snapshot.load` of the snapshot `engine` serializes from the Store (Publish profile for builds; Editor profile for listings and diagnostics) | `snapshot.load` of `/preview/snapshot` (Editor profile), then deltas |
+| Limits | epoch deadline and `StoreLimits` on module **and** render-core Stores | watchdog with the same budget (§4.3) |
+| Asset URLs | page-relative output paths | capability URLs (§6.4) |
 
-`render-core-wasm` exports (a) the same host interfaces the modules import, so in the browser module imports wire **directly** to render-core exports, with no hand-written JS adapters (closing the drift risk in wasm-modules.md §3); (b) `editor`: `parse-entry`, `serialize-entry`, `render-preview` (spec §4.6); (c) `snapshot`: `load`, `apply-delta`, `enter-call`/`exit-call`. The last pair stands in for wasmtime store data: glue brackets each module call with the caller's identity, for asset scoping, dependency recording and attribution.
+`render-core.wasm` exports (a) the host interfaces the modules import; (b) `editor`: `parse-entry`, `serialize-entry`, `render-preview` (DEC-8); (c) `snapshot`: `load`, `apply-delta`, `enter-call`/`exit-call`; (d) `build`: `publish-view`, `assemble-page`, `site-outputs`. The `enter-call`/`exit-call` pair stands in for per-call host state on both sides: the host brackets each module call with the caller's identity, for asset scoping and diagnostic attribution. **Names:** these are the editor-API names 05 B8 settled on; spec draft 3 (pending approval) renames spec §4.6's `parse`/`serialize`/`render` to match and drops `page()`, since pages are built by the module's `render` plus §3.2 assembly.
 
-### 3.6 Golden tests
+Engine keeps only I/O: reading the Store into a snapshot, executing the copy plan, composing the git tree, and EXIF scanning. There is one way to build a SiteIndex (05 S1).
 
-1. **Spec conformance:** the 56 `.case` files plus new cases (lists, block quotes, tables, anchors, citations), added to the checker first (spec §5.8).
-2. **Host-function fixtures:** `tests/host/<interface>/<function>/<case>.{in,out}.json`; a meta-test enumerates the WIT and fails if any function lacks one (DEC-10).
-3. **Site fixtures:** `tests/sites/<name>/_source/…` must produce the expected `site/` tree byte for byte, built with the built-in modules in wasmtime (with fuel).
-4. **Runners:** the same fixtures run natively, as WASM in Node, and as WASM in a Playwright worker on Chromium, Firefox and WebKit, compared byte for byte. `UPDATE_GOLDEN=1` regenerates; changes are reviewed as diffs.
-5. **Parity sentinel (PROPOSAL):** in dev builds, publish compares each changed page's server output hash with the worker's last preview (URL profile normalized) and logs drift.
+### 3.6 Golden and determinism tests
+
+1. **Spec conformance:** the 56 `.case` files plus the draft-3 cases (anchors, citation atoms, new parts) and real Markdown constructs (lists, block quotes, tables), added to the checker first (spec §5.8, D3), run against `render-core.wasm` in wasmtime.
+2. **Host-function fixtures:** `tests/host/<interface>/<function>/<case>.{in,out}.json`, run in wasmtime; a meta-test enumerates the WIT and fails if any function lacks one (DEC-10).
+3. **Site fixtures:** `tests/sites/<name>/_source/…` must produce the expected `site/` tree byte for byte, built with the built-in modules in wasmtime.
+4. **Determinism test (kept by D1):** (a) each site fixture is built twice in fresh instances and must give identical tree ids; (b) the same on Linux x86-64, macOS aarch64 and Windows; (c) a smoke subset runs through the preview worker (jco) in Chromium, Firefox and WebKit and must match wasmtime byte for byte after URL-profile normalization. Identical bytes can still differ across engines only through NaN bit patterns or relaxed SIMD, so wasmtime runs with NaN canonicalization and deterministic relaxed SIMD, and render-core keeps floats out of output paths.
+5. `UPDATE_GOLDEN=1` regenerates; changes are reviewed as diffs.
+
+The native-vs-WASM comparison and the dev-build parity sentinel are gone: there is no second build to drift (D1).
 
 ---
 
@@ -317,7 +356,7 @@ package site:module@0.1.0;
 interface types {
   type entry-id = string;
   type json = string;      // nested values cross as JSON: WIT has no recursive types
-  type html = string;      // module HTML is always re-sanitized by the host
+  type html = string;      // module HTML is sanitized by the host (`module` profile)
   enum severity { error, warning, info }
   record diagnostic { severity: severity, code: string, message: string,
                       entry: option<entry-id>, field: option<string>,
@@ -328,9 +367,15 @@ interface types {
   record head-meta { title: string, description: option<string>, image: option<string>,
                      image-alt: option<string>, published: option<string>,
                      modified: option<string> }
+  record query { modules: list<string>, path-prefix: option<string>,
+                 tags-all: list<string>, series: option<string>,
+                 where-eq: list<tuple<string, json>>, order-by: list<string>,
+                 limit: option<u32> }
   record page { main: html, head: head-meta,
                 libraries: list<string>,                     // M1b names
-                aux-files: list<tuple<string, list<u8>>> }   // non-HTML outputs (§2.6)
+                search-index: option<query> }                // host writes index.json (A3, §2.6)
+  record output { page: option<page>,                        // M3: at most one page
+                  aux-files: list<tuple<string, list<u8>>> } // non-HTML, non-reserved names (§2.6)
 }
 
 interface content {        // Markdown, annotations, citations (DEC-7, DEC-8, B4-B6)
@@ -346,19 +391,14 @@ interface content {        // Markdown, annotations, citations (DEC-7, DEC-8, B4
   plain-text: func(src: string, p: profile) -> string;
 }
 
-interface site {           // read-only site data (A2, A6, A7)
-  use types.{entry-id, json, html, diagnostic};
+interface site {           // read-only site data (A2, A6, A7); drafts absent when publishing (D9)
+  use types.{entry-id, json, query};
   record entry-summary { id: entry-id, path: string, url: string, module: string,
                          title: string, subtitle: option<string>, date: option<string>,
                          tags: list<string>, series: option<string>, part: option<f64> }
-  record query { modules: list<string>, path-prefix: option<string>,
-                 tags-all: list<string>, series: option<string>,
-                 where-eq: list<tuple<string, json>>, order-by: list<string>,
-                 limit: option<u32> }
   get: func(id: entry-id) -> option<entry-summary>;
   find: func(q: query) -> list<entry-summary>;
   header: func(id: entry-id) -> option<json>;
-  member-main: func(id: entry-id) -> result<html, diagnostic>;   // composites, phase 2
   config: func() -> json;
 }
 
@@ -377,35 +417,14 @@ interface transclusion {   // TR1-TR6: returns the placeholder with the fallback
 interface diagnostics { use types.{diagnostic}; report: func(d: diagnostic); }
 
 interface renderer {       // exported by every module
-  use types.{instance, page, json, diagnostic};
+  use types.{instance, output, json, diagnostic};
   describe: func() -> json;
   validate: func(inst: instance) -> list<diagnostic>;
-  render: func(inst: instance) -> result<option<page>, list<diagnostic>>;   // M3
+  render: func(inst: instance) -> result<output, list<diagnostic>>;
 }
 
 interface parent {         // imported; host routes it to the parent's renderer (DEC-9)
   // same three functions as `renderer`: describe, validate, render
-}
-
-interface contributor {    // A5
-  use types.{instance};
-  record link-item { rel: option<string>, mime: option<string>, href: string,
-                     label: string, icon: option<string> }
-  variant item { head-link(link-item), link(link-item) }
-  record target { modules: list<string>, path-prefix: option<string> }
-  record contribution { slot: string, target: target, item: item,
-                        order: s32, needs-js: bool }
-  contribute: func(inst: instance) -> list<contribution>;
-}
-
-interface org-write {      // A7: callable only while organize() runs
-  use types.{entry-id, json, diagnostic};
-  set: func(entry: entry-id, key: string, value: option<json>) -> result<_, diagnostic>;
-}
-
-interface organizer {
-  use types.{instance, json, diagnostic};
-  organize: func(inst: instance, action: json) -> result<_, list<diagnostic>>;
 }
 
 world content-module {
@@ -413,48 +432,48 @@ world content-module {
   import diagnostics; import parent;
   export renderer;
 }
-world contributing-module { include content-module; export contributor; }
-world composite-module    { include content-module; import org-write; export organizer; }
 ```
 
-A module that both contributes and composes uses a world that includes both. All functions are synchronous and WASI-free, as research/wasm-modules.md §6 requires for jco.
+This is the only module world in iteration 1: contributions are manifest data (§2.1), and the composite additions (`site.member-main`, `org-write`, `organizer`, `composite-module`) wait for iteration 2 (§10). All functions are synchronous and WASI-free, as research/wasm-modules.md §6 requires for jco. `render-core.wasm` itself has its own world, with no imports, that exports the five host interfaces plus `editor`, `snapshot` and `build` (§3.5).
 
 ### 4.2 Imports as the capability model
 
 | Import | Grants | Limits |
 |---|---|---|
 | `content` | Markdown, annotations, citations | pure; input caps |
-| `site` | read-only summaries, headers, config | no raw sections of other entries; `member-main` for composites only |
+| `site` | read-only summaries, headers, config | no raw sections of other entries; drafts invisible when publishing (D9) |
 | `assets` | resolve media and module assets; records usage | entry's directory + module chain |
-| `transclusion` | same-site fragment with fallback copy; records the dependency | entry IDs only (TR4) |
+| `transclusion` | same-site fragment with fallback copy | entry IDs only (TR4) |
 | `diagnostics` | report | capped per call |
 | `parent` | delegate to the parent | an error stub when no parent |
-| `org-write` | set `series`, `part`, `tags`, own-namespace keys | only during `organize`; only entries of modules in manifest `organizes`; never sections, `id`, `module`, path; writes form a changeset the UI applies as one undo step and the server re-validates (`PATCH /org`) |
 
 The host links only the interfaces in `capabilities.imports`, so a component importing anything else fails to instantiate. No WASI is linked. In v1 the author approves the list at install (SEC5); it is the hook for SEC1 policy later.
 
-### 4.3 Limits and containment (SEC5)
+### 4.3 Limits and containment (SEC5): one budget, both hosts
 
-| Concern | Server (wasmtime) | Browser (worker) |
-|---|---|---|
-| Runaway CPU | epoch deadline per call: 2 s (manifest may raise to 10 s) | watchdog terminates the worker after 5 s and respawns it (§7.3) |
-| Memory | `StoreLimits`: 256 MiB linear memory | OOM kills the worker; respawn |
-| Host-side inputs | source ≤ 4 MiB, ≤ 5,000 query results, `main` and aux files ≤ 16 MiB each | same `render-core` code |
-| Crash | trap → `Err`; Store dropped; diagnostic names module + instance; build cache keeps the last good page | `onTrap` discards the instance; error panel |
-| Ambient authority | no WASI; only linked imports | glue receives only render-core exports |
-| Bad output / content | sanitizer, URL policy, ID uniqueness, asset checks; no write import during `render`; the host writes all output | same |
-| Determinism | no clock or random imports; fuel in golden tests | same |
+One budget comes from the effective manifest and is enforced the same way on both sides, so a render that passes in the preview can't fail at publish for budget reasons (05 B27).
 
-Module **editor** JavaScript runs in the host UI realm in v1, so a buggy editor can misuse the session API. The remedy is `isolation = "frame"` (module-editor-ui.md §5); flagged for the threat-model doc.
+| Concern | Rule | Server (wasmtime) | Browser (worker) |
+|---|---|---|---|
+| Runaway CPU | deadline per top-level call: `limits.deadline-ms` (default 2 s, at most 10 s) | epoch deadline on the module's Store **and** on render-core's Store, so render-core's own loops are interrupted too (D1) | the watchdog terminates the worker at the same deadline and respawns it (§7.3) |
+| Memory | 256 MiB per linear memory | `StoreLimits` | linear memory size checked after each call; over the limit → `E-BUDGET-MEMORY`; a real OOM kills the worker |
+| Host-side inputs | source ≤ 4 MiB, ≤ 5,000 query results, `main` and aux files ≤ 16 MiB each, nesting depth and annotations per entry capped (04 M9) | same render-core code | same |
+| Crash | trap → `Err`; Store dropped; diagnostic names module + instance. The build fails, and any E- diagnostic blocks the push (§8); there is no "last good page" | — | `onTrap` discards the instance; error panel |
+| Ambient authority | no WASI; only linked imports | — | glue receives only render-core exports |
+| Bad output / content | `module` sanitizer profile, URL policy, ID uniqueness, reserved names, asset checks; no write import during `render`; the host writes all output | same | same |
+| Determinism | no clock or random imports | NaN canonicalization, deterministic relaxed SIMD | determinism smoke test (§3.6) |
+
+Module **editor** JavaScript runs in the host UI realm in v1, so a buggy editor can misuse the session API. The remedy is `isolation = "frame"` (module-editor-ui.md §5); see 04 T2.1 and M5.
 
 ### 4.4 Reentrancy rules (DEC-9)
 
 1. Host imports return data; none calls back into its caller.
-2. `parent.*` runs in a **different instance**: the parent's own Store, held in the child's host state (spike: confirm with wasmtime). The parent's imports reach only its own ancestor.
-3. A render never triggers another module's render synchronously. Composite members are rendered beforehand (build phase 1, or memoized first in the worker) and read via `member-main`.
-4. `contribute` and `organize` are top-level calls, never nested in `render`.
-5. Depth is bounded by the chain (≤ 8). The host keeps a call stack and returns an error rather than trapping, so `Trap::CannotEnterComponent` can't occur by design.
-6. Each top-level call gets a fresh instance; no state carries across calls.
+2. `parent.*` runs in a **different instance**: the parent's own Store, held in the child's host state (spike: confirm with wasmtime; the same mechanism forwards module imports to render-core on the server, §3.5). The parent's imports reach only its own ancestor.
+3. A render never triggers another module's render.
+4. Depth is bounded by the chain (≤ 8). The host keeps a call stack and returns an error rather than trapping, so `Trap::CannotEnterComponent` can't occur by design.
+5. Each top-level call gets a fresh module instance; no state carries across calls.
+
+Iteration 2 adds the rules for composite members and `organize` (§10).
 
 ---
 
@@ -464,21 +483,27 @@ Module **editor** JavaScript runs in the host UI realm in v1, so a buggy editor 
 
 | Entity | Key fields | Stored in | Traces |
 |---|---|---|---|
-| Site | config (domain, title, `lang`, citation style, default image, slot overrides), module lock | `_source/_site/` | G2, B4, A5 |
+| Site | config (domain, title, `lang`, citation style, default image, slot overrides), module lock | `_source/_site/` | G2, B4, A5, D8 |
 | Entry | **stable ID** (lowercase ULID), path (from file location), header, sections, ETag | `_source/<path>.md` | R4, A6a |
 | Header | well-known typed nullable fields + free-form keys + module-namespaced keys | TOML front matter | A7 |
 | Section | name, raw source | `::: name` part | spec §1.3 |
 | Module instance | entry ID, resolved module (id, version, chain), validated fields, diagnostics | derived | M3 |
-| Page | URL, HTML, head metadata, libraries, assets, aux files, dependencies, check-plan entry | `site/<path>/index.html` | R6, P5 |
-| Asset | source path, sha256, MIME, size, width/height, users | next to the entry | R6, R7 |
-| Anchor | entry ID, anchor ID, part, gap range, inbound references | markers in the entry | TR6 |
-| Reference | CSL-JSON item | `references` part | B1, B4 |
-| Excerpt capture | ID, source URL, selectors (text quote + prefix/suffix, text position, structural range), document metadata (title, canonical, DOI/citation tags), sanitized HTML copy, per-item media choices, captured-at, last-checked, status | `excerpts` part (JSON lines); copied media next to the entry | EX2–EX6 |
-| Draft | entry ID, base ETag, source | Store `drafts/` | DEC-13 |
+| Page | URL, HTML, head metadata, libraries, assets, aux files, check-plan entry | `site/<path>/index.html` | R6, P5 |
+| Asset | source path, sha256, MIME, size, width/height, metadata findings (D10), users | next to the entry | R6, R7 |
+| Anchor | entry ID, anchor ID, part, gap range, inbound references | markers in the entry (draft 3) | TR6 |
+| Reference | CSL-JSON item | the entry's `references` part (§5.2) | B1, B4 |
+| Excerpt capture | ID, source URL, selectors (text quote + prefix/suffix, text position, structural range), document metadata (title, canonical, DOI/citation tags), sanitized HTML copy, per-item media choices, `captured-at` | `excerpts` part; copied media next to the entry. Check status (`last-checked`, `status`) lives in local `state/excerpts/`, so re-checks never change the source (05 B14) | EX2–EX6 |
+| Discarded save | job ID, PR number, pre-discard versions of the entries the save covered, discarded-at | local git ref `refs/site-editor/discarded/<job>`; never pushed; pruned after 30 days | DEC-13, D13 |
 
-**Well-known header fields** (A7): `id`, `module` (required), `format`, `date`, `updated`, `draft`, `tags`, `series` (string or null), `part` (number or null), `description`, `image`, `image_alt`, `lang`. Free-form keys are allowed. Module keys live in TOML tables named for the namespace (`[minibook]`). A wrongly typed key is a validation error.
+There is no separate draft store: the `workspace/` namespace is DEC-13's server-side draft store (05 S7, B15). Autosave writes it atomically, and it maps to S3 later (E4).
 
-**Entry path.** Logical path `blog/on-margins` is the file `_source/blog/on-margins.md` and renders to `site/blog/on-margins/index.html`; the root entry is `_source/index.md`. **CONFLICT (minor, R4):** R4 stores content "under `_source/path/to/entry`"; the `.md` suffix is my addition (GitHub previews, tooling) and can be dropped. The spec's `slug` key becomes derived (last path segment) and isn't stored.
+**Well-known header fields** (A7): `id`, `module` (required), `format`, `date`, `updated`, `draft`, `tags`, `series` (string or null), `part` (number or null), `description`, `image`, `image_alt`, `lang`. Free-form keys are allowed. Module keys live in TOML tables named for the namespace (`[recipe]`). A wrongly typed key is a validation error.
+
+**`draft = true` (DEC-14 D9, R3 as amended, 05 B5).** A draft entry is not published and never leaves the machine. It is absent from the **publish view**: the Publish-profile SiteIndex (so aggregator lists, `index.json` and `feed.xml` never see it), `site/`, and the commit's `_source/`. Media under `_source/` are committed only when a published entry uses them, so pictures for a draft stay local too. Marking a live entry as draft takes it off the site at the next Save; the Save dialog says so (03 Design 10). The preview (Editor profile) shows drafts.
+
+**Entry states in the UI (05 B6):** *unsaved* (typing not yet autosaved), *changed since live* (the workspace differs from `main`), *in review* (part of an open save PR), *draft* (`draft = true`). "Unpublished" is not used.
+
+**Entry path.** Logical path `blog/on-margins` is the file `_source/blog/on-margins.md` and renders to `site/blog/on-margins/index.html`; the root entry is `_source/index.md`. **CONFLICT (minor, R4, still open: 05 B34):** R4 stores content "under `_source/path/to/entry`"; the `.md` suffix is my addition (GitHub previews, tooling) and can be dropped if the user prefers. The spec's `slug` key becomes derived (last path segment) and isn't stored; spec draft 3 aligns its example (`id`, `module`, no `slug`).
 
 ```toml
 +++
@@ -489,16 +514,16 @@ date = 2026-12-09
 tags = ["wasm", "rust"]
 series = "rust-wasm"
 part = 3
-[minibook]
-chapter = "c1s3"
 +++
 ::: title
 …
 ```
 
-### 5.2 Field binding
+### 5.2 Field binding and references
 
-A schema field binds to a header key (scalars, entry or media references, organization) or a section (Markdown, annotated parts, `references`, `excerpts`). The blog keeps the spec's parts plus `references` and `excerpts` (**PROPOSAL**, part of the draft-3 amendment). The SPA stores `hero`, `layout` (JSON) and `footer` as parts.
+A schema field binds to a header key (scalars, entry or media references, organization) or a section (Markdown, annotated parts, `references`, `excerpts`). The blog keeps the spec's parts plus `references` and `excerpts`, which spec draft 3 adds (pending approval, D3). The SPA stores `hero`, `layout` (JSON) and `footer` as parts.
+
+**References (05 B30, resolved with D3).** Each entry's `references` part holds the CSL-JSON items it cites, so an entry renders from its own file plus the snapshot. The references manager (03 Design 18) is a **site-wide view** over all entries' items: it groups duplicates (DOI, else URL, else title + year), counts uses from the SiteIndex, and inserts an existing item into another entry by copying it. Editing an item that several entries use asks "all entries" or "this entry only". DOI and URL imports go through the safe fetcher (`POST /references/import`, 04 M18). **PROPOSAL** in place of 05 B30's site-wide `references.json`, because D3 keeps a per-entry `references` part; the user may still prefer one library file.
 
 ### 5.3 Storage abstraction (E4)
 
@@ -515,7 +540,7 @@ pub trait Store: Send + Sync {
 pub enum Precondition { None, IfMatch(ETag), IfNoneMatch }
 ```
 
-Namespaces: `workspace/` (repo working tree), `drafts/`, `modules/`, `cache/`, `state/`. Keys are validated logical paths, never OS paths. `LocalFs` writes atomically (temp + rename) with sha256 ETags; concurrency is optimistic (`If-Match`), covering several tabs and external edits. Publish receives a `Tree` (key → bytes), not a `.git` path: local mode commits it with gix in the local clone; a hosted mode could use the Git Data API (not designed).
+Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 draft store), `modules/`, `cache/`, `state/` (setup, jobs, excerpt check status). Keys are validated logical paths (`SafePath`, 04 M8), never OS paths. `LocalFs` writes atomically (temp + rename) with sha256 ETags; concurrency is optimistic (`If-Match`), covering several tabs and external edits. Publish receives a `Tree` (key → bytes), not a `.git` path: local mode writes objects and commits with **git2** in the local clone (05 B1, S13); discarded saves are local refs in the same clone. A hosted mode could use the Git Data API (not designed).
 
 ---
 
@@ -525,39 +550,58 @@ Namespaces: `workspace/` (repo working tree), `drafts/`, `modules/`, `cache/`, `
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /boot` | swap the one-time token for the session cookie + CSRF token |
-| `GET /status` · `GET /events` | service/auth/repo/job state · SSE stream (§6.3) |
+| `POST /boot` | swap the one-time token for the session cookie + session header token |
+| `GET /status` · `GET /changes?since=&wait=` | service/auth/repo/job state · long-poll change feed (§6.3) |
 | `GET, PUT /site/config` | site configuration |
 | `GET /entries?q=` · `POST /entries` | list summaries · create `{module, path}` (mints the stable ID) |
-| `GET, PUT /entries/{id}` | source + ETag + diagnostics · save (`If-Match`) to the draft store and the workspace |
+| `GET, PUT /entries/{id}` | source + ETag + diagnostics · autosave to the workspace (`If-Match`) |
 | `POST /entries/{id}/move` · `DELETE /entries/{id}` | change the path (ID kept) · delete; both return 409 with the dependents unless `force` |
-| `PATCH /org` | changeset from `organize`, re-validated against org-write scope (A7) |
-| `POST /entries/{id}/assets` | upload media; returns asset metadata (R7 size warning) |
+| `POST /entries/{id}/assets` · `POST /entries/{id}/assets/{name}/strip-metadata` | upload media; returns metadata, size warning (R7) and location/camera findings · lossless strip (D10) |
+| `POST /references/import` | DOI or URL → CSL-JSON, through the safe fetcher (05 B30, 04 M18) |
 | `GET /modules` · `POST /modules/install` · `POST /modules/link` · `DELETE /modules/{id}/{ver}` | module registry (M2) |
 | `GET /preview/bundle` · `GET /preview/snapshot` | preview code and data (§7) |
-| `POST /publish` · `POST /publish/{job}/discard` | Save (P2): start a job · DEC-13 discard |
+| `POST /publish` · `POST /publish/{job}/local-results` | Save (P2): start a job (build + pre-flight) · the UI's local check results and the author's choice to push or stop (§7.6, D11) |
+| `POST /publish/{job}/run-again` · `POST /publish/{job}/discard` | fresh commit with the same tree (05 B35) · DEC-13 discard, with D13's local revert |
+| `GET /discarded` · `POST /discarded/{job}/restore` | discarded saves of the last 30 days · restore their entries as unsaved changes (D13) |
 | `GET, POST /setup/*` · `GET /oauth/callback` | onboarding steps · loopback OAuth redirect (`state` + PKCE) |
+| `GET /github/permissions` | current vs needed permissions; drives the step-down and re-request flows (D14, 02 J7) |
 | `POST /excerpts/fetch` · `POST /excerpts/recheck` | EX2 server fetch · EX3 "check sources" |
 | `POST /captures` | EX5 extension (paired token) |
 | `POST /auth/logout` | revoke the token, delete it from the keyring, zeroize, end sessions |
-| `GET /p/{cap}/…` (outside `/api`) | preview resources (§6.4) |
+| `GET /p/{cap}/…` (outside `/api`) | preview resources and pre-flight build pages (§6.4) |
 
-**Setup** (R1, R2, R5, DEC-2, DEC-3) is a resumable, idempotent state machine (`state/setup.json`): register the GitHub App (manifest flow) → authorize (web flow + PKCE) → verify → choose or create the repo → install the app on it → automation (workflows, auto-merge, required checks, Pages source, domain) → seed the site (root SPA entry, config, lock). GitHub details belong to the publish doc.
+**Setup** (R1, R2, R5, DEC-2, DEC-3, D14) is a resumable, idempotent state machine (`state/setup.json`): register the GitHub App (manifest flow) → authorize (web flow + PKCE) → verify → choose or create the repo → install the app on it → automation (commit A with the workflows and `actions.lock`, repo and Actions settings, security, Pages source, ruleset) → first Save of the seed site → custom domain (optional) → drop the setup-only permissions. The order and GitHub details are in 02 J1 and J7.
 
-### 6.2 Preview delivery (DEC-10)
+### 6.2 Preview delivery (DEC-10, D6)
 
-`GET /preview/bundle` lists the URLs of render-core's glue and core wasm; each module's glue, core wasm, editor script and libraries; the page runtime; the pinned KaTeX; the snapshot `rev`; and the session's capability prefix. `GET /preview/snapshot` returns the serialized SiteIndex: every entry's header and sections, anchors, references, asset metadata, config and manifests (compressed; a few MB for a personal site).
+`GET /preview/bundle` lists the URLs of render-core's glue and core wasm; each module's glue, core wasm, editor script and libraries; the page runtime; the pinned KaTeX; the snapshot `rev`; and the session's capability prefix. `GET /preview/snapshot` returns the serialized SiteIndex in the Editor profile (drafts included): every entry's header and sections, anchors, references, asset metadata, config and manifests (compressed; a few MB for a personal site). **Media bytes are not in the snapshot** (DEC-14 D6): the frame loads them through immutable, cached capability URLs (§7.4).
 
-### 6.3 Status streaming: SSE
+### 6.3 Status: long-polling (decided in the resolution pass)
 
-**SSE**, not WebSocket: traffic is one-way (commands use REST), EventSource reconnects with `Last-Event-ID`, and it avoids the WebSocket hijacking path (localhost-security.md A.1). Events: `snapshot.delta {rev, origin, ops}`, `diagnostics {entry, list}`, `module.changed`, `job.progress {job, stage}` (build → push → pr → checks → merged → deployed, or `failed{viewports, criteria, run_url}` per DEC-13), `auth.state`, `setup.state`. A gap beyond the replay buffer yields `resync`.
+`GET /api/v1/changes?since=<rev>&wait=25` returns `{rev, events}` from one versioned in-memory log, or waits up to 25 s for the next event. Events: `snapshot.delta {rev, origin, ops}`, `diagnostics {entry, list}`, `module.changed`, `job {id, state}`, `auth`, `setup`, `permissions`. A `since` older than the log's window returns `{reset: true}`, and the client reloads the snapshot.
+
+**Why long-polling, not SSE (05 S9):** one request type for every GET, so the session header works everywhere (EventSource can't send headers, 05 B23); no `Last-Event-ID` replay protocol; a better fit for E4's serverless model. The cost is one idle request per 25 s. Local edits never use this channel (DEC-10).
+
+**Job states (one list, 05 B16):**
+
+| State | Meaning |
+|---|---|
+| `build` | full build (D5), validation, policy, location/camera scan, excerpt re-check |
+| `local-checks` | waiting for the UI's in-browser probes on pages whose output changed (§7.6) |
+| `stopped-locally` | terminal: the author chose Keep editing after local findings; nothing left the machine |
+| `commit`, `push`, `pr` | fresh commit on `origin/main`, force-push with lease, find or create the PR (02 §2.4) |
+| `checks {engine, shard, done, total}` | `site-checks` running, per engine and shard |
+| `merged`, `deployed`, `live` | squash-merged; `site-deploy` done; every changed page serves the built bytes (`live` is terminal) |
+| `failed {findings, run_url, screenshots}` | terminal for this commit: checks failed (DEC-13); Keep editing or Discard |
+| `couldnt-complete {reason}` | terminal: cancelled, timed out, no `site-checks` run started, or deploy/live not reached in time (02 §2.5); Run again |
+| `discarded`, `superseded` | terminal: Discard ran; or a newer Save replaced this commit on the same PR |
 
 ### 6.4 Session and auth (research/localhost-security.md)
 
-- **Bootstrap:** bind `127.0.0.1:0`; a one-time token (60 s) in a 0600 HTML file redirects to `/boot#t=…`, which swaps it for a `sid` cookie (`HttpOnly; SameSite=Strict`) and a CSRF token. Always: `Host` allowlist, `Sec-Fetch-Site` not `cross-site`, no CORS headers.
-- **GET and SSE:** cookie only. Browsers omit `Origin` on same-origin GET and EventSource can't add headers; GETs have no side effects.
-- **Mutations:** cookie + exact `Origin` (with port) + `X-CSRF-Token`.
-- **`/p/{cap}/…` (PROPOSAL, flagged for the threat-model doc):** a 256-bit per-session capability, GET only, serving only immutable preview resources (glue, wasm, libraries, runtime, KaTeX, media by hash), never sources or API data. It sends `Access-Control-Allow-Origin: *` without credentials (the opaque-origin frame loads module scripts and fonts in CORS mode) and is exempt from the `Sec-Fetch-Site` rule (opaque-origin requests count as cross-site). The Host allowlist still applies.
+- **Bootstrap:** bind `127.0.0.1:0`; a one-time token (60 s) in a 0600 HTML file redirects to `/boot#t=…`, which swaps it for a `sid` cookie (`HttpOnly; SameSite=Strict`) and a session header token. Always: `Host` allowlist (exact `host:port`), `Sec-Fetch-Site` not `cross-site`, no CORS headers.
+- **Every `/api` request, GETs included, needs the cookie and the `X-Site-Editor-Token` header** (05 B23, 04 T1.4). Long-polling is an ordinary `fetch`, so there is no EventSource exception. No GET returns the token.
+- **Mutations** also need the exact `Origin` (with port) and a JSON body.
+- **`/p/{cap}/…` (PROPOSAL, see 04 T3.2–T3.3 and M4):** a 256-bit per-session capability, GET only, serving only immutable resources: preview code (glue, wasm, libraries, runtime, KaTeX), media by hash (D6), and the pages of a pre-flight build under `/p/{cap}/build/<build-id>/…` (§7.6). Never sources or API data. It sends `Access-Control-Allow-Origin: *` without credentials (the opaque-origin frame loads module scripts and fonts in CORS mode) and is exempt from the `Sec-Fetch-Site` rule (opaque-origin requests count as cross-site). The Host allowlist still applies.
 - **`/captures`:** pairing token plus the paired extension's `Origin` (EX5).
 - **CSP** for the UI: `script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self'`, `frame-src` = capability prefix.
 - **GitHub tokens** never leave the server (keychain refresh token, in-memory access token; DEC-2).
@@ -570,57 +614,119 @@ Namespaces: `workspace/` (repo working tree), `drafts/`, `modules/`, `cache/`, `
 
 1. The UI shell loads (embedded, cached) and calls `/preview/bundle`.
 2. The worker compiles render-core and every module's core wasm in parallel (`WebAssembly.compileStreaming`) and instantiates render-core.
-3. The worker loads `/preview/snapshot`; the main thread opens SSE from `rev`.
+3. The worker loads `/preview/snapshot`; the main thread starts the long-poll from `rev`.
 4. The open entry renders. From here on, **no render waits on the server**.
 
 ### 7.2 Keeping the snapshot current
 
 - **Local edits:** `module-change` → host UI store → worker `apply-delta` → re-render, debounced (~100 ms) and generation-numbered so stale results are dropped. Autosave (`PUT`, `If-Match`) runs independently; the server's echoed delta carries the client's change ID and is ignored.
-- **External changes** (file watcher, uploads, module install or link, git pull) arrive as SSE deltas; module changes reload code in the worker.
-- **A gap** in `rev`, or `resync`, reloads the full snapshot.
+- **External changes** (file watcher, uploads, module install or link, git pull) arrive as change-feed deltas; module changes reload code in the worker.
+- **A gap** in `rev`, or `{reset: true}`, reloads the full snapshot.
 
 ### 7.3 Worker
 
 - One long-lived render-core instance holds the snapshot. Module instances are created **fresh per top-level call** from cached `WebAssembly.Module`s, matching the server's fresh Store.
 - Generated glue wires `parent` imports to parent instances and brackets calls with `enter-call`/`exit-call`. Sync instantiation fits the synchronous API (no JSPI).
-- Composite members render first, memoized per `rev` (§4.4 rule 3).
-- **Watchdog:** a render over 5 s gets the worker terminated and respawned with the cached modules (structured-cloneable) and the snapshot.
-- Output `{html, diagnostics, numbers, deps}`; `numbers` feed the blog editor's margin UI (spec §4.2).
+- **Watchdog:** a render that exceeds the manifest's deadline (§4.3) gets the worker terminated and respawned with the cached modules (structured-cloneable) and the snapshot.
+- Output `{html, diagnostics, numbers}`; `numbers` feed the blog editor's margin UI (spec §4.2).
 
 ### 7.4 Frame
 
 - `<iframe sandbox="allow-scripts">` loads a bootstrap page from `/p/{cap}/frame.html` with its own CSP. Its origin is opaque, so its scripts can't call the API.
 - The host posts the HTML; the bootstrap writes it into its document, so libraries, KaTeX and `ann-focus.js` run as on the published site. Resource URLs use the capability route; new media show as blob URLs until uploaded.
-- P6 presets resize the frame width (no DPR emulation). Click-to-edit: the preview profile adds `data-field` paths, the frame posts `focus-field`, and the host checks `event.source`.
+- **Media (DEC-14 D6):** bytes load from the local server through immutable, cached capability URLs. Rendering never waits on them; while the server is down, images that aren't cached don't appear (accepted).
+- P6 presets resize the frame width (no DPR emulation). Click-to-edit: the preview profile adds `data-field` paths, the frame posts `focus-field`, and the host checks `event.source`. 04 M4 replaces the `"*"` post with a MessageChannel.
 
 ### 7.5 Parity with the server build
 
-The module `.wasm` bytes are identical on both sides (DEC-1); render-core is one source in two builds held equal by §3.6. Differences are confined to render-core's **output profile**: URL rewriting, `data-field` attributes, and `tx-refresh.js` off in preview (the copy is already fresh). **Media (PROPOSAL):** bytes load through immutable, cached capability URLs; rendering never waits on them, but images vanish while the server is down (open question 4).
+The module `.wasm` bytes and the `render-core.wasm` bytes are identical on both sides (D1). Differences are confined to render-core's **output profile**: URL rewriting (capability URLs instead of page-relative ones), `data-field` attributes, `tx-refresh.js` off (the copy is already fresh), and drafts visible. The determinism test (§3.6) covers engine differences on identical bytes.
+
+### 7.6 Local pre-flight runner (DEC-14 D11)
+
+Before anything is pushed, the host UI runs the responsive probes on the pages whose output changed in this build:
+
+- A hidden `sandbox="allow-scripts"` frame loads each page from `/p/{cap}/build/<build-id>/<path>/` (page-relative URLs make the built tree work under any prefix) at each P6 width. The route injects the probe bundle as the first script; CI injects the same bundle with `addInitScript` (02 §4.1).
+- It runs the baseline probes plus the page's module probes, as listed in the check plan, and posts findings over a MessageChannel.
+- **Coverage:** the author's own browser engine only, widths without DPR or touch emulation. Criteria 3–10, 12 and module checks count; 1 (layout shift) and 11 (jank) are advisory locally, since they depend on the machine; 2 (blank screen) needs screenshots and runs only in CI (02 §2.6, §4.3).
+- **Result:** no findings → the job continues to `commit`. Findings → the UI shows them (03 Design 10) with **Keep editing** (the job ends `stopped-locally`) or **Push anyway** (CI's result is authoritative).
 
 ---
 
 ## 8. Interfaces to the sibling docs
 
-- **Publish:** `engine::build(&Store, Profile::Publish) -> BuildOutput { tree, report, check_plan }`. Any E- diagnostic blocks before any push. `publish::save(tree, message) -> JobId` emits `job.progress`. The DEC-13 states map to SSE events and `/publish/{job}/discard`.
-- **CI and checks:** the build writes `check-plan.json` (per page: checks, waivers with module and reason, scoped exemptions, requires-js) to a repo path outside `site/` (e.g. `.site/check-plan.json`). Scoped exemptions are also marked with `data-check-exempt`. Viewports (P6) and criteria (DEC-12) belong to the CI doc.
-- **Threat model:** this design's trust boundaries are the loopback API (session), the capability route, module wasm (no WASI; the import list), module editor JS (in-realm in v1), the preview frame (opaque origin), extension pairing, and GitHub tokens (server only).
+- **Publish:** `engine::build(&Store, Profile::Publish) -> BuildOutput { tree, report, check_plan }`, a full build every time (D5). Any E- diagnostic blocks before any push. `publish::save(build) -> JobId` drives the job states of §6.3; `/publish/{job}/discard` and `/discarded/*` implement DEC-13 with D13.
+- **CI and checks:** the build writes `.site/check-plan.json` (per page: checks by id, waivers with module and reason, scoped exemptions, `requires-js`) to a repo path outside `site/`. Exemptions exist only in the plan. Criterion ids and numbers are in 02 §4.3. Viewports (P6) and criteria (DEC-12) belong to 02.
+- **Threat model:** this design's trust boundaries are the loopback API (session), the capability route, module wasm (no WASI; the import list), render-core.wasm (no imports), module editor JS (in-realm in v1), the preview and pre-flight frames (opaque origin), extension pairing, and GitHub tokens (server only).
 
-## 9. Open questions for the user
+## 9. Decisions taken and remaining questions
 
-1. **Host UI framework:** Vue 3 as proposed (§1.1), or React?
-2. **Composites:** two build phases, composites read their members' rendered content, and a composite can't contain a composite in v1 (§2.7). Acceptable?
-3. **Spec amendment (draft 3):** add anchor markers to the token layer (TR6), Pandoc-style `[@id]` citation atoms, and `references`/`excerpts` parts. May I proceed?
-4. **E5 strictness:** may the preview frame load media bytes from the local server through cached URLs (rendering itself never waits), or must media travel inside the snapshot?
-5. **Default SPA:** should it render usable pages without JavaScript (progressive enhancement, as proposed), or declare that it requires JavaScript?
-6. **Module packages:** a per-user install root plus a lockfile in the repo (as proposed), or vendor the packages into the repo so another machine (or E3) can build without reinstalling?
+The six questions of the first draft were answered by DEC-14:
+
+| Former question | Decision |
+|---|---|
+| Host UI framework | Vue 3 (D2) |
+| Composites | deferred to iteration 2 (D4); design kept in §10 |
+| Spec amendment | spec draft 3 to be written, checker cases first, user approval needed (D3); this doc points to it |
+| E5 strictness | media through cached URLs (D6) |
+| Default SPA without JavaScript | works without JavaScript, enhanced when available (D7) |
+| Module packages | lockfile in the repo (D8) |
+
+Still open: the `.md` suffix (05 B34, §5.1); references as per-entry parts plus a site-wide view, or one library file (§5.2); and the spikes named in §2.2, §3.5 and §4.4.
+
+---
+
+## 10. Iteration 2: composite modules (deferred by DEC-14 D4)
+
+Kept so iteration 2 starts from a reviewed design. Nothing here ships in iteration 1. It arrives as a minor host-API version (`site:module@0.2`).
+
+**Built-ins.**
+
+| Module | Reqs | Parent | requires-js | Output | Notes |
+|---|---|---|---|---|---|
+| `core.multipart` | A6, A7, M3 | `core.blog` | yes (inherited) | one page | intro via `parent.render`; members by query (`series`, ordered by `part`) or explicit list; reorder via `organize` |
+| `core.minibook` | A6, A7, M3 | none | no (own chrome) | one page | explicit contents tree (A6c); keys like `minibook.chapter` |
+
+**Build.** Two phases: leaf instances render first; composites render second, reading each member's rendered `main` through `site.member-main`. In the first version a composite can't contain a composite (diagnostic). In the worker, members render first, memoized per snapshot `rev`.
+
+**IDs (05 B32).** Annotation IDs are unique per entry (spec §1.4), so two stitched entries can collide. Either the editor mints site-unique IDs (it holds the snapshot) or assembly prefixes DOM IDs per member; page assembly rejects duplicate DOM IDs in any case. Decide when iteration 2 starts.
+
+**JavaScript (M7).** Per member: render-core marks each embedded part from a requiring module with `data-requires-js`, so a minibook hides only its embedded blog chapters when JavaScript is off.
+
+**WIT additions.**
+
+```wit
+// in interface site:
+member-main: func(id: entry-id) -> result<html, diagnostic>;   // composites, phase 2
+
+interface org-write {      // A7: callable only while organize() runs
+  use types.{entry-id, json, diagnostic};
+  set: func(entry: entry-id, key: string, value: option<json>) -> result<_, diagnostic>;
+}
+interface organizer {
+  use types.{instance, json, diagnostic};
+  organize: func(inst: instance, action: json) -> result<_, list<diagnostic>>;
+}
+world composite-module { include content-module; import org-write; export organizer; }
+```
+
+**Capabilities.** `site.member-main` for composites only. `org-write` sets `series`, `part`, `tags` and own-namespace keys; only during `organize`; only on entries of modules listed in the manifest's `organizes`; never sections, `id`, `module` or path. Its writes form a changeset that the UI applies as one undo step and the server re-validates (`PATCH /api/v1/org`). Threat: 04 §5.5 (T4.10).
+
+**Reentrancy.** Members are rendered before the composite (phase 1, or memoized first in the worker) and read via `member-main`, so a render still never triggers another render synchronously. `organize` is a top-level call, never nested in `render`.
+
+**Lifecycle row.** `organize`: composite editor action → optional export → organizational changeset (A7).
+
+**UI.** 03 Designs 23–24.
+
+---
 
 ## Sources
 
-- Inputs: REQUIREMENTS.md, ARCHITECTURE_NOTES.md (DEC-1 to DEC-13), design/annotation-syntax.md (draft 2), research/wasm-modules.md, research/module-editor-ui.md, research/localhost-security.md, research/failed-saves-and-viewports.md, research/rich-text-editors.md.
+- Inputs: REQUIREMENTS.md, ARCHITECTURE_NOTES.md (DEC-1 to DEC-14), design/annotation-syntax.md (draft 2; draft 3 pending), design/05-simplifications.md, design/06-fact-check.md, research/wasm-modules.md, research/module-editor-ui.md, research/localhost-security.md, research/failed-saves-and-viewports.md, research/rich-text-editors.md.
 - Hayagriva README (CSL styles, bundled archive): https://docs.rs/crate/hayagriva/latest/source/README.md
 - citationberg crate docs: https://docs.rs/citationberg/latest/citationberg/
 - jco transpiling (`--instantiation sync|async`, imports object, `--map`): https://bytecodealliance.github.io/jco/transpiling.html
 - js-component-bindgen (`transpile`, `TranspileOpts`, `InstantiationMode`): https://docs.rs/js-component-bindgen/2.20.2/js_component_bindgen/all.html
+- wasmtime `Config` (epoch interruption, NaN canonicalization, deterministic relaxed SIMD): https://docs.rs/wasmtime/latest/wasmtime/struct.Config.html
 - dist (cargo-dist) installers: https://axodotdev.github.io/cargo-dist/book/installers/
 - MDN, `Origin` header (omitted on same-origin GET; `null` from sandboxed documents): https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin
 
@@ -628,3 +734,16 @@ The module `.wasm` bytes are identical on both sides (DEC-1); render-core is one
 
 - Sources: `js-component-bindgen` docs link updated from 2.0.3 to 2.20.2 (`transpile`/`TranspileOpts` exist; `InstantiationMode` variants not seen in the docs; sync mode is documented via jco's `--instantiation sync|async`).
 - §2.2 install: noted that the unsafe-deserialization claim for `Component::serialize` is unverified (confirm in spike).
+
+## Revision 2026-12-11 (resolution pass)
+
+Applies DEC-14 and 05 Part B.
+
+- **D1:** `render-core` ships only as `render-core.wasm`; the server runs it in wasmtime and forwards module imports to it (§1.2, §3.5). Native build, native-vs-WASM golden runners and the parity sentinel removed; a determinism test added (§3.6). One SiteIndex path (`snapshot.load`).
+- **D2:** Vue 3 decided (§1.1). **D3:** anchors, citation markers, embeds and the new parts now point to spec draft 3 (pending approval); the CONFLICT on anchors is withdrawn. Editor API names follow 05 B8 (`parse-entry`, `serialize-entry`, `render-preview`; `page()` dropped).
+- **D4:** composites, `member-main`, `org-write`, `organizer`, `PATCH /org`, two-phase builds and site-unique IDs moved to §10 (Iteration 2). **D5:** no incremental graph in `engine`; no "last good page" (§4.3).
+- **D6:** media through cached capability URLs (§6.2, §7.4). **D7:** `core.spa` does not require JavaScript (§2.7). **D8:** lockfile decided; built-in rows per 05 B20 (§2.2).
+- **D9:** `draft = true` defined as "absent from the publish view" (§3.1, §5.1). **D10:** location/camera metadata scan and lossless strip (§3.4, §6.1). **D11:** local pre-flight runner and `local-checks`/`stopped-locally` states (§6.3, §7.6). **D13:** discarded saves as local refs, restore endpoints (§5.1, §6.1). **D14:** permissions endpoint and the setup order ending in step-down (§6.1).
+- Technical choices: git2 only (05 B1); page-relative URLs and same-origin `tx-refresh.js` (B9); contributions declared in the manifest, `contributor` interface and world removed (S3); one sanitizer with profiles at ingestion and a validating final pass (S6, B10); long-polling replaces SSE, header token on every GET (S9, B23).
+- Other 05 Part B fixes: B6 entry states; B13 exemptions only in the plan; B14 excerpt status in `state/`; B15/S7 no `Draft` entity or `drafts/` namespace; B16 one job-state list; B20 built-in semver; B21 `ui/site-checks`; B22 installers; B24 standard slots listed once; B25 `requires-js`; B26 reserved host output names; B27 one budget in both hosts; B28 read-only waivers; B30 references (resolved with D3, PROPOSAL); B31 "Citations" label; B32 moved to §10; B34 left open.
+- Also fixed while rewriting: `render` now returns an `output` (page optional, aux files always), so `core.feed` can emit `feed.xml` without a page; `index.json` is requested through `page.search-index` instead of being a module aux file.

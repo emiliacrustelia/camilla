@@ -1,0 +1,19 @@
+name: e26_anchor_inside_code
+covers: TR6 AN16 E-CODE
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Invalid
+:::
+::: body
+Call `foo([]{anchor-start=x}bar)` now[]{anchor-end=x}.
+:::
+----- expect
+{
+ "valid": false,
+ "errors": [
+  "E-CODE"
+ ]
+}
