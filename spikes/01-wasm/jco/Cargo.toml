@@ -1,0 +1,17 @@
+# S05 spike workspace (jco vs wasmtime determinism). Throwaway; own lockfile.
+[workspace]
+resolver = "3"
+members = ["guest", "host"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = true

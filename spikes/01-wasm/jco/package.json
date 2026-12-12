@@ -1,0 +1,12 @@
+{
+  "name": "camilla-spike-s05-jco",
+  "private": true,
+  "version": "0.0.0",
+  "description": "S05 spike: jco vs wasmtime determinism on identical bytes (01 §3.6 item 4c). Throwaway.",
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@bytecodealliance/jco": "1.43.0",
+    "playwright": "1.66.0"
+  }
+}
