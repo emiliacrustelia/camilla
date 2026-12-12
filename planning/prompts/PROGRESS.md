@@ -11,7 +11,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 | 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | done | ✅ planning docs synced, cleared 2026-12-11 | [#3](https://github.com/emiliacrustelia/camilla/pull/3) | 2026-12-12 |
 | 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | not started | | | |
 | 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | not started | | | |
-| 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | | | |
+| 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | ✅ sandbox account cleared 2026-12-12 (`fivebluepetals`, personal) | | |
 | 04 | Spikes: pre-flight probes, Firefox/WebKit metrics, mobile emulation, metadata stripping (S08, S10, S12, S17) | 00 | 🧪 | not started | | | |
 | 05 | Foundation: `model` and `store` crates | 01 | — | not started | | | |
 | 06 | Foundation: render-core core and the WIT package | 05 | — | not started | | | |
@@ -60,6 +60,7 @@ Record every checkpoint raised and cleared: date, phase, type, what was asked, t
 
 | Date | Phase | Type | Question or need | Answer / outcome | Cleared by |
 |---|---|---|---|---|---|
+| 2026-12-12 | 03 | ✅ | Sandbox GitHub account for the GitHub spikes (test app, repo creation and deletion). | Personal account `fivebluepetals`. The user does every browser step and signs `gh` in to it for the spike; no credentials shared with Claude. | user, 2026-12-12 |
 | 2026-12-11 | 00 | ✅ | Planning docs synced? First check found DEC-13, spec Draft 2, oracle 56/56, no `.claude/` or `.mcp.json`; asked the user to sync. | Synced by PR #2 (9e503a8): DEC-15 present, spec "Draft 3, approved", oracle 94/94; `.claude/` and `.mcp.json` present. | user (re-ran `/phase 00`), 2026-12-11 |
 | 2026-12-11 | 00 | precondition | Tools missing: `rustup`/`cargo` (needed for every task) and `pnpm`; Playwright browsers not installed (needed from phase 01). Asked the user to install them. | Installed at the user's request: rustup 1.29.3, cargo/rustc 1.100.1 (stable, rustfmt + clippy); pnpm 12.29.0 via `npm install -g`. Playwright browsers still to install before phase 01. | user, 2026-12-11 |
 
