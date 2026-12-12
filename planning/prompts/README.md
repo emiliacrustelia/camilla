@@ -19,7 +19,7 @@ The project is built phase by phase. Each phase has a prompt file here (`NN-<slu
 | `/document-feature <slug>` | Updates a feature doc, `docs/FEATURES.md` and `CHANGELOG.md`. |
 | `/spike-report S<NN> <slug>` | Writes a spike findings report. |
 
-**Your part of each phase:** review the PR, merge it yourself (Claude never merges or pushes to `main`), and answer checkpoints. Then run `/next-phase`.
+**Your part of each phase:** answer checkpoints and review the PR. Claude turns on GitHub auto-merge for each phase PR, so it merges once the required checks on `main` pass. A PR with an open checkpoint (for example a 🔒 sign-off) waits until you clear it. Claude never runs `gh pr merge` and never pushes to `main`. Then run `/next-phase`.
 
 **Plan mode for big phases.** Phases marked "Plan mode: recommended" begin with a plan that you approve before any edits. You can also start such a session in plan mode yourself: press Shift+Tab, type `/plan`, or run `claude --permission-mode plan`.
 
