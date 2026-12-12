@@ -60,7 +60,8 @@ For each feature in **Documentation**, follow `.claude/skills/document-feature/S
 1. Update PROGRESS.md: status `in review`, checkpoint state, PR link (after step 3 below), and notes.
 2. Push the branch. This asks permission: say what you're pushing.
 3. Open the PR with `gh pr create --base main --title "Phase $0: <title>" --body-file target/review/pr-$0.md`, using the template below.
-4. Stop. Summarize for the user: what was built, the test results, the checkpoints left (for example a 🔒 sign-off), and what the next phase needs (especially Figma designs).
+4. Turn on auto-merge for the PR through the app (merge method: merge commit), unless a checkpoint is still open (🔒 sign-off, ✅ approval, PROPOSAL or CONFLICT). If it stays off, or GitHub refuses it, say that the PR waits for the user (CLAUDE.md "Git workflow").
+5. Stop. Summarize for the user: what was built, the test results, the checkpoints left (for example a 🔒 sign-off), and what the next phase needs (especially Figma designs).
 
 ## PR body template
 
