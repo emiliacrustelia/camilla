@@ -10,7 +10,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 |---|---|---|---|---|---|---|---|
 | 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | done | ✅ planning docs synced, cleared 2026-12-11 | [#3](https://github.com/emiliacrustelia/camilla/pull/3) | 2026-12-12 |
 | 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | done | 🧪 verdicts accepted and CONFLICTs resolved 2026-12-12 | [#5](https://github.com/emiliacrustelia/camilla/pull/5) | 2026-12-12 |
-| 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | not started | | | |
+| 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | in progress | plan awaiting approval | | |
 | 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | ✅ sandbox account cleared 2026-12-12 (`fivebluepetals`, personal) | | |
 | 04 | Spikes: pre-flight probes, Firefox/WebKit metrics, mobile emulation, metadata stripping (S08, S10, S12, S17) | 00 | 🧪 | not started | | | |
 | 05 | Foundation: `model` and `store` crates | 01 | — | not started | | | |
