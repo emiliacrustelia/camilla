@@ -151,7 +151,7 @@ imports = ["content", "site", "assets", "transclusion", "diagnostics", "parent"]
 ### 2.2 Installation and discovery (M2)
 
 - **Install root:** the per-user data directory (e.g. `$XDG_DATA_HOME/site-editor`), reached only through the `Store` namespace `modules/` so E4 can map it to S3. Layout: `modules/<id>/<version>/…`.
-- **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into `cache/…/<wasmtime-version>.cwasm`, deserialized only from our own cache), transpile for the browser.
+- **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into `cache/…/<wasmtime-version>.cwasm`, deserialized only from our own cache; unsafe-deserialization claim unverified, confirm in spike), transpile for the browser.
 - **Discovery:** at start, scan `modules/*/*/module.toml` into the registry. **Dev links** (`module link <dir>`) point at a build directory that is watched and hot-reloaded into open previews.
 - **Site lock (PROPOSAL):** `_source/_site/modules.lock` records id, exact version and sha256 of every module the site uses, parents included; missing or mismatched modules raise an install prompt. `_`-prefixed paths under `_source/` are reserved for system files, so no entry path starts with `_`.
 
@@ -620,6 +620,11 @@ The module `.wasm` bytes are identical on both sides (DEC-1); render-core is one
 - Hayagriva README (CSL styles, bundled archive): https://docs.rs/crate/hayagriva/latest/source/README.md
 - citationberg crate docs: https://docs.rs/citationberg/latest/citationberg/
 - jco transpiling (`--instantiation sync|async`, imports object, `--map`): https://bytecodealliance.github.io/jco/transpiling.html
-- js-component-bindgen (`transpile`, `TranspileOpts`, `InstantiationMode`): https://docs.rs/js-component-bindgen/2.0.3/js_component_bindgen/all.html
+- js-component-bindgen (`transpile`, `TranspileOpts`, `InstantiationMode`): https://docs.rs/js-component-bindgen/2.20.2/js_component_bindgen/all.html
 - dist (cargo-dist) installers: https://axodotdev.github.io/cargo-dist/book/installers/
 - MDN, `Origin` header (omitted on same-origin GET; `null` from sandboxed documents): https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin
+
+## Revision 2026-12-11: fact-check corrections
+
+- Sources: `js-component-bindgen` docs link updated from 2.0.3 to 2.20.2 (`transpile`/`TranspileOpts` exist; `InstantiationMode` variants not seen in the docs; sync mode is documented via jco's `--instantiation sync|async`).
+- §2.2 install: noted that the unsafe-deserialization claim for `Component::serialize` is unverified (confirm in spike).
