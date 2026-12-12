@@ -8,7 +8,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 
 | Phase | Title | Depends on | Checkpoints | Status | Checkpoint state | PR | Completed |
 |---|---|---|---|---|---|---|---|
-| 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | in progress | ✅ planning docs synced, cleared 2026-12-11. Tools installed 2026-12-11 | | |
+| 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | in review | ✅ planning docs synced, cleared 2026-12-11 | (PR pending) | |
 | 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | not started | | | |
 | 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | not started | | | |
 | 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | | | |
@@ -69,5 +69,8 @@ Decisions the user made while answering checkpoints that the planning docs don't
 
 | Date | Phase | Decision | Affects |
 |---|---|---|---|
+| 2026-12-12 | 00 | Install cargo-deny 0.22.3, actionlint 1.7.12, zizmor 1.33.1 and the `gh-actions-lock` v0.5.1 extension locally (user approved, 04 M21). | dev tooling |
 
 ## Notes
+
+- 2026-12-12, phase 00: `actions.lock` is generated with `gh actions-lock --no-narrow`, so `uses:` lines keep full SHAs (workflows.md) and lock entries are keyed by SHA. The tool reports a non-blocking `sha-as-ref` warning. Dependabot Actions bumps must regenerate the lock, or `workflow-lint` fails. Phase 30 follow-ups: hash-pin the zizmor install; decide on zizmor online audits with a read-only token; required checks and the `main` ruleset.

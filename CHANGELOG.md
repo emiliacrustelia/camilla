@@ -9,3 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Claude Code project setup: `CLAUDE.md`, rules, skills, agents, phase prompts, Figma handover folder and feature documentation index.
+
+### Changed
+
+- Internal: repository scaffolding, CI and security policy.
