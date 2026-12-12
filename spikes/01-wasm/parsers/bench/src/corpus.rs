@@ -1,0 +1,80 @@
+//! Generated inputs: §1.8 math edge cases and the quadratic-input corpus (04 T4.6).
+
+pub fn math_cases() -> Vec<&'static str> {
+    vec![
+        "See $x$ and $y$.\n",
+        "$20 and $30\n",
+        "Costs $30.\n",
+        "$x_1$ and $y_2$\n",
+        "$a*b*c$ and *d*\n",
+        "$$x$$\n",
+        "$$\nx^2\n$$\n",
+        "$$$$\n",
+        "$ x$\n",
+        "$x $\n",
+        "$x$1\n",
+        "\\$x$\n",
+        "$a\\$b$\n",
+        "`$x$`\n",
+        "$a `b$ c`\n",
+        "[a $x](u) b$\n",
+        "[$x$](u)\n",
+        "![$x$](u)\n",
+        "<http://a.example/$x$>\n",
+        "$x$y$\n",
+        "a$b$c\n",
+        "$x\n\ny$\n",
+        "$x\ny$\n",
+        "$$a$b$$\n",
+        "$$ a $$\n",
+        "$\\alpha$\n",
+        "*$x$*\n",
+        "| $a|b$ | c |\n|---|---|\n| 1 | 2 |\n",
+        "$[a](b)$\n",
+        "$x$$y$\n",
+        "price $5 and $x$\n",
+        "> $x\n> y$\n",
+        "- $a\n  b$\n",
+        "$<b>$\n",
+        "$a_b_c$\n",
+        "$x$, $y$; $$z$$.\n",
+    ]
+}
+
+/// Pathological inputs, roughly 100–400 KB each at scale 1.
+pub fn quadratic(scale: usize) -> Vec<(&'static str, String)> {
+    let n = 20_000 * scale;
+    let r = |s: &str, k: usize| s.repeat(k);
+    vec![
+        ("nested brackets [[[a]]]", format!("{}a{}\n", r("[", n), r("]", n))),
+        ("unclosed brackets [a[a[a", r("[a", n) + "\n"),
+        ("unclosed images ![a![a", r("![a", n) + "\n"),
+        ("link openers [](", r("[](", n) + "\n"),
+        ("nested parens in destination", format!("[a]({}{})\n", r("(", n), r(")", n))),
+        ("emphasis run *a*a*a", r("*a", n) + "\n"),
+        ("emphasis run _a _a", r("_a ", n) + "\n"),
+        ("mixed delimiters *a **b", r("*a **b ", n) + "\n"),
+        ("long delimiter run ****", format!("{}a{}\n", r("*", n), r("*", n / 2))),
+        ("backtick runs ` `` ```", (1..400 * scale).map(|k| r("`", k) + "a").collect::<String>() + "\n"),
+        ("backtick openers `a`` a", r("`a", n) + "\n"),
+        ("dollar openers $a $a", r("$a ", n) + "\n"),
+        ("dollar run $$$$", r("$", n) + "\n"),
+        ("backslash run then $", format!("$a{}$\n", r("\\", n))),
+        ("display openers $$a", r("$$a ", n) + "\n"),
+        ("deep block quotes >>>", format!("{} a\n", r(">", n / 4))),
+        ("deep lists", (0..2_000 * scale).map(|i| format!("{}- a\n", r("  ", i))).collect()),
+        ("link-ref chain", (0..n / 4).map(|i| format!("[r{i}]: /u{i}\n")).collect::<String>()
+            + &(0..n / 4).map(|i| format!("[a][r{i}] ")).collect::<String>() + "\n"),
+        ("undefined refs [a][b]", r("[a][b]", n) + "\n"),
+        ("html openers <a ", r("<a ", n) + "\n"),
+        ("html comments <!--", r("<!--", n) + "\n"),
+        ("entities &amp;", r("&amp;", n) + "\n"),
+        ("wide table", format!("{}|\n{}|\n{}|\n", r("|a", n / 4), r("|-", n / 4), r("|b", n / 4))),
+        ("many table rows", format!("|a|b|\n|-|-|\n{}", r("|x|y|\n", n))),
+        ("nested link/image [![", format!("{}a{}\n", r("[![", n / 2), r("](u)](v)", n / 2))),
+        ("autolink literals www.", r("www.a.b ", n) + "\n"),
+        ("footnote-like [^a]", r("[^a]", n) + "\n"),
+        ("setext + paragraphs", r("a\n=\n", n)),
+        ("many short lines", r("a\n", n * 5)),
+    ]
+}

@@ -1,0 +1,16 @@
+// S05 probe world (01 §3.5, §3.6 item 4c). No imports at all.
+package camilla:s05;
+
+world probe {
+  /// Markdown -> HTML with pulldown-cmark (S13 candidate A).
+  export render-pulldown: func(src: string) -> string;
+  /// Markdown -> HTML with comrak (S13 candidate B).
+  export render-comrak: func(src: string) -> string;
+  /// NaN-sensitive float operations. Returns raw IEEE-754 bit patterns
+  /// (f32 results zero-extended), so NaN sign/payload differences are
+  /// observable without ever passing a float through the host boundary
+  /// or into HTML output (01 §3.6 item 4: floats kept out of output paths).
+  export float-probe: func(seed: u32) -> list<u64>;
+  /// Names of the float-probe entries, same order.
+  export float-probe-names: func() -> list<string>;
+}
