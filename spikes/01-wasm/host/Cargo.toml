@@ -1,0 +1,33 @@
+# Phase 01 spikes S04 (cross-Store forwarding) and S15 (.cwasm cache).
+# Throwaway code, its own workspace and lockfile (spikes/01-wasm/README.md).
+[workspace]
+resolver = "3"
+members = ["runner", "guests/rc", "guests/parent", "guests/child", "guests/bulk"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+# Approved for phase 01 (PROGRESS.md, 2026-12-12): wasmtime 51.0.1, wit-bindgen 0.64.1.
+# Sync API only: no "async", no WASI, Cranelift only (01 §4.1, 04 M14).
+wasmtime = { version = "=51.0.1", default-features = false, features = [
+  "cranelift",
+  "runtime",
+  "std",
+  "component-model",
+  "parallel-compilation",
+] }
+wit-bindgen = "=0.64.1"
+
+[profile.release]
+debug = false
+
+# Guests: small and deterministic.
+[profile.release.package.rc-guest]
+opt-level = "s"
+[profile.release.package.parent-guest]
+opt-level = "s"
+[profile.release.package.child-guest]
+opt-level = "s"

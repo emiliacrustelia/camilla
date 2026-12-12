@@ -1,0 +1,49 @@
+// S04/S15 spike WIT. A stand-in for 01 §4.1, cut down to what the spike tests.
+package spike:s04@0.1.0;
+
+// Stand-in for render-core's `content` interface (one string function).
+interface content {
+  // "<p data-caller=.. data-snap=..>src</p>". Special inputs ending in
+  // "@loop" spin forever (deadline test) and "@grow" allocate 300 MiB
+  // (StoreLimits test).
+  markdown: func(src: string) -> string;
+}
+
+// Stand-in for render-core's `snapshot` interface: state held in rc's Store.
+interface snapshot {
+  load: func(data: string);
+  enter-call: func(caller: string);
+  exit-call: func();
+  calls: func() -> u64;
+}
+
+// Exported by every module (01 §4.1 `renderer`, cut down to `render`).
+interface renderer {
+  render: func(input: string, depth: u32) -> result<string, string>;
+}
+
+// Imported by every module; the host routes it to the parent's `renderer`
+// in another Store (01 §4.4 rule 2).
+interface parent {
+  render: func(input: string, depth: u32) -> result<string, string>;
+}
+
+// Spike-only: call an import `n` times from inside the guest so the host
+// can time per-call overhead. target 0 = content.markdown, 1 = parent.render.
+interface bench {
+  run: func(src: string, n: u32, target: u8) -> u64;
+}
+
+// render-core stand-in: imports nothing.
+world rc {
+  export content;
+  export snapshot;
+}
+
+// Module world: `child` and `parent` both use it.
+world module {
+  import content;
+  import parent;
+  export renderer;
+  export bench;
+}
