@@ -9,7 +9,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 | Phase | Title | Depends on | Checkpoints | Status | Checkpoint state | PR | Completed |
 |---|---|---|---|---|---|---|---|
 | 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | done | ✅ planning docs synced, cleared 2026-12-11 | [#3](https://github.com/emiliacrustelia/camilla/pull/3) | 2026-12-12 |
-| 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | in progress | plan approved 2026-12-12 | | |
+| 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | blocked | 🧪 S04/S05/S13/S14/S15 verdicts pending; 2 CONFLICTs (S13 spec §1.6, S14 spec §7.3) | | |
 | 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | not started | | | |
 | 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | ✅ sandbox account cleared 2026-12-12 (`fivebluepetals`, personal) | | |
 | 04 | Spikes: pre-flight probes, Firefox/WebKit metrics, mobile emulation, metadata stripping (S08, S10, S12, S17) | 00 | 🧪 | not started | | | |
@@ -60,6 +60,9 @@ Record every checkpoint raised and cleared: date, phase, type, what was asked, t
 
 | Date | Phase | Type | Question or need | Answer / outcome | Cleared by |
 |---|---|---|---|---|---|
+| 2026-12-12 | 01 | 🧪 | Accept the S04, S05, S13, S14 and S15 verdicts (all "confirmed with changes") and decide their PROPOSALs (01 §2.2, §3.1, §3.6, §4.3, §4.4, §7.5; 04 M14). | open | |
+| 2026-12-12 | 01 | CONFLICT | S13: spec §1.6 says GFM `[^x]` is literal text in title, subtitle and body, but in both parsers a body line `[^a]: url` is a link reference definition, so `[^a]` renders as a link. Options: (a) serializer escapes `\[^`; (b) amend the spec; (c) diagnostic for such definitions. | open | |
+| 2026-12-12 | 01 | CONFLICT | S14: spec §7.3 example collapses repeated APA authors as "Smith, 2020, 2021"; Hayagriva gives "Smith, 2020; 2021" (APA style sets no `cite-group-delimiter`). Options: (a) amend the spec example; (b) set `cite_group_delimiter = ", "` on the loaded APA style; (c) report upstream and wait. | open | |
 | 2026-12-12 | 03 | ✅ | Sandbox GitHub account for the GitHub spikes (test app, repo creation and deletion). | Personal account `fivebluepetals`. The user does every browser step and signs `gh` in to it for the spike; no credentials shared with Claude. | user, 2026-12-12 |
 | 2026-12-11 | 00 | ✅ | Planning docs synced? First check found DEC-13, spec Draft 2, oracle 56/56, no `.claude/` or `.mcp.json`; asked the user to sync. | Synced by PR #2 (9e503a8): DEC-15 present, spec "Draft 3, approved", oracle 94/94; `.claude/` and `.mcp.json` present. | user (re-ran `/phase 00`), 2026-12-11 |
 | 2026-12-11 | 00 | precondition | Tools missing: `rustup`/`cargo` (needed for every task) and `pnpm`; Playwright browsers not installed (needed from phase 01). Asked the user to install them. | Installed at the user's request: rustup 1.29.3, cargo/rustc 1.100.1 (stable, rustfmt + clippy); pnpm 12.29.0 via `npm install -g`. Playwright browsers still to install before phase 01. | user, 2026-12-11 |
