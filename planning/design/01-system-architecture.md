@@ -1,6 +1,6 @@
 # 01 · Core system architecture
 
-Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D18 and the accepted technical choices) and the fixes from 05 Part B are applied. Covers components and packaging, the module system, `render-core`, the host API (WIT), the data model, the editor service API and the preview. The publish pipeline, CI/responsive checks and threat model are covered in sibling docs; here they appear only at their interfaces (§8). **PROPOSAL** marks my own ideas. **CONFLICT** marks a tension with a requirement, a decision or the approved annotation spec. Composite modules are deferred to iteration 2 (DEC-14 D4); their design is kept in §10.
+Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D18 and the accepted technical choices) and the fixes from 05 Part B are applied. Revised 2026-12-12 with the phase 01 spike results (DEC-16). Covers components and packaging, the module system, `render-core`, the host API (WIT), the data model, the editor service API and the preview. The publish pipeline, CI/responsive checks and threat model are covered in sibling docs; here they appear only at their interfaces (§8). **PROPOSAL** marks my own ideas. **CONFLICT** marks a tension with a requirement, a decision or the approved annotation spec. Composite modules are deferred to iteration 2 (DEC-14 D4); their design is kept in §10.
 
 ## 0. Shape in one paragraph
 
@@ -182,7 +182,7 @@ Contributions therefore can't depend on site data in v1. None are planned, and A
 ### 2.2 Installation, discovery and the site lock (M2, D8)
 
 - **Install root:** the per-user data directory (e.g. `$XDG_DATA_HOME/site-editor`), reached only through the `Store` namespace `modules/` so E4 can map it to S3. Layout: `modules/<id>/<version>/…`.
-- **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into `cache/…/<wasmtime-version>.cwasm`, deserialized only from our own cache; the unsafe-deserialization claim is unverified, confirm in spike), transpile for the browser.
+- **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into the editor's own cache, deserialized only from that cache), transpile for the browser. **Cache rules (DEC-16, S15):** `Component::deserialize` is `unsafe` (a modified file can run arbitrary code), and wasmtime checks only its major version and ignores NaN canonicalization. So the cache key is the component's sha256 + the full wasmtime version + `Engine::precompile_compatibility_hash` + the editor version, `ModuleVersionStrategy::Custom` is set to the same versions so wasmtime rejects artifacts from any other build, and entries are written to a temp file and renamed into place, never rewritten.
 - **Discovery:** at start, scan `modules/*/*/module.toml` into the registry. **Dev links** (`module link <dir>`) point at a build directory that is watched and hot-reloaded into open previews.
 - **Site lock (DEC-14 D8):** the repo stores `_source/_site/modules.lock`, not module packages. One row per module the site uses, parents included: `{id, version, sha256, source}` where `source` is `"package"` or `"builtin"`; built-in rows add `editor = "<editor version>"` (05 B20). Missing or mismatched modules raise an install prompt that shows the hash and source (04 M11). `_`-prefixed paths under `_source/` are reserved for system files, so no entry path starts with `_`.
 
@@ -276,9 +276,9 @@ export_module!(Recipe);
 | Area | What it does | Traces |
 |---|---|---|
 | Envelope | **PROPOSAL:** every entry format reuses the approved envelope (TOML front matter + named `::: part`s); each format lists its parts. New parts (`references`, `excerpts`) come with **spec draft 3 (approved, DEC-15)**. Iteration 1 parses and validates the `excerpts` part per the approved spec, but does not fetch, sanitize or render excerpts (iteration 2) | A7, spec §1.3, D3 |
-| Markdown | CommonMark + GFM + the §1.8 math tokenizer; profiles inline, block, note, fragment; atoms with byte ranges (spec §1.7). Parser (pulldown-cmark offsets vs comrak sourcepos) chosen by a spike against the cases | B2, AN8 |
+| Markdown | CommonMark + GFM + the §1.8 math tokenizer; profiles inline, block, note, fragment; atoms with byte ranges (spec §1.7). **Parser (DEC-16, S13): pulldown-cmark** (offset iterator). The §1.8 `$`/`$$` tokenizer is render-core's own, runs in linear time, and plugs in through a two-pass mask (parse with math off, mask formula bytes, parse again). No GFM autolink literals; title, subtitle and notes use the inline profile only; an HTML block is one atom; task-list markers are syntax. The canonical serializer escapes `\[^` in title, subtitle and body, so no footnote definition forms there (spec §1.6). A single leading BOM is stripped before parsing (§7.5) | B2, AN8 |
 | Annotations | the approved spec (draft 2) in full: tokens, positions, validation, numbering, segments, markup, canonical serializer, editor model JSON; plus the approved draft-3 additions | AN1–AN20, DEC-8, D3 |
-| Citations | CSL via **Hayagriva** (official CSL styles; ~100 bundled, incl. APA and Chicago). References are CSL-JSON items in the entry's `references` part (§5.2; the CSL-JSON mapping is a spike item). render-core assigns b-numbers (B5: same source + locator reuses, a new locator gets a new number in short form); APA in-text "(Smith, 2020)" (B6). Emits markers with pop-up text, the "Citations" endnote list (05 B31) and the bibliography; `cite-popup.js` does hover/tap/focus/Escape; without JS a marker is a link to its endnote | B4–B6 |
+| Citations | CSL via **Hayagriva** (official CSL styles; ~100 bundled, incl. APA and Chicago). References are CSL-JSON items in the entry's `references` part (§5.2; the CSL-JSON mapping is a spike item). render-core assigns b-numbers (B5: same source + locator reuses, a new locator gets a new number in short form); APA in-text "(Smith, 2020)" (B6). Emits markers with pop-up text, the "Citations" endnote list (05 B31) and the bibliography; `cite-popup.js` does hover/tap/focus/Escape; without JS a marker is a link to its endnote **Hayagriva rules (DEC-16, S14):** builds for wasm32 with no imports; only APA 7 and Chicago notes-bibliography are built in; styles and locales load once per instance; APA's `cite-group-delimiter` is set to ", " so repeated authors collapse as spec §7.3 shows; CSL-JSON date ranges are rejected as `E-REF-SYNTAX` before Hayagriva sees them (they panic); locator labels map to CSL locator types; render-core formats the output itself (no inline `style`); the CC-BY-SA 3.0 notice of the bundled styles ships with the editor | B4–B6 |
 | Sanitizer | **one sanitizer, `sanitize(html, profile)`, applied where bytes enter** (DEC-14 technical choice, 05 S6): `module` (module output at the host boundary; manifest custom elements allowed), `excerpt` (iteration 2: captures and pastes, at ingestion; stored clean and cleaned again at render, since the repo can be hand-edited) and `svg` (uploaded SVG, likewise). Allowlist (ammonia/html5ever style): standard elements, ARIA, `data-*` where the profile allows; never `script`, `style`, `on*`, `iframe`, `javascript:`. **Reserved runtime vocabulary** (`data-tx-*`, `data-ann*`, `data-requires-js`, `data-field`, classes `tx`, `ann-*`, `math`) is stripped by `excerpt` and `svg`. In iteration 1 the `module` profile allows it, because module output embeds render-core's own annotation markup (SEC5, 05 B10); before third-party modules, host markup moves to placeholders (`<site-frag>`, like `<site-slot>`) and `module` strips it too (04 M6). render-core's own templates are not re-sanitized; the final pass only asserts policy (§3.2 step 7) | SEC5, EX4, A5 |
 | SiteIndex | entries by stable ID, path, header, tags, typed properties; queries; anchors; reference graph; asset metadata. **One code path:** always loaded from a snapshot (`snapshot.load`), on the server and in the browser | A2, A6, A7 |
 | Publish view | in the Publish profile, entries with `draft = true` are absent from the SiteIndex, so no module, query, feed or index sees them; render-core also reports which `_source/` files the commit may carry (§5.1) | D9, R3 |
@@ -339,7 +339,7 @@ Engine keeps only I/O: reading the Store into a snapshot, executing the copy pla
 1. **Spec conformance:** the 56 `.case` files plus the draft-3 cases (anchors, citation atoms, new parts) and real Markdown constructs (lists, block quotes, tables), added to the checker first (spec §5.8, D3), run against `render-core.wasm` in wasmtime.
 2. **Host-function fixtures:** `tests/host/<interface>/<function>/<case>.{in,out}.json`, run in wasmtime; a meta-test enumerates the WIT and fails if any function lacks one (DEC-10).
 3. **Site fixtures:** `tests/sites/<name>/_source/…` must produce the expected `site/` tree byte for byte, built with the built-in modules in wasmtime.
-4. **Determinism test (kept by D1):** (a) each site fixture is built twice in fresh instances and must give identical tree ids; (b) the same on Linux x86-64, macOS aarch64 and Windows; (c) a smoke subset runs through the preview worker (jco) in Chromium, Firefox and WebKit and must match wasmtime byte for byte after URL-profile normalization. Identical bytes can still differ across engines only through NaN bit patterns or relaxed SIMD, so wasmtime runs with NaN canonicalization and deterministic relaxed SIMD, and render-core keeps floats out of output paths.
+4. **Determinism test (kept by D1):** (a) each site fixture is built twice in fresh instances and must give identical tree ids; (b) the same on Linux x86-64, macOS aarch64 and Windows; (c) a smoke subset runs through the preview worker (jco) in Chromium, Firefox and WebKit and must match wasmtime byte for byte after URL-profile normalization. Identical bytes can still differ across engines only through NaN bit patterns or relaxed SIMD. Browsers can't canonicalize NaN, so parity with the preview rests on render-core keeping floats and relaxed SIMD out of output paths; CI fails if `render-core.wasm` contains a relaxed-SIMD instruction. wasmtime's NaN canonicalization and deterministic relaxed SIMD keep server builds identical across CPUs (4b), not equal to the browser (DEC-16, S05). The S05 harness (loopback server, Playwright, in-page hash checked against the host's) is the model for the 4c job.
 5. `UPDATE_GOLDEN=1` regenerates; changes are reviewed as diffs.
 
 The native-vs-WASM comparison and the dev-build parity sentinel are gone: there is no second build to drift (D1).
@@ -455,22 +455,22 @@ One budget comes from the effective manifest and is enforced the same way on bot
 
 | Concern | Rule | Server (wasmtime) | Browser (worker) |
 |---|---|---|---|
-| Runaway CPU | deadline per top-level call: `limits.deadline-ms` (default 2 s, at most 10 s) | epoch deadline on the module's Store **and** on render-core's Store, so render-core's own loops are interrupted too (D1) | the watchdog terminates the worker at the same deadline and respawns it (§7.3) |
-| Memory | 256 MiB per linear memory | `StoreLimits` | linear memory size checked after each call; over the limit → `E-BUDGET-MEMORY`; a real OOM kills the worker |
+| Runaway CPU | deadline per top-level call: `limits.deadline-ms` (default 2 s, at most 10 s) | epoch deadline on the module's Store **and** on render-core's Store, so render-core's own loops are interrupted too (D1); both deadlines are reset at the start of each top-level call, and epoch ticks come from a monotonic clock so the budget matches the worker's watchdog (DEC-16, S04) | the watchdog terminates the worker at the same deadline and respawns it (§7.3) |
+| Memory | 256 MiB per linear memory | `StoreLimits`, through a limiter that records "memory limit hit", so the host reports `E-BUDGET-MEMORY` instead of a generic trap (DEC-16, S04) | linear memory size checked after each call; over the limit → `E-BUDGET-MEMORY`; a real OOM kills the worker |
 | Host-side inputs | source ≤ 4 MiB, ≤ 5,000 query results, `main` and aux files ≤ 16 MiB each, nesting depth and annotations per entry capped (04 M9) | same render-core code | same |
-| Crash | trap → `Err`; Store dropped; diagnostic names module + instance. The build fails, and any E- diagnostic blocks the push (§8); there is no "last good page" | — | `onTrap` discards the instance; error panel |
+| Crash | trap → `Err`; Store dropped; diagnostic names module + instance. The build fails, and any E- diagnostic blocks the push (§8); there is no "last good page" | a trap inside render-core poisons render-core's Store and the calling module's Store (every later call fails with `CannotEnterComponent`), so the host drops **both** and rebuilds render-core's Store and reloads the snapshot before the next call (DEC-16, S04) | `onTrap` discards the instance; error panel |
 | Ambient authority | no WASI; only linked imports | — | glue receives only render-core exports |
 | Bad output / content | `module` sanitizer profile, URL policy, ID uniqueness, reserved names, asset checks; no write import during `render`; the host writes all output | same | same |
-| Determinism | no clock or random imports | NaN canonicalization, deterministic relaxed SIMD | determinism smoke test (§3.6) |
+| Determinism | no clock or random imports; no floats or relaxed SIMD in output paths (§3.6) | NaN canonicalization, deterministic relaxed SIMD (identical builds across CPUs) | determinism smoke test (§3.6) |
 
 Module **editor** JavaScript runs in the host UI realm in v1, so a buggy editor can misuse the session API. The remedy is `isolation = "frame"` (module-editor-ui.md §5); see 04 T2.1 and M5.
 
 ### 4.4 Reentrancy rules (DEC-9)
 
 1. Host imports return data; none calls back into its caller.
-2. `parent.*` runs in a **different instance**: the parent's own Store, held in the child's host state (spike: confirm with wasmtime; the same mechanism forwards module imports to render-core on the server, §3.5). The parent's imports reach only its own ancestor.
+2. `parent.*` runs in a **different instance**: the parent's own Store, held in the child's host state; the same mechanism forwards module imports to render-core on the server (§3.5). Confirmed with wasmtime 51 (DEC-16, S04). The parent's imports reach only its own ancestor.
 3. A render never triggers another module's render.
-4. Depth is bounded by the chain (≤ 8). The host keeps a call stack and returns an error rather than trapping, so `Trap::CannotEnterComponent` can't occur by design.
+4. Depth is bounded by the chain (≤ 8). The host keeps a call stack and returns an error rather than trapping. **That call stack is the only guard against re-entry:** wasmtime 51 does not trap when a host function calls back into its caller's instance. `Trap::CannotEnterComponent` only means a Store was poisoned by an earlier trap, which §4.3 "Crash" handles (DEC-16, S04).
 5. Each top-level call gets a fresh module instance; no state carries across calls.
 
 Iteration 2 adds the rules for composite members and `organize` (§10).
@@ -639,7 +639,7 @@ Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 dra
 
 ### 7.5 Parity with the server build
 
-The module `.wasm` bytes and the `render-core.wasm` bytes are identical on both sides (D1). Differences are confined to render-core's **output profile**: URL rewriting (capability URLs instead of page-relative ones), `data-field` attributes, `tx-refresh.js` off (the copy is already fresh), and drafts visible. The determinism test (§3.6) covers engine differences on identical bytes.
+The module `.wasm` bytes and the `render-core.wasm` bytes are identical on both sides (D1). Input decoding is a second source of difference: the browser's `TextDecoder` drops a leading BOM and Rust keeps it, so render-core strips a single leading BOM itself and both hosts pass the raw text (DEC-16, S05). Otherwise, differences are confined to render-core's **output profile**: URL rewriting (capability URLs instead of page-relative ones), `data-field` attributes, `tx-refresh.js` off (the copy is already fresh), and drafts visible. The determinism test (§3.6) covers engine differences on identical bytes.
 
 ### 7.6 Local pre-flight runner (DEC-14 D11)
 
@@ -671,7 +671,7 @@ The six questions of the first draft were answered by DEC-14:
 | Default SPA without JavaScript | works without JavaScript, enhanced when available (D7) |
 | Module packages | lockfile in the repo (D8) |
 
-Decided since (DEC-15): the `.md` suffix (§5.1) and per-entry references (§5.2). Still open: the spikes named in §2.2, §3.5 and §4.4.
+Decided since (DEC-15): the `.md` suffix (§5.1) and per-entry references (§5.2). The spikes named in §2.2, §3.5 and §4.4 are settled by DEC-16 (S04, S15), which also picks the Markdown parser (S13) and confirms Hayagriva (S14).
 
 ---
 
@@ -752,3 +752,14 @@ Applies DEC-14 and 05 Part B.
 
 - External excerpts (EX1–EX6) deferred to iteration 2: fetch, selectors, re-check, `/excerpts/*`, `/captures` and the extension are marked; iteration 1 still parses and validates the `excerpts` part per the approved spec.
 - Spec draft 3 approved (image citation form, per-entry references, merged adjacent APA citations); `.md` suffix decided; draft-only media stay local and a live entry marked draft goes offline at the next save; image width/height, lazy loading and large-file warnings confirmed; Push anyway needs confirmation.
+
+## Revision 2026-12-12 (DEC-16)
+
+Applies the accepted phase 01 spike results (S04, S05, S13, S14, S15; reports in `planning/spikes/`).
+
+- §2.2: the `.cwasm` deserialization claim is confirmed; cache key, version strategy and atomic writes added (S15).
+- §3.1: Markdown parser decided (pulldown-cmark, two-pass math mask, profile rules, `\[^` escaping, BOM) (S13, S05); Hayagriva rules added (S14).
+- §3.6 item 4: NaN canonicalization keeps server builds identical across CPUs; preview parity relies on keeping floats and relaxed SIMD out of output, checked in CI (S05).
+- §4.3: deadline reset and monotonic ticks, the memory-limit limiter, and rebuilding render-core's Store after a trap (S04).
+- §4.4: rule 2 confirmed; rule 4 says the host call stack is the only re-entry guard (S04).
+- §7.5: one BOM rule for both hosts (S05).
