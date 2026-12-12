@@ -4,3 +4,11 @@
 /templates/           @emiliacrustelia
 /wit/                 @emiliacrustelia
 /crates/render-core/  @emiliacrustelia
+
+# Supply-chain policy and agent configuration (04 M15, M21).
+/Cargo.toml           @emiliacrustelia
+/Cargo.lock           @emiliacrustelia
+/deny.toml            @emiliacrustelia
+/rust-toolchain.toml  @emiliacrustelia
+/.cargo/              @emiliacrustelia
+/.claude/             @emiliacrustelia
