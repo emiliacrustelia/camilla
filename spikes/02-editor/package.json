@@ -1,0 +1,20 @@
+{
+  "name": "spike-02-editor",
+  "private": true,
+  "type": "module",
+  "description": "Phase 02 spikes S03 (Tiptap in shadow DOM, annotation model) and S11 (KaTeX pin). Throwaway code.",
+  "devDependencies": {
+    "playwright": "1.66.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  },
+  "dependencies": {
+    "@tiptap/core": "3.35.2",
+    "@tiptap/extension-image": "3.35.2",
+    "@tiptap/extension-mathematics": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
+    "katex": "0.18.10",
+    "lit": "3.3.3"
+  }
+}

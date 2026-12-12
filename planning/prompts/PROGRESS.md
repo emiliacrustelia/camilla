@@ -10,7 +10,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 |---|---|---|---|---|---|---|---|
 | 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | done | ✅ planning docs synced, cleared 2026-12-11 | [#3](https://github.com/emiliacrustelia/camilla/pull/3) | 2026-12-12 |
 | 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | done | 🧪 verdicts accepted and CONFLICTs resolved 2026-12-12 | [#5](https://github.com/emiliacrustelia/camilla/pull/5) | 2026-12-12 |
-| 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | in progress | plan awaiting approval | | |
+| 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | in progress | plan approved 2026-12-12 | | |
 | 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | ✅ sandbox account cleared 2026-12-12 (`fivebluepetals`, personal) | | |
 | 04 | Spikes: pre-flight probes, Firefox/WebKit metrics, mobile emulation, metadata stripping (S08, S10, S12, S17) | 00 | 🧪 | not started | | | |
 | 05 | Foundation: `model` and `store` crates | 01 | — | not started | | | |
@@ -73,6 +73,7 @@ Decisions the user made while answering checkpoints that the planning docs don't
 
 | Date | Phase | Decision | Affects |
 |---|---|---|---|
+| 2026-12-12 | 02 | Plan approved, with installs (pnpm, local to the spike, scripts off): @tiptap/core, pm, starter-kit, extension-mathematics, extension-image 3.35.2; lit 3.3.3; katex 0.18.10 (0.18.11, as approved, is deprecated upstream as "accidentally published with breaking changes"; 0.18.10 is the last non-deprecated release in Tiptap's range); vite 8.4.2; typescript 7.0.2; playwright 1.66.0. | `spikes/02-editor/` |
 | 2026-12-12 | — | `main` ruleset active (PR required, linear history, no force-push or deletion, no bypass). Auto-merge uses squash, because linear history forbids merge commits. | CLAUDE.md "Git workflow", `/phase` step 9 |
 | 2026-12-12 | 01 | Markdown parser: pulldown-cmark 0.13.6, with render-core's own §1.8 `$`/`$$` tokenizer plugged in through a two-pass mask, in linear time. No GFM autolink literals; an inline-only rule for title, subtitle and notes; an HTML block is one atom; task-list markers are syntax (S13). | 01 §3.1; phases 06, 08; folded into DEC-16 ([#6](https://github.com/emiliacrustelia/camilla/pull/6)) |
 | 2026-12-12 | 01 | `[^x]` in title, subtitle and body: the canonical serializer escapes `\[^` so no footnote definition forms (S13 CONFLICT, option a). | spec §1.6 (unchanged); phase 08; folded into DEC-16 ([#6](https://github.com/emiliacrustelia/camilla/pull/6)) |
