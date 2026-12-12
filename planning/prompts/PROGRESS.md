@@ -9,7 +9,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 | Phase | Title | Depends on | Checkpoints | Status | Checkpoint state | PR | Completed |
 |---|---|---|---|---|---|---|---|
 | 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | done | ✅ planning docs synced, cleared 2026-12-11 | [#3](https://github.com/emiliacrustelia/camilla/pull/3) | 2026-12-12 |
-| 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | in progress | plan awaiting approval | | |
+| 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | in progress | plan approved 2026-12-12 | | |
 | 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | not started | | | |
 | 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | ✅ sandbox account cleared 2026-12-12 (`fivebluepetals`, personal) | | |
 | 04 | Spikes: pre-flight probes, Firefox/WebKit metrics, mobile emulation, metadata stripping (S08, S10, S12, S17) | 00 | 🧪 | not started | | | |
@@ -70,6 +70,7 @@ Decisions the user made while answering checkpoints that the planning docs don't
 
 | Date | Phase | Decision | Affects |
 |---|---|---|---|
+| 2026-12-12 | 01 | Plan approved, with installs: wasmtime 51.0.1, wit-bindgen 0.64.1, pulldown-cmark 0.13.6, comrak 1.4.0, hayagriva 0.10.1, serde/toml, wasm-tools 1.264.0 (cargo install), jco 1.43.0 and Playwright 1.66.0 (npm, local to the spike, scripts off), Playwright browsers. | `spikes/01-wasm/` |
 | 2026-12-12 | — | Claude turns on GitHub auto-merge for each PR it opens (merge commit), except while a checkpoint is open; `gh pr merge` stays denied. Requires a `main` ruleset with required checks. | CLAUDE.md "Git workflow", `/phase` step 9 |
 | 2026-12-12 | 00 | Install cargo-deny 0.22.3, actionlint 1.7.12, zizmor 1.33.1 and the `gh-actions-lock` v0.5.1 extension locally (user approved, 04 M21). | dev tooling |
 
