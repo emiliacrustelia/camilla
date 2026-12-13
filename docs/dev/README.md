@@ -18,3 +18,7 @@ It runs, in order, and stops at the first failure:
 4. `python3 -I planning/design/annotation_ref/annref.py test` (the annotation oracle)
 
 The toolchain is pinned in `rust-toolchain.toml`. Dev runs of `site-editor` use a throwaway data directory (`SITE_EDITOR_DATA_DIR`, for example `./.site-editor-dev/`), never the real one.
+
+## Crates
+
+[crates.md](crates.md) lists the workspace crates, their responsibilities and layering, and the data folder layout.
