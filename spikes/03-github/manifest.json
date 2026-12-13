@@ -1,0 +1,24 @@
+{
+  "name": "set-at-runtime",
+  "url": "https://example.org/camilla-spike",
+  "description": "Throwaway app for Camilla phase 03 GitHub spikes (S01, S02, S06, S07, S09, S16). Safe to delete.",
+  "public": false,
+  "hook_attributes": { "url": "https://example.org/camilla-spike/hook", "active": false },
+  "redirect_url": "set-at-runtime",
+  "callback_urls": ["http://127.0.0.1/callback"],
+  "request_oauth_on_install": false,
+  "setup_on_update": false,
+  "default_events": [],
+  "default_permissions": {
+    "metadata": "read",
+    "contents": "write",
+    "pull_requests": "write",
+    "checks": "read",
+    "statuses": "read",
+    "actions": "read",
+    "administration": "write",
+    "workflows": "write",
+    "pages": "write",
+    "repository_creation": "write"
+  }
+}

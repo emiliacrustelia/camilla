@@ -1,0 +1,64 @@
+# Spike workflow for Camilla phase 03 (S06, S07, S09, S16; 02 §4.2, §4.5; 04 M15).
+# Stand-in for the real site-checks template: it only waits, then uploads a fake
+# report and screenshot so the spike can exercise auto-merge and artifact reads.
+name: site-checks
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch: {}
+
+permissions: {}
+
+env:
+  # Keeps the required check pending long enough for the spike to force-push
+  # while auto-merge is enabled (S07).
+  SPIKE_WAIT_SECONDS: "120"
+
+concurrency:
+  # A new push to the PR supersedes the stale run, as in 02 §4.2 (DEC-13, D12).
+  group: site-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site-checks:
+    # The job id and name are the required status check context (02 §4.7).
+    name: site-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait (keeps auto-merge pending)
+        run: sleep "$SPIKE_WAIT_SECONDS"
+
+      - name: Write fake results
+        env:
+          # Untrusted event values reach the script only through env (04 M15, T7.3).
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          mkdir -p results
+          jq -n \
+            --arg schema "site-checks-report/1" \
+            --arg head_sha "${HEAD_SHA:-$GITHUB_SHA}" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            '{schema: $schema, head_sha: $head_sha, run_id: $run_id, findings: [], truncated: false}' \
+            > results/report.json
+          # 1x1 transparent PNG.
+          printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' \
+            | base64 -d > results/shot.png
+          cat results/report.json
+          ls -l results
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-chromium
+          path: results/
+          retention-days: 1
+          if-no-files-found: error
