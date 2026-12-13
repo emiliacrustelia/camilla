@@ -1,6 +1,6 @@
 # 01 · Core system architecture
 
-Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D18 and the accepted technical choices) and the fixes from 05 Part B are applied. Revised 2026-12-12 with the phase 01 spike results (DEC-16). Covers components and packaging, the module system, `render-core`, the host API (WIT), the data model, the editor service API and the preview. The publish pipeline, CI/responsive checks and threat model are covered in sibling docs; here they appear only at their interfaces (§8). **PROPOSAL** marks my own ideas. **CONFLICT** marks a tension with a requirement, a decision or the approved annotation spec. Composite modules are deferred to iteration 2 (DEC-14 D4); their design is kept in §10.
+Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D18 and the accepted technical choices) and the fixes from 05 Part B are applied. Revised 2026-12-12 with the phase 01 spike results (DEC-16) and the phase 02 spike results (DEC-17). Covers components and packaging, the module system, `render-core`, the host API (WIT), the data model, the editor service API and the preview. The publish pipeline, CI/responsive checks and threat model are covered in sibling docs; here they appear only at their interfaces (§8). **PROPOSAL** marks my own ideas. **CONFLICT** marks a tension with a requirement, a decision or the approved annotation spec. Composite modules are deferred to iteration 2 (DEC-14 D4); their design is kept in §10.
 
 ## 0. Shape in one paragraph
 
@@ -19,7 +19,7 @@ One Rust binary on the author's desktop, loopback only, serves an embedded Vue 3
 | **Module editors** | host UI realm (a frame shim later) | one custom element per module, using the `editor-api` contract; a generated `<ek-form>` is the default | M1a, DEC-4 |
 | **Preview worker** | dedicated Web Worker | runs `render-core.wasm` plus the module components (JS glue made by jco's transpiler) against a site snapshot | E5, DEC-1, DEC-10 |
 | **Preview frame** | sandboxed iframe with an opaque origin | shows the rendered page with the real site CSS, libraries and KaTeX; media through cached capability URLs (D6) | D3, DEC-7, E5 |
-| **Page runtime** | published site | `ann-focus.js`, `cite-popup.js`, `tx-refresh.js`, `list-search.js`, KaTeX bootstrap | AN10–AN19, B5–B6, TR3, A3, DEC-7 |
+| **Page runtime** | published site | `ann-focus.js`, `cite-popup.js`, `tx-refresh.js`, `list-search.js`; KaTeX's CSS and fonts only, since math is pre-rendered at build (DEC-17) | AN10–AN19, B5–B6, TR3, A3, DEC-7, DEC-17 |
 | **GitHub integration** | inside the service | App manifest flow, OAuth + PKCE, tokens and permission step-down, git (git2), PR/auto-merge, repo automation | R1–R5, DEC-2, DEC-3, DEC-11, DEC-13, D14 |
 | **Capture extension** (iteration 2 or later, DEC-15) | author's Chrome or Firefox | captures excerpts and posts them to the service after pairing | EX5, EX6 |
 
@@ -284,7 +284,7 @@ export_module!(Recipe);
 | Publish view | in the Publish profile, entries with `draft = true` are absent from the SiteIndex, so no module, query, feed or index sees them; render-core also reports which `_source/` files the commit may carry (§5.1) | D9, R3 |
 | Contributions | expands the manifests' `[[contributions]]` per contributing instance, filters by target and `requires-js`, orders them (§3.2 step 2) | A5 |
 | Page assembly, transclusion, assets | §3.2–§3.4 | A5, AN20, M7, TR, R6, R7 |
-| KaTeX | TeX passes through in `.math` (spec §3.5); pinned KaTeX added only to pages with math | DEC-7 |
+| KaTeX | TeX passes through in `.math` (spec §3.5); a formula budget on nesting depth and length (`E-MATH-BUDGET`, limits set in phase 06); the site build pre-renders each `.math` element with the pinned KaTeX (0.18.10, 04 M16) and adds KaTeX's CSS and fonts only to pages with math (§3.2) | DEC-7, DEC-17 |
 | Search index | host output `index.json` `{id, url, title, subtitle, date, tags}` for a page whose module returns a `search-index` query; Pagefind later for full text | A3 |
 | Diagnostics | one type: code, severity, location (entry, part, range), origin (`render-core`, `module:<id>`, `host`) | AN6, SEC5 |
 
@@ -300,6 +300,8 @@ export_module!(Recipe);
 6. **Assets:** rewrite references, emit the copy plan, add `width`/`height` (§3.4).
 7. **Policy assertion:** `assert_policy` re-checks the whole body against the policy and fails with **E-POLICY** if sanitizing would change anything (template bugs become errors instead of being patched silently); duplicate IDs are rejected.
 8. **Check plan entry:** per page, the effective checks (ids from 02 §4.3), page-wide waivers `{check, module, reason}` and scoped exemptions `{check, selector, module, reason}`. Exemptions live **only in the plan**; no attribute marks exempt elements (05 B13). Also recorded: `requires-js`.
+
+**Math pre-rendering (DEC-17).** Pages with math get their `.math` elements rendered with the pinned KaTeX and the 04 M16 options, and KaTeX's CSS in head; no KaTeX script ships. Open, to settle before phase 18: whether KaTeX runs in a JavaScript engine embedded in `site-editor` or in the editor's browser, and where the step sits relative to step 7, since KaTeX's output carries inline `style`, MathML and SVG that the policy must account for (04 M7, M16). The preview frame (§1.1) may keep rendering math in the browser.
 
 **Waivers on combined pages (A5), PROPOSAL:** the page module's waivers apply page-wide. Contributions can't waive; they may carry element-scoped exemptions inside their own slot, reported under the contributing module.
 
@@ -763,3 +765,11 @@ Applies the accepted phase 01 spike results (S04, S05, S13, S14, S15; reports in
 - §4.3: deadline reset and monotonic ticks, the memory-limit limiter, and rebuilding render-core's Store after a trap (S04).
 - §4.4: rule 2 confirmed; rule 4 says the host call stack is the only re-entry guard (S04).
 - §7.5: one BOM rule for both hosts (S05).
+
+## Revision 2026-12-12 (DEC-17)
+
+Applies the accepted phase 02 spike results (S03, S11; reports in `planning/spikes/`).
+
+- §1.1: the page runtime ships KaTeX's CSS and fonts only; math is pre-rendered at build time.
+- §3.1: the KaTeX row adds the formula budget (`E-MATH-BUDGET`) and the build-time pre-render with KaTeX 0.18.10.
+- §3.2: a "Math pre-rendering" note, with the open questions on where KaTeX runs and how its output meets the policy assertion.

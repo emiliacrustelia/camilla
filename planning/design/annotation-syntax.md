@@ -2,6 +2,8 @@
 
 Status: **Draft 3, approved by the user 2026-12-11 (DEC-15).** Draft 2 was approved earlier the same day. Draft 3 is the amendment agreed in DEC-14 D3, finalized with the DEC-15 answers (image-form citations, references per entry, adjacent APA citations merged). External excerpts are **iteration 2 for editor support; format stable** (DEC-15). Draft 3 covers: anchors (TR6), transclusion embeds (TR1–TR6), citation markers (B4–B6), and the `references` and `excerpts` parts (B1, EX1–EX6), plus the well-known header fields (A7). Composite modules are deferred (DEC-14 D4) and are not covered. Covers REQUIREMENTS §5.2 (B1–B6), §5.2.1 (AN1–AN20), TR1–TR6, EX1–EX6, A7, with P4, M1 and M7. Builds on ARCHITECTURE_NOTES DEC-6, DEC-7, DEC-8, DEC-10 and DEC-14, and on `design/01-system-architecture.md`. No visual design (G6, X3): this spec sets markup and behaviour only. Colours, sizes and layout come from Figma.
 
+**Amended 2026-12-12 (DEC-17)** after spikes S03 and S11: math is pre-rendered by the site build (§3.5), the editor-mapping notes in §4.1, §4.3, §4.6 and §4.7 record what the Tiptap prototype verified, and §7.7 names the anchor attributes `anchor_block` and `anchor_ref`. The source syntax, the reference checker and its cases are unchanged. See "Revision 2026-12-12 (DEC-17)" at the end.
+
 Verification (AN6): a reference checker lives in `design/annotation_ref/`.
 
 ```text
@@ -387,16 +389,20 @@ No element ever crosses a block boundary. A span across blocks is simply segment
 
 A block atom is a single segment (`figure.ann-seg`, `div.ann-seg` or `pre.ann-seg`), so it is always covered whole: E-ATOM, E-MATH and E-CODE rule out partial cover (v06, v08, v22, v25). Inline code is the inline counterpart: a segment of its own, covered whole or not at all (v18). It sits inside a `div.ann-blk` that also holds any numbers ending there. The numbers are kept outside the segment for two reasons: dimming a picture never dims the number of another annotation, and no `<sup>` floats between blocks.
 
-### 3.5 Math and KaTeX (DEC-7)
+### 3.5 Math and KaTeX (DEC-7, amended by DEC-17)
 
-render-core passes TeX through, HTML-escaped and without delimiters, inside `.math` elements. The page's KaTeX bootstrap:
+render-core passes TeX through, HTML-escaped and without delimiters, inside `.math` elements. This is render-core's output, and the reference checker's cases test it.
+
+**Pre-rendering (DEC-17, 2026-12-12).** The site build then renders each formula with the pinned KaTeX (0.18.10) and the options in 04 M16, replacing the children of each `.math` element with KaTeX's output (`displayMode` is true for `.math-display`). Published pages carry KaTeX's CSS in head and its fonts, and no KaTeX script. The TeX stays readable to assistive technology in KaTeX's MathML `annotation`. Spike S11 measured why: rendering in the reader's browser gave CLS 0.19–0.24 at 390x844 in all three engines, above DEC-12 check 1, while pre-rendered HTML with the CSS in head stayed at or below 0.007. How the build runs KaTeX (an embedded JavaScript engine, or the editor's browser handing the HTML over) is settled before phase 18.
+
+The browser-side form below is kept for the preview frame and as the reference for what the pre-render step does. Any page script that renders math this way wraps each call in `try`/`catch` and skips elements that are already rendered:
 
 ```js
 for (const el of document.querySelectorAll(".math"))
   katex.render(el.textContent, el, { displayMode: el.classList.contains("math-display"), throwOnError: false });
 ```
 
-`katex.render` replaces the children of the `.math` element. The annotation attributes live on the enclosing `.ann-seg` wrapper, which KaTeX never touches, so focus keeps working after math renders. Use explicit `render` calls, not KaTeX's auto-render delimiter scanning: render-core has already found the formulas. The browser check imitates KaTeX's child replacement and confirms focus still lights the formula. Real KaTeX was not run, because the network is off.
+`katex.render` replaces the children of the `.math` element. The annotation attributes live on the enclosing `.ann-seg` wrapper, which KaTeX never touches, so focus keeps working after math renders, whether rendered at build time or in the browser. Use explicit `render` calls, not KaTeX's auto-render delimiter scanning: render-core has already found the formulas. The browser check imitates KaTeX's child replacement and confirms focus still lights the formula. Real KaTeX was not run, because the network is off.
 
 ### 3.6 Focus: AN10, AN11, AN12 and AN18 (click or tap only)
 
@@ -581,7 +587,7 @@ Result: these 55 checks pass (74/74 in total with the draft-3 citation and group
 - **JavaScript off.** The reader sees a notice that the entry needs JavaScript, and the article (title, subtitle, body, notes) is hidden.
 - **JavaScript on.** The notice is never rendered, not even briefly, and the article shows normally.
 - **Content always present.** The entry's full content is always in the HTML, so crawlers, link previews, RSS and reader modes, and archives get the real text.
-- **Script fails to load.** If JavaScript is on but `ann-focus.js` or KaTeX fails to load, the article still shows. Only focus and math rendering are lost.
+- **Script fails to load.** If JavaScript is on but `ann-focus.js` fails to load, the article still shows. Only focus is lost. Math is pre-rendered at build time (§3.5, DEC-17), so it doesn't depend on a script.
 
 **Markup** (the notice's look comes from Figma; the copy is a placeholder for content design):
 
@@ -622,7 +628,7 @@ Notes, annotation IDs and numbers never reach the metadata.
 
 ### 3.10 Repaint (P4)
 
-A focus change only changes attributes: no DOM nodes are inserted or removed and no text changes. Segment spans are unstyled inline elements by default and have no layout effect. The note list is static. Layout shift as math renders is a DEC-7 matter and is not made worse by these wrappers.
+A focus change only changes attributes: no DOM nodes are inserted or removed and no text changes. Segment spans are unstyled inline elements by default and have no layout effect. The note list is static. Layout shift as math renders is a DEC-7 matter and is not made worse by these wrappers. Since DEC-17, math is pre-rendered at build time (§3.5), so no shift comes from it.
 
 ---
 
@@ -645,6 +651,8 @@ annotationNote  attrs { id }, content "(text | inlineMath)*", marks "bold italic
 ```
 
 Code is indivisible (AN16): an annotation can cover inline code or a code block whole, but no boundary may fall inside either.
+
+**Verified (S03, DEC-17).** This schema works with Tiptap 3.35.2 inside the editor's open shadow root in Chromium, Firefox and WebKit. StarterKit doesn't re-export its parts, so the `.extend` overrides take the extensions from StarterKit's `addExtensions`. The editor sets `injectCSS: false` and adopts ProseMirror's CSS (and KaTeX's) in its shadow root, because Tiptap's injected CSS in `document.head` doesn't reach it. The Mathematics extension never sets `displayMode`, so `BlockMath` and `InlineMath` are each configured with their own KaTeX options (04 M16).
 
 - **Inline code (`Code` mark).** Tiptap's default `excludes: '_'` excludes every other mark, so an annotation couldn't cover inline code at all. The override puts bold, italic, strike and link in a `formatting` group and lets `code` exclude only that group: `code` still refuses bold and italic, but coexists with `annotation`. That allows whole coverage; rule I5 (§4.5) forbids partial coverage.
 - **Code block (`CodeBlock` node).** Its default `marks: ''` is kept: no mark can sit on its text, so no boundary can fall inside it. A code block is covered whole as a node, like a picture (§4.3).
@@ -681,9 +689,9 @@ const Annotation = Mark.create({
 - **Node marks on block atoms.** The block atoms `image`, `blockMath`, `codeBlock` and `horizontalRule` carry `annotation` marks as node marks. The containers that can hold them (`entryBody`, `blockquote`, `listItem`) set `marks: "annotation"`.
 - **Normalisation.** Rule I1 (§4.5) strips `annotation` node marks from every other block node, so the list-item and table-cell caveat never arises. It also means "a whole paragraph is annotated" has a single representation: marks on its text.
 - **Commands** use `addMark` for inline content and `addNodeMark` for the block atoms in the range.
-- **Display.** A mark view renders `div.ann-edit` when the content is not inline.
+- **Display.** A mark view renders `div.ann-edit` when the content is not inline. Tiptap's `renderHTML` isn't told whether the content is inline, so this goes through ProseMirror's `toDOM(mark, inline)` (Tiptap's `extendMarkSchema`) or `addMarkView` (S03, DEC-17).
 
-**Fallback.** If the Tiptap prototype shows trouble (for example drag-and-drop or the clipboard losing node marks), use a node attribute `ann: string[]` on those four node types instead. It maps to and from the same model JSON, so render-core and the source format are unaffected.
+**Fallback (dropped by DEC-17).** If the Tiptap prototype had shown trouble (for example drag-and-drop or the clipboard losing node marks), a node attribute `ann: string[]` on those four node types would have been used instead. Spike S03 found node marks survive the clipboard, pasted HTML and drag-and-drop in Chromium, Firefox and WebKit, so the fallback is not needed.
 
 **Rejected:** boundary nodes, meaning zero-width start and end inline nodes that mirror the source. The cursor would stop at invisible positions, and users could delete one end of a span.
 
@@ -755,7 +763,9 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 }
 ```
 
-(Abbreviated; the code items are illustrative and not part of example 1.) Draft 3 adds an `anchors` map (`{"defn": {"kind": "range"}}`, carried as marks and node attributes, §7.7) and atoms `{"type": "citation", "key": "smith2020", "locator": "p. 45", "ann": […]}`, `{"type": "transclusion", "entry": "01jf…", "anchor": "margins", "ann": […]}` and `{"type": "excerpt", "capture": "q1", "ann": […]}`. It also adds `references` and `excerpts`, the parsed TOML of the data parts, with the raw text kept for the verbatim round trip. Formulas, inline code and code blocks are atoms with one `ann` list each, so the model can't express a boundary inside them (AN8, AN16). `numbers` is derived and read-only, and `serialize` ignores it. A thin TypeScript adapter maps the model to and from Tiptap JSON: `ann` becomes `annotation` marks, or node marks on block atoms. The adapter knows no syntax; all syntax lives in render-core.
+(Abbreviated; the code items are illustrative and not part of example 1.) Draft 3 adds an `anchors` map (`{"defn": {"kind": "range"}}`, carried as marks and node attributes, §7.7) and atoms `{"type": "citation", "key": "smith2020", "locator": "p. 45", "ann": […]}`, `{"type": "transclusion", "entry": "01jf…", "anchor_ref": "margins", "ann": […]}` and `{"type": "excerpt", "capture": "q1", "ann": […]}`. It also adds `references` and `excerpts`, the parsed TOML of the data parts, with the raw text kept for the verbatim round trip. Formulas, inline code and code blocks are atoms with one `ann` list each, so the model can't express a boundary inside them (AN8, AN16). `numbers` is derived and read-only, and `serialize` ignores it. A thin TypeScript adapter maps the model to and from Tiptap JSON: `ann` becomes `annotation` marks, or node marks on block atoms. The adapter knows no syntax; all syntax lives in render-core.
+
+**Amended 2026-12-12 (DEC-17).** A transclusion's target is `anchor_ref` (the example above used `anchor`, which clashed with the block anchor). A block anchor is carried as `"anchor_block": id` on its block, and range anchors as `"anchors": [ids]` on text items and atoms. The remaining shapes (display formulas, rules, headings, lists, links) are settled with render-core's WIT `editor` interface (01 §3.5) in phase 06, starting from the shapes in `spikes/S03-tiptap-shadow-dom.md`.
 
 ### 4.7 Round-trip guarantee
 
@@ -766,7 +776,9 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 
 **Verified now.** The checker checks RT2 and RT3 on every valid case, for the annotation and envelope layers. Model cases m01, m04 and m05 check the serializer side from coverage to canonical source.
 
-**Still to verify.** RT1 needs the Tiptap prototype: port the conformance cases to a Playwright test that loads each source into the editor, saves it and compares the result.
+**Verified by S03 (DEC-17).** The adapter half of RT1, `toPM(fromPM(D)) = D`, holds exactly on v02, v03, v14, v18 (cover and snapped), v24, v39 and a draft-3 fixture, in Chromium, Firefox and WebKit, and the editor's cover sets match the checker's.
+
+**Still to verify.** The render-core half of RT1 (phase 19): port the conformance cases to a Playwright test that loads each source into the editor through `parse-entry`, saves it through `serialize-entry` and compares the result.
 
 ---
 
@@ -2267,12 +2279,12 @@ The front matter is a key/value dictionary. Draft 3 fixes the types of the well-
 | Source construct | Tiptap / ProseMirror |
 |---|---|
 | Range anchor | A mark `anchor{id}`, separate from `annotation`, with `excludes: ""` and `inclusive: false`. The rules I2 (one continuous range per ID; copies get fresh IDs) and I5 (snap outward over code and formulas) apply to it too. Its block atoms carry it as a node mark, as in §4.3. |
-| Block anchor | A node attribute `anchor` on block nodes (paragraph, heading, list, blockquote, codeBlock, image, blockMath, embed). The attribute moves with its block; the serializer writes `[]{anchor-block=…}` at the block's start offset. |
+| Block anchor | A node attribute `anchor_block` on block nodes (paragraph, heading, list, blockquote, codeBlock, image, blockMath, embed). *Named `anchor` until DEC-17 (2026-12-12), which clashed with the embed's target.* The attribute moves with its block; the serializer writes `[]{anchor-block=…}` at the block's start offset. |
 | Citation | An inline atom node `citation{key, locator}`, inserted with a picker over the `references` part |
-| Transclusion, excerpt | One block atom node `embed{kind: "tx" \| "ex", entry, anchor, capture}` with one picker (05 S10). It is added to I1's list of block atoms that can carry `annotation` node marks. |
+| Transclusion, excerpt | One block atom node `embed{kind: "tx" \| "ex", entry, anchor_ref, capture}` with one picker (05 S10). *`anchor_ref` was `anchor` until DEC-17 (2026-12-12).* It is added to I1's list of block atoms that can carry `annotation` node marks. |
 | `references`, `excerpts` | Not document nodes. The editor keeps them as structured data next to the ProseMirror document (reference form, excerpt panel), and the adapter puts them into the model JSON (§4.6). |
 
-The round-trip guarantees RT1–RT4 (§4.7) cover these constructs. The data parts round-trip verbatim.
+The round-trip guarantees RT1–RT4 (§4.7) cover these constructs. The data parts round-trip verbatim. Spike S03 verified that range anchors, block anchors, citations and embeds coexist with annotation marks in all three engines (DEC-17).
 
 ### 7.8 Verification of draft 3
 
@@ -2330,3 +2342,16 @@ Remaining work that doesn't need a decision from the user:
 - Draft-3 inputs: REQUIREMENTS.md (TR1–TR6, EX1–EX6, B1–B6, A7, M7, R3 as amended); ARCHITECTURE_NOTES.md DEC-14; design/01-system-architecture.md §3.1, §3.3, §3.5, §5.1; design/05-simplifications.md S10, S11, B7–B10, B14, B25, B26, B30–B32.
 - W3C Web Annotation Data Model (TextQuoteSelector, TextPositionSelector, RangeSelector): https://www.w3.org/TR/annotation-model/ (background for EX6; not re-fetched for this draft).
 - URL text fragments (`#:~:text=`): https://wicg.github.io/scroll-to-text-fragment/ (background for EX2; not re-fetched for this draft).
+
+---
+
+## Revision 2026-12-12 (DEC-17)
+
+After spikes S03 (Tiptap in shadow DOM) and S11 (KaTeX pin), accepted by the user. The source syntax, the reference checker and its cases are unchanged.
+
+- §3.5: math is pre-rendered by the site build with KaTeX 0.18.10; render-core's output (TeX in `.math`) is unchanged; published pages ship no KaTeX script. §3.9 and §3.10 updated to match.
+- §4.1: verified in three engines; StarterKit overrides through `addExtensions`; `injectCSS: false` with ProseMirror's CSS adopted in the shadow root; `BlockMath` and `InlineMath` configured separately.
+- §4.3: block-mark display through `toDOM(mark, inline)` or `addMarkView`; the `ann: string[]` fallback is dropped.
+- §4.6: `anchor_ref` for a transclusion's target, `anchor_block` for a block anchor; other model shapes settled in phase 06.
+- §4.7: the adapter half of RT1 is verified; the render-core half remains for phase 19.
+- §7.7: the block anchor attribute is `anchor_block` and the embed's target is `anchor_ref` (spec CONFLICT resolved by the user).

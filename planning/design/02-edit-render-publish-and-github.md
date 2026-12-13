@@ -1,6 +1,6 @@
 # 02 · Edit → render → publish, user journeys, GitHub storage and CI/CD
 
-Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D18 and the accepted technical choices) and the fixes from 05 Part B are applied. This doc builds on `01-system-architecture.md` (01) and stays within its interfaces (01 §8). **PROPOSAL** marks my own ideas; **CONFLICT** marks a tension with a requirement, a decision or 01. GitHub facts were checked against docs.github.com in December 2026 (see Sources and 06).
+Status: design draft, revised 2026-12-11 in the resolution pass: DEC-14 (D1–D18 and the accepted technical choices) and the fixes from 05 Part B are applied. Revised 2026-12-12 with the phase 02 spike results (DEC-17). This doc builds on `01-system-architecture.md` (01) and stays within its interfaces (01 §8). **PROPOSAL** marks my own ideas; **CONFLICT** marks a tension with a requirement, a decision or 01. GitHub facts were checked against docs.github.com in December 2026 (see Sources and 06).
 
 **Key decisions**
 1. **One open save per site; each Save is one fresh commit.** The commit is composed on a freshly fetched `origin/main` and force-pushed with lease to the open `save/*` branch (DEC-14 D12, amending DEC-13 step 3).
@@ -332,7 +332,7 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
 
 ```json
 { "schema": 1, "editor": "0.4.1", "render_core": "0.4.1", "host_api": "site:module@0.1.0",
-  "katex": "0.16.x", "source_tree": "<git tree id>", "site_tree": "<git tree id>",
+  "katex": "0.18.10", "source_tree": "<git tree id>", "site_tree": "<git tree id>",
   "modules_lock_sha256": "…", "check_plan_sha256": "…",
   "pages": { "blog/on-margins/": { "entry": "01jfz3…", "module": "core.blog@1.2.0",
              "resources": ["shared/rt/ann-focus.ab12cd.js"] } } }
@@ -427,7 +427,7 @@ jobs:
 
 ### 4.3 Measuring the DEC-12 criteria (P4, P6, P7)
 
-**Per page and P6 viewport:** a fresh context with viewport, `deviceScaleFactor` and, on tablets and phones, `hasTouch` (per-engine mobile emulation is a spike). Load, then wait for fonts, KaTeX-ready and tx-refresh, then a scripted scroll, a resize and an orientation swap, then measure. A failure is retried twice: 2 of 3 failing fails; 1 of 3 is reported as *flaky*.
+**Per page and P6 viewport:** a fresh context with viewport, `deviceScaleFactor` and, on tablets and phones, `hasTouch` (per-engine mobile emulation is a spike). Load, then wait for fonts and tx-refresh (math is pre-rendered at build, DEC-17, so there is no KaTeX-ready wait), then a scripted scroll, a resize and an orientation swap, then measure. A failure is retried twice: 2 of 3 failing fails; 1 of 3 is reported as *flaky*.
 
 **One number ↔ id table (05 B12).** Manifests, check plans and reports use the id; the UI shows both.
 
@@ -448,7 +448,7 @@ jobs:
 | 13 | `blog-wide-math` | wide formulas scroll in their own box | `core.blog` probe (§4.4) | yes |
 | 14 | `blog-margin-notes` | notes aligned, not overlapping, reachable on narrow screens | `core.blog` probe | yes |
 | 15 | `blog-focus-shift` | focus causes no layout shift | `core.blog` probe | yes |
-| 16 | `blog-render-complete` | no raw LaTeX after KaTeX; transcluded fragments fill reserved space | `core.blog` probe; a perturbed `fragments.json` forces a swap | yes |
+| 16 | `blog-render-complete` | no raw LaTeX left after the build's KaTeX pre-render, counting `.katex-error` elements as raw LaTeX (DEC-17); transcluded fragments fill reserved space | `core.blog` probe; a perturbed `fragments.json` forces a swap | yes |
 
 **CONFLICT (fidelity, P8 vs DEC-12 1 and 11):** only Chromium implements Layout Instability and Long Animation Frames. In Firefox and WebKit, criteria 1 and 11 are approximations: calibrated against Chromium in the harness suite (§5.1) and labelled "approx." in reports.
 
@@ -701,3 +701,11 @@ Applies DEC-14 and 05 Part B.
 
 - External excerpts deferred to iteration 2: EX3 re-check removed from the iteration 1 pre-flight (key decision 4, J5, §2.6, dialog); iteration 1 still parses and validates the `excerpts` part per the approved spec. S11 closed.
 - J5.3 and the dialog: **Push anyway** needs a confirmation. Draft-only media stay local; marking a live entry as draft takes it offline at the next save; 1 MB large-file warning confirmed.
+
+## Revision 2026-12-12 (DEC-17)
+
+Applies the accepted phase 02 spike results (S03, S11; reports in `planning/spikes/`).
+
+- §3.4 build manifest: KaTeX is pinned at 0.18.10.
+- §4.3 check procedure: no KaTeX-ready wait, because math is pre-rendered at build time.
+- §4.3 check 16 (`blog-render-complete`) counts `.katex-error` elements as raw LaTeX left.
