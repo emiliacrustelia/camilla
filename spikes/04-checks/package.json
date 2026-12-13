@@ -1,0 +1,23 @@
+{
+  "name": "spike-04-checks",
+  "private": true,
+  "type": "module",
+  "description": "Phase 04 spikes S08 (pre-flight probe agreement), S10 (Firefox/WebKit layout-shift and jank approximations) and S17 (mobile emulation per engine). Throwaway code.",
+  "devDependencies": {
+    "playwright": "1.66.0"
+  },
+  "scripts": {
+    "fixtures": "node build/gen-media.mjs && node build/gen-fixtures.mjs",
+    "bundle": "node build/bundle.mjs",
+    "serve": "node serve.mjs",
+    "s08:local": "node run/s08-local.mjs",
+    "s08:fix": "node run/s08-local.mjs --route=fix --only=broken-resources --env=0",
+    "s08:ci": "node run/s08-ci.mjs",
+    "s08:agree": "node run/s08-agree.mjs",
+    "s08": "node build/bundle.mjs && node run/s08-local.mjs && node run/s08-local.mjs --route=fix --only=broken-resources --env=0 && node run/s08-ci.mjs && node run/s08-agree.mjs",
+    "s08:chrome": "node run/s08-local.mjs --chrome && node run/s08-agree.mjs",
+    "s10": "node run/s10.mjs",
+    "s17": "node run/s17.mjs",
+    "all": "node build/gen-media.mjs && node build/gen-fixtures.mjs && node run/s17.mjs && node build/bundle.mjs && node run/s08-local.mjs && node run/s08-local.mjs --route=fix --only=broken-resources --env=0 && node run/s08-ci.mjs && node run/s08-agree.mjs && node run/s10.mjs"
+  }
+}

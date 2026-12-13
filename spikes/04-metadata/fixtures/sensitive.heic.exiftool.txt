@@ -1,0 +1,88 @@
+[File]          FileType                        : HEIC
+[File]          FileTypeExtension               : HEIC
+[File]          MIMEType                        : image/heic
+[File]          ExifByteOrder                   : MM
+[File]          ImageWidth                      : 64
+[File]          ImageHeight                     : 48
+[QuickTime]     MajorBrand                      : heic
+[QuickTime]     MinorVersion                    : 0.0.0
+[QuickTime]     CompatibleBrands                : mif1, MiPr, miaf, MiHB, heic
+[QuickTime]     HandlerType                     : pict
+[QuickTime]     ColorProfiles                   : nclx
+[QuickTime]     ColorPrimaries                  : 2
+[QuickTime]     TransferCharacteristics         : 2
+[QuickTime]     MatrixCoefficients              : 6
+[QuickTime]     VideoFullRangeFlag              : 1
+[QuickTime]     MaxContentLightLevel            : 203
+[QuickTime]     MaxPicAverageLightLevel         : 64
+[QuickTime]     ImageSpatialExtent              : 64 48
+[QuickTime]     Rotation                        : 3
+[QuickTime]     ImagePixelDepth                 : 8 8 8
+[QuickTime]     HEVCConfigurationVersion        : 1
+[QuickTime]     GeneralProfileSpace             : 0
+[QuickTime]     GeneralTierFlag                 : 0
+[QuickTime]     GeneralProfileIDC               : 3
+[QuickTime]     GenProfileCompatibilityFlags    : 1879048192
+[QuickTime]     ConstraintIndicatorFlags        : 176 0 0 0 0 0
+[QuickTime]     GeneralLevelIDC                 : 30
+[QuickTime]     MinSpatialSegmentationIDC       : 0
+[QuickTime]     ParallelismType                 : 0
+[QuickTime]     ChromaFormat                    : 1
+[QuickTime]     BitDepthLuma                    : 8
+[QuickTime]     BitDepthChroma                  : 8
+[QuickTime]     AverageFrameRate                : 0
+[QuickTime]     ConstantFrameRate               : 0
+[QuickTime]     NumTemporalLayers               : 1
+[QuickTime]     TemporalIDNested                : 0
+[QuickTime]     MediaDataSize                   : 5727
+[QuickTime]     MediaDataOffset                 : 572
+[Meta]          PrimaryItemReference            : 1
+[IFD0]          Make                            : TestMake
+[IFD0]          Model                           : TestCam 1
+[IFD0]          Orientation                     : 6
+[IFD0]          Artist                          : Test Artist
+[IFD0]          YCbCrPositioning                : 1
+[IFD0]          Copyright                       : Test Copyright Holder
+[ExifIFD]       ExifVersion                     : 0232
+[ExifIFD]       ComponentsConfiguration         : 1 2 3 0
+[ExifIFD]       ColorSpace                      : 65535
+[ExifIFD]       OwnerName                       : Test Owner
+[ExifIFD]       SerialNumber                    : SN-TEST-0001
+[ExifIFD]       LensModel                       : TestLens 50mm
+[ExifIFD]       LensSerialNumber                : LENS-TEST-0002
+[GPS]           GPSVersionID                    : 2 3 0 0
+[GPS]           GPSLatitudeRef                  : N
+[GPS]           GPSLatitude                     : 0.5
+[GPS]           GPSLongitudeRef                 : W
+[GPS]           GPSLongitude                    : 25.5
+[GPS]           GPSAltitudeRef                  : 0
+[GPS]           GPSAltitude                     : 12
+[XMP-x]         XMPToolkit                      : Image::ExifTool 13.68
+[XMP-iptcCore]  CountryCode                     : ZZ
+[XMP-iptcCore]  Location                        : Test Sublocation
+[XMP-iptcExt]   LocationCreatedCity             : Testville
+[XMP-iptcExt]   LocationCreatedCountryName      : Testland
+[XMP-aux]       LensSerialNumber                : LENS-TEST-0002
+[XMP-aux]       OwnerName                       : Test Owner
+[XMP-aux]       SerialNumber                    : SN-TEST-0001
+[XMP-dc]        Creator                         : Test Artist
+[XMP-dc]        Rights                          : Test Copyright Holder
+[XMP-dc]        Title                           : Synthetic S12 fixture
+[XMP-exif]      GPSAltitude                     : 12
+[XMP-exif]      GPSLatitude                     : 0.5
+[XMP-exif]      GPSLongitude                    : -25.5
+[XMP-exifEX]    SerialNumber                    : SN-TEST-0001
+[XMP-exifEX]    OwnerName                       : Test Owner
+[XMP-exifEX]    LensSerialNumber                : LENS-TEST-0002
+[XMP-photoshop] City                            : Testville
+[XMP-photoshop] Country                         : Testland
+[XMP-photoshop] State                           : Test State
+[Composite]     ImageSize                       : 64 48
+[Composite]     Megapixels                      : 0.003072
+[Composite]     GPSAltitude                     : 12
+[Composite]     GPSLatitude                     : 0.5
+[Composite]     GPSLongitude                    : -25.5
+[Composite]     GPSLatitudeRef                  : N
+[Composite]     GPSLongitudeRef                 : W
+[Composite]     GPSPosition                     : 0.5 -25.5
+[Composite]     LensID                          : TestLens 50mm

@@ -1,0 +1,14 @@
+*, *::before, *::after { box-sizing: border-box; }
+html { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; font-size: 16px; color: #222; background: #fff; }
+.wrap { max-width: 960px; margin: 0 auto; padding: 16px; }
+header.site { background: #234; color: #fff; padding: 0 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+header.site .brand { font-weight: 600; margin-right: auto; padding: 12px 0; }
+header.site nav a { display: inline-block; color: #fff; padding: 12px 10px; min-width: 48px; text-align: center; }
+footer.site { padding: 16px; border-top: 1px solid #ccc; font-size: 14px; }
+img { max-width: 100%; height: auto; }
+button, input, select, textarea { font: inherit; } /* the usual reset; WebKit's default for controls is 11 px */
+h1 { font-size: 2rem; line-height: 1.2; margin: 0.5em 0; }
+p { margin: 0 0 1em; }
+table { border-collapse: collapse; }
+td, th { border: 1px solid #bbb; padding: 6px 10px; text-align: left; }

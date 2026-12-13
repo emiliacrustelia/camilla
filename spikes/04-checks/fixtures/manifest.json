@@ -1,0 +1,711 @@
+{
+ "site": "/site-fixture/",
+ "pages": [
+  {
+   "page": "checks/layout-shift/good/",
+   "criterion": "layout-shift",
+   "expect": "pass",
+   "note": "late content fills a slot with reserved min-height",
+   "widths": []
+  },
+  {
+   "page": "checks/layout-shift/bad/",
+   "criterion": "layout-shift",
+   "expect": "fail",
+   "widths": [
+    768,
+    360,
+    390,
+    430,
+    414
+   ],
+   "note": "banner inserted 300 ms after load pushes the page down; ~200 px tall below 1000 px wide, 64 px above, so CLS < 0.1 on wide screens"
+  },
+  {
+   "page": "checks/blank-screen/good/",
+   "criterion": "blank-screen",
+   "expect": "pass",
+   "probe": false,
+   "widths": []
+  },
+  {
+   "page": "checks/blank-screen/bad/",
+   "criterion": "blank-screen",
+   "expect": "fail",
+   "probe": false,
+   "note": "anti-flicker snippet: body at opacity 0 for 1.5 s after load",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/overlap/good/",
+   "criterion": "overlap",
+   "expect": "pass",
+   "note": "badge moves into the flow below 800 px",
+   "widths": []
+  },
+  {
+   "page": "checks/overlap/bad/",
+   "criterion": "overlap",
+   "expect": "fail",
+   "widths": [
+    768,
+    360,
+    390,
+    430,
+    414
+   ],
+   "also": [
+    {
+     "criterion": "resize-rotation",
+     "widths": [
+      1280
+     ],
+     "why": "1280x800 swapped is 800 wide, inside the max-width: 800px rule"
+    }
+   ],
+   "note": "a max-width: 800px rule lets the headline run under the absolutely positioned badge"
+  },
+  {
+   "page": "checks/horizontal-overflow/good/",
+   "criterion": "horizontal-overflow",
+   "expect": "pass",
+   "note": "wide table and code block scroll inside their own overflow-x: auto boxes",
+   "widths": []
+  },
+  {
+   "page": "checks/horizontal-overflow/bad/",
+   "criterion": "horizontal-overflow",
+   "expect": "fail",
+   "widths": [
+    768,
+    360,
+    390,
+    430,
+    414
+   ],
+   "also": [
+    {
+     "criterion": "resize-rotation",
+     "widths": [
+      1280
+     ],
+     "why": "1280x800 swapped is 800 wide, narrower than the 900 px table"
+    }
+   ],
+   "note": "900 px fixed-width table, not in a scroll box"
+  },
+  {
+   "page": "checks/horizontal-overflow/bad-pre/",
+   "criterion": "horizontal-overflow",
+   "expect": "fail",
+   "widths": [
+    768,
+    360,
+    390,
+    430,
+    414
+   ],
+   "also": [
+    {
+     "criterion": "resize-rotation",
+     "widths": [
+      1280
+     ],
+     "why": "1280x800 swapped is 800 wide, narrower than the code line"
+    }
+   ],
+   "note": "a long unwrapped code line"
+  },
+  {
+   "page": "checks/clipped-content/good/",
+   "criterion": "clipped-content",
+   "expect": "pass",
+   "note": "cards grow with their text",
+   "widths": []
+  },
+  {
+   "page": "checks/clipped-content/bad/",
+   "criterion": "clipped-content",
+   "expect": "fail",
+   "widths": [
+    360,
+    390,
+    430,
+    414
+   ],
+   "note": "fixed 150 px card height with overflow hidden; the text only fits at tablet and laptop widths"
+  },
+  {
+   "page": "checks/small-text/good/",
+   "criterion": "small-text",
+   "expect": "pass",
+   "note": "fluid type with a clamp; captions at 13 px",
+   "widths": []
+  },
+  {
+   "page": "checks/small-text/bad/",
+   "criterion": "small-text",
+   "expect": "fail",
+   "widths": [
+    360,
+    390,
+    430,
+    414
+   ],
+   "note": "fluid type without a clamp: calc(0.5rem + 0.6vw) is 10-10.6 px on phones"
+  },
+  {
+   "page": "checks/small-text/bad-no-meta-viewport/",
+   "criterion": "small-text",
+   "expect": "fail",
+   "widths": [
+    360,
+    390,
+    430,
+    414
+   ],
+   "note": "no meta viewport: real phones lay out at 980 px and zoom out, so 16 px text shows at ~6 px"
+  },
+  {
+   "page": "checks/tap-targets/good/",
+   "criterion": "tap-targets",
+   "expect": "pass",
+   "note": "44 px buttons; one 20 px button with clear space (SC 2.5.8 spacing)",
+   "widths": []
+  },
+  {
+   "page": "checks/tap-targets/bad/",
+   "criterion": "tap-targets",
+   "expect": "fail",
+   "note": "18 px icon buttons 4 px apart",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/media-size/good/",
+   "criterion": "media-size",
+   "expect": "pass",
+   "note": "width/height attributes, a CSS aspect-ratio, and an object-fit: cover crop",
+   "widths": []
+  },
+  {
+   "page": "checks/media-size/bad/",
+   "criterion": "media-size",
+   "expect": "fail",
+   "note": "fixed CSS height with width: 100% and no object-fit: distorted at every width",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/media-size/bad-unsized/",
+   "criterion": "media-size",
+   "expect": "fail",
+   "note": "no width/height attributes and no aspect-ratio",
+   "also": [
+    {
+     "criterion": "layout-shift",
+     "may": true,
+     "widths": [
+      768,
+      1280,
+      360,
+      390,
+      430,
+      414
+     ],
+     "why": "the unsized image can arrive after first paint and push the text down (timing-dependent)"
+    }
+   ],
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/resize-rotation/good/",
+   "criterion": "resize-rotation",
+   "expect": "pass",
+   "note": "fluid widths, no script sizing",
+   "widths": []
+  },
+  {
+   "page": "checks/resize-rotation/bad/",
+   "criterion": "resize-rotation",
+   "expect": "fail",
+   "note": "hero sized to the load-time width in px (breaks when the window narrows); layout re-fitted by a resize listener registered with {once: true} (stays at the first resized width)",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/hidden-under-fixed/good/",
+   "criterion": "hidden-under-fixed",
+   "expect": "pass",
+   "note": "sticky header with scroll-padding-top",
+   "widths": []
+  },
+  {
+   "page": "checks/hidden-under-fixed/bad/",
+   "criterion": "hidden-under-fixed",
+   "expect": "fail",
+   "note": "sticky header, no scroll-padding: jump targets land under it",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/jank/good/",
+   "criterion": "jank",
+   "expect": "pass",
+   "note": "work split into 10 ms chunks",
+   "widths": []
+  },
+  {
+   "page": "checks/jank/bad/",
+   "criterion": "jank",
+   "expect": "fail",
+   "note": "200 ms task 300 ms after load, 90 ms task on the first scroll",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/broken-resources/good/",
+   "criterion": "broken-resources",
+   "expect": "pass",
+   "note": "site CSP (04 M7) with self-hosted CSS, font, image and script; tests 'self' under the frame's opaque origin",
+   "widths": []
+  },
+  {
+   "page": "checks/broken-resources/good-no-csp/",
+   "criterion": "broken-resources",
+   "expect": "pass",
+   "note": "same page without the CSP",
+   "widths": []
+  },
+  {
+   "page": "checks/broken-resources/good-fetch/",
+   "criterion": "broken-resources",
+   "expect": "pass",
+   "note": "site CSP; a script fetches a same-origin JSON file (like list-search.js and index.json) and renders it",
+   "widths": []
+  },
+  {
+   "page": "checks/broken-resources/bad-img404/",
+   "criterion": "broken-resources",
+   "expect": "fail",
+   "note": "image answers 404",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/broken-resources/bad-css404/",
+   "criterion": "broken-resources",
+   "expect": "fail",
+   "note": "stylesheet answers 404",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/broken-resources/bad-script-error/",
+   "criterion": "broken-resources",
+   "expect": "fail",
+   "note": "script throws a TypeError at load",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/broken-resources/bad-fetch404/",
+   "criterion": "broken-resources",
+   "expect": "fail",
+   "note": "script fetches a missing JSON file and leaves the rejection unhandled",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/broken-resources/bad-offorigin/",
+   "criterion": "broken-resources",
+   "expect": "fail",
+   "note": "off-origin image without CSP: loads locally, CI aborts it",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/broken-resources/bad-offorigin-csp/",
+   "criterion": "broken-resources",
+   "expect": "fail",
+   "note": "off-origin image under the site CSP: blocked by img-src 'self'",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/broken-resources/bad-inline-csp/",
+   "criterion": "broken-resources",
+   "expect": "fail",
+   "note": "inline script under the site CSP: blocked by script-src 'self'",
+   "widths": [
+    1920,
+    768,
+    1280,
+    360,
+    390,
+    430,
+    414
+   ]
+  },
+  {
+   "page": "checks/all/article/",
+   "criterion": "all",
+   "expect": "pass",
+   "note": "realistic page, nothing should fail; blog-like article: CSP, sticky header with scroll-padding, figure, scroll boxes, notes",
+   "widths": []
+  },
+  {
+   "page": "checks/all/portfolio/",
+   "criterion": "all",
+   "expect": "pass",
+   "note": "realistic page, nothing should fail; image grid with object-fit, 44 px buttons",
+   "widths": []
+  }
+ ],
+ "calibration": [
+  {
+   "page": "calibration/cls-0.05/",
+   "kind": "cls",
+   "target": 0.05,
+   "waitMs": 1200,
+   "note": "one shift of 0.05 x the larger viewport side with the whole viewport moving: CLS = 0.05"
+  },
+  {
+   "page": "calibration/cls-0.08/",
+   "kind": "cls",
+   "target": 0.08,
+   "waitMs": 1200,
+   "note": "one shift of 0.08 x the larger viewport side with the whole viewport moving: CLS = 0.08"
+  },
+  {
+   "page": "calibration/cls-0.1/",
+   "kind": "cls",
+   "target": 0.1,
+   "waitMs": 1200,
+   "note": "one shift of 0.1 x the larger viewport side with the whole viewport moving: CLS = 0.1"
+  },
+  {
+   "page": "calibration/cls-0.13/",
+   "kind": "cls",
+   "target": 0.13,
+   "waitMs": 1200,
+   "note": "one shift of 0.13 x the larger viewport side with the whole viewport moving: CLS = 0.13"
+  },
+  {
+   "page": "calibration/cls-0.2/",
+   "kind": "cls",
+   "target": 0.2,
+   "waitMs": 1200,
+   "note": "one shift of 0.2 x the larger viewport side with the whole viewport moving: CLS = 0.2"
+  },
+  {
+   "page": "calibration/cls-0.4/",
+   "kind": "cls",
+   "target": 0.4,
+   "waitMs": 1200,
+   "note": "one shift of 0.4 x the larger viewport side with the whole viewport moving: CLS = 0.4"
+  },
+  {
+   "page": "calibration/cls-two-windows/",
+   "kind": "cls",
+   "target": 0.06,
+   "naiveSum": 0.12,
+   "waitMs": 2600,
+   "note": "two 0.06 shifts 1.6 s apart: separate session windows, CLS 0.06 (a plain sum says 0.12)"
+  },
+  {
+   "page": "calibration/cls-font-swap/",
+   "kind": "cls",
+   "target": null,
+   "waitMs": 1500,
+   "note": "web font (font-display: swap) delayed 800 ms; text reflows when it arrives"
+  },
+  {
+   "page": "calibration/cls-image-nodims/",
+   "kind": "cls",
+   "target": null,
+   "waitMs": 1200,
+   "note": "image without width/height, delayed 600 ms, above the text"
+  },
+  {
+   "page": "calibration/cls-scroll-header/",
+   "kind": "cls",
+   "target": null,
+   "waitMs": 800,
+   "scroll": true,
+   "note": "header switches to position: fixed after 50 px of scroll; content jumps up by its height"
+  },
+  {
+   "page": "calibration/task-30/",
+   "kind": "task",
+   "target": 30,
+   "waitMs": 1000,
+   "note": "one 30 ms task 300 ms after load"
+  },
+  {
+   "page": "calibration/task-45/",
+   "kind": "task",
+   "target": 45,
+   "waitMs": 1000,
+   "note": "one 45 ms task 300 ms after load"
+  },
+  {
+   "page": "calibration/task-60/",
+   "kind": "task",
+   "target": 60,
+   "waitMs": 1000,
+   "note": "one 60 ms task 300 ms after load"
+  },
+  {
+   "page": "calibration/task-80/",
+   "kind": "task",
+   "target": 80,
+   "waitMs": 1000,
+   "note": "one 80 ms task 300 ms after load"
+  },
+  {
+   "page": "calibration/task-120/",
+   "kind": "task",
+   "target": 120,
+   "waitMs": 1000,
+   "note": "one 120 ms task 300 ms after load"
+  },
+  {
+   "page": "calibration/task-250/",
+   "kind": "task",
+   "target": 250,
+   "waitMs": 1000,
+   "note": "one 250 ms task 300 ms after load"
+  },
+  {
+   "page": "calibration/task-load-120/",
+   "kind": "task",
+   "target": 120,
+   "waitMs": 800,
+   "note": "120 ms inline script while parsing, before first paint"
+  },
+  {
+   "page": "calibration/task-scroll-70/",
+   "kind": "task",
+   "target": 70,
+   "waitMs": 600,
+   "scroll": true,
+   "note": "70 ms task in the first scroll event"
+  },
+  {
+   "page": "calibration/task-chunked/",
+   "kind": "task",
+   "target": 20,
+   "waitMs": 1000,
+   "note": "ten 20 ms tasks back to back (setTimeout 0): no task over 50 ms"
+  }
+ ],
+ "env": [
+  {
+   "page": "env/errors/",
+   "note": "a script that throws, one that rejects a promise, a same-origin fetch; no CSP"
+  },
+  {
+   "page": "env/plain/",
+   "note": "same-origin image, font, script; one off-origin image"
+  },
+  {
+   "page": "env/csp/",
+   "note": "site CSP; same-origin image, font, CSS, script"
+  }
+ ],
+ "presets": [
+  {
+   "name": "laptop",
+   "class": "laptop",
+   "width": 1920,
+   "height": 1080,
+   "dpr": 1
+  },
+  {
+   "name": "tablet-portrait",
+   "class": "tablet",
+   "width": 768,
+   "height": 1024,
+   "dpr": 2
+  },
+  {
+   "name": "tablet-landscape",
+   "class": "tablet",
+   "width": 1280,
+   "height": 800,
+   "dpr": 2
+  },
+  {
+   "name": "small-phone",
+   "class": "phone",
+   "width": 360,
+   "height": 640,
+   "dpr": 3
+  },
+  {
+   "name": "common-phone",
+   "class": "phone",
+   "width": 390,
+   "height": 844,
+   "dpr": 3
+  },
+  {
+   "name": "large-phone",
+   "class": "phone",
+   "width": 430,
+   "height": 932,
+   "dpr": 3
+  },
+  {
+   "name": "phone",
+   "class": "phone",
+   "width": 414,
+   "height": 896,
+   "dpr": 3
+  }
+ ],
+ "criteria": [
+  {
+   "num": 1,
+   "id": "layout-shift"
+  },
+  {
+   "num": 2,
+   "id": "blank-screen"
+  },
+  {
+   "num": 3,
+   "id": "overlap"
+  },
+  {
+   "num": 4,
+   "id": "horizontal-overflow"
+  },
+  {
+   "num": 5,
+   "id": "clipped-content"
+  },
+  {
+   "num": 6,
+   "id": "small-text"
+  },
+  {
+   "num": 7,
+   "id": "tap-targets"
+  },
+  {
+   "num": 8,
+   "id": "media-size"
+  },
+  {
+   "num": 9,
+   "id": "resize-rotation"
+  },
+  {
+   "num": 10,
+   "id": "hidden-under-fixed"
+  },
+  {
+   "num": 11,
+   "id": "jank"
+  },
+  {
+   "num": 12,
+   "id": "broken-resources"
+  }
+ ]
+}

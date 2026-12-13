@@ -1,0 +1,4383 @@
+{
+ "playwright": "1.66.0",
+ "engines": {
+  "chromium": "160.0.8195.19",
+  "firefox": "162.0",
+  "webkit": "27.2"
+ },
+ "matrix": [
+  {
+   "engine": "chromium",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0.193,
+    "clsNativeEntries": 1,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 207,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 206,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 211,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 211,
+     "inner": "916x424",
+     "resizes": [
+      "916x1983",
+      "916x424"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0.193,
+    "clsNativeEntries": 1,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 209,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 210,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "916x424",
+     "resizes": [
+      "916x1983",
+      "916x424"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0.193,
+    "clsNativeEntries": 1,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 211,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 207,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 210,
+     "inner": "916x424",
+     "resizes": [
+      "916x1983",
+      "916x424"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0.193,
+    "clsNativeEntries": 1,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 209,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 210,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 207,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 211,
+     "inner": "916x424",
+     "resizes": [
+      "916x1983",
+      "916x424"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0.17,
+    "clsNativeEntries": 1,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 209,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 211,
+     "inner": "1024x768",
+     "resizes": [
+      "916x1222",
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0.17,
+    "clsNativeEntries": 1,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 209,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 210,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 206,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 210,
+     "inner": "1024x768",
+     "resizes": [
+      "916x1222",
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0.17,
+    "clsNativeEntries": 1,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 207,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 211,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 210,
+     "inner": "1024x768",
+     "resizes": [
+      "916x1222",
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0.17,
+    "clsNativeEntries": 1,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 207,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "chromium",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": 0,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 206,
+     "inner": "1024x768",
+     "resizes": [
+      "916x1222",
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 232,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 228,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 225,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": false,
+     "error": "timeout 8000 ms: setViewportSize"
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 221,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 236,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 224,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": false,
+     "error": "timeout 8000 ms: setViewportSize"
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 231,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 228,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 232,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": false,
+     "error": "timeout 8000 ms: setViewportSize"
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 234,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 232,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 236,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": false,
+     "error": "timeout 8000 ms: setViewportSize"
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 236,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 234,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 230,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": false,
+     "error": "timeout 8000 ms: setViewportSize back"
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 232,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 237,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 237,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": false,
+     "error": "timeout 8000 ms: setViewportSize back"
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 231,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 238,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 230,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": false,
+     "error": "timeout 8000 ms: setViewportSize back"
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 229,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 235,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "firefox",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:touch",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 233,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": false,
+     "error": "timeout 8000 ms: setViewportSize back"
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 214,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 215,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 216,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 209,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 214,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 215,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 215,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 214,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 210,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 216,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 208,
+     "inner": "844x390",
+     "resizes": [
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "common-phone",
+   "width": 390,
+   "height": 844,
+   "dsf": 3,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 2121,
+    "clientWidth": 980,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "980x2121@0.398",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.195,
+    "narrowPage": {
+     "ok": true,
+     "ms": 207,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "844x390",
+     "resizes": [
+      "390x844",
+      "844x390"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 215,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 213,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 215,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 211,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 1,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 1,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 214,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": false,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 206,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 216,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": false,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "error: The page does not support tap. Use hasTouch context option to enable touch support.",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 215,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": true,
+   "isMobile": false,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 215,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 213,
+     "inner": "1024x768",
+     "resizes": [
+      "1024x768"
+     ]
+    }
+   }
+  },
+  {
+   "engine": "webkit",
+   "size": "tablet-portrait",
+   "width": 768,
+   "height": 1024,
+   "dsf": 2,
+   "hasTouch": true,
+   "isMobile": true,
+   "accepted": true,
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "tap": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "touchscreen": "pointerdown:touch touchstart touchend mousedown click:mouse",
+   "noMeta": {
+    "innerWidth": 980,
+    "innerHeight": 1307,
+    "clientWidth": 980,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "980x1307@0.784",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "behaviour": {
+    "clsNative": null,
+    "clsNativeEntries": 0,
+    "clsApprox": 0.17,
+    "narrowPage": {
+     "ok": true,
+     "ms": 214,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    },
+    "widePage": {
+     "ok": true,
+     "ms": 212,
+     "inner": "1024x768",
+     "resizes": [
+      "768x1024",
+      "1024x768"
+     ]
+    }
+   }
+  }
+ ],
+ "recommended": [
+  {
+   "engine": "chromium",
+   "preset": "laptop",
+   "opts": {
+    "dsf": 1,
+    "hasTouch": false,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 1920,
+    "innerHeight": 1080,
+    "clientWidth": 1920,
+    "dpr": 1,
+    "screen": "1920x1080",
+    "vv": "1920x1080@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "20px"
+   },
+   "noMeta": {
+    "innerWidth": 1920,
+    "innerHeight": 1080,
+    "clientWidth": 1920,
+    "dpr": 1,
+    "screen": "1920x1080",
+    "vv": "1920x1080@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "chromium",
+   "preset": "tablet-portrait",
+   "opts": {
+    "dsf": 2,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "chromium",
+   "preset": "tablet-landscape",
+   "opts": {
+    "dsf": 2,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "clientWidth": 1280,
+    "dpr": 2,
+    "screen": "1280x800",
+    "vv": "1280x800@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "19.52px"
+   },
+   "noMeta": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "clientWidth": 1280,
+    "dpr": 2,
+    "screen": "1280x800",
+    "vv": "1280x800@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "chromium",
+   "preset": "small-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 360,
+    "innerHeight": 640,
+    "clientWidth": 360,
+    "dpr": 3,
+    "screen": "360x640",
+    "vv": "360x640@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "noMeta": {
+    "innerWidth": 360,
+    "innerHeight": 640,
+    "clientWidth": 360,
+    "dpr": 3,
+    "screen": "360x640",
+    "vv": "360x640@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "chromium",
+   "preset": "common-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "chromium",
+   "preset": "large-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 430,
+    "innerHeight": 932,
+    "clientWidth": 430,
+    "dpr": 3,
+    "screen": "430x932",
+    "vv": "430x932@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16.12px"
+   },
+   "noMeta": {
+    "innerWidth": 430,
+    "innerHeight": 932,
+    "clientWidth": 430,
+    "dpr": 3,
+    "screen": "430x932",
+    "vv": "430x932@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "chromium",
+   "preset": "phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 414,
+    "innerHeight": 896,
+    "clientWidth": 414,
+    "dpr": 3,
+    "screen": "414x896",
+    "vv": "414x896@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16.056px"
+   },
+   "noMeta": {
+    "innerWidth": 414,
+    "innerHeight": 896,
+    "clientWidth": 414,
+    "dpr": 3,
+    "screen": "414x896",
+    "vv": "414x896@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 1,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "firefox",
+   "preset": "laptop",
+   "opts": {
+    "dsf": 1,
+    "hasTouch": false,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 1920,
+    "innerHeight": 1080,
+    "clientWidth": 1920,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "1920x1080@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "20px"
+   },
+   "noMeta": {
+    "innerWidth": 1920,
+    "innerHeight": 1080,
+    "clientWidth": 1920,
+    "dpr": 1,
+    "screen": "1366x768",
+    "vv": "1920x1080@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": false,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "firefox",
+   "preset": "tablet-portrait",
+   "opts": {
+    "dsf": 2,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.4667px"
+   },
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "1366x768",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "firefox",
+   "preset": "tablet-landscape",
+   "opts": {
+    "dsf": 2,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "clientWidth": 1280,
+    "dpr": 2,
+    "screen": "1366x768",
+    "vv": "1280x800@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "19.5167px"
+   },
+   "noMeta": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "clientWidth": 1280,
+    "dpr": 2,
+    "screen": "1366x768",
+    "vv": "1280x800@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "firefox",
+   "preset": "small-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 360,
+    "innerHeight": 640,
+    "clientWidth": 360,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "360x640@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "noMeta": {
+    "innerWidth": 360,
+    "innerHeight": 640,
+    "clientWidth": 360,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "360x640@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "firefox",
+   "preset": "common-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "firefox",
+   "preset": "large-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 430,
+    "innerHeight": 932,
+    "clientWidth": 430,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "430x932@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16.1167px"
+   },
+   "noMeta": {
+    "innerWidth": 430,
+    "innerHeight": 932,
+    "clientWidth": 430,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "430x932@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "firefox",
+   "preset": "phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 414,
+    "innerHeight": 896,
+    "clientWidth": 414,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "414x896@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16.05px"
+   },
+   "noMeta": {
+    "innerWidth": 414,
+    "innerHeight": 896,
+    "clientWidth": 414,
+    "dpr": 3,
+    "screen": "1366x768",
+    "vv": "414x896@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "webkit",
+   "preset": "laptop",
+   "opts": {
+    "dsf": 1,
+    "hasTouch": false,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 1920,
+    "innerHeight": 1080,
+    "clientWidth": 1920,
+    "dpr": 1,
+    "screen": "1920x1080",
+    "vv": "1920x1080@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "20px"
+   },
+   "noMeta": {
+    "innerWidth": 1920,
+    "innerHeight": 1080,
+    "clientWidth": 1920,
+    "dpr": 1,
+    "screen": "1920x1080",
+    "vv": "1920x1080@1",
+    "pointerCoarse": false,
+    "pointerFine": true,
+    "hoverNone": false,
+    "anyPointerCoarse": false,
+    "anyHover": true,
+    "maxTouchPoints": 0,
+    "ontouchstart": false,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "webkit",
+   "preset": "tablet-portrait",
+   "opts": {
+    "dsf": 2,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "17.472px"
+   },
+   "noMeta": {
+    "innerWidth": 768,
+    "innerHeight": 1024,
+    "clientWidth": 768,
+    "dpr": 2,
+    "screen": "768x1024",
+    "vv": "768x1024@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "webkit",
+   "preset": "tablet-landscape",
+   "opts": {
+    "dsf": 2,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "clientWidth": 1280,
+    "dpr": 2,
+    "screen": "1280x800",
+    "vv": "1280x800@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "19.52px"
+   },
+   "noMeta": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "clientWidth": 1280,
+    "dpr": 2,
+    "screen": "1280x800",
+    "vv": "1280x800@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": false,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "webkit",
+   "preset": "small-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 360,
+    "innerHeight": 640,
+    "clientWidth": 360,
+    "dpr": 3,
+    "screen": "360x640",
+    "vv": "360x640@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "noMeta": {
+    "innerWidth": 360,
+    "innerHeight": 640,
+    "clientWidth": 360,
+    "dpr": 3,
+    "screen": "360x640",
+    "vv": "360x640@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "webkit",
+   "preset": "common-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   },
+   "noMeta": {
+    "innerWidth": 390,
+    "innerHeight": 844,
+    "clientWidth": 390,
+    "dpr": 3,
+    "screen": "390x844",
+    "vv": "390x844@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "webkit",
+   "preset": "large-phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 430,
+    "innerHeight": 932,
+    "clientWidth": 430,
+    "dpr": 3,
+    "screen": "430x932",
+    "vv": "430x932@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16.120001px"
+   },
+   "noMeta": {
+    "innerWidth": 430,
+    "innerHeight": 932,
+    "clientWidth": 430,
+    "dpr": 3,
+    "screen": "430x932",
+    "vv": "430x932@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  },
+  {
+   "engine": "webkit",
+   "preset": "phone",
+   "opts": {
+    "dsf": 3,
+    "hasTouch": true,
+    "isMobile": false
+   },
+   "withMeta": {
+    "innerWidth": 414,
+    "innerHeight": 896,
+    "clientWidth": 414,
+    "dpr": 3,
+    "screen": "414x896",
+    "vv": "414x896@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16.056px"
+   },
+   "noMeta": {
+    "innerWidth": 414,
+    "innerHeight": 896,
+    "clientWidth": 414,
+    "dpr": 3,
+    "screen": "414x896",
+    "vv": "414x896@1",
+    "pointerCoarse": true,
+    "pointerFine": false,
+    "hoverNone": true,
+    "anyPointerCoarse": true,
+    "anyHover": false,
+    "maxTouchPoints": 0,
+    "ontouchstart": true,
+    "touchEvent": true,
+    "portrait": true,
+    "mobileUA": false,
+    "fontSizeP": "16px"
+   }
+  }
+ ]
+}

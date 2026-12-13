@@ -1,0 +1,41 @@
+[File]          FileType                        : PNG
+[File]          FileTypeExtension               : PNG
+[File]          MIMEType                        : image/png
+[File]          ExifByteOrder                   : MM
+[PNG]           ImageWidth                      : 64
+[PNG]           ImageHeight                     : 48
+[PNG]           BitDepth                        : 8
+[PNG]           ColorType                       : 2
+[PNG]           Compression                     : 0
+[PNG]           Filter                          : 0
+[PNG]           Interlace                       : 0
+[IFD0]          Make                            : TestMake
+[IFD0]          Model                           : TestCam 1
+[IFD0]          Orientation                     : 6
+[IFD0]          XResolution                     : 1
+[IFD0]          YResolution                     : 1
+[IFD0]          ResolutionUnit                  : 1
+[IFD0]          Artist                          : Test Artist
+[IFD0]          YCbCrPositioning                : 1
+[IFD0]          Copyright                       : Test Copyright Holder
+[ExifIFD]       ExifVersion                     : 0232
+[ExifIFD]       ComponentsConfiguration         : 1 2 3 0
+[ExifIFD]       ColorSpace                      : 65535
+[ExifIFD]       OwnerName                       : Test Owner
+[ExifIFD]       SerialNumber                    : SN-TEST-0001
+[ExifIFD]       LensModel                       : TestLens 50mm
+[ExifIFD]       LensSerialNumber                : LENS-TEST-0002
+[GPS]           GPSVersionID                    : 2 3 0 0
+[GPS]           GPSLatitudeRef                  : N
+[GPS]           GPSLatitude                     : 0.5
+[GPS]           GPSLongitudeRef                 : W
+[GPS]           GPSLongitude                    : 25.5
+[GPS]           GPSAltitudeRef                  : 0
+[GPS]           GPSAltitude                     : 12
+[Composite]     ImageSize                       : 64 48
+[Composite]     Megapixels                      : 0.003072
+[Composite]     GPSAltitude                     : 12
+[Composite]     GPSLatitude                     : 0.5
+[Composite]     GPSLongitude                    : -25.5
+[Composite]     GPSPosition                     : 0.5 -25.5
+[Composite]     LensID                          : TestLens 50mm

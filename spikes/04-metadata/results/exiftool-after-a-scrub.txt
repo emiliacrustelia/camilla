@@ -1,0 +1,338 @@
+======== a-scrub/clean.heic
+[File] FileType : HEIC
+[File] FileTypeExtension : HEIC
+[File] MIMEType : image/heic
+[File] ExifByteOrder : MM
+[File] ImageWidth : 64
+[File] ImageHeight : 48
+[QuickTime] MajorBrand : heic
+[QuickTime] MinorVersion : 0.0.0
+[QuickTime] CompatibleBrands : mif1, MiPr, miaf, MiHB, heic
+[QuickTime] HandlerType : pict
+[QuickTime] ColorProfiles : nclx
+[QuickTime] ColorPrimaries : 2
+[QuickTime] TransferCharacteristics : 2
+[QuickTime] MatrixCoefficients : 6
+[QuickTime] VideoFullRangeFlag : 1
+[QuickTime] MaxContentLightLevel : 203
+[QuickTime] MaxPicAverageLightLevel : 64
+[QuickTime] ImageSpatialExtent : 64 48
+[QuickTime] Rotation : 3
+[QuickTime] ImagePixelDepth : 8 8 8
+[QuickTime] HEVCConfigurationVersion : 1
+[QuickTime] GeneralProfileSpace : 0
+[QuickTime] GeneralTierFlag : 0
+[QuickTime] GeneralProfileIDC : 3
+[QuickTime] GenProfileCompatibilityFlags : 1879048192
+[QuickTime] ConstraintIndicatorFlags : 176 0 0 0 0 0
+[QuickTime] GeneralLevelIDC : 30
+[QuickTime] MinSpatialSegmentationIDC : 0
+[QuickTime] ParallelismType : 0
+[QuickTime] ChromaFormat : 1
+[QuickTime] BitDepthLuma : 8
+[QuickTime] BitDepthChroma : 8
+[QuickTime] AverageFrameRate : 0
+[QuickTime] ConstantFrameRate : 0
+[QuickTime] NumTemporalLayers : 1
+[QuickTime] TemporalIDNested : 0
+[QuickTime] MediaDataSize : 561
+[QuickTime] MediaDataOffset : 503
+[Meta] PrimaryItemReference : 1
+[IFD0] Orientation : 6
+[IFD0] YCbCrPositioning : 1
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+======== a-scrub/clean.jpg
+[File] FileType : JPEG
+[File] FileTypeExtension : JPG
+[File] MIMEType : image/jpeg
+[File] ExifByteOrder : MM
+[File] ImageWidth : 64
+[File] ImageHeight : 48
+[File] EncodingProcess : 0
+[File] BitsPerSample : 8
+[File] ColorComponents : 3
+[File] YCbCrSubSampling : 1 1
+[JFIF] JFIFVersion : 1 2
+[JFIF] ResolutionUnit : 0
+[JFIF] XResolution : 1
+[JFIF] YResolution : 1
+[IFD0] Orientation : 6
+[IFD0] XResolution : 1
+[IFD0] YResolution : 1
+[IFD0] ResolutionUnit : 1
+[IFD0] YCbCrPositioning : 1
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+======== a-scrub/clean.png
+[File] FileType : PNG
+[File] FileTypeExtension : PNG
+[File] MIMEType : image/png
+[File] ExifByteOrder : MM
+[PNG] ImageWidth : 64
+[PNG] ImageHeight : 48
+[PNG] BitDepth : 8
+[PNG] ColorType : 2
+[PNG] Compression : 0
+[PNG] Filter : 0
+[PNG] Interlace : 0
+[IFD0] Orientation : 6
+[IFD0] YCbCrPositioning : 1
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+======== a-scrub/clean.webp
+[File] FileType : Extended WEBP (lossless)
+[File] FileTypeExtension : WEBP
+[File] MIMEType : image/webp
+[File] ExifByteOrder : MM
+[RIFF] WebP_Flags : 8
+[RIFF] ImageWidth : 64
+[RIFF] ImageHeight : 48
+[RIFF] ImageWidth : 64
+[RIFF] ImageHeight : 48
+[RIFF] AlphaIsUsed : 0
+[IFD0] Orientation : 6
+[IFD0] YCbCrPositioning : 1
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+======== a-scrub/rawprofile.png
+[File] FileType : PNG
+[File] FileTypeExtension : PNG
+[File] MIMEType : image/png
+[File] ExifByteOrder : MM
+[PNG] ImageWidth : 64
+[PNG] ImageHeight : 48
+[PNG] BitDepth : 8
+[PNG] ColorType : 2
+[PNG] Compression : 0
+[PNG] Filter : 0
+[PNG] Interlace : 0
+[IFD0] Make : TestMake
+[IFD0] Model : TestCam 1
+[IFD0] Orientation : 6
+[IFD0] XResolution : 1
+[IFD0] YResolution : 1
+[IFD0] ResolutionUnit : 1
+[IFD0] Artist : Test Artist
+[IFD0] YCbCrPositioning : 1
+[IFD0] Copyright : Test Copyright Holder
+[ExifIFD] ExifVersion : 0232
+[ExifIFD] ComponentsConfiguration : 1 2 3 0
+[ExifIFD] ColorSpace : 65535
+[ExifIFD] LensModel : TestLens 50mm
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+[Composite] LensID : TestLens 50mm
+======== a-scrub/sensitive.heic
+[File] FileType : HEIC
+[File] FileTypeExtension : HEIC
+[File] MIMEType : image/heic
+[File] ExifByteOrder : MM
+[File] ImageWidth : 64
+[File] ImageHeight : 48
+[QuickTime] MajorBrand : heic
+[QuickTime] MinorVersion : 0.0.0
+[QuickTime] CompatibleBrands : mif1, MiPr, miaf, MiHB, heic
+[QuickTime] HandlerType : pict
+[QuickTime] ColorProfiles : nclx
+[QuickTime] ColorPrimaries : 2
+[QuickTime] TransferCharacteristics : 2
+[QuickTime] MatrixCoefficients : 6
+[QuickTime] VideoFullRangeFlag : 1
+[QuickTime] MaxContentLightLevel : 203
+[QuickTime] MaxPicAverageLightLevel : 64
+[QuickTime] ImageSpatialExtent : 64 48
+[QuickTime] Rotation : 3
+[QuickTime] ImagePixelDepth : 8 8 8
+[QuickTime] HEVCConfigurationVersion : 1
+[QuickTime] GeneralProfileSpace : 0
+[QuickTime] GeneralTierFlag : 0
+[QuickTime] GeneralProfileIDC : 3
+[QuickTime] GenProfileCompatibilityFlags : 1879048192
+[QuickTime] ConstraintIndicatorFlags : 176 0 0 0 0 0
+[QuickTime] GeneralLevelIDC : 30
+[QuickTime] MinSpatialSegmentationIDC : 0
+[QuickTime] ParallelismType : 0
+[QuickTime] ChromaFormat : 1
+[QuickTime] BitDepthLuma : 8
+[QuickTime] BitDepthChroma : 8
+[QuickTime] AverageFrameRate : 0
+[QuickTime] ConstantFrameRate : 0
+[QuickTime] NumTemporalLayers : 1
+[QuickTime] TemporalIDNested : 0
+[QuickTime] MediaDataSize : 5727
+[QuickTime] MediaDataOffset : 572
+[Meta] PrimaryItemReference : 1
+[IFD0] Make : TestMake
+[IFD0] Model : TestCam 1
+[IFD0] Orientation : 6
+[IFD0] Artist : Test Artist
+[IFD0] YCbCrPositioning : 1
+[IFD0] Copyright : Test Copyright Holder
+[ExifIFD] ExifVersion : 0232
+[ExifIFD] ComponentsConfiguration : 1 2 3 0
+[ExifIFD] ColorSpace : 65535
+[ExifIFD] LensModel : TestLens 50mm
+[XMP-x] XMPToolkit : Image::ExifTool 13.68
+[XMP-dc] Creator : Test Artist
+[XMP-dc] Rights : Test Copyright Holder
+[XMP-dc] Title : Synthetic S12 fixture
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+[Composite] LensID : TestLens 50mm
+======== a-scrub/sensitive.jpg
+[File] FileType : JPEG
+[File] FileTypeExtension : JPG
+[File] MIMEType : image/jpeg
+[File] ExifByteOrder : MM
+[File] CurrentIPTCDigest : 1abafd1f825bf0028097cfc8874c6288
+[File] ImageWidth : 64
+[File] ImageHeight : 48
+[File] EncodingProcess : 0
+[File] BitsPerSample : 8
+[File] ColorComponents : 3
+[File] YCbCrSubSampling : 1 1
+[JFIF] JFIFVersion : 1 2
+[JFIF] ResolutionUnit : 0
+[JFIF] XResolution : 1
+[JFIF] YResolution : 1
+[IFD0] Make : TestMake
+[IFD0] Model : TestCam 1
+[IFD0] Orientation : 6
+[IFD0] XResolution : 1
+[IFD0] YResolution : 1
+[IFD0] ResolutionUnit : 1
+[IFD0] Artist : Test Artist
+[IFD0] YCbCrPositioning : 1
+[IFD0] Copyright : Test Copyright Holder
+[ExifIFD] ExifVersion : 0232
+[ExifIFD] ComponentsConfiguration : 1 2 3 0
+[ExifIFD] ColorSpace : 65535
+[ExifIFD] LensModel : TestLens 50mm
+[IPTC] ObjectName : Synthetic S12 fixture
+[IPTC] By-line : Test Artist
+[IPTC] CopyrightNotice : Test Copyright Holder
+[IPTC] ApplicationRecordVersion : 4
+[XMP-x] XMPToolkit : Image::ExifTool 13.68
+[XMP-dc] Creator : Test Artist
+[XMP-dc] Rights : Test Copyright Holder
+[XMP-dc] Title : Synthetic S12 fixture
+[ICC-header] ProfileCMMType : 
+[ICC-header] ProfileVersion : 528
+[ICC-header] ProfileClass : mntr
+[ICC-header] ColorSpaceData : RGB
+[ICC-header] ProfileConnectionSpace : XYZ
+[ICC-header] ProfileDateTime : 2026:01:01 00:00:00
+[ICC-header] ProfileFileSignature : acsp
+[ICC-header] PrimaryPlatform : 
+[ICC-header] CMMFlags : 0
+[ICC-header] DeviceManufacturer : 
+[ICC-header] DeviceModel : 
+[ICC-header] DeviceAttributes : 0 0
+[ICC-header] RenderingIntent : 0
+[ICC-header] ConnectionSpaceIlluminant : 0.9642 1 0.82491
+[ICC-header] ProfileCreator : 
+[ICC-header] ProfileID : 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[ICC_Profile] ProfileDescription : S12 test profile
+[ICC_Profile] ProfileCopyright : No copyright, test fixture
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+[Composite] LensID : TestLens 50mm
+======== a-scrub/sensitive.png
+[File] FileType : PNG
+[File] FileTypeExtension : PNG
+[File] MIMEType : image/png
+[File] ExifByteOrder : II
+[PNG] ImageWidth : 64
+[PNG] ImageHeight : 48
+[PNG] BitDepth : 8
+[PNG] ColorType : 2
+[PNG] Compression : 0
+[PNG] Filter : 0
+[PNG] Interlace : 0
+[PNG] ProfileName : icm
+[ICC-header] ProfileCMMType : 
+[ICC-header] ProfileVersion : 528
+[ICC-header] ProfileClass : mntr
+[ICC-header] ColorSpaceData : RGB
+[ICC-header] ProfileConnectionSpace : XYZ
+[ICC-header] ProfileDateTime : 2026:01:01 00:00:00
+[ICC-header] ProfileFileSignature : acsp
+[ICC-header] PrimaryPlatform : 
+[ICC-header] CMMFlags : 0
+[ICC-header] DeviceManufacturer : 
+[ICC-header] DeviceModel : 
+[ICC-header] DeviceAttributes : 0 0
+[ICC-header] RenderingIntent : 0
+[ICC-header] ConnectionSpaceIlluminant : 0.9642 1 0.82491
+[ICC-header] ProfileCreator : 
+[ICC-header] ProfileID : 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[ICC_Profile] ProfileDescription : S12 test profile
+[ICC_Profile] ProfileCopyright : No copyright, test fixture
+[IPTC] ObjectName : Synthetic S12 fixture
+[IPTC] By-line : Test Artist
+[IPTC] CopyrightNotice : Test Copyright Holder
+[IPTC] ApplicationRecordVersion : 4
+[XMP-x] XMPToolkit : Image::ExifTool 13.68
+[XMP-dc] Creator : Test Artist
+[XMP-dc] Rights : Test Copyright Holder
+[XMP-dc] Title : Synthetic S12 fixture
+[IFD0] Make : TestMake
+[IFD0] Model : TestCam 1
+[IFD0] Orientation : 6
+[IFD0] Artist : Test Artist
+[IFD0] YCbCrPositioning : 1
+[IFD0] Copyright : Test Copyright Holder
+[ExifIFD] ExifVersion : 0232
+[ExifIFD] ComponentsConfiguration : 1 2 3 0
+[ExifIFD] ColorSpace : 65535
+[ExifIFD] LensModel : TestLens 50mm
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+[Composite] LensID : TestLens 50mm
+======== a-scrub/sensitive.webp
+[File] FileType : Extended WEBP (lossless)
+[File] FileTypeExtension : WEBP
+[File] MIMEType : image/webp
+[File] ExifByteOrder : II
+[RIFF] WebP_Flags : 44
+[RIFF] ImageWidth : 64
+[RIFF] ImageHeight : 48
+[RIFF] ImageWidth : 64
+[RIFF] ImageHeight : 48
+[RIFF] AlphaIsUsed : 0
+[ICC-header] ProfileCMMType : 
+[ICC-header] ProfileVersion : 528
+[ICC-header] ProfileClass : mntr
+[ICC-header] ColorSpaceData : RGB
+[ICC-header] ProfileConnectionSpace : XYZ
+[ICC-header] ProfileDateTime : 2026:01:01 00:00:00
+[ICC-header] ProfileFileSignature : acsp
+[ICC-header] PrimaryPlatform : 
+[ICC-header] CMMFlags : 0
+[ICC-header] DeviceManufacturer : 
+[ICC-header] DeviceModel : 
+[ICC-header] DeviceAttributes : 0 0
+[ICC-header] RenderingIntent : 0
+[ICC-header] ConnectionSpaceIlluminant : 0.9642 1 0.82491
+[ICC-header] ProfileCreator : 
+[ICC-header] ProfileID : 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[ICC_Profile] ProfileDescription : S12 test profile
+[ICC_Profile] ProfileCopyright : No copyright, test fixture
+[IFD0] Make : TestMake
+[IFD0] Model : TestCam 1
+[IFD0] Orientation : 6
+[IFD0] Artist : Test Artist
+[IFD0] YCbCrPositioning : 1
+[IFD0] Copyright : Test Copyright Holder
+[ExifIFD] ExifVersion : 0232
+[ExifIFD] ComponentsConfiguration : 1 2 3 0
+[ExifIFD] ColorSpace : 65535
+[ExifIFD] LensModel : TestLens 50mm
+[XMP-x] XMPToolkit : Image::ExifTool 13.68
+[XMP-dc] Creator : Test Artist
+[XMP-dc] Rights : Test Copyright Holder
+[XMP-dc] Title : Synthetic S12 fixture
+[Composite] ImageSize : 64 48
+[Composite] Megapixels : 0.003072
+[Composite] LensID : TestLens 50mm

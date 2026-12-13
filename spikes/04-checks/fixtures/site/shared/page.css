@@ -1,0 +1,3 @@
+.note { border-left: 4px solid #89a; padding-left: 12px; }
+@font-face { font-family: "Fixture Serif"; src: url("../fonts/serif.woff2") format("woff2"); font-display: swap; }
+.serif { font-family: "Fixture Serif", Georgia, serif; }

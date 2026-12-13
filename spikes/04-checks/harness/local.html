@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S08 local pre-flight harness</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  #panel { position: fixed; inset: 0; z-index: 10; background: #fff; color: #111; font: 14px/1.45 ui-monospace, Menlo, monospace; padding: 16px; overflow: auto; }
+  #stage iframe { position: fixed; left: 0; top: 0; border: 0; background: #fff; z-index: 20; }
+  #stage iframe.covered { z-index: 1; }              /* in the viewport, under the opaque panel */
+  #stage iframe.offscreen { left: -20000px; }         /* outside the viewport */
+  #stage iframe.visibility { visibility: hidden; }
+  #stage iframe.opacity { opacity: 0; pointer-events: none; }
+  #stage iframe.clip { clip-path: inset(100%); pointer-events: none; }
+  #stage iframe.visible { z-index: 30; }               /* control: on top and visible */
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="panel">
+  <h1 style="font-size:18px;margin:0 0 8px">S08 local pre-flight harness (mode a)</h1>
+  <p style="margin:0 0 8px">Runs every fixture page at the seven P6 widths in hidden <code>sandbox="allow-scripts"</code> frames and posts the findings to the spike server. Keep this tab in front until it says done.</p>
+  <pre id="status">starting</pre>
+</div>
+<script src="local.js"></script>
+</body>
+</html>

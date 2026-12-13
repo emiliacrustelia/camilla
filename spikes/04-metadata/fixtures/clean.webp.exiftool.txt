@@ -1,0 +1,14 @@
+[File]          FileType                        : Extended WEBP (lossless)
+[File]          FileTypeExtension               : WEBP
+[File]          MIMEType                        : image/webp
+[File]          ExifByteOrder                   : MM
+[RIFF]          WebP_Flags                      : 8
+[RIFF]          ImageWidth                      : 64
+[RIFF]          ImageHeight                     : 48
+[RIFF]          ImageWidth                      : 64
+[RIFF]          ImageHeight                     : 48
+[RIFF]          AlphaIsUsed                     : 0
+[IFD0]          Orientation                     : 6
+[IFD0]          YCbCrPositioning                : 1
+[Composite]     ImageSize                       : 64 48
+[Composite]     Megapixels                      : 0.003072
