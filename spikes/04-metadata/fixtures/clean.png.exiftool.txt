@@ -1,0 +1,15 @@
+[File]          FileType                        : PNG
+[File]          FileTypeExtension               : PNG
+[File]          MIMEType                        : image/png
+[File]          ExifByteOrder                   : MM
+[PNG]           ImageWidth                      : 64
+[PNG]           ImageHeight                     : 48
+[PNG]           BitDepth                        : 8
+[PNG]           ColorType                       : 2
+[PNG]           Compression                     : 0
+[PNG]           Filter                          : 0
+[PNG]           Interlace                       : 0
+[IFD0]          Orientation                     : 6
+[IFD0]          YCbCrPositioning                : 1
+[Composite]     ImageSize                       : 64 48
+[Composite]     Megapixels                      : 0.003072

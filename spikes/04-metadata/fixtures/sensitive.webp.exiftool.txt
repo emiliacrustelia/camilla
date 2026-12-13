@@ -1,0 +1,77 @@
+[File]          FileType                        : Extended WEBP (lossless)
+[File]          FileTypeExtension               : WEBP
+[File]          MIMEType                        : image/webp
+[File]          ExifByteOrder                   : II
+[RIFF]          WebP_Flags                      : 44
+[RIFF]          ImageWidth                      : 64
+[RIFF]          ImageHeight                     : 48
+[RIFF]          ImageWidth                      : 64
+[RIFF]          ImageHeight                     : 48
+[RIFF]          AlphaIsUsed                     : 0
+[ICC-header]    ProfileCMMType                  : 
+[ICC-header]    ProfileVersion                  : 528
+[ICC-header]    ProfileClass                    : mntr
+[ICC-header]    ColorSpaceData                  : RGB
+[ICC-header]    ProfileConnectionSpace          : XYZ
+[ICC-header]    ProfileDateTime                 : 2026:01:01 00:00:00
+[ICC-header]    ProfileFileSignature            : acsp
+[ICC-header]    PrimaryPlatform                 : 
+[ICC-header]    CMMFlags                        : 0
+[ICC-header]    DeviceManufacturer              : 
+[ICC-header]    DeviceModel                     : 
+[ICC-header]    DeviceAttributes                : 0 0
+[ICC-header]    RenderingIntent                 : 0
+[ICC-header]    ConnectionSpaceIlluminant       : 0.9642 1 0.82491
+[ICC-header]    ProfileCreator                  : 
+[ICC-header]    ProfileID                       : 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+[ICC_Profile]   ProfileDescription              : S12 test profile
+[ICC_Profile]   ProfileCopyright                : No copyright, test fixture
+[IFD0]          Make                            : TestMake
+[IFD0]          Model                           : TestCam 1
+[IFD0]          Orientation                     : 6
+[IFD0]          Artist                          : Test Artist
+[IFD0]          YCbCrPositioning                : 1
+[IFD0]          Copyright                       : Test Copyright Holder
+[ExifIFD]       ExifVersion                     : 0232
+[ExifIFD]       ComponentsConfiguration         : 1 2 3 0
+[ExifIFD]       ColorSpace                      : 65535
+[ExifIFD]       OwnerName                       : Test Owner
+[ExifIFD]       SerialNumber                    : SN-TEST-0001
+[ExifIFD]       LensModel                       : TestLens 50mm
+[ExifIFD]       LensSerialNumber                : LENS-TEST-0002
+[GPS]           GPSVersionID                    : 2 3 0 0
+[GPS]           GPSLatitudeRef                  : N
+[GPS]           GPSLatitude                     : 0.5
+[GPS]           GPSLongitudeRef                 : W
+[GPS]           GPSLongitude                    : 25.5
+[GPS]           GPSAltitudeRef                  : 0
+[GPS]           GPSAltitude                     : 12
+[XMP-x]         XMPToolkit                      : Image::ExifTool 13.68
+[XMP-iptcCore]  CountryCode                     : ZZ
+[XMP-iptcCore]  Location                        : Test Sublocation
+[XMP-iptcExt]   LocationCreatedCity             : Testville
+[XMP-iptcExt]   LocationCreatedCountryName      : Testland
+[XMP-aux]       LensSerialNumber                : LENS-TEST-0002
+[XMP-aux]       OwnerName                       : Test Owner
+[XMP-aux]       SerialNumber                    : SN-TEST-0001
+[XMP-dc]        Creator                         : Test Artist
+[XMP-dc]        Rights                          : Test Copyright Holder
+[XMP-dc]        Title                           : Synthetic S12 fixture
+[XMP-exif]      GPSAltitude                     : 12
+[XMP-exif]      GPSLatitude                     : 0.5
+[XMP-exif]      GPSLongitude                    : -25.5
+[XMP-exifEX]    SerialNumber                    : SN-TEST-0001
+[XMP-exifEX]    OwnerName                       : Test Owner
+[XMP-exifEX]    LensSerialNumber                : LENS-TEST-0002
+[XMP-photoshop] City                            : Testville
+[XMP-photoshop] Country                         : Testland
+[XMP-photoshop] State                           : Test State
+[Composite]     ImageSize                       : 64 48
+[Composite]     Megapixels                      : 0.003072
+[Composite]     GPSAltitude                     : 12
+[Composite]     GPSLatitude                     : 0.5
+[Composite]     GPSLongitude                    : -25.5
+[Composite]     GPSLatitudeRef                  : N
+[Composite]     GPSLongitudeRef                 : W
+[Composite]     GPSPosition                     : 0.5 -25.5
+[Composite]     LensID                          : TestLens 50mm

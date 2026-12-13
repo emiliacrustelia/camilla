@@ -1,0 +1,21 @@
+[File]          FileType                        : JPEG
+[File]          FileTypeExtension               : JPG
+[File]          MIMEType                        : image/jpeg
+[File]          ExifByteOrder                   : MM
+[File]          ImageWidth                      : 64
+[File]          ImageHeight                     : 48
+[File]          EncodingProcess                 : 0
+[File]          BitsPerSample                   : 8
+[File]          ColorComponents                 : 3
+[File]          YCbCrSubSampling                : 1 1
+[JFIF]          JFIFVersion                     : 1 2
+[JFIF]          ResolutionUnit                  : 0
+[JFIF]          XResolution                     : 1
+[JFIF]          YResolution                     : 1
+[IFD0]          Orientation                     : 6
+[IFD0]          XResolution                     : 1
+[IFD0]          YResolution                     : 1
+[IFD0]          ResolutionUnit                  : 1
+[IFD0]          YCbCrPositioning                : 1
+[Composite]     ImageSize                       : 64 48
+[Composite]     Megapixels                      : 0.003072

@@ -1,0 +1,43 @@
+[File]          FileType                        : HEIC
+[File]          FileTypeExtension               : HEIC
+[File]          MIMEType                        : image/heic
+[File]          ExifByteOrder                   : MM
+[File]          ImageWidth                      : 64
+[File]          ImageHeight                     : 48
+[QuickTime]     MajorBrand                      : heic
+[QuickTime]     MinorVersion                    : 0.0.0
+[QuickTime]     CompatibleBrands                : mif1, MiPr, miaf, MiHB, heic
+[QuickTime]     HandlerType                     : pict
+[QuickTime]     ColorProfiles                   : nclx
+[QuickTime]     ColorPrimaries                  : 2
+[QuickTime]     TransferCharacteristics         : 2
+[QuickTime]     MatrixCoefficients              : 6
+[QuickTime]     VideoFullRangeFlag              : 1
+[QuickTime]     MaxContentLightLevel            : 203
+[QuickTime]     MaxPicAverageLightLevel         : 64
+[QuickTime]     ImageSpatialExtent              : 64 48
+[QuickTime]     Rotation                        : 3
+[QuickTime]     ImagePixelDepth                 : 8 8 8
+[QuickTime]     HEVCConfigurationVersion        : 1
+[QuickTime]     GeneralProfileSpace             : 0
+[QuickTime]     GeneralTierFlag                 : 0
+[QuickTime]     GeneralProfileIDC               : 3
+[QuickTime]     GenProfileCompatibilityFlags    : 1879048192
+[QuickTime]     ConstraintIndicatorFlags        : 176 0 0 0 0 0
+[QuickTime]     GeneralLevelIDC                 : 30
+[QuickTime]     MinSpatialSegmentationIDC       : 0
+[QuickTime]     ParallelismType                 : 0
+[QuickTime]     ChromaFormat                    : 1
+[QuickTime]     BitDepthLuma                    : 8
+[QuickTime]     BitDepthChroma                  : 8
+[QuickTime]     AverageFrameRate                : 0
+[QuickTime]     ConstantFrameRate               : 0
+[QuickTime]     NumTemporalLayers               : 1
+[QuickTime]     TemporalIDNested                : 0
+[QuickTime]     MediaDataSize                   : 561
+[QuickTime]     MediaDataOffset                 : 503
+[Meta]          PrimaryItemReference            : 1
+[IFD0]          Orientation                     : 6
+[IFD0]          YCbCrPositioning                : 1
+[Composite]     ImageSize                       : 64 48
+[Composite]     Megapixels                      : 0.003072
