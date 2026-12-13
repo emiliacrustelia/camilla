@@ -42,8 +42,10 @@ fn lock_with_row(row: &str) -> String {
 #[test]
 fn d8_lock_round_trip_sorted_and_deterministic() {
     let lock = ModulesLock::parse(&sample()).unwrap();
-    assert_eq!(lock.version, 1);
-    assert_eq!(lock.modules.len(), 2);
+    assert_eq!(lock.version(), 1);
+    assert_eq!(lock.modules().len(), 2);
+    let ids: Vec<&str> = lock.modules().iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["core.blog", "me.recipe"], "rows are sorted by id");
     let blog = lock.get(&id("core.blog")).unwrap();
     assert_eq!(blog.source, LockSource::Builtin);
     assert_eq!(blog.editor, Some(Version::new(0, 1, 0)));
@@ -61,30 +63,26 @@ fn d8_lock_round_trip_sorted_and_deterministic() {
     );
     let back = ModulesLock::parse(&text).unwrap();
     assert_eq!(back.to_toml_string(), text, "writing is idempotent");
-    let mut sorted = lock.modules.clone();
-    sorted.sort_by(|a, b| a.id.cmp(&b.id));
-    assert_eq!(back.modules, sorted);
+    assert_eq!(back, lock);
 }
 
 #[test]
 fn d8_lock_round_trip_prerelease_and_build_metadata() {
-    let lock = ModulesLock {
-        version: 1,
-        modules: vec![LockRow {
-            id: id("me.chart"),
-            version: Version::parse("2.0.0-rc.1+build.7").unwrap(),
-            sha256: SHA_A.to_owned(),
-            source: LockSource::Package,
-            editor: None,
-        }],
-    };
+    let lock = ModulesLock::from_rows(vec![LockRow {
+        id: id("me.chart"),
+        version: Version::parse("2.0.0-rc.1+build.7").unwrap(),
+        sha256: SHA_A.to_owned(),
+        source: LockSource::Package,
+        editor: None,
+    }])
+    .unwrap();
     assert_eq!(ModulesLock::parse(&lock.to_toml_string()).unwrap(), lock);
 }
 
 #[test]
 fn d8_empty_lock() {
     let lock = ModulesLock::parse("version = 1\n").unwrap();
-    assert!(lock.modules.is_empty());
+    assert!(lock.modules().is_empty());
     assert_eq!(lock, ModulesLock::default());
     assert_eq!(lock.to_toml_string(), "version = 1\n");
 }
@@ -197,4 +195,67 @@ fn d8_lock_syntax_errors() {
             "{src}"
         );
     }
+}
+
+#[test]
+fn t12_4_builtin_rows_are_core_only() {
+    let row = format!(
+        "id = \"me.blog\"\nversion = \"1.0.0\"\nsha256 = \"{SHA_A}\"\nsource = \"builtin\"\neditor = \"0.1.0\"\n"
+    );
+    assert_eq!(
+        ModulesLock::parse(&lock_with_row(&row)),
+        Err(LockError::BuiltinNotCore(id("me.blog")))
+    );
+}
+
+#[test]
+fn t12_4_serde_deserialization_validates() {
+    // Every way in runs the lock rules: toml::from_str can't skip them.
+    let builtin_not_core = lock_with_row(&format!(
+        "id = \"me.blog\"\nversion = \"1.0.0\"\nsha256 = \"{SHA_A}\"\nsource = \"builtin\"\neditor = \"0.1.0\"\n"
+    ));
+    let core_package = lock_with_row(&format!(
+        "id = \"core.blog\"\nversion = \"1.0.0\"\nsha256 = \"{SHA_A}\"\nsource = \"package\"\n"
+    ));
+    let bad_hash = lock_with_row(
+        "id = \"me.x\"\nversion = \"1.0.0\"\nsha256 = \"abc\"\nsource = \"package\"\n",
+    );
+    for src in [
+        builtin_not_core,
+        core_package,
+        bad_hash,
+        "version = 2\n".to_owned(),
+        format!("{}{}", sample(), sample().replace("version = 1\n", "")),
+    ] {
+        let err = toml::from_str::<ModulesLock>(&src).expect_err(&src);
+        assert!(err.to_string().contains("modules.lock"), "{err}");
+    }
+    let ok: ModulesLock = toml::from_str(&sample()).unwrap();
+    assert_eq!(ok, ModulesLock::parse(&sample()).unwrap());
+}
+
+#[test]
+fn t12_4_from_rows_validates() {
+    let row = |name: &str, source: LockSource, editor: Option<&str>| LockRow {
+        id: id(name),
+        version: Version::new(1, 0, 0),
+        sha256: SHA_A.to_owned(),
+        source,
+        editor: editor.map(|v| Version::parse(v).unwrap()),
+    };
+    assert_eq!(
+        ModulesLock::from_rows(vec![row("me.blog", LockSource::Builtin, Some("0.1.0"))]),
+        Err(LockError::BuiltinNotCore(id("me.blog")))
+    );
+    assert_eq!(
+        ModulesLock::from_rows(vec![row("core.feed", LockSource::Package, None)]),
+        Err(LockError::CoreNotBuiltin(id("core.feed")))
+    );
+    let lock = ModulesLock::from_rows(vec![
+        row("me.x", LockSource::Package, None),
+        row("core.feed", LockSource::Builtin, Some("0.1.0")),
+    ])
+    .unwrap();
+    let ids: Vec<&str> = lock.modules().iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["core.feed", "me.x"]);
 }

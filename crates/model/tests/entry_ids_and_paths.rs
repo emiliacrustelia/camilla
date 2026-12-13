@@ -158,6 +158,23 @@ fn d3_uniqueness_key_ignores_normalization_and_case() {
     assert_eq!(model::fold("Blog/X"), b.folded());
 }
 
+#[test]
+fn m8_entry_path_folded_is_case_folding() {
+    // Both are valid entry paths (lowercase letters), but a case-insensitive
+    // file system would treat them as one file (T5.3).
+    let long_s = EntryPath::parse("\u{17f}tart").unwrap();
+    let plain = EntryPath::parse("start").unwrap();
+    assert_eq!(long_s.folded(), plain.folded());
+    let final_sigma = EntryPath::parse("\u{3bb}\u{3bf}\u{3b3}\u{3bf}\u{3c2}").unwrap();
+    let sigma = EntryPath::parse("\u{3bb}\u{3bf}\u{3b3}\u{3bf}\u{3c3}").unwrap();
+    assert_eq!(final_sigma.folded(), sigma.folded());
+    let beta = EntryPath::parse("\u{3d0}eta/x").unwrap();
+    assert_eq!(
+        beta.folded(),
+        EntryPath::parse("\u{3b2}eta/x").unwrap().folded()
+    );
+}
+
 fn segment() -> impl Strategy<Value = String> {
     prop::string::string_regex("[a-z0-9_\u{e9}\u{df}\u{65e5}-]{1,12}").unwrap()
 }

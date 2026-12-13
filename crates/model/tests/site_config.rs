@@ -192,3 +192,65 @@ fn d10_unknown_and_missing_keys_refused() {
         );
     }
 }
+
+#[test]
+fn t6_9_default_image_needs_image_extension() {
+    let with_image = |path: &str| {
+        SiteConfig::parse(&config(
+            "https://example.org/",
+            "en",
+            &format!("default-image = \"{path}\"\n"),
+        ))
+    };
+    for ok in [
+        "cover.png",
+        "a/b.JPG",
+        "x.jpeg",
+        "x.webp",
+        "x.gif",
+        "x.AVIF",
+        "a.b.png",
+    ] {
+        assert!(with_image(ok).is_ok(), "{ok}");
+    }
+    // A draft entry (.md) can never be committed through default-image.
+    for bad in [
+        "drafts/secret.md",
+        "blog/on-margins.md",
+        "cover",
+        "cover.png.md",
+        "cover.svg",
+        "cover.pngx",
+        ".png",
+        "a/.png",
+    ] {
+        assert_eq!(
+            with_image(bad),
+            Err(SiteConfigError::DefaultImageExtension(bad.to_owned())),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn t6_9_url_refuses_markup_characters() {
+    for bad in [
+        "https://example.org/\"onload=\"x/",
+        "https://example.org/'x/",
+        "https://example.org/<x>/",
+        "https://example.org/a>/",
+        "https://example.org/`x`/",
+        "https://example.org/\ta/",
+        "https://example.org/a\u{a0}b/",
+    ] {
+        assert!(
+            matches!(SiteUrl::parse(bad), Err(SiteConfigError::Url { .. })),
+            "{bad:?}"
+        );
+    }
+    let src = "url = \"https://example.org/\\\"x/\"\ntitle = \"T\"\nlang = \"en\"\ncitation-style = \"apa\"\n";
+    assert!(matches!(
+        SiteConfig::parse(src),
+        Err(SiteConfigError::Url { .. })
+    ));
+}

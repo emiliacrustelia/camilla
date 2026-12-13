@@ -35,7 +35,9 @@ pub enum CitationStyle {
 ///
 /// Rules: starts with `https://`; a host of ASCII letters, digits, `-` and
 /// `.`, with an optional `:<port>`; no user info, `?`, `#`, backslash,
-/// whitespace or control characters; ends with `/`.
+/// whitespace, control characters, quotes, `<`, `>` or backticks (the URL
+/// goes into canonical and Open Graph attributes; 04 M12, T6.9); ends with
+/// `/`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SiteUrl(String);
 
@@ -57,6 +59,9 @@ impl SiteUrl {
         }
         if s.contains('\\') {
             return Err(bad("contains a backslash"));
+        }
+        if s.contains(['"', '\'', '<', '>', '`']) {
+            return Err(bad("contains a quote, '<', '>' or a backtick"));
         }
         if !s.ends_with('/') {
             return Err(bad("must end with /"));
@@ -139,8 +144,10 @@ pub struct SiteConfig {
     pub lang: LangTag,
     /// `citation-style`: `apa` or `chicago` (B4).
     pub citation_style: CitationStyle,
-    /// `default-image`: a path relative to `_source/`, never `_`-prefixed;
-    /// it counts as a use, so it is committed (D10).
+    /// `default-image`: a path relative to `_source/`, never `_`-prefixed,
+    /// ending in an image extension ([`IMAGE_EXTENSIONS`]); it counts as a
+    /// use, so it is committed (D10), and the extension rule keeps a draft
+    /// `.md` from being committed through it (04 M12, T6.9).
     pub default_image: Option<SafePath>,
     /// `[slots]`: the author's slot overrides, kept raw until the
     /// slot-filling phase (A5, 01 §3.2 step 2).
@@ -189,6 +196,22 @@ pub enum SiteConfigError {
     /// `default-image` starts with `_` (reserved for system files, 01 §2.2).
     #[error("config.toml: default-image {0:?} can't start with '_' (reserved for system files)")]
     DefaultImageReserved(String),
+    /// `default-image` doesn't end in an image extension (04 M12, T6.9).
+    #[error("config.toml: default-image {0:?} must end in .jpg, .jpeg, .png, .webp, .gif or .avif")]
+    DefaultImageExtension(String),
+}
+
+/// The extensions `default-image` may end in, compared case-insensitively.
+pub const IMAGE_EXTENSIONS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "gif", "avif"];
+
+fn has_image_extension(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty()
+            && !stem.ends_with('/')
+            && IMAGE_EXTENSIONS
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+    })
 }
 
 impl SiteConfig {
@@ -208,6 +231,9 @@ impl SiteConfig {
                     })?;
                 if path.starts_with('_') {
                     return Err(SiteConfigError::DefaultImageReserved(path));
+                }
+                if !has_image_extension(&path) {
+                    return Err(SiteConfigError::DefaultImageExtension(path));
                 }
                 Some(safe)
             }

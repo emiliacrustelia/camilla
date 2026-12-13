@@ -74,9 +74,36 @@ pub const E_MANIFEST_RENDERER_MISSING: &str = "E-MANIFEST-RENDERER-MISSING";
 pub const E_MANIFEST_ISOLATION: &str = "E-MANIFEST-ISOLATION";
 /// Two libraries share a name.
 pub const E_MANIFEST_LIBRARY_DUPLICATE: &str = "E-MANIFEST-LIBRARY-DUPLICATE";
+/// A `libraries[].custom-elements` name that isn't a valid, unreserved HTML
+/// custom element name (04 M6, T4.4).
+pub const E_MANIFEST_CUSTOM_ELEMENT: &str = "E-MANIFEST-CUSTOM-ELEMENT";
+/// An added check id that isn't `[a-z][a-z0-9-]{0,63}`; it names the probe
+/// file `checks/<id>.js` (04 M8, T7.8).
+pub const E_MANIFEST_CHECK_ID: &str = "E-MANIFEST-CHECK-ID";
+/// A contribution `rel` outside [`ALLOWED_RELS`] (04 M7, T8.6).
+pub const E_MANIFEST_CONTRIBUTION_REL: &str = "E-MANIFEST-CONTRIBUTION-REL";
+
+/// The `rel` values a contribution may use (04 M7, T8.6): none of them
+/// loads or runs anything in the page.
+pub const ALLOWED_RELS: [&str; 4] = ["alternate", "author", "license", "me"];
+
+/// The hyphenated names HTML reserves, which can't be custom elements.
+pub const RESERVED_CUSTOM_ELEMENT_NAMES: [&str; 8] = [
+    "annotation-xml",
+    "color-profile",
+    "font-face",
+    "font-face-src",
+    "font-face-uri",
+    "font-face-format",
+    "font-face-name",
+    "missing-glyph",
+];
 
 /// Every code [`validate_manifest`] can report.
-pub const VALIDATION_CODES: [&str; 26] = [
+pub const VALIDATION_CODES: [&str; 29] = [
+    E_MANIFEST_CUSTOM_ELEMENT,
+    E_MANIFEST_CHECK_ID,
+    E_MANIFEST_CONTRIBUTION_REL,
     E_MANIFEST_CORE_RESERVED,
     E_MANIFEST_WAIVER_REASON,
     E_MANIFEST_WAIVER_NON_WAIVABLE,
@@ -175,6 +202,18 @@ pub fn validate_manifest(m: &Manifest, ctx: &ValidationContext) -> Vec<Diagnosti
                 format!("the library name '{}' is used twice", lib.name),
             );
         }
+        for (j, element) in lib.custom_elements.iter().enumerate() {
+            if !custom_element_name_ok(element) {
+                out.error(
+                    E_MANIFEST_CUSTOM_ELEMENT,
+                    format!("libraries[{i}].custom-elements[{j}]"),
+                    format!(
+                        "'{element}' isn't a valid custom element name (a lowercase letter \
+                         first, a '-', only [a-z0-9._-], not a reserved name)"
+                    ),
+                );
+            }
+        }
     }
     out.0
 }
@@ -263,6 +302,15 @@ fn check_checks(m: &Manifest, ctx: &ValidationContext, out: &mut Out) {
     let mut added = BTreeSet::new();
     for (i, id) in m.checks.add.iter().enumerate() {
         let field = format!("checks.add[{i}]");
+        if !check_id_ok(id) {
+            // The id names the probe file, so nothing else is checked.
+            out.error(
+                E_MANIFEST_CHECK_ID,
+                field,
+                format!("'{id}' isn't a check id ([a-z][a-z0-9-]{{0,63}})"),
+            );
+            continue;
+        }
         if is_criterion_id(id) {
             out.error(
                 E_MANIFEST_CHECK_RESERVED,
@@ -420,6 +468,18 @@ fn check_contribution(
             }
         }
     }
+    if let Some(rel) = c.rel.as_deref().filter(|r| !r.trim().is_empty())
+        && !ALLOWED_RELS.contains(&rel)
+    {
+        out.error(
+            E_MANIFEST_CONTRIBUTION_REL,
+            at("rel"),
+            format!(
+                "rel '{rel}' isn't allowed (allowed: {})",
+                ALLOWED_RELS.join(", ")
+            ),
+        );
+    }
 
     for (name, text) in [
         ("href", Some(c.href.as_str())),
@@ -466,6 +526,23 @@ fn header_key_ok(key: &str) -> bool {
 /// `[a-z][a-z0-9-]{0,63}` (contribution names, D8).
 fn contribution_name_ok(name: &str) -> bool {
     name_ok(name, false)
+}
+
+/// `[a-z][a-z0-9-]{0,63}` (added check ids, which name `checks/<id>.js`).
+fn check_id_ok(id: &str) -> bool {
+    name_ok(id, false)
+}
+
+/// A valid HTML custom element name, restricted to ASCII: a lowercase
+/// letter first, at least one `-`, only `[a-z0-9._-]` (the ASCII part of
+/// HTML's PCENChar), and not one of the eight reserved names.
+fn custom_element_name_ok(name: &str) -> bool {
+    name.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
+        && name.contains('-')
+        && name.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+        })
+        && !RESERVED_CUSTOM_ELEMENT_NAMES.contains(&name)
 }
 
 fn name_ok(s: &str, underscore: bool) -> bool {
@@ -517,11 +594,12 @@ fn bad_placeholder(s: &str) -> Option<String> {
     None
 }
 
-/// Whether an `href` is safe to emit: page-relative, starting with
-/// `{instance}`, or `https://` (01 §3.2 step 5: internal URLs are
-/// page-relative). Every other scheme (`javascript:`, `data:`, `http:`, …)
-/// is refused, as are references a browser would read as another host or
-/// the site root.
+/// Whether an `href` is safe to emit (04 M7): page-relative, `{instance}`
+/// followed by `/`, `?`, `#` or nothing, or `https://` (01 §3.2 step 5:
+/// internal URLs are page-relative). Every other scheme (`javascript:`,
+/// `data:`, `http:`, …) is refused, as are references a browser would read
+/// as another host or the site root, and characters that could end an
+/// attribute or start markup (`"`, `'`, `<`, `>`, `` ` ``).
 fn href_ok(href: &str) -> Result<(), &'static str> {
     if href.is_empty() {
         return Err("is empty");
@@ -532,8 +610,15 @@ fn href_ok(href: &str) -> Result<(), &'static str> {
     if href.contains('\\') {
         return Err("contains a backslash");
     }
-    if href.starts_with("{instance}") {
-        return Ok(());
+    if href.contains(['"', '\'', '<', '>', '`']) {
+        return Err("contains a quote, '<', '>' or a backtick");
+    }
+    if let Some(after) = href.strip_prefix("{instance}") {
+        return if after.is_empty() || after.starts_with(['/', '?', '#']) {
+            Ok(())
+        } else {
+            Err("must have '/', '?', '#' or nothing right after {instance}")
+        };
     }
     if href.starts_with('{') {
         return Err("may start with {instance} but not with another placeholder");
@@ -580,6 +665,31 @@ mod tests {
     }
 
     #[test]
+    fn m6_custom_element_names() {
+        for ok in ["recipe-timer", "x-y", "a.b-c", "my_el-2", "a-"] {
+            assert!(custom_element_name_ok(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "timer",
+            "Recipe-timer",
+            "recipe-Timer",
+            "1-x",
+            "-x",
+            "_x-y",
+            "x-y!",
+            "x y-z",
+            "script",
+            "x-\u{e9}",
+            "annotation-xml",
+            "font-face",
+            "missing-glyph",
+        ] {
+            assert!(!custom_element_name_ok(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn a5_slot_near_misses() {
         assert_eq!(looks_standard("head-link"), Some("head-links"));
         assert_eq!(looks_standard("Header"), Some("header"));
@@ -600,6 +710,9 @@ mod tests {
             "https://example.org/feed.xml",
             "HTTPS://example.org",
             "a/b:c",
+            "{instance}",
+            "{instance}?page=2",
+            "{instance}#feed",
         ] {
             assert_eq!(href_ok(ok), Ok(()), "{ok}");
         }
@@ -619,6 +732,14 @@ mod tests {
             "https://",
             "{title}",
             "a:b",
+            "{instance}javascript:alert(1)",
+            "{instance}x/feed.xml",
+            "{instance}.xml",
+            "feed.xml\"onmouseover=\"x",
+            "feed.xml'x",
+            "<script>",
+            "a>b",
+            "a`b",
         ] {
             assert!(href_ok(bad).is_err(), "{bad:?}");
         }

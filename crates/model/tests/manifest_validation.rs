@@ -898,3 +898,152 @@ fn several_rules_report_in_a_fixed_order() {
         ],
     );
 }
+
+// ---------------------------------------------------------------------------
+// Security review additions (04 M6, M7, M8)
+// ---------------------------------------------------------------------------
+
+fn feed_href(href: &str) -> String {
+    feed_with(
+        "href = \"{instance}/feed.xml\"\nlabel = \"Subscribe\"",
+        &format!("href = '{href}'\nlabel = \"Subscribe\""),
+    )
+}
+
+#[test]
+fn m7_href_instance_needs_a_separator() {
+    for bad in [
+        "{instance}javascript:alert(1)",
+        "{instance}x/feed.xml",
+        "{instance}.xml",
+    ] {
+        expect(
+            &feed_href(bad),
+            &builtin(),
+            &[(E_MANIFEST_CONTRIBUTION_HREF, "contributions[1].href")],
+        );
+    }
+    for ok in [
+        "{instance}",
+        "{instance}/",
+        "{instance}?p=2",
+        "{instance}#feed",
+    ] {
+        expect(&feed_href(ok), &builtin(), &[]);
+    }
+}
+
+#[test]
+fn m7_href_refuses_markup_characters() {
+    for bad in [
+        "feed.xml\"onmouseover=\"x",
+        "<script>",
+        "a>b",
+        "a`b",
+        "{instance}/a\"b",
+    ] {
+        expect(
+            &feed_href(bad),
+            &builtin(),
+            &[(E_MANIFEST_CONTRIBUTION_HREF, "contributions[1].href")],
+        );
+    }
+    // A single quote needs a basic TOML string.
+    let src = feed_with(
+        "href = \"{instance}/feed.xml\"\nlabel = \"Subscribe\"",
+        "href = \"feed.xml'x\"\nlabel = \"Subscribe\"",
+    );
+    expect(
+        &src,
+        &builtin(),
+        &[(E_MANIFEST_CONTRIBUTION_HREF, "contributions[1].href")],
+    );
+}
+
+#[test]
+fn m6_custom_element_names() {
+    for bad in [
+        "recipetimer",
+        "Recipe-timer",
+        "1-timer",
+        "recipe-timer!",
+        "font-face",
+        "annotation-xml",
+    ] {
+        let src = with(
+            RECIPE,
+            "custom-elements = [\"recipe-timer\"]",
+            &format!("custom-elements = [\"recipe-timer\", \"{bad}\"]"),
+        );
+        expect(
+            &src,
+            &recipe_ctx(),
+            &[(E_MANIFEST_CUSTOM_ELEMENT, "libraries[0].custom-elements[1]")],
+        );
+    }
+    let src = with(
+        RECIPE,
+        "custom-elements = [\"recipe-timer\"]",
+        "custom-elements = [\"recipe-timer\", \"recipe.step-1\", \"x-y_z\"]",
+    );
+    expect(&src, &recipe_ctx(), &[]);
+}
+
+#[test]
+fn t7_8_check_id_syntax() {
+    for bad in ["Blank-Screen", "recipe_steps", "../escape", "1st", "-x", ""] {
+        let src = with(
+            RECIPE,
+            "add = [\"recipe-steps-visible\"]",
+            &format!("add = ['{bad}']"),
+        );
+        let mut ctx = recipe_ctx();
+        ctx.probes.insert(bad.to_owned());
+        // The id names checks/<id>.js, so only the id error is reported.
+        expect(&src, &ctx, &[(E_MANIFEST_CHECK_ID, "checks.add[0]")]);
+    }
+    let long = "k".repeat(65);
+    let src = with(
+        RECIPE,
+        "add = [\"recipe-steps-visible\"]",
+        &format!("add = [\"{long}\"]"),
+    );
+    expect(
+        &src,
+        &recipe_ctx(),
+        &[(E_MANIFEST_CHECK_ID, "checks.add[0]")],
+    );
+}
+
+#[test]
+fn t8_6_head_link_rel_allowlist() {
+    for ok in ALLOWED_RELS {
+        let src = feed_with("rel = \"alternate\"", &format!("rel = \"{ok}\""));
+        expect(&src, &builtin(), &[]);
+    }
+    for bad in [
+        "stylesheet",
+        "preload",
+        "modulepreload",
+        "import",
+        "ALTERNATE",
+        "alternate stylesheet",
+    ] {
+        let src = feed_with("rel = \"alternate\"", &format!("rel = \"{bad}\""));
+        expect(
+            &src,
+            &builtin(),
+            &[(E_MANIFEST_CONTRIBUTION_REL, "contributions[0].rel")],
+        );
+    }
+    // A rel on a visible link follows the same list.
+    let src = feed_with(
+        "label = \"Subscribe\"",
+        "label = \"Subscribe\"\nrel = \"noopener\"",
+    );
+    expect(
+        &src,
+        &builtin(),
+        &[(E_MANIFEST_CONTRIBUTION_REL, "contributions[1].rel")],
+    );
+}

@@ -49,7 +49,7 @@ pub struct LockRow {
 pub enum LockSource {
     /// An installed `.sitemod` package.
     Package,
-    /// A built-in module served from the binary.
+    /// A built-in module served from the binary; only `core.*` ids (04 M11).
     Builtin,
 }
 
@@ -62,15 +62,36 @@ impl LockSource {
     }
 }
 
-/// The parsed site lock.
+/// The parsed, validated site lock.
+///
+/// Every value of this type has passed the lock rules (01 §2.2, 04 M11,
+/// 05 B20, D9): the fields are private, and both [`ModulesLock::parse`] and
+/// any serde deserialization (`toml::from_str::<ModulesLock>`) go through
+/// [`ModulesLock::from_rows`]'s checks. Rows are kept sorted by id.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+#[serde(try_from = "RawModulesLock")]
 pub struct ModulesLock {
-    /// The format version; only [`LOCK_VERSION`].
-    pub version: u32,
-    /// The `[[module]]` rows.
+    version: u32,
+    modules: Vec<LockRow>,
+}
+
+/// The lock file's shape before validation.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct RawModulesLock {
+    version: u32,
     #[serde(default, rename = "module")]
-    pub modules: Vec<LockRow>,
+    modules: Vec<LockRow>,
+}
+
+impl TryFrom<RawModulesLock> for ModulesLock {
+    type Error = LockError;
+    fn try_from(raw: RawModulesLock) -> Result<Self, Self::Error> {
+        if raw.version != LOCK_VERSION {
+            return Err(LockError::Version(raw.version));
+        }
+        Self::from_rows(raw.modules)
+    }
 }
 
 /// Why a lock is refused.
@@ -89,6 +110,10 @@ pub enum LockError {
     /// A `core.*` row that isn't built-in (04 M11).
     #[error("modules.lock: {0} is a core module, so its source must be builtin")]
     CoreNotBuiltin(ModuleId),
+    /// A built-in row whose id isn't `core.*`: only core modules are served
+    /// from the binary (04 M11, T12.4).
+    #[error("modules.lock: {0} is not a core module, so its source can't be builtin")]
+    BuiltinNotCore(ModuleId),
     /// A built-in row without `editor` (05 B20).
     #[error("modules.lock: the built-in row {0} needs an editor version")]
     MissingEditor(ModuleId),
@@ -102,36 +127,32 @@ pub enum LockError {
 
 impl ModulesLock {
     /// An empty lock.
-    pub fn new() -> Self {
+    pub fn empty() -> Self {
         Self {
             version: LOCK_VERSION,
             modules: Vec::new(),
         }
     }
 
-    /// Parses and validates a lock file; the first problem found is
-    /// returned.
-    pub fn parse(src: &str) -> Result<Self, LockError> {
-        let lock: Self =
-            toml::from_str(src).map_err(|e| LockError::Syntax(describe_error(src, &e)))?;
-        lock.validate()?;
-        Ok(lock)
-    }
-
-    /// Checks the rules a lock must meet: version 1, unique ids, `core.*`
-    /// only built-in, `editor` iff built-in, sha256 format (01 §2.2, 04 M11,
-    /// 05 B20, D9). Rows are checked in order.
-    pub fn validate(&self) -> Result<(), LockError> {
-        if self.version != LOCK_VERSION {
-            return Err(LockError::Version(self.version));
-        }
+    /// Builds a lock from rows, checking the rules every lock must meet:
+    /// unique ids; `source = "builtin"` exactly for `core.*` ids; `editor`
+    /// exactly on built-in rows; sha256 format (01 §2.2, 04 M11, T12.4,
+    /// 05 B20, D9). Rows are checked in the given order (the first problem
+    /// is returned), then sorted by id.
+    pub fn from_rows(mut rows: Vec<LockRow>) -> Result<Self, LockError> {
         let mut seen = BTreeSet::new();
-        for row in &self.modules {
+        for row in &rows {
             if !seen.insert(&row.id) {
                 return Err(LockError::DuplicateId(row.id.clone()));
             }
-            if row.id.is_core() && row.source != LockSource::Builtin {
-                return Err(LockError::CoreNotBuiltin(row.id.clone()));
+            match (row.id.is_core(), row.source) {
+                (true, LockSource::Package) => {
+                    return Err(LockError::CoreNotBuiltin(row.id.clone()));
+                }
+                (false, LockSource::Builtin) => {
+                    return Err(LockError::BuiltinNotCore(row.id.clone()));
+                }
+                _ => {}
             }
             match (row.source, &row.editor) {
                 (LockSource::Builtin, None) => {
@@ -146,7 +167,29 @@ impl ModulesLock {
                 return Err(LockError::Sha256(row.id.clone()));
             }
         }
-        Ok(())
+        rows.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(Self {
+            version: LOCK_VERSION,
+            modules: rows,
+        })
+    }
+
+    /// Parses and validates a lock file; the first problem found is
+    /// returned.
+    pub fn parse(src: &str) -> Result<Self, LockError> {
+        let raw: RawModulesLock =
+            toml::from_str(src).map_err(|e| LockError::Syntax(describe_error(src, &e)))?;
+        Self::try_from(raw)
+    }
+
+    /// The format version (always [`LOCK_VERSION`]).
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+
+    /// The rows, sorted by id.
+    pub fn modules(&self) -> &[LockRow] {
+        &self.modules
     }
 
     /// The row for `id`.
@@ -158,10 +201,8 @@ impl ModulesLock {
     /// sorted by id, keys in a fixed order. The output is deterministic, so
     /// an unchanged lock never shows up in a git diff.
     pub fn to_toml_string(&self) -> String {
-        let mut rows: Vec<&LockRow> = self.modules.iter().collect();
-        rows.sort_by(|a, b| a.id.cmp(&b.id));
         let mut out = format!("version = {}\n", self.version);
-        for row in rows {
+        for row in &self.modules {
             out.push_str("\n[[module]]\n");
             push_string(&mut out, "id", row.id.as_str());
             push_string(&mut out, "version", &row.version.to_string());
@@ -177,7 +218,7 @@ impl ModulesLock {
 
 impl Default for ModulesLock {
     fn default() -> Self {
-        Self::new()
+        Self::empty()
     }
 }
 

@@ -182,11 +182,40 @@ impl SafePath {
 }
 
 /// The key under which two names collide on a case-insensitive or
-/// normalization-insensitive file system: NFC, lowercased, NFC again
-/// (D3, D4). Standard-library lowercasing is used; it catches ASCII and
-/// almost all Unicode case pairs.
+/// normalization-insensitive file system (04 M8, T5.3; D3, D4): NFC, then
+/// each character uppercased and every resulting character lowercased, then
+/// NFC again.
+///
+/// `str::to_lowercase` alone is not case folding: it keeps `ς`, `ſ`, `ϐ` and
+/// `ϑ` apart from `σ`, `s`, `β` and `θ`, and it turns a word-final `Σ` into
+/// `ς`. The per-character round trip through uppercase folds all of these
+/// together (`ς`/`σ`/`Σ`, `ſ`/`s`/`S`, `ϐ`/`β`, `ϑ`/`θ`). It over-matches
+/// in places (`ß` and `ss` fold equal), which only refuses more names, so it
+/// is safe.
+///
+/// One round trip isn't always stable: `ẞ` becomes `ß`, and only a second
+/// pass turns that into `ss`, which is where `ß` lands. So the round trip
+/// repeats until nothing changes; in practice that takes at most two passes,
+/// and four is a hard bound.
 pub fn fold(s: &str) -> String {
-    s.nfc().collect::<String>().to_lowercase().nfc().collect()
+    let mut current: String = s.nfc().collect();
+    for _ in 0..4 {
+        let next = fold_once(&current);
+        if next == current {
+            break;
+        }
+        current = next;
+    }
+    current
+}
+
+fn fold_once(s: &str) -> String {
+    let folded: String = s
+        .chars()
+        .flat_map(char::to_uppercase)
+        .flat_map(char::to_lowercase)
+        .collect();
+    folded.nfc().collect()
 }
 
 fn validate(s: &str) -> Result<(), PathError> {
@@ -364,8 +393,46 @@ mod tests {
     }
 
     #[test]
+    fn m8_fold_reaches_a_fixed_point() {
+        // Capital sharp s: one pass gives ß, the next ss (as ß folds).
+        assert_eq!(fold("\u{1e9e}"), fold("\u{df}"));
+        assert_eq!(fold("STRA\u{1e9e}E"), fold("strasse"));
+        for s in [
+            "\u{1e9e}",
+            "\u{3a3}\u{3c2}",
+            "\u{17f}tart",
+            "\u{130}x",
+            "\u{1f88}",
+        ] {
+            assert_eq!(fold(&fold(s)), fold(s), "{s:?}");
+        }
+    }
+
+    #[test]
     fn m8_fold_matches_case_and_normalization_twins() {
         assert_eq!(fold("Blog/Ä.md"), fold("blog/a\u{308}.md"));
         assert_ne!(fold("blog"), fold("blog2"));
+    }
+
+    #[test]
+    fn m8_fold_is_case_folding_not_lowercasing() {
+        // ς/σ/Σ (final sigma), ſ/s/S (long s), ϐ/β, ϑ/θ (T5.3).
+        let groups: [&[&str]; 4] = [
+            &["\u{3c2}", "\u{3c3}", "\u{3a3}"],
+            &["\u{17f}", "s", "S"],
+            &["\u{3d0}", "\u{3b2}", "\u{392}"],
+            &["\u{3d1}", "\u{3b8}", "\u{398}"],
+        ];
+        for group in groups {
+            for s in group {
+                assert_eq!(fold(s), fold(group[0]), "{s:?}");
+            }
+        }
+        // A word-final capital sigma folds like any other sigma.
+        assert_eq!(fold("\u{3a3}\u{39f}\u{3a3}"), fold("\u{3c3}\u{3bf}\u{3c2}"));
+        assert_eq!(fold("a\u{3a3}/b"), fold("a\u{3c3}/b"));
+        // Over-matching is safe: ß and ss collide.
+        assert_eq!(fold("stra\u{df}e"), fold("strasse"));
+        assert_ne!(fold("\u{3c3}"), fold("s"));
     }
 }
