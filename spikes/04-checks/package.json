@@ -1,0 +1,9 @@
+{
+  "name": "spike-04-checks",
+  "private": true,
+  "type": "module",
+  "description": "Phase 04 spikes S08 (pre-flight probe agreement), S10 (Firefox/WebKit layout-shift and jank approximations) and S17 (mobile emulation per engine). Throwaway code.",
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

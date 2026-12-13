@@ -1,0 +1,23 @@
+# Phase 04 metadata spike (S12). Throwaway code with its own workspace and
+# lockfile, excluded from the root workspace (spikes/).
+# Crates approved by the user for phase 04 on 2026-12-13 (04 M21).
+[workspace]
+resolver = "3"
+
+[package]
+name = "meta-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+img-parts = "0.4.2"
+kamadak-exif = "0.6.2"
+little_exif = "0.6.23"
+nom-exif = "3.8.0"
+sha2 = "0.11.3"
+
+[lints.rust]
+unsafe_code = "forbid"
