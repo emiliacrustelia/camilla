@@ -283,7 +283,11 @@ mod tests {
                 })
                 .collect();
             assert!(!expected.is_empty(), "{ws} is missing");
-            assert_eq!(table_lines(&crate_toml, own), expected, "{own} drifted from {ws}");
+            assert_eq!(
+                table_lines(&crate_toml, own),
+                expected,
+                "{own} drifted from {ws}"
+            );
         }
     }
 
