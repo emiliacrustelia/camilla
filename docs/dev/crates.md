@@ -42,8 +42,11 @@ Layout under the data folder:
 | `modules/` | installed module packages | `store` |
 | `cache/` | precompiled modules and other caches | `store` |
 | `state/` | setup, jobs, excerpt check status | `store` |
-| `tmp/` | temp files for atomic writes, emptied when the store opens | `store` only |
+| `.site-editor-data` | marker file that claims the folder (04 T5.6) | `store`, at first open |
+| `tmp/` | temp files for atomic writes; the store's own temp files are removed when it opens | `store` only |
 | `git/` | the git directory, outside every namespace (D5) | git2, from phase 23 |
 | `run/` | instance lock and socket (later-phase item L7) | phase 14 |
 
 Folders are created with mode 0700 and files with 0600 on Unix (04 T5.5).
+
+`LocalFs::open` claims a missing or empty folder by writing the marker; a lone `.DS_Store` still counts as empty. It refuses a non-empty folder without the marker and changes nothing in it, so a mistaken `SITE_EDITOR_DATA_DIR` such as `$HOME` is left alone.
