@@ -1,0 +1,4299 @@
+{
+ "katex": "0.18.10",
+ "options": {
+  "trust": false,
+  "maxExpand": 1000,
+  "maxSize": 10,
+  "strict": "error",
+  "throwOnError": false,
+  "output": "htmlAndMathml"
+ },
+ "delayMs": 1000,
+ "reps": 3,
+ "engines": {
+  "chromium": "160.0.8195.19",
+  "firefox": "162.0",
+  "webkit": "27.2"
+ },
+ "compare": {},
+ "cls": {
+  "chromium": {
+   "A-raw-cssHead-jsLate 1280x800@1": {
+    "native": 0.08488231077194215,
+    "nativeMax": 0.08488231077194215,
+    "approx": 0.08843700828552248,
+    "approxMax": 0.08843700828552248,
+    "fcp": 20,
+    "katexDone": 1042.4000000357628,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.421875,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1074.7000000476837,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1080.4000000357628,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 44,
+      "katexDone": 1051.800000011921,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2599
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1064,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1068.1000000238419,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1042.4000000357628,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2580
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1057.6000000238419,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1061.5,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1038.6000000238419,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2572
+     }
+    ]
+   },
+   "B-raw-cssLate-jsLate 1280x800@1": {
+    "native": 0.08488231077194215,
+    "nativeMax": 0.08488231077194215,
+    "approx": 0.08843700828552248,
+    "approxMax": 0.08843700828552248,
+    "fcp": 20,
+    "katexDone": 1049.3999999761581,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.421875,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1063.300000011921,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1067.800000011921,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1038.0999999642372,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2581
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1071.3999999761581,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1075.300000011921,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1049.3999999761581,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2586
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1073,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1077,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1051.300000011921,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2589
+     }
+    ]
+   },
+   "C-reserved-cssHead-jsLate 1280x800@1": {
+    "native": 0.11243379678726198,
+    "nativeMax": 0.11243379678726198,
+    "approx": 0.1154228084564209,
+    "approxMax": 0.1154228084564209,
+    "fcp": 20,
+    "katexDone": 1038.5999999642372,
+    "rawTexLeft": 0,
+    "sentinelTop": 558.421875,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.11243379678726198,
+      "nativeEntries": 2,
+      "approx": 0.1154228084564209,
+      "approxFrames": [
+       {
+        "t": 1061.5999999642372,
+        "moved": 19,
+        "impact": 0.7594,
+        "dist": 194,
+        "score": 0.1153
+       },
+       {
+        "t": 1066.300000011921,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1038.5999999642372,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 558.421875,
+      "wallMs": 2579
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.11243379678726198,
+      "nativeEntries": 2,
+      "approx": 0.1154228084564209,
+      "approxFrames": [
+       {
+        "t": 1057.699999988079,
+        "moved": 19,
+        "impact": 0.7594,
+        "dist": 194,
+        "score": 0.1153
+       },
+       {
+        "t": 1061.6000000238419,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 24,
+      "katexDone": 1036.6000000238419,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 558.421875,
+      "wallMs": 2578
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.11243379678726198,
+      "nativeEntries": 2,
+      "approx": 0.1154228084564209,
+      "approxFrames": [
+       {
+        "t": 1066.0999999642372,
+        "moved": 19,
+        "impact": 0.7594,
+        "dist": 194,
+        "score": 0.1153
+       },
+       {
+        "t": 1070.0999999642372,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1044,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 558.421875,
+      "wallMs": 2583
+     }
+    ]
+   },
+   "D-prerendered-cssHead-jsLate 1280x800@1": {
+    "native": 0.0020348842144012453,
+    "nativeMax": 0.0020348842144012453,
+    "approx": 0.0001329988479614258,
+    "approxMax": 0.0001329988479614258,
+    "fcp": 36,
+    "katexDone": 1023.2000000476837,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.421875,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.0020348842144012453,
+      "nativeEntries": 1,
+      "approx": 0.0001329988479614258,
+      "approxFrames": [
+       {
+        "t": 40.39999997615814,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 36,
+      "katexDone": 1017.8000000119209,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2532
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.0020348842144012453,
+      "nativeEntries": 1,
+      "approx": 0.0001329988479614258,
+      "approxFrames": [
+       {
+        "t": 33.30000001192093,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 32,
+      "katexDone": 1023.2000000476837,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2537
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.0020348842144012453,
+      "nativeEntries": 1,
+      "approx": 0.0001329988479614258,
+      "approxFrames": [
+       {
+        "t": 44.19999998807907,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 36,
+      "katexDone": 1035.300000011921,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2576
+     }
+    ]
+   },
+   "E-prerendered-cssLate-noJs 1280x800@1": {
+    "native": 0.165819938659668,
+    "nativeMax": 0.16845534777641294,
+    "approx": 0.16611992797851563,
+    "approxMax": 0.16674628620147705,
+    "fcp": 32,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.421875,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.16845534777641294,
+      "nativeEntries": 2,
+      "approx": 0.16674628620147705,
+      "approxFrames": [
+       {
+        "t": 1039.6000000238419,
+        "moved": 16,
+        "impact": 0.7696,
+        "dist": 277,
+        "score": 0.1666
+       },
+       {
+        "t": 1045.9000000357628,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 32,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2553
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.165819938659668,
+      "nativeEntries": 1,
+      "approx": 0.16611992797851563,
+      "approxFrames": [
+       {
+        "t": 1024.8999999761581,
+        "moved": 16,
+        "impact": 0.7701,
+        "dist": 276,
+        "score": 0.1661
+       }
+      ],
+      "fcp": 32,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2533
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.165819938659668,
+      "nativeEntries": 1,
+      "approx": 0.16611992797851563,
+      "approxFrames": [
+       {
+        "t": 1037.9000000357628,
+        "moved": 16,
+        "impact": 0.7701,
+        "dist": 276,
+        "score": 0.1661
+       }
+      ],
+      "fcp": 32,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2550
+     }
+    ]
+   },
+   "F-prerendered-cssHead-fontsLate 1280x800@1": {
+    "native": 0.0020348842144012453,
+    "nativeMax": 0.0020348842144012453,
+    "approx": 0.0001329988479614258,
+    "approxMax": 0.0001329988479614258,
+    "fcp": 36,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.421875,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.0020348842144012453,
+      "nativeEntries": 1,
+      "approx": 0.0001329988479614258,
+      "approxFrames": [
+       {
+        "t": 1045.4000000357628,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 36,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2552
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.0020348842144012453,
+      "nativeEntries": 1,
+      "approx": 0.0001329988479614258,
+      "approxFrames": [
+       {
+        "t": 1048.5999999642372,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 32,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2551
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.0020348842144012453,
+      "nativeEntries": 1,
+      "approx": 0.0001329988479614258,
+      "approxFrames": [
+       {
+        "t": 1051.699999988079,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 36,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2553
+     }
+    ]
+   },
+   "G-raw-cssHeadLate-jsLate 1280x800@1": {
+    "native": 0.08488231077194215,
+    "nativeMax": 0.08488231077194215,
+    "approx": 0.08843700828552248,
+    "approxMax": 0.08843700828552248,
+    "fcp": 1036,
+    "katexDone": 1046.8999999761581,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.421875,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1068.6000000238419,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1072.699999988079,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1036,
+      "katexDone": 1047,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2588
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1043.5,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1047,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1020,
+      "katexDone": 1026.5,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2557
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1068.699999988079,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1072.5,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1036,
+      "katexDone": 1046.8999999761581,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2587
+     }
+    ]
+   },
+   "H-raw-cssHead-jsBlockingLate 1280x800@1": {
+    "native": 0.08488231077194215,
+    "nativeMax": 0.08488231077194215,
+    "approx": 0.08843700828552248,
+    "approxMax": 0.08843700828552248,
+    "fcp": 1040,
+    "katexDone": 1043.300000011921,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.421875,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1073.3999999761581,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1089.699999988079,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1048,
+      "katexDone": 1051.8999999761581,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2596
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1053,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1067.699999988079,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1032,
+      "katexDone": 1035.199999988079,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2569
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.08488231077194215,
+      "nativeEntries": 2,
+      "approx": 0.08843700828552248,
+      "approxFrames": [
+       {
+        "t": 1065.800000011921,
+        "moved": 19,
+        "impact": 0.5816,
+        "dist": 194,
+        "score": 0.0883
+       },
+       {
+        "t": 1080.6000000238419,
+        "moved": 4,
+        "impact": 0.007,
+        "dist": 24,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1040,
+      "katexDone": 1043.300000011921,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.421875,
+      "wallMs": 2588
+     }
+    ]
+   },
+   "A-raw-cssHead-jsLate 390x844@3": {
+    "native": 0.18846615715847723,
+    "nativeMax": 0.18846615715847723,
+    "approx": 0.22958253116938765,
+    "approxMax": 0.22958253116938765,
+    "fcp": 20,
+    "katexDone": 1044.699999988079,
+    "rawTexLeft": 0,
+    "sentinelTop": 606.453125,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1064.6000000238419,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1069,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1041.5,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2583
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1069.199999988079,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1073.2999999523163,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1047.0999999642372,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2587
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1067.8999999761581,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1071.7999999523163,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 16,
+      "katexDone": 1044.699999988079,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2586
+     }
+    ]
+   },
+   "B-raw-cssLate-jsLate 390x844@3": {
+    "native": 0.18846615715847723,
+    "nativeMax": 0.18846615715847723,
+    "approx": 0.22958253116938765,
+    "approxMax": 0.22958253116938765,
+    "fcp": 16,
+    "katexDone": 1046.5,
+    "rawTexLeft": 0,
+    "sentinelTop": 606.453125,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1053.8999999761581,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1057.2999999523163,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 16,
+      "katexDone": 1034.199999988079,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2572
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1072.6000000238419,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1076.9000000357628,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 16,
+      "katexDone": 1046.5,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2593
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1072.199999988079,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1076.2999999523163,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1048.199999988079,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2588
+     }
+    ]
+   },
+   "C-reserved-cssHead-jsLate 390x844@3": {
+    "native": 0.19875180851344137,
+    "nativeMax": 0.19875180851344137,
+    "approx": 0.24230019530541336,
+    "approxMax": 0.24230019530541336,
+    "fcp": 20,
+    "katexDone": 1034.3999999761581,
+    "rawTexLeft": 0,
+    "sentinelTop": 702.453125,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.19875180851344137,
+      "nativeEntries": 2,
+      "approx": 0.24230019530541336,
+      "approxFrames": [
+       {
+        "t": 1044,
+        "moved": 16,
+        "impact": 0.7824,
+        "dist": 261,
+        "score": 0.242
+       },
+       {
+        "t": 1047.699999988079,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 20,
+      "katexDone": 1026.699999988079,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 702.453125,
+      "wallMs": 2561
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.19875180851344137,
+      "nativeEntries": 2,
+      "approx": 0.24230019530541336,
+      "approxFrames": [
+       {
+        "t": 1054.800000011921,
+        "moved": 16,
+        "impact": 0.7824,
+        "dist": 261,
+        "score": 0.242
+       },
+       {
+        "t": 1058.4000000357628,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 36,
+      "katexDone": 1035.300000011921,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 702.453125,
+      "wallMs": 2568
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.19875180851344137,
+      "nativeEntries": 2,
+      "approx": 0.24230019530541336,
+      "approxFrames": [
+       {
+        "t": 1054.1000000238419,
+        "moved": 16,
+        "impact": 0.7824,
+        "dist": 261,
+        "score": 0.242
+       },
+       {
+        "t": 1057.699999988079,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 16,
+      "katexDone": 1034.3999999761581,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 702.453125,
+      "wallMs": 2569
+     }
+    ]
+   },
+   "D-prerendered-cssHead-jsLate 390x844@3": {
+    "native": 0.007113414211328679,
+    "nativeMax": 0.007113414211328679,
+    "approx": 0.00031612134636550083,
+    "approxMax": 0.00031612134636550083,
+    "fcp": 36,
+    "katexDone": 1034.5,
+    "rawTexLeft": 0,
+    "sentinelTop": 643.453125,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.007113414211328679,
+      "nativeEntries": 1,
+      "approx": 0.00031612134636550083,
+      "approxFrames": [
+       {
+        "t": 39.09999996423721,
+        "moved": 3,
+        "impact": 0.0159,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 32,
+      "katexDone": 1035,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2553
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.007113414211328679,
+      "nativeEntries": 1,
+      "approx": 0.00031612134636550083,
+      "approxFrames": [
+       {
+        "t": 40.09999996423721,
+        "moved": 3,
+        "impact": 0.0159,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 36,
+      "katexDone": 1022.0999999642372,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2541
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.007113414211328679,
+      "nativeEntries": 1,
+      "approx": 0.00031612134636550083,
+      "approxFrames": [
+       {
+        "t": 41.5,
+        "moved": 3,
+        "impact": 0.0159,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 36,
+      "katexDone": 1034.5,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2551
+     }
+    ]
+   },
+   "E-prerendered-cssLate-noJs 390x844@3": {
+    "native": 0.21761067398995373,
+    "nativeMax": 0.2359728025477317,
+    "approx": 0.2077072495031155,
+    "approxMax": 0.23236910419398737,
+    "fcp": 28,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 643.453125,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.21761067398995373,
+      "nativeEntries": 2,
+      "approx": 0.2077072495031155,
+      "approxFrames": [
+       {
+        "t": 1039.6000000238419,
+        "moved": 17,
+        "impact": 0.6706,
+        "dist": 261,
+        "score": 0.2074
+       },
+       {
+        "t": 1045.2000000476837,
+        "moved": 3,
+        "impact": 0.0159,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 28,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2551
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.2359728025477317,
+      "nativeEntries": 2,
+      "approx": 0.23236910419398737,
+      "approxFrames": [
+       {
+        "t": 1027,
+        "moved": 18,
+        "impact": 0.7392,
+        "dist": 265,
+        "score": 0.2322
+       },
+       {
+        "t": 1036.800000011921,
+        "moved": 2,
+        "impact": 0.0109,
+        "dist": 10,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 28,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2537
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.21761067398995373,
+      "nativeEntries": 2,
+      "approx": 0.2077072495031155,
+      "approxFrames": [
+       {
+        "t": 1028.5,
+        "moved": 17,
+        "impact": 0.6706,
+        "dist": 261,
+        "score": 0.2074
+       },
+       {
+        "t": 1035.8999999761581,
+        "moved": 3,
+        "impact": 0.0159,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 28,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2540
+     }
+    ]
+   },
+   "F-prerendered-cssHead-fontsLate 390x844@3": {
+    "native": 0.007113414211328679,
+    "nativeMax": 0.007113414211328679,
+    "approx": 0.00031612134636550083,
+    "approxMax": 0.00031612134636550083,
+    "fcp": 36,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 643.453125,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.007113414211328679,
+      "nativeEntries": 1,
+      "approx": 0.00031612134636550083,
+      "approxFrames": [
+       {
+        "t": 1040,
+        "moved": 3,
+        "impact": 0.0159,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 32,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2536
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.007113414211328679,
+      "nativeEntries": 1,
+      "approx": 0.00031612134636550083,
+      "approxFrames": [
+       {
+        "t": 1048.699999988079,
+        "moved": 3,
+        "impact": 0.0159,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 36,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2555
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.007113414211328679,
+      "nativeEntries": 1,
+      "approx": 0.00031612134636550083,
+      "approxFrames": [
+       {
+        "t": 1049.699999988079,
+        "moved": 3,
+        "impact": 0.0159,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 36,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.453125,
+      "wallMs": 2552
+     }
+    ]
+   },
+   "G-raw-cssHeadLate-jsLate 390x844@3": {
+    "native": 0.18846615715847723,
+    "nativeMax": 0.18846615715847723,
+    "approx": 0.22958253116938765,
+    "approxMax": 0.22958253116938765,
+    "fcp": 1036,
+    "katexDone": 1046.199999988079,
+    "rawTexLeft": 0,
+    "sentinelTop": 606.453125,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1067.2999999523163,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1070.699999988079,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 1036,
+      "katexDone": 1046.199999988079,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2583
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1070.1000000238419,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1073.9000000357628,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 1036,
+      "katexDone": 1047.6000000238419,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2590
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1058.3999999761581,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1061.7999999523163,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 1028,
+      "katexDone": 1038,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2573
+     }
+    ]
+   },
+   "H-raw-cssHead-jsBlockingLate 390x844@3": {
+    "native": 0.18846615715847723,
+    "nativeMax": 0.18846615715847723,
+    "approx": 0.22958253116938765,
+    "approxMax": 0.22958253116938765,
+    "fcp": 1036,
+    "katexDone": 1040.5999999642372,
+    "rawTexLeft": 0,
+    "sentinelTop": 606.453125,
+    "runs": [
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1059.8999999761581,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1080.5,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 1040,
+      "katexDone": 1041.6000000238419,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2579
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1058.5999999642372,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1071,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 1036,
+      "katexDone": 1040.5999999642372,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2578
+     },
+     {
+      "nativeSupported": true,
+      "native": 0.18846615715847723,
+      "nativeEntries": 2,
+      "approx": 0.22958253116938765,
+      "approxFrames": [
+       {
+        "t": 1057.7999999523163,
+        "moved": 18,
+        "impact": 0.7412,
+        "dist": 261,
+        "score": 0.2292
+       },
+       {
+        "t": 1071.7999999523163,
+        "moved": 3,
+        "impact": 0.0176,
+        "dist": 17,
+        "score": 0.0003
+       }
+      ],
+      "fcp": 1036,
+      "katexDone": 1039.199999988079,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.453125,
+      "wallMs": 2580
+     }
+    ]
+   }
+  },
+  "firefox": {
+   "A-raw-cssHead-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.08586533861458301,
+    "approxMax": 0.08586533861458301,
+    "fcp": 27,
+    "katexDone": 1058,
+    "rawTexLeft": 0,
+    "sentinelTop": 470.8833312988281,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08584792738258838,
+      "approxFrames": [
+       {
+        "t": 1146,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1154,
+        "moved": 3,
+        "impact": 0.0055,
+        "dist": 12,
+        "score": 0.0001
+       },
+       {
+        "t": 1159,
+        "moved": 1,
+        "impact": 0.0014,
+        "dist": 5,
+        "score": 0
+       }
+      ],
+      "fcp": 92,
+      "katexDone": 1129,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2683
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08586533861458301,
+      "approxFrames": [
+       {
+        "t": 1064,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1071,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 27,
+      "katexDone": 1051,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2590
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08586533861458301,
+      "approxFrames": [
+       {
+        "t": 1073,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1082,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 27,
+      "katexDone": 1058,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2599
+     }
+    ]
+   },
+   "B-raw-cssLate-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.08586533861458301,
+    "approxMax": 0.08586533861458301,
+    "fcp": 19,
+    "katexDone": 1063,
+    "rawTexLeft": 0,
+    "sentinelTop": 470.8833312988281,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08586533861458301,
+      "approxFrames": [
+       {
+        "t": 1078,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1086,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 19,
+      "katexDone": 1063,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2609
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08586533861458301,
+      "approxFrames": [
+       {
+        "t": 1082,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1090,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 16,
+      "katexDone": 1066,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2609
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08586533861458301,
+      "approxFrames": [
+       {
+        "t": 1076,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1086,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 19,
+      "katexDone": 1059,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2609
+     }
+    ]
+   },
+   "C-reserved-cssHead-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.11185202225744724,
+    "approxMax": 0.11185202225744724,
+    "fcp": 25,
+    "katexDone": 1070,
+    "rawTexLeft": 0,
+    "sentinelTop": 566.88330078125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.11185202225744724,
+      "approxFrames": [
+       {
+        "t": 1089,
+        "moved": 19,
+        "impact": 0.7646,
+        "dist": 187,
+        "score": 0.1118
+       },
+       {
+        "t": 1096,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 25,
+      "katexDone": 1073,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 566.88330078125,
+      "wallMs": 2625
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.11185202225744724,
+      "approxFrames": [
+       {
+        "t": 1086,
+        "moved": 19,
+        "impact": 0.7646,
+        "dist": 187,
+        "score": 0.1118
+       },
+       {
+        "t": 1094,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 27,
+      "katexDone": 1070,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 566.88330078125,
+      "wallMs": 2612
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.11185202225744724,
+      "approxFrames": [
+       {
+        "t": 1083,
+        "moved": 19,
+        "impact": 0.7646,
+        "dist": 187,
+        "score": 0.1118
+       },
+       {
+        "t": 1090,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 22,
+      "katexDone": 1067,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 566.88330078125,
+      "wallMs": 2609
+     }
+    ]
+   },
+   "D-prerendered-cssHead-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00007456058263778687,
+    "approxMax": 0.00007456058263778687,
+    "fcp": 39,
+    "katexDone": 1059,
+    "rawTexLeft": 0,
+    "sentinelTop": 470.8833312988281,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 43,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 32,
+      "katexDone": 1059,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2586
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 41,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 42,
+      "katexDone": 1060,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2581
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 39,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 39,
+      "katexDone": 1055,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2580
+     }
+    ]
+   },
+   "E-prerendered-cssLate-noJs 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.23230020816028119,
+    "approxMax": 0.23230020816028119,
+    "fcp": 28,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 470.8833312988281,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.23230020816028119,
+      "approxFrames": [
+       {
+        "t": 1044,
+        "moved": 19,
+        "impact": 0.8637,
+        "dist": 344,
+        "score": 0.2322
+       },
+       {
+        "t": 1055,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 28,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2564
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.23230020816028119,
+      "approxFrames": [
+       {
+        "t": 1033,
+        "moved": 19,
+        "impact": 0.8637,
+        "dist": 344,
+        "score": 0.2322
+       },
+       {
+        "t": 1043,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 31,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2554
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.23230020816028119,
+      "approxFrames": [
+       {
+        "t": 1031,
+        "moved": 19,
+        "impact": 0.8637,
+        "dist": 344,
+        "score": 0.2322
+       },
+       {
+        "t": 1040,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 25,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2550
+     }
+    ]
+   },
+   "F-prerendered-cssHead-fontsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00007456058263778687,
+    "approxMax": 0.00007456058263778687,
+    "fcp": 34,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 470.8833312988281,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 1041,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 34,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2549
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 1048,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 31,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2558
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 1053,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 36,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2563
+     }
+    ]
+   },
+   "G-raw-cssHeadLate-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.08586533861458301,
+    "approxMax": 0.08586533861458301,
+    "fcp": 1032,
+    "katexDone": 1067,
+    "rawTexLeft": 0,
+    "sentinelTop": 470.8833312988281,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08586533861458301,
+      "approxFrames": [
+       {
+        "t": 1084,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1094,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1034,
+      "katexDone": 1069,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2617
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08583547819256782,
+      "approxFrames": [
+       {
+        "t": 1084,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1088,
+        "moved": 3,
+        "impact": 0.0054,
+        "dist": 8,
+        "score": 0
+       },
+       {
+        "t": 1095,
+        "moved": 1,
+        "impact": 0.0015,
+        "dist": 9,
+        "score": 0
+       }
+      ],
+      "fcp": 1032,
+      "katexDone": 1067,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2619
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08586533861458301,
+      "approxFrames": [
+       {
+        "t": 1067,
+        "moved": 19,
+        "impact": 0.5868,
+        "dist": 187,
+        "score": 0.0858
+       },
+       {
+        "t": 1074,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1031,
+      "katexDone": 1053,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2591
+     }
+    ]
+   },
+   "H-raw-cssHead-jsBlockingLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00007456058263778687,
+    "approxMax": 0.00007456058263778687,
+    "fcp": 1079,
+    "katexDone": 1063,
+    "rawTexLeft": 0,
+    "sentinelTop": 470.8833312988281,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 1089,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1079,
+      "katexDone": 1063,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2617
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 1071,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1071,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2588
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00007456058263778687,
+      "approxFrames": [
+       {
+        "t": 1104,
+        "moved": 3,
+        "impact": 0.0056,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1095,
+      "katexDone": 1076,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 470.8833312988281,
+      "wallMs": 2624
+     }
+    ]
+   },
+   "A-raw-cssHead-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.2402142906222689,
+    "approxMax": 0.2402142906222689,
+    "fcp": 24,
+    "katexDone": 1063,
+    "rawTexLeft": 0,
+    "sentinelTop": 620.4500122070312,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2402142906222689,
+      "approxFrames": [
+       {
+        "t": 1072,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1080,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 22,
+      "katexDone": 1058,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2603
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2402142906222689,
+      "approxFrames": [
+       {
+        "t": 1081,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1102,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 33,
+      "katexDone": 1067,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2607
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2402142906222689,
+      "approxFrames": [
+       {
+        "t": 1078,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1086,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 24,
+      "katexDone": 1063,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2607
+     }
+    ]
+   },
+   "B-raw-cssLate-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.2402142906222689,
+    "approxMax": 0.2402142906222689,
+    "fcp": 16,
+    "katexDone": 1054,
+    "rawTexLeft": 0,
+    "sentinelTop": 620.4500122070312,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2402142906222689,
+      "approxFrames": [
+       {
+        "t": 1068,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1079,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1054,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2596
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2402142906222689,
+      "approxFrames": [
+       {
+        "t": 1079,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1089,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 16,
+      "katexDone": 1065,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2609
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2402142906222689,
+      "approxFrames": [
+       {
+        "t": 1063,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1073,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 19,
+      "katexDone": 1050,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2591
+     }
+    ]
+   },
+   "C-reserved-cssHead-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.24165254411019946,
+    "approxMax": 0.24165254411019946,
+    "fcp": 29,
+    "katexDone": 1048,
+    "rawTexLeft": 0,
+    "sentinelTop": 716.4500122070312,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.24165254411019946,
+      "approxFrames": [
+       {
+        "t": 1063,
+        "moved": 16,
+        "impact": 0.767,
+        "dist": 266,
+        "score": 0.2414
+       },
+       {
+        "t": 1084,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 25,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 716.4500122070312,
+      "wallMs": 2596
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.24165254411019946,
+      "approxFrames": [
+       {
+        "t": 1061,
+        "moved": 16,
+        "impact": 0.767,
+        "dist": 266,
+        "score": 0.2414
+       },
+       {
+        "t": 1067,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 29,
+      "katexDone": 1047,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 716.4500122070312,
+      "wallMs": 2588
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.24165254411019946,
+      "approxFrames": [
+       {
+        "t": 1078,
+        "moved": 16,
+        "impact": 0.767,
+        "dist": 266,
+        "score": 0.2414
+       },
+       {
+        "t": 1088,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 30,
+      "katexDone": 1062,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 716.4500122070312,
+      "wallMs": 2610
+     }
+    ]
+   },
+   "D-prerendered-cssHead-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00021635327512233,
+    "approxMax": 0.00021635327512233,
+    "fcp": 39,
+    "katexDone": 1053,
+    "rawTexLeft": 0,
+    "sentinelTop": 658.8499755859375,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021635327512233,
+      "approxFrames": [
+       {
+        "t": 44,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 44,
+      "katexDone": 1053,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2576
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021635327512233,
+      "approxFrames": [
+       {
+        "t": 38,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 39,
+      "katexDone": 1059,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2580
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021635327512233,
+      "approxFrames": [
+       {
+        "t": 45,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 34,
+      "katexDone": 1051,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2574
+     }
+    ]
+   },
+   "E-prerendered-cssLate-noJs 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.26879190410889453,
+    "approxMax": 0.26879190410889453,
+    "fcp": 25,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 658.8499755859375,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.26879190410889453,
+      "approxFrames": [
+       {
+        "t": 1029,
+        "moved": 16,
+        "impact": 0.6518,
+        "dist": 348,
+        "score": 0.2686
+       },
+       {
+        "t": 1041,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 25,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2567
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.26879190410889453,
+      "approxFrames": [
+       {
+        "t": 1035,
+        "moved": 16,
+        "impact": 0.6518,
+        "dist": 348,
+        "score": 0.2686
+       },
+       {
+        "t": 1046,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 27,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2556
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.26879190410889453,
+      "approxFrames": [
+       {
+        "t": 1035,
+        "moved": 16,
+        "impact": 0.6518,
+        "dist": 348,
+        "score": 0.2686
+       },
+       {
+        "t": 1049,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 25,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2559
+     }
+    ]
+   },
+   "F-prerendered-cssHead-fontsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00021635327512233,
+    "approxMax": 0.00021635327512233,
+    "fcp": 32,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 658.8499755859375,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021635327512233,
+      "approxFrames": [
+       {
+        "t": 1040,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 29,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2548
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021635327512233,
+      "approxFrames": [
+       {
+        "t": 1048,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 32,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2557
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021635327512233,
+      "approxFrames": [
+       {
+        "t": 1045,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 36,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 658.8499755859375,
+      "wallMs": 2552
+     }
+    ]
+   },
+   "G-raw-cssHeadLate-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.2402142906222689,
+    "approxMax": 0.2402142906222689,
+    "fcp": 1034,
+    "katexDone": 1065,
+    "rawTexLeft": 0,
+    "sentinelTop": 620.4500122070312,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2401489463170722,
+      "approxFrames": [
+       {
+        "t": 1080,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1088,
+        "moved": 3,
+        "impact": 0.0152,
+        "dist": 7,
+        "score": 0.0001
+       },
+       {
+        "t": 1102,
+        "moved": 1,
+        "impact": 0.0044,
+        "dist": 5,
+        "score": 0
+       }
+      ],
+      "fcp": 1036,
+      "katexDone": 1065,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2615
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2402142906222689,
+      "approxFrames": [
+       {
+        "t": 1082,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1091,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1032,
+      "katexDone": 1067,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2613
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2402142906222689,
+      "approxFrames": [
+       {
+        "t": 1079,
+        "moved": 18,
+        "impact": 0.7624,
+        "dist": 266,
+        "score": 0.24
+       },
+       {
+        "t": 1087,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1034,
+      "katexDone": 1063,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2605
+     }
+    ]
+   },
+   "H-raw-cssHead-jsBlockingLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.000224865535127143,
+    "approxMax": 0.000224865535127143,
+    "fcp": 1080,
+    "katexDone": 1061,
+    "rawTexLeft": 0,
+    "sentinelTop": 620.4500122070312,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.000224865535127143,
+      "approxFrames": [
+       {
+        "t": 1086,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1087,
+      "katexDone": 1064,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2608
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.000224865535127143,
+      "approxFrames": [
+       {
+        "t": 1074,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1075,
+      "katexDone": 1049,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2590
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.000224865535127143,
+      "approxFrames": [
+       {
+        "t": 1097,
+        "moved": 3,
+        "impact": 0.0154,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1080,
+      "katexDone": 1061,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 620.4500122070312,
+      "wallMs": 2607
+     }
+    ]
+   }
+  },
+  "webkit": {
+   "A-raw-cssHead-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.08512628345489502,
+    "approxMax": 0.08512628345489502,
+    "fcp": 16,
+    "katexDone": 1048,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.703125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08512628345489502,
+      "approxFrames": [
+       {
+        "t": 1095,
+        "moved": 19,
+        "impact": 0.5818,
+        "dist": 187,
+        "score": 0.085
+       },
+       {
+        "t": 1110,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 96,
+      "katexDone": 1074,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2630
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08512628345489502,
+      "approxFrames": [
+       {
+        "t": 1069,
+        "moved": 19,
+        "impact": 0.5818,
+        "dist": 187,
+        "score": 0.085
+       },
+       {
+        "t": 1093,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 16,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2601
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08512628345489502,
+      "approxFrames": [
+       {
+        "t": 1062,
+        "moved": 19,
+        "impact": 0.5818,
+        "dist": 187,
+        "score": 0.085
+       },
+       {
+        "t": 1081,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1043,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2590
+     }
+    ]
+   },
+   "B-raw-cssLate-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.08510541400909424,
+    "approxMax": 0.08512628345489502,
+    "fcp": 6,
+    "katexDone": 1036,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.703125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08510541400909424,
+      "approxFrames": [
+       {
+        "t": 1051,
+        "moved": 19,
+        "impact": 0.5818,
+        "dist": 187,
+        "score": 0.085
+       },
+       {
+        "t": 1061,
+        "moved": 3,
+        "impact": 0.0066,
+        "dist": 12,
+        "score": 0.0001
+       },
+       {
+        "t": 1075,
+        "moved": 1,
+        "impact": 0.0017,
+        "dist": 5,
+        "score": 0
+       }
+      ],
+      "fcp": 6,
+      "katexDone": 1035,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2586
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08512628345489502,
+      "approxFrames": [
+       {
+        "t": 1072,
+        "moved": 19,
+        "impact": 0.5818,
+        "dist": 187,
+        "score": 0.085
+       },
+       {
+        "t": 1095,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 6,
+      "katexDone": 1054,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2608
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.08510541400909424,
+      "approxFrames": [
+       {
+        "t": 1052,
+        "moved": 19,
+        "impact": 0.5818,
+        "dist": 187,
+        "score": 0.085
+       },
+       {
+        "t": 1062,
+        "moved": 3,
+        "impact": 0.0066,
+        "dist": 12,
+        "score": 0.0001
+       },
+       {
+        "t": 1076,
+        "moved": 1,
+        "impact": 0.0017,
+        "dist": 5,
+        "score": 0
+       }
+      ],
+      "fcp": 11,
+      "katexDone": 1036,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2587
+     }
+    ]
+   },
+   "C-reserved-cssHead-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.11110529651641846,
+    "approxMax": 0.11110529651641846,
+    "fcp": 15,
+    "katexDone": 1048,
+    "rawTexLeft": 0,
+    "sentinelTop": 558.703125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.11110529651641846,
+      "approxFrames": [
+       {
+        "t": 1066,
+        "moved": 19,
+        "impact": 0.7596,
+        "dist": 187,
+        "score": 0.111
+       },
+       {
+        "t": 1086,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1047,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 558.703125,
+      "wallMs": 2598
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.11110529651641846,
+      "approxFrames": [
+       {
+        "t": 1067,
+        "moved": 19,
+        "impact": 0.7596,
+        "dist": 187,
+        "score": 0.111
+       },
+       {
+        "t": 1087,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1049,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 558.703125,
+      "wallMs": 2600
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.11110529651641846,
+      "approxFrames": [
+       {
+        "t": 1067,
+        "moved": 19,
+        "impact": 0.7596,
+        "dist": 187,
+        "score": 0.111
+       },
+       {
+        "t": 1087,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 558.703125,
+      "wallMs": 2595
+     }
+    ]
+   },
+   "D-prerendered-cssHead-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00008931884765625,
+    "approxMax": 0.00008931884765625,
+    "fcp": 28,
+    "katexDone": 1026,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.703125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 47,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 28,
+      "katexDone": 1024,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2542
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 40,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 26,
+      "katexDone": 1026,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2546
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 42,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 28,
+      "katexDone": 1036,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2561
+     }
+    ]
+   },
+   "E-prerendered-cssLate-noJs 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.19963135986328126,
+    "approxMax": 0.19963135986328126,
+    "fcp": 19,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.703125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.19963135986328126,
+      "approxFrames": [
+       {
+        "t": 1050,
+        "moved": 19,
+        "impact": 0.8293,
+        "dist": 308,
+        "score": 0.1995
+       },
+       {
+        "t": 1069,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 21,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2575
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.19963135986328126,
+      "approxFrames": [
+       {
+        "t": 1048,
+        "moved": 19,
+        "impact": 0.8293,
+        "dist": 308,
+        "score": 0.1995
+       },
+       {
+        "t": 1065,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 19,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2570
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.19963135986328126,
+      "approxFrames": [
+       {
+        "t": 1050,
+        "moved": 19,
+        "impact": 0.8293,
+        "dist": 308,
+        "score": 0.1995
+       },
+       {
+        "t": 1067,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 18,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2574
+     }
+    ]
+   },
+   "F-prerendered-cssHead-fontsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00008931884765625,
+    "approxMax": 0.00008931884765625,
+    "fcp": 27,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.703125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 1055,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 26,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2561
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 1052,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 27,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2556
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 1052,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 28,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2555
+     }
+    ]
+   },
+   "G-raw-cssHeadLate-jsLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00006844940185546875,
+    "approxMax": 0.00006844940185546875,
+    "fcp": 1064,
+    "katexDone": 1047,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.703125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00006844940185546875,
+      "approxFrames": [
+       {
+        "t": 1084,
+        "moved": 3,
+        "impact": 0.0066,
+        "dist": 12,
+        "score": 0.0001
+       },
+       {
+        "t": 1100,
+        "moved": 1,
+        "impact": 0.0017,
+        "dist": 5,
+        "score": 0
+       }
+      ],
+      "fcp": 1072,
+      "katexDone": 1054,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2610
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00006844940185546875,
+      "approxFrames": [
+       {
+        "t": 1068,
+        "moved": 3,
+        "impact": 0.0066,
+        "dist": 12,
+        "score": 0.0001
+       },
+       {
+        "t": 1084,
+        "moved": 1,
+        "impact": 0.0017,
+        "dist": 5,
+        "score": 0
+       }
+      ],
+      "fcp": 1057,
+      "katexDone": 1040,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2593
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00006844940185546875,
+      "approxFrames": [
+       {
+        "t": 1077,
+        "moved": 3,
+        "impact": 0.0066,
+        "dist": 12,
+        "score": 0.0001
+       },
+       {
+        "t": 1093,
+        "moved": 1,
+        "impact": 0.0017,
+        "dist": 5,
+        "score": 0
+       }
+      ],
+      "fcp": 1064,
+      "katexDone": 1047,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2604
+     }
+    ]
+   },
+   "H-raw-cssHead-jsBlockingLate 1280x800@1": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00008931884765625,
+    "approxMax": 0.00008931884765625,
+    "fcp": 1066,
+    "katexDone": 1048,
+    "rawTexLeft": 0,
+    "sentinelTop": 462.703125,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 1088,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1065,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2600
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 1087,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1067,
+      "katexDone": 1049,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2599
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00008931884765625,
+      "approxFrames": [
+       {
+        "t": 1087,
+        "moved": 3,
+        "impact": 0.0067,
+        "dist": 17,
+        "score": 0.0001
+       }
+      ],
+      "fcp": 1066,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 462.703125,
+      "wallMs": 2598
+     }
+    ]
+   },
+   "A-raw-cssHead-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.2341634956263797,
+    "approxMax": 0.2341634956263797,
+    "fcp": 15,
+    "katexDone": 1046,
+    "rawTexLeft": 0,
+    "sentinelTop": 606.6875,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2341634956263797,
+      "approxFrames": [
+       {
+        "t": 1063,
+        "moved": 18,
+        "impact": 0.7459,
+        "dist": 265,
+        "score": 0.2339
+       },
+       {
+        "t": 1078,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1045,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2596
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2341634956263797,
+      "approxFrames": [
+       {
+        "t": 1063,
+        "moved": 18,
+        "impact": 0.7459,
+        "dist": 265,
+        "score": 0.2339
+       },
+       {
+        "t": 1082,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1046,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2595
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2341634956263797,
+      "approxFrames": [
+       {
+        "t": 1068,
+        "moved": 18,
+        "impact": 0.7459,
+        "dist": 265,
+        "score": 0.2339
+       },
+       {
+        "t": 1082,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1050,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2601
+     }
+    ]
+   },
+   "B-raw-cssLate-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.2341634956263797,
+    "approxMax": 0.2341634956263797,
+    "fcp": 6,
+    "katexDone": 1053,
+    "rawTexLeft": 0,
+    "sentinelTop": 606.6875,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2341634956263797,
+      "approxFrames": [
+       {
+        "t": 1069,
+        "moved": 18,
+        "impact": 0.7459,
+        "dist": 265,
+        "score": 0.2339
+       },
+       {
+        "t": 1091,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 10,
+      "katexDone": 1052,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2603
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2341634956263797,
+      "approxFrames": [
+       {
+        "t": 1070,
+        "moved": 18,
+        "impact": 0.7459,
+        "dist": 265,
+        "score": 0.2339
+       },
+       {
+        "t": 1092,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 6,
+      "katexDone": 1053,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2600
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2341634956263797,
+      "approxFrames": [
+       {
+        "t": 1070,
+        "moved": 18,
+        "impact": 0.7459,
+        "dist": 265,
+        "score": 0.2339
+       },
+       {
+        "t": 1090,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 6,
+      "katexDone": 1054,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2602
+     }
+    ]
+   },
+   "C-reserved-cssHead-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.24562914508365108,
+    "approxMax": 0.24562914508365108,
+    "fcp": 15,
+    "katexDone": 1050,
+    "rawTexLeft": 0,
+    "sentinelTop": 702.6875,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.24562914508365108,
+      "approxFrames": [
+       {
+        "t": 1068,
+        "moved": 16,
+        "impact": 0.7824,
+        "dist": 265,
+        "score": 0.2454
+       },
+       {
+        "t": 1083,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 16,
+      "katexDone": 1051,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 702.6875,
+      "wallMs": 2597
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.24562914508365108,
+      "approxFrames": [
+       {
+        "t": 1065,
+        "moved": 16,
+        "impact": 0.7824,
+        "dist": 265,
+        "score": 0.2454
+       },
+       {
+        "t": 1080,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 702.6875,
+      "wallMs": 2597
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.24562914508365108,
+      "approxFrames": [
+       {
+        "t": 1067,
+        "moved": 16,
+        "impact": 0.7824,
+        "dist": 265,
+        "score": 0.2454
+       },
+       {
+        "t": 1081,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 15,
+      "katexDone": 1050,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 702.6875,
+      "wallMs": 2595
+     }
+    ]
+   },
+   "D-prerendered-cssHead-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00023735557809365676,
+    "approxMax": 0.00023735557809365676,
+    "fcp": 26,
+    "katexDone": 1036,
+    "rawTexLeft": 0,
+    "sentinelTop": 643.6875,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00023735557809365676,
+      "approxFrames": [
+       {
+        "t": 40,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 27,
+      "katexDone": 1023,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2544
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00023735557809365676,
+      "approxFrames": [
+       {
+        "t": 39,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 26,
+      "katexDone": 1036,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2561
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00023735557809365676,
+      "approxFrames": [
+       {
+        "t": 39,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 26,
+      "katexDone": 1036,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2558
+     }
+    ]
+   },
+   "E-prerendered-cssLate-noJs 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.2608739523094547,
+    "approxMax": 0.2608739523094547,
+    "fcp": 18,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 643.6875,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2608739523094547,
+      "approxFrames": [
+       {
+        "t": 1047,
+        "moved": 18,
+        "impact": 0.7171,
+        "dist": 307,
+        "score": 0.2606
+       },
+       {
+        "t": 1064,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 18,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2572
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2608739523094547,
+      "approxFrames": [
+       {
+        "t": 1048,
+        "moved": 18,
+        "impact": 0.7171,
+        "dist": 307,
+        "score": 0.2606
+       },
+       {
+        "t": 1065,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 18,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2572
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.2608739523094547,
+      "approxFrames": [
+       {
+        "t": 1044,
+        "moved": 18,
+        "impact": 0.7171,
+        "dist": 307,
+        "score": 0.2606
+       },
+       {
+        "t": 1060,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 18,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2566
+     }
+    ]
+   },
+   "F-prerendered-cssHead-fontsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00023735557809365676,
+    "approxMax": 0.00023735557809365676,
+    "fcp": 26,
+    "katexDone": null,
+    "rawTexLeft": 0,
+    "sentinelTop": 643.6875,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00023735557809365676,
+      "approxFrames": [
+       {
+        "t": 1042,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 28,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2542
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00023735557809365676,
+      "approxFrames": [
+       {
+        "t": 1055,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 26,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2563
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00023735557809365676,
+      "approxFrames": [
+       {
+        "t": 1056,
+        "moved": 3,
+        "impact": 0.0163,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 26,
+      "katexDone": null,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 643.6875,
+      "wallMs": 2563
+     }
+    ]
+   },
+   "G-raw-cssHeadLate-jsLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00021545670035287294,
+    "approxMax": 0.00021545670035287294,
+    "fcp": 1056,
+    "katexDone": 1040,
+    "rawTexLeft": 0,
+    "sentinelTop": 606.6875,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021545670035287294,
+      "approxFrames": [
+       {
+        "t": 1075,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1056,
+      "katexDone": 1040,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2585
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021545670035287294,
+      "approxFrames": [
+       {
+        "t": 1080,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1065,
+      "katexDone": 1049,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2598
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021545670035287294,
+      "approxFrames": [
+       {
+        "t": 1067,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1051,
+      "katexDone": 1036,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2584
+     }
+    ]
+   },
+   "H-raw-cssHead-jsBlockingLate 390x844@3": {
+    "native": null,
+    "nativeMax": null,
+    "approx": 0.00021545670035287294,
+    "approxMax": 0.00021545670035287294,
+    "fcp": 1065,
+    "katexDone": 1048,
+    "rawTexLeft": 0,
+    "sentinelTop": 606.6875,
+    "runs": [
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021545670035287294,
+      "approxFrames": [
+       {
+        "t": 1082,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1065,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2600
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021545670035287294,
+      "approxFrames": [
+       {
+        "t": 1080,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1065,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2597
+     },
+     {
+      "nativeSupported": false,
+      "native": 0,
+      "nativeEntries": 0,
+      "approx": 0.00021545670035287294,
+      "approxFrames": [
+       {
+        "t": 1081,
+        "moved": 3,
+        "impact": 0.0148,
+        "dist": 12,
+        "score": 0.0002
+       }
+      ],
+      "fcp": 1066,
+      "katexDone": 1048,
+      "rawTexLeft": 0,
+      "katexErrors": 0,
+      "sentinelTop": 606.6875,
+      "wallMs": 2598
+     }
+    ]
+   }
+  }
+ }
+}
