@@ -1,0 +1,26 @@
+# Phase 03 GitHub spikes (S01, S02, S06, S07, S09, S16). Throwaway code with its
+# own workspace and lockfile, excluded from the root workspace (spikes/).
+# Crates approved by the user for phase 03 on 2026-12-12 (04 M21).
+[workspace]
+resolver = "3"
+
+[package]
+name = "gh-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ureq = { version = "3", features = ["json"] }
+git2 = { version = "0.21.0", features = ["vendored-libgit2"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+secrecy = "0.10.3"
+zeroize = "1.9.2"
+sha2 = "0.11.3"
+base64 = "0.23.1"
+getrandom = "0.4.4"
+keyring = "4.2.0"
+
+[lints.rust]
+unsafe_code = "forbid"
