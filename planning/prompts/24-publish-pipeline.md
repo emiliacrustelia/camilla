@@ -28,6 +28,7 @@ The UI is phase 25.
 ## Preconditions and checkpoints
 
 - 🧪 S06 and S07 applied (re-enabling auto-merge after each push; artifact download with Actions: read).
+- DEC-18: git2 is built with `https` and `vendored-openssl` (the user OK'd the crate features; run `cargo deny check` when adding it). A stale `expectedHeadOid` returns GraphQL `UNPROCESSABLE` (handle like a lost lease); a stale merge `sha` returns 409; the artifact redirect is followed without the token and checked against `digest`; GH013 is matched loosely (not tested in the spike).
 
 ## Tasks
 

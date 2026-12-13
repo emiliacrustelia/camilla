@@ -18,7 +18,7 @@ Build the responsive-check harness (Playwright, three engines, every page × sev
 
 ## Preconditions and checkpoints
 
-- 🧪 S08, S10 and S17 accepted (the local blocking set, the approximation thresholds, the emulation settings). S09 and S16 accepted (the attest subject, `required_signatures`).
+- 🧪 S08, S10 and S17 accepted (the local blocking set, the approximation thresholds, the emulation settings). S09 and S16 accepted 2026-12-12 (DEC-18): attest `subject-path: ${{ runner.temp }}/artifact.tar` from the pinned `upload-pages-artifact`; no `required_signatures` in the ruleset; `actions/checkout` at v7.
 - Ask before adding packages (Playwright, pinned to one version; the matching Playwright Docker image digest is looked up with permission).
 
 ## Tasks

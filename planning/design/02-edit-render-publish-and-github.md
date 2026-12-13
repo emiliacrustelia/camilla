@@ -26,13 +26,17 @@ These steps describe behaviour only. The screens are Figma requests 9, 10 and 27
    - `callback_urls: ["http://127.0.0.1/api/v1/oauth/callback"]`
    - inactive webhook
    - permissions kept: metadata read; contents and pull requests write; checks, statuses and **actions read** (D15, §4.5)
-   - permissions for setup only: administration, workflows, pages and repository creation write
+   - permissions for setup only: administration, workflows and pages write. *Amended by DEC-18 (2026-12-12): Repository creation is no longer requested, because the user creates new repos on github.com (step 4, spike S01).*
 
-   On return, the editor checks `state` and calls `POST /app-manifests/{code}/conversions`, within one hour of starting. `client_id`/`client_secret` go to the keychain; `pem` and `webhook_secret` are zeroized (DEC-3). **Spike:** does GitHub accept a loopback `redirect_url`? If not, the user pastes the code manually.
-3. **Sign in (DEC-2):** web flow with `state` and PKCE `S256` to loopback. The refresh token goes to the keychain; the access token stays in memory. `GET /user` confirms the connection (R2).
+   On return, the editor checks `state` and calls `POST /app-manifests/{code}/conversions`, within one hour of starting. `client_id`/`client_secret` go to the keychain; `pem` and `webhook_secret` are zeroized (DEC-3). *Updated by DEC-18 (2026-12-12): spike S02 confirmed that GitHub accepts a loopback `redirect_url` and that the conversion needs no authentication; no manual code paste. GitHub's app creation and authorize pages don't list the requested permissions, so this step's list is the only place the user sees them before approving.*
+3. **Sign in (DEC-2):** web flow with `state` and PKCE `S256` to loopback. The refresh token goes to the keychain; the access token stays in memory. `GET /user` confirms the connection (R2). *Amended by DEC-18 (2026-12-12), spike S02:*
+   - the callback carries `iss=https://github.com/login/oauth` (RFC 9207); the editor checks it as well as `state`;
+   - GitHub accepts the loopback `redirect_uri` on any port, with the registered callback URL written without a port;
+   - refresh tokens are single-use: the editor writes the new refresh token to the keychain before it uses the new access token;
+   - the token endpoint reports errors such as `bad_refresh_token` with HTTP 200 and an `error` field, so the editor reads the body, not the status.
 4. **Repo (R2).**
    - **Existing:** the user installs the app on the repo at `github.com/apps/<slug>/installations/new`. **PROPOSAL:** no `setup_url`, since its port would be stale; the editor polls `GET /user/installations/{id}/repositories`. The repo must be empty, be an earlier editor site (`.site/build.json`), or have no conflicting paths and the user's confirmation.
-   - **New:** a name and visibility (public by default). Choosing private triggers a warning: Pages needs a paid plan, attestations need Enterprise Cloud, push protection needs Secret Protection. Install the app, then `POST /user/repos` with the app user token; GitHub states that an app gets access to repos it creates only for the **Repository creation** permission (`repository_creation:write`). **Spike, test early (unconfirmed):** can an app user token create a repo on a personal account, and can an installation start with zero repos? Manual fallback: the user creates the repo on github.com (a prefilled `github.com/new` link) and adds it to the installation, then continue as *Existing*.
+   - **New:** a name and visibility (public by default). Choosing private triggers a warning: Pages needs a paid plan, attestations need Enterprise Cloud, push protection needs Secret Protection. *Amended by DEC-18 (2026-12-12), spike S01:* the editor opens a prefilled `github.com/new` link (name, visibility); the user creates the repo there and installs the app on that repo only, then setup continues as *Existing*. The editor never creates repos itself and doesn't request Repository creation. (S01 found that an app user token with Repository creation can create a repo, but an installation can't be saved with zero repos, so the API path would need "All repositories" first.)
 5. **Bootstrap (R5)**, one progress row per step, in this order (03 Design 9 follows it, 05 B19):
    1. **Commit A**, pushed to `main` before any ruleset exists: `.github/` (both workflows, `workflows/actions.lock`, the harness), `.gitattributes`, `README.md`, `_source/_site/config.toml`. No `site/` yet: deploy finds no `.site/build.json` and does nothing.
    2. **Repo:** squash merges only, `allow_auto_merge`, `delete_branch_on_merge`, squash title and body from the PR.
@@ -42,7 +46,7 @@ These steps describe behaviour only. The screens are Figma requests 9, 10 and 27
       - read-only default token, and Actions can't approve PRs;
       - fork-PR approval for all external contributors.
    4. **Security:** secret scanning and push protection (default-on for new public personal repos); Dependabot alerts on. No `dependabot.yml` and no Dependabot security updates: every dependency in the site repo sits in an editor-owned file, and the editor ships fixes through template upgrades (D17, §4.9).
-   5. **Pages:** `POST …/pages {build_type: "workflow"}` (DEC-11). The `github-pages` environment is restricted to `main`.
+   5. **Pages:** `POST …/pages {build_type: "workflow"}` (DEC-11). The `github-pages` environment is restricted to `main`. *Updated by DEC-18 (2026-12-12), spike S09: GitHub creates `github-pages` with a `main`-only branch policy when Pages is turned on; the editor verifies it (`GET …/environments/github-pages/deployment-branch-policies`) rather than setting it.*
    6. **Ruleset** `site-main` (§4.7).
    7. **First Save (W1):** the seed `_source/index.md` (`core.spa`) and the lock go through a normal Save (J5), which builds `site/` for the first time. **PROPOSAL:** this Save is the pipeline's end-to-end test; the page must go live before setup continues.
    8. **Custom domain (G2, optional):**
@@ -50,7 +54,7 @@ These steps describe behaviour only. The screens are Figma requests 9, 10 and 27
       - It shows the DNS records, then calls `PUT /pages {cname}`.
       - It polls `GET /pages/health` and `GET /pages` until the certificate is approved, then sets `https_enforced`.
       - A domain changes only canonical and Open Graph URLs (page-relative URLs elsewhere); the next Save rebuilds the site anyway (D5).
-   9. **Drop the setup-only permissions (D14, J7).** The editor guides the user to remove Administration, Workflows, Pages and Repository creation, verifies the result, and refreshes the token. Setup ends here.
+   9. **Drop the setup-only permissions (D14, J7).** The editor guides the user to remove Administration, Workflows and Pages, and verifies the result. Setup ends here. *Amended by DEC-18 (2026-12-12): no Repository creation to remove; no token refresh needed (J7.2).*
 
 **Page-relative URLs (DEC-14 technical choice):** render-core emits page-relative URLs (`../../shared/…`, 01 §3.2 step 5). The same `site/` then works under `https://<login>.github.io/<repo>/` before the domain is live. Only canonical and Open Graph URLs use the configured origin.
 
@@ -111,12 +115,11 @@ One list for every doc (05 B11, as decided by D14):
 | Administration: write | yes | **dropped** | repo settings and ruleset changes; with Pages, a domain change (the Pages API needs both) |
 | Workflows: write | yes | **dropped** | template upgrades (§4.9) |
 | Pages: write | yes | **dropped** | custom domain or Pages settings |
-| Repository creation: write | yes | **dropped** | creating another site repo |
 
 1. **Detect:** each editor release declares a versioned permission set (kept and per-task). The editor compares it with the installation's `permissions` (`GET /user/installations`) and reads `X-Accepted-GitHub-Permissions` on any 403. `GET /api/v1/github/permissions` exposes the result to the UI.
-2. **Step-down:** at the end of setup, and after each task that needed a re-grant, the editor asks the user to set the dropped permissions to *No access* at `github.com/settings/apps/<slug>/permissions`. Removal takes effect immediately and needs no approval. The editor polls until the installation shows the reduced set, then refreshes the token. If the user skips it, a persistent notice and `doctor` flag the elevated permissions (04 M13).
-3. **Re-request:** when a task needs a dropped permission (template upgrade, domain change, settings change), a dialog says which permission, for what, and for how long. The user adds it on the app's settings page, then approves it on the installation (until then, installations keep the old permissions). The editor polls, refreshes the token, runs the task, and returns to step 2.
-4. **Script path:** `site-editor doctor --permissions` prints and verifies those steps. **PROPOSAL:** `doctor --re-register` reruns the manifest flow with the new set and installs the new app on the repo; the user deletes the old one. No API edits an app's registration (unverified; confirm in spike).
+2. **Step-down:** at the end of setup, and after each task that needed a re-grant, the editor asks the user to set the dropped permissions to *No access* at `github.com/settings/apps/<slug>/permissions`. Removal takes effect immediately and needs no approval. The editor polls until the installation shows the reduced set. *Amended by DEC-18 (2026-12-12), spike S02 appendix B: the change also applies at once to the token already in use, so no refresh is needed.* If the user skips it, a persistent notice and `doctor` flag the elevated permissions (04 M13).
+3. **Re-request:** when a task needs a dropped permission (template upgrade, domain change, settings change), a dialog says which permission, for what, and for how long. The user adds it on the app's settings page, then approves it on the installation (until then, installations keep the old permissions). The editor polls, runs the task, and returns to step 2. *Amended by DEC-18 (2026-12-12): confirmed by spike S02 appendix B; the approved permission applies to the token in use, so no refresh is needed. A git push that needs a missing permission is refused per ref (for Workflows: "refusing to allow a GitHub App to create or update workflow … without `workflows` permission"), which also starts this flow.*
+4. **Script path:** `site-editor doctor --permissions` prints and verifies those steps. **PROPOSAL:** `doctor --re-register` reruns the manifest flow with the new set and installs the new app on the repo; the user deletes the old one. No API edits an app's registration (confirmed from GitHub's docs, DEC-18, spike S02 appendix A).
 
 ### J8 · Recovery after a crash or restart
 
@@ -172,7 +175,7 @@ sequenceDiagram
 
 A tree equal to `origin/main`'s produces no commit ("nothing to publish"), except for **Run again** (J6.6, 05 B35). The message is `Save: <n> entries (<paths>)` with trailers `Site-Editor:`, `Render-Core:`, `Source-Tree:` and `Job:`. The author is the user's noreply identity, and GitHub signs the squash merge.
 
-**git2 for all git work (DEC-14 technical choice, 05 S13, B1):** fetch, objects, tree building and push, with an in-process credential callback so the token is never in a URL or argv. gitoxide can't push yet (06 #39); revisit when it can. The Git Data API is no substitute, because content creation is limited to about 80 requests per minute. The push names exactly one ref (`refs/heads/save/…`); `refs/site-editor/*` are never pushed.
+**git2 for all git work (DEC-14 technical choice, 05 S13, B1):** fetch, objects, tree building and push, with an in-process credential callback so the token is never in a URL or argv. gitoxide can't push yet (06 #39); revisit when it can. The Git Data API is no substitute, because content creation is limited to about 80 requests per minute. The push names exactly one ref (`refs/heads/save/…`); `refs/site-editor/*` are never pushed. *Amended by DEC-18 (2026-12-12), spike S06: git2 is built with its `https` and `vendored-openssl` features, so release binaries link OpenSSL statically (with `https` alone, macOS builds link Homebrew's `libssl` dynamically). The lease is enforced in git2's `push_negotiation` callback, which compares the remote tip with the expected one before any data is sent.*
 
 ### 2.4 Branch → PR → auto-merge → deploy → cleanup
 
@@ -180,7 +183,7 @@ A tree equal to `origin/main`'s produces no commit ("nothing to publish"), excep
 1. Compose one commit on the freshly fetched `origin/main` (§2.3).
 2. `push --force-with-lease`: to a new branch (the lease requires that it doesn't exist), or to the open save branch (the lease expects the tip the editor last pushed).
 3. Find or create the PR.
-4. Enable auto-merge with `SQUASH` and the new `expectedHeadOid` (re-enabled after every force-push). **Spike:** confirm that auto-merge survives a writer's force-push; re-enabling covers it either way.
+4. Enable auto-merge with `SQUASH` and the new `expectedHeadOid` (re-enabled after every force-push). *Updated by DEC-18 (2026-12-12): spike S06 confirmed that auto-merge survives a writer's force-push; re-enabling for the current head is a no-op, so it stays as a guard.*
 
 A PR that falls behind `main` under strict checks recovers the same way: the next Save (or Run again) composes on the new `main`. There are no two-parent commits and no recomposition rules. Remote `_source/` edits (from github.com, or later E3) are merged into the workspace file by file first, and the author resolves any conflicts.
 
@@ -231,9 +234,9 @@ sequenceDiagram
 | Step | Idempotency guard | On failure |
 |---|---|---|
 | commit | commit id journaled before the push; reused on resume | recompose on a fresh `origin/main` |
-| push | lease (new branch must not exist; open branch must be at the last pushed tip) | lease rejected: fetch, recompose, push again. GH013 (push protection; code unverified, confirm in spike): stop and show the secret |
+| push | lease (new branch must not exist; open branch must be at the last pushed tip) | lease rejected: fetch, recompose, push again. GH013 (push protection): stop and show the secret. *DEC-18: not tested (GitHub documents no safe trigger); match `GH013` and the `Repository rule violations` line, not an exact layout* |
 | PR | `GET /pulls?head=<owner>:<branch>&state=open` first | retry |
-| auto-merge | `expectedHeadOid`; no-op if already on for this head | PR already mergeable: `PUT /pulls/{n}/merge`, squash, `sha` guard |
+| auto-merge | `expectedHeadOid`; no-op if already on for this head | PR already mergeable: `PUT /pulls/{n}/merge`, squash, `sha` guard. *DEC-18 (spike S06): a stale `expectedHeadOid` returns a GraphQL `UNPROCESSABLE` error, handled like a lost lease; a stale `sha` returns 409. The direct merge also applies when a PR is `CLEAN` with auto-merge on and the head's checks have passed, but it hasn't merged* |
 | checks | read-only polling | `failure` → J6; `cancelled`/`timed_out` → couldn't complete |
 | deploy | convergent | show the run link (re-run on github.com); the next deploy heals it |
 | discard | an already-closed PR or a 404 on the ref counts as success; the local revert and the discarded ref are written first | retry |
@@ -249,7 +252,7 @@ Each ends as `couldnt-complete {reason}` with the run link where there is one. R
 **Retries:**
 - network errors and 5xx: backoff with jitter, at most 5 times;
 - secondary rate limit: wait for `retry-after`;
-- 401: refresh once, then ask the user to sign in again;
+- 401: refresh once, then ask the user to sign in again; a refresh answered with HTTP 200 and `error` (for example `bad_refresh_token`) also means signing in again (DEC-18);
 - 403 with `X-Accepted-GitHub-Permissions`: start the re-request flow (J7);
 - 422: shown to the user, not retried.
 
@@ -374,7 +377,7 @@ jobs:
     permissions: { contents: read }
     outputs: { matrix: "${{ steps.plan.outputs.matrix }}" }
     steps:
-      - uses: actions/checkout@<40-char-sha> # v6
+      - uses: actions/checkout@<40-char-sha> # v7
         with: { fetch-depth: 0, persist-credentials: false }
       - run: node .github/site-checks/verify.mjs --base "$BASE"
         env: { BASE: "${{ github.event.pull_request.base.sha }}" }
@@ -392,7 +395,7 @@ jobs:
     permissions: { contents: read }
     defaults: { run: { working-directory: .github/site-checks } }
     steps:
-      - uses: actions/checkout@<sha> # v6
+      - uses: actions/checkout@<sha> # v7
         with: { persist-credentials: false }
       - run: npm ci --ignore-scripts
       - run: node harness.mjs run --engine "$ENGINE" --shard "$SHARD"
@@ -407,7 +410,7 @@ jobs:
     timeout-minutes: 10
     permissions: { contents: read, checks: write }
     steps:
-      - uses: actions/checkout@<sha> # v6
+      - uses: actions/checkout@<sha> # v7
         with: { persist-credentials: false }
       - uses: actions/download-artifact@<sha> # v8
         with: { pattern: "results-*", path: results/ }
@@ -470,7 +473,7 @@ The `site-checks` job creates a **`site-checks report`** check run on the PR hea
 | annotations | at most 50 per request; one per failing entry, on `_source/<path>.md` |
 | `details_url` | the run |
 
-The editor reads it with **Checks: read** and polls `GET …/commits/{head}/check-runs` for per-job progress (e.g. `responsive (webkit, 2)`). With **Actions: read** (DEC-14 D15, kept after setup, J7) it downloads the `results-*` artifacts: screenshots, the full JSON and traces, for the failed-check panel. **Spike:** confirm the artifact endpoints and that Actions: read suffices (06 #9 unverifiable). Without the artifacts (expired after 14 days, or the download fails) the panel shows the text report and the run link.
+The editor reads it with **Checks: read** and polls `GET …/commits/{head}/check-runs` for per-job progress (e.g. `responsive (webkit, 2)`). With **Actions: read** (DEC-14 D15, kept after setup, J7) it downloads the `results-*` artifacts: screenshots, the full JSON and traces, for the failed-check panel. *Updated by DEC-18 (2026-12-12), spike S07: Actions: read suffices. The editor lists `GET …/actions/runs/{run_id}/artifacts` and downloads `GET …/actions/artifacts/{id}/zip`, which answers 302 to a blob-storage host with a signed URL valid for 1 minute. The editor follows it without the token, redacts its query string in logs (04 M2), checks the zip's sha256 against the artifact's `digest`, and unpacks it with path checks (04 M8).* Without the artifacts (expired after 14 days, or the download fails) the panel shows the text report and the run link.
 
 ### 4.6 `site-deploy.yml` (push to `main`, DEC-11)
 
@@ -489,7 +492,7 @@ jobs:
     permissions: { contents: read, id-token: write, attestations: write }
     outputs: { has_site: "${{ steps.verify.outputs.has_site }}" }
     steps:
-      - uses: actions/checkout@<sha> # v6
+      - uses: actions/checkout@<sha> # v7
         with: { persist-credentials: false }
       - id: verify                     # §3.3; has_site=false on bootstrap commit A
         run: node .github/site-checks/verify.mjs --deploy
@@ -513,7 +516,7 @@ jobs:
 
 - **No build step:** no Jekyll (G3), no `configure-pages`. The domain is set by API, so a CNAME file wouldn't matter.
 - **Dotfiles:** `upload-pages-artifact` v4 dropped dotfiles with no option; v5 adds `include-hidden-files` (default false), which this template sets when hidden files are needed (`.git` and `.github` are always dropped). Verify sets the flag only when `site/.well-known/` exists.
-- **Attestation:** covers the exact tar that was deployed (`gh attestation verify artifact.tar -R <owner>/<repo>`). It works for public repos on all current plans; private repos need Enterprise Cloud. `actions/attest` v4 with `subject-path` is documented, but GitHub's docs don't describe attesting the Pages artifact specifically, and `deploy-pages` does not verify attestations. **Spike:** verify the artifact path (`${{ runner.temp }}/artifact.tar` is an implementation detail of `upload-pages-artifact`; pin it from the action's source or use the `artifact_id` output).
+- **Attestation:** covers the exact tar that was deployed (`gh attestation verify artifact.tar -R <owner>/<repo>`). It works for public repos on all current plans; private repos need Enterprise Cloud. `actions/attest` v4 with `subject-path` is documented, but GitHub's docs don't describe attesting the Pages artifact specifically, and `deploy-pages` does not verify attestations. *Updated by DEC-18 (2026-12-12), spike S09:* `${{ runner.temp }}/artifact.tar` is where the pinned `upload-pages-artifact` v5.0.0 writes the tar (its `action.yml`), and `gh attestation verify` on the deployed tar passes. The `artifact_id` output is not a digest and can't be the subject. A template upgrade that bumps `upload-pages-artifact` re-checks the path; if it moved, `attest` fails loudly.
 - **Environment:** `github-pages` is limited to `main`, with no reviewers or wait timer, so deploys stay automatic (P3). The ruleset (no bypass actors) already ensures that `main` only receives PR merges.
 
 ### 4.7 Ruleset, merge method, settings
@@ -523,7 +526,6 @@ jobs:
   "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
   "rules": [
     { "type": "deletion" }, { "type": "non_fast_forward" }, { "type": "required_linear_history" },
-    { "type": "required_signatures" },
     { "type": "pull_request", "parameters": { "allowed_merge_methods": ["squash"],
         "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": false,
         "require_code_owner_review": false, "require_last_push_approval": false,
@@ -535,7 +537,7 @@ jobs:
 | Setting | Value and reason |
 |---|---|
 | merge method | squash only: one commit per Save, linear history |
-| `required_signatures` | **PROPOSAL:** on. GitHub signs squash merges; commit A predates the ruleset. **Spike:** do auto-merge commits satisfy the rule? |
+| `required_signatures` | *Dropped by DEC-18 (2026-12-12), spike S16.* The rule also requires signed commits on the PR branch, so git2-pushed Saves would never merge. `main` still receives only squash commits that GitHub makes and signs, and the PR rule, no bypass actors and the Actions-bound required check guard it. Revisit for the hosted editor (E2, SEC4) |
 | strict checks | on: what was tested is exactly what lands; a branch that falls behind gets a fresh commit on the new `main` (§2.4) |
 | `integration_id` | GitHub Actions' id, so a same-named commit status can't pass |
 | bypass actors | none; recovery means editing the ruleset on github.com |
@@ -709,3 +711,15 @@ Applies the accepted phase 02 spike results (S03, S11; reports in `planning/spik
 - §3.4 build manifest: KaTeX is pinned at 0.18.10.
 - §4.3 check procedure: no KaTeX-ready wait, because math is pre-rendered at build time.
 - §4.3 check 16 (`blog-render-complete`) counts `.katex-error` elements as raw LaTeX left.
+
+## Revision 2026-12-12 (DEC-18)
+
+Applies the accepted phase 03 spike results (S01, S02, S06, S07, S09, S16; reports in `planning/spikes/`).
+
+- J1.2: Repository creation removed from the manifest; loopback `redirect_url` confirmed (no manual paste); GitHub's pages don't show the permission list.
+- J1.3: check `iss`; any loopback port; single-use refresh tokens; token-endpoint errors come with HTTP 200.
+- J1.4 *New*: the user creates the repo from a prefilled `github.com/new` link and installs the app on it; the editor no longer creates repos (S01 decision).
+- J1.5.5: GitHub creates `github-pages` limited to `main`; the editor verifies it. J1.5.9 and J7: three setup-only permissions; no token refresh after a permission change; J7.4 "no API" confirmed.
+- §2.3: git2 with `https` and `vendored-openssl`; the lease in `push_negotiation`. §2.4: auto-merge survives a force-push. §2.5: GH013 not tested; `UNPROCESSABLE` and 409 handling; the direct-merge fallback for a stuck `CLEAN` PR; refresh errors.
+- §4.2, §4.6: `actions/checkout` comments say v7 (current release v7.0.1). §4.5: artifact endpoints, redirect handling and digest check. §4.6: attestation subject path confirmed.
+- §4.7: `required_signatures` dropped from `site-main` (S16 decision).

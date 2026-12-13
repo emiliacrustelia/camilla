@@ -41,7 +41,7 @@ Status: **decisions D1–D18 taken (DEC-14, all recommendations accepted); resol
 - D13. **Decided:** Discard also reverts local edits, recoverable for 30 days (02 J6).
 
 **GitHub permissions and CI (02, 04)**
-- D14. **Decided:** Administration, Workflows, Pages and Repository creation dropped after setup and requested again when needed; amends DEC-2/R5 (02 J7, 03 Design 27, 04 M13).
+- D14. **Decided:** Administration, Workflows, Pages and Repository creation dropped after setup and requested again when needed; amends DEC-2/R5 (02 J7, 03 Design 27, 04 M13). *Amended by DEC-18 (2026-12-12): Repository creation is no longer requested at all (spike S01).*
 - D15. **Decided:** Actions: read for failed-check screenshots (02 §4.5).
 - D16. **Decided:** every page checked on every Save while the site is small (02 §4.2).
 - D17. **Decided:** Dependabot does not update editor-owned workflow files; the editor updates its templates (02 §4.8–4.9).
@@ -85,3 +85,7 @@ Nothing from this list is open: DEC-15 settled excerpt scope, the `.md` suffix, 
 ## Revision 2026-12-11 (DEC-15)
 
 - Added "Decided since (DEC-15)"; spec status set to approved; "Still to decide" cleared; counts for 03 (23/3/1) and 04 (3 / 28 / 37) updated.
+
+## Revision 2026-12-12 (DEC-18)
+
+- D14 note: Repository creation is no longer requested (spike S01). Early spikes 1, 2, 6, 7 and 9, and S16, are reported in `planning/spikes/` (phase 03).
