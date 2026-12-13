@@ -1,0 +1,165 @@
+{
+  "generatedFrom": "planning/design/annotation_ref (annref.py render)",
+  "log": [
+    {
+      "origin": "cases/e01_boundary_inside_formula.case",
+      "how": "markers stripped",
+      "formulas": 1
+    },
+    {
+      "origin": "cases/e02_boundary_inside_display_formula.case",
+      "how": "markers stripped",
+      "formulas": 1
+    },
+    {
+      "origin": "cases/e20_marker_splits_dollar_delimiter.case",
+      "how": "markers stripped",
+      "formulas": 1
+    },
+    {
+      "origin": "cases/e25_anchor_inside_math.case",
+      "how": "markers stripped",
+      "formulas": 1
+    },
+    {
+      "origin": "cases/v07_cover_inline_formula.case",
+      "how": "as is",
+      "formulas": 2
+    },
+    {
+      "origin": "cases/v08_cover_display_formula.case",
+      "how": "as is",
+      "formulas": 2
+    },
+    {
+      "origin": "cases/v16_note_rich_text.case",
+      "how": "as is",
+      "formulas": 1
+    },
+    {
+      "origin": "cases/v19_dollar_not_math.case",
+      "how": "as is",
+      "formulas": 0
+    },
+    {
+      "origin": "cases/v21_formula_edges.case",
+      "how": "as is",
+      "formulas": 2
+    },
+    {
+      "origin": "cases/v26_meta_from_front_matter.case",
+      "how": "as is",
+      "formulas": 1
+    },
+    {
+      "origin": "cases/v28_anchor_range.case",
+      "how": "as is",
+      "formulas": 1
+    },
+    {
+      "origin": "examples/ex1-on-margins.md",
+      "how": "as is",
+      "formulas": 2
+    },
+    {
+      "origin": "examples/ex2-illegal-boundary.md",
+      "how": "markers stripped",
+      "formulas": 1
+    }
+  ],
+  "items": [
+    {
+      "id": "s01",
+      "mode": "inline",
+      "tex": "a = b + d",
+      "origins": [
+        "cases/e01_boundary_inside_formula.case",
+        "examples/ex2-illegal-boundary.md"
+      ]
+    },
+    {
+      "id": "s02",
+      "mode": "display",
+      "tex": "a + b",
+      "origins": [
+        "cases/e02_boundary_inside_display_formula.case"
+      ]
+    },
+    {
+      "id": "s03",
+      "mode": "display",
+      "tex": "x",
+      "origins": [
+        "cases/e20_marker_splits_dollar_delimiter.case"
+      ]
+    },
+    {
+      "id": "s04",
+      "mode": "inline",
+      "tex": "a + b",
+      "origins": [
+        "cases/e25_anchor_inside_math.case"
+      ]
+    },
+    {
+      "id": "s05",
+      "mode": "inline",
+      "tex": "e^{i\\pi}+1=0",
+      "origins": [
+        "cases/v07_cover_inline_formula.case",
+        "examples/ex1-on-margins.md",
+        "examples/ex1-on-margins.md"
+      ]
+    },
+    {
+      "id": "s06",
+      "mode": "inline",
+      "tex": "a^2+b^2=c^2",
+      "origins": [
+        "cases/v07_cover_inline_formula.case"
+      ]
+    },
+    {
+      "id": "s07",
+      "mode": "display",
+      "tex": "\\int_0^1 x\\,dx = \\tfrac12",
+      "origins": [
+        "cases/v08_cover_display_formula.case"
+      ]
+    },
+    {
+      "id": "s08",
+      "mode": "display",
+      "tex": "E = mc^2",
+      "origins": [
+        "cases/v08_cover_display_formula.case"
+      ]
+    },
+    {
+      "id": "s09",
+      "mode": "inline",
+      "tex": "x^2",
+      "origins": [
+        "cases/v16_note_rich_text.case",
+        "cases/v26_meta_from_front_matter.case",
+        "cases/v28_anchor_range.case"
+      ]
+    },
+    {
+      "id": "s10",
+      "mode": "inline",
+      "tex": "x",
+      "origins": [
+        "cases/v21_formula_edges.case"
+      ]
+    },
+    {
+      "id": "s11",
+      "mode": "inline",
+      "tex": "y",
+      "origins": [
+        "cases/v21_formula_edges.case"
+      ]
+    }
+  ]
+}
