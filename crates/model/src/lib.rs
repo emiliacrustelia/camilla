@@ -11,9 +11,13 @@ pub mod diagnostic;
 pub mod entry;
 pub mod fields;
 pub mod header;
+pub mod lock;
+pub mod manifest;
 pub mod module_id;
 pub mod path;
+pub mod site_config;
 mod toml_util;
+pub mod validate;
 
 pub use checks::{BASELINE, CRITERIA, Criterion, STANDARD_SLOTS};
 pub use diagnostic::{ByteRange, ByteRangeError, Diagnostic, Origin, OriginError, Severity};
@@ -21,5 +25,9 @@ pub use entry::{EntryId, EntryIdError, EntryPath, EntryPathError};
 pub use header::{
     Header, HeaderDate, HeaderDecls, HeaderKeyDecl, HeaderKeyType, PartNumber, check_module_keys,
 };
+pub use lock::{LockError, LockRow, LockSource, ModulesLock};
+pub use manifest::{Manifest, SUPPORTED_EDITOR_API, SUPPORTED_HOST_API};
 pub use module_id::{ModuleId, ModuleIdError, ModuleRef, ModuleRefError};
 pub use path::{PathError, SafePath, fold};
+pub use site_config::{CitationStyle, LangTag, SiteConfig, SiteConfigError, SiteUrl};
+pub use validate::{ModuleSource, ValidationContext, validate_manifest};
