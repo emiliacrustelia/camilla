@@ -50,6 +50,10 @@ jobs:
         run: rustup toolchain install
       - name: build
         run: cargo build --workspace --locked
+      # `model` must keep building for wasm32: render-core depends on it and
+      # ships only as render-core.wasm (01 §1.2, DEC-14 D1; phase 05).
+      - name: build model for wasm32
+        run: cargo build -p model --target wasm32-unknown-unknown --locked
       - name: test
         run: cargo test --workspace --locked
 
