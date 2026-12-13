@@ -118,3 +118,9 @@ Decisions the user made while answering checkpoints that the planning docs don't
 ## Notes
 
 - 2026-12-12, phase 00: `actions.lock` is generated with `gh actions-lock --no-narrow`, so `uses:` lines keep full SHAs (workflows.md) and lock entries are keyed by SHA. The tool reports a non-blocking `sha-as-ref` warning. Dependabot Actions bumps must regenerate the lock, or `workflow-lint` fails. Phase 30 follow-ups: hash-pin the zizmor install; decide on zizmor online audits with a read-only token; required checks and the `main` ruleset.
+- 2026-12-13, phase 05 security review, for later phases:
+  - Phase 13 (publish view, 04 M12, D9): `Header` leaves a wrongly typed `draft` as `None`, the same as an absent field, so the publish view must fail closed on E-HEADER-TYPE or E-ENV, never treat such an entry as published.
+  - Phases 10 and 12: contribution `href` and site `url` are re-validated after `{instance}` expansion, and every emitter escapes attribute values.
+  - Phase 14 (L7): until the single-instance lock is per data folder, a second process opening the same data folder can remove the first one's temp files (its write fails; no corruption).
+  - Residuals under SEC5, recorded next to D4: hard links inside `workspace/` aren't refused (a git clone can't create them); on Windows `tighten` is a no-op, so a `SITE_EDITOR_DATA_DIR` override inherits its parent's ACL; HFS+ (not APFS) volumes store NFD names, so NFC keys may not read back there.
+  - Phase 30: compile and test the `#[cfg(windows)]` store code (reparse points, junction fixture). `Cargo.lock` lists `borsh`, `borsh-derive`, `proc-macro-crate` and `toml_edit` as optional transitive dev dependencies (proptest → bit-set → bit-vec); none is built today (`cargo tree -i` prints nothing); record them for `cargo vet`.
