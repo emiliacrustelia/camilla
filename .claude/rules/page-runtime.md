@@ -10,7 +10,7 @@ paths:
 
 # Published-site runtime rules
 
-Sources: 04 M7, M16, T8.1–T8.7; DEC-7; 01 §1.1 (page runtime), §3.2, §3.3; spec §3.6, §3.9, §3.10, §7.3; DEC-12. Readers of the published site are third parties (asset A7). Treat every byte the runtime reads as possibly hostile, even when it comes from our own build.
+Sources: 04 M7, M16, T8.1–T8.7; DEC-7, DEC-17; 01 §1.1 (page runtime), §3.2, §3.3; spec §3.6, §3.9, §3.10, §7.3; DEC-12. Readers of the published site are third parties (asset A7). Treat every byte the runtime reads as possibly hostile, even when it comes from our own build.
 
 ## DOM writes are text-only (M7, T8.1)
 
@@ -35,11 +35,14 @@ Sources: 04 M7, M16, T8.1–T8.7; DEC-7; 01 §1.1 (page runtime), §3.2, §3.3; 
 - Every internal URL is page-relative (05 B9). Only the canonical and Open Graph URLs use the configured origin.
 - No cookies, no `localStorage` tracking, no telemetry, no analytics.
 
-## KaTeX (DEC-7, M16, T8.4)
+## KaTeX (DEC-7, DEC-17, M16, T8.4)
 
-- One pinned KaTeX version, at least 0.16.10, vendored with checksums. It is **the same version** in the editor (Tiptap's Mathematics extension) and on the site (spike S11).
-- Options: `trust: false`, `maxExpand: 1000`, a `maxSize`, `strict`. Upgrades go through a reviewed diff and the macro advisory corpus.
-- Render math early in page load and reserve its space, to limit layout shift (spec §3.10, DEC-12 checks 1 and 16).
+- One pinned KaTeX version, **0.18.10**, vendored with checksums. It is **the same version** in the editor (Tiptap's Mathematics extension) and in the site build (spike S11, DEC-17).
+- Options, one frozen object: `trust: false`, `maxExpand: 1000`, `maxSize: 10`, `strict: "error"`, `throwOnError: false`, `output: "htmlAndMathml"`, plus `displayMode` per formula. Never pass a shared `macros` object: KaTeX writes `\gdef` definitions into it, so they leak between formulas. In the editor, configure `BlockMath` and `InlineMath` separately; the Mathematics extension never sets `displayMode`.
+- Math is **pre-rendered at build time** (spec §3.5, DEC-17). Published pages carry KaTeX's CSS in head and its fonts, and no KaTeX script. `style-src-attr 'unsafe-inline'` stays for KaTeX's inline styles.
+- Any script that still renders math (the preview frame) wraps each render in `try`/`catch`, because deep `\left` can throw past `throwOnError`, and skips elements that are already rendered.
+- Upgrades go through a reviewed diff, the macro advisory corpus and the S11 nesting corpus (`spikes/02-editor/katex/`).
+- Check 16 counts `.katex-error` elements as raw LaTeX left (02 §4.3).
 
 ## Behaviour contracts
 
