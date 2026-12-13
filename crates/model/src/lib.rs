@@ -6,11 +6,20 @@
 //! nothing here reads files, clocks or randomness, and every map that can
 //! reach output is ordered.
 
+pub mod checks;
+pub mod diagnostic;
 pub mod entry;
 pub mod fields;
+pub mod header;
 pub mod module_id;
 pub mod path;
+mod toml_util;
 
+pub use checks::{BASELINE, CRITERIA, Criterion, STANDARD_SLOTS};
+pub use diagnostic::{ByteRange, ByteRangeError, Diagnostic, Origin, OriginError, Severity};
 pub use entry::{EntryId, EntryIdError, EntryPath, EntryPathError};
+pub use header::{
+    Header, HeaderDate, HeaderDecls, HeaderKeyDecl, HeaderKeyType, PartNumber, check_module_keys,
+};
 pub use module_id::{ModuleId, ModuleIdError, ModuleRef, ModuleRefError};
 pub use path::{PathError, SafePath, fold};
