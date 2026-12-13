@@ -125,7 +125,7 @@ The file is `design/annotation_ref/examples/ex1-on-margins.md`. §6 walks it end
 
 ### 1.3 Envelope (front matter, title, subtitle, body, notes)
 
-- **Front matter** is optional and TOML. It opens with a first line `+++` and closes at the next line that is exactly `+++`, so it must not contain such a line. Invalid TOML is E-ENV. It holds plain metadata only: `format = "blog-entry/1"` (the format version), tags and so on. The keys `date`, `updated`, `description`, `image`, `image_alt` and `lang` feed the page head (§3.9). Draft 3 fixes the types of the well-known fields and adds namespaced module tables (§7.6).
+- **Front matter** is optional and TOML. It opens with a first line `+++` and closes at the next line that is exactly `+++`, so it must not contain such a line. Invalid TOML is E-ENV. It holds plain metadata only: `format = "blog-entry/1"` (the format version), tags and so on. The keys `date`, `updated`, `description`, `image`, `image_alt` and `lang` feed the page head (§3.9). Draft 3 fixes the types of the well-known fields and adds namespaced module tables (§7.6). *Amended by DEC-20 (2026-12-13): the front matter is TOML 1.1, as the editor reads it; the reference checker's `tomllib` reads TOML 1.0, so the conformance cases stay within what both versions accept. The editor keeps the front matter as written, and its typed header is a parsed view.*
 - **Parts** use the fenced-div form. Each opens with a line that is exactly `::: NAME` and closes with a line that is exactly `:::`. The order is fixed: `title` (required), `subtitle` (optional), `body` (required), `notes` (optional, but present whenever a span exists, because every span needs a note), then since draft 3 `references` and `excerpts` (both optional, §7.4, §7.5). Blank lines between parts are ignored. Any other part name is E-ENV.
 - **Title and subtitle** are each one paragraph of Markdown inline content: no blank lines, and one line in canonical form. They can contain emphasis, code, links and inline math. An empty subtitle is the same as no subtitle, and the canonical form omits it. Whether the title may be empty is for the blog module's publish checks, not this layer.
 - **Why not front matter for title and subtitle?** They need markers, Markdown and LaTeX. Inside a TOML string they would need a second escaping layer (`"$\\alpha$"`), their spans would use different coordinates from the body's, and render-core would need a second parsing path. As parts, title, subtitle and body share one pipeline; only the block parser differs.
@@ -2259,7 +2259,7 @@ The front matter is a key/value dictionary. Draft 3 fixes the types of the well-
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | entry ID, `[a-z0-9][a-z0-9-]{0,63}` | Stable entry ID, the target of `tx:`. Required by the site layer (01 §5.1); the editor adds it at the first save of an older entry, so draft-2 files stay valid here. |
-| `module` | string, e.g. `"core.blog@1"` | Required by the site layer; added at the first save, like `id`. |
+| `module` | string, e.g. `"core.blog@1"` | Required by the site layer; added at the first save, like `id`. *DEC-20 D1: the value is `<id>@<major>`; the site layer checks it, and this layer only checks that it is a string.* |
 | `format` | string | `"blog-entry/1"` |
 | `date`, `updated` | TOML date or date-time | published and modified; feed `article:*_time` (§3.9) |
 | `draft` | boolean | `true`: the entry never leaves the machine and is excluded from publishing (DEC-14 D9, R3 as amended) |
@@ -2272,6 +2272,7 @@ The front matter is a key/value dictionary. Draft 3 fixes the types of the well-
 - **Free-form keys.** Any other top-level non-table key is free-form, of any TOML type. render-core ignores it; it is available to site queries (A2).
 - **`slug`.** Derived from the entry's path (01 §5.1). A stored `slug`, as in draft-2 example 1, is just an ignored free-form key.
 - **Module keys.** A top-level TOML **table** is a module namespace: for example, `[blog]` holds `theme-note = "…"` (v38) and `[minibook]` holds `chapter = "c1s3"`. Its keys and types are declared in that module's manifest, which isn't designed yet, and the site layer validates them, not this spec.
+  - *Amended by DEC-20 D1, D7 and D8 (2026-12-13):* the table is named for the module id's `<name>` (`core.blog` → `[blog]`), which is never a well-known field name, and the manifest declares its keys as `"<name>.<key>"` (01 §2.1). The site layer reports a wrongly typed module key as E-HEADER-TYPE and an undeclared one as a warning. Well-known names are checked before the table rule, so a `[tags]` table is E-HEADER-TYPE, as the reference checker has it.
 - **Requires JavaScript (M7).** The blog module declares requires-JavaScript in its manifest. That declaration, not anything in the entry, triggers the AN20 noscript treatment (§3.9), and render-core adds `data-requires-js` because of it (05 B10). The manifest field itself is left to the manifest design.
 
 ### 7.7 Editor mapping (DEC-6)
@@ -2355,3 +2356,10 @@ After spikes S03 (Tiptap in shadow DOM) and S11 (KaTeX pin), accepted by the use
 - §4.6: `anchor_ref` for a transclusion's target, `anchor_block` for a block anchor; other model shapes settled in phase 06.
 - §4.7: the adapter half of RT1 is verified; the render-core half remains for phase 19.
 - §7.7: the block anchor attribute is `anchor_block` and the embed's target is `anchor_ref` (spec CONFLICT resolved by the user).
+
+## Revision 2026-12-13 (DEC-20)
+
+After the phase 05 doc review and the phase 05 PR's proposals, accepted by the user. The source syntax, the reference checker and its cases are unchanged.
+
+- §1.3: front matter is TOML 1.1; conformance cases stay within TOML 1.0, which the reference checker reads.
+- §7.6: the `module` value is `<id>@<major>` (site layer); a module's table is named for its id's `<name>`; module key types and undeclared keys are site-layer diagnostics (DEC-20 D1, D7, D8).

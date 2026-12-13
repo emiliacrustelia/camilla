@@ -131,7 +131,7 @@ css = ["lib/recipe-timer.css"]
 custom-elements = ["recipe-timer"]       # admitted by the `module` sanitizer profile
 requires-js = true                       # one spelling everywhere (05 B25)
 
-[header]                                 # A7: own namespace only
+[header]                                 # A7: own namespace only, "<name>.<key>" (DEC-20 D1)
 "recipe.serves" = { type = "integer", nullable = true }
 
 [checks]                                 # P5; criterion ids from 02 §4.3
@@ -152,15 +152,17 @@ imports = ["content", "site", "assets", "transclusion", "diagnostics", "parent"]
 
 ```toml
 [[contributions]]
+name = "feed"                            # required, unique in the module (DEC-20 D8)
 slot = "head-links"
 item = "head-link"
 rel = "alternate"
 mime = "application/atom+xml"
 href = "{instance}/feed.xml"             # resolved to a page-relative URL at assembly
-label = "{title}"                        # from the contributing instance's header
+label = "{title}"                        # the contributing instance's title part, as plain text (DEC-20 D8)
 target = { modules = ["core.blog", "core.aggregator"] }
 
 [[contributions]]
+name = "subscribe"
 slot = "header"
 item = "link"
 href = "{instance}/feed.xml"
@@ -177,21 +179,35 @@ Contributions therefore can't depend on site data in v1. None are planned, and A
 
 **Install-time validation:** id and semver syntax; `core.*` ids only for built-ins served from the binary (04 M11); no waiver of `blank-screen` or `broken-resources` (P5e); a reason on every waiver; check ids known (baseline table in 02 §4.3, or a probe shipped in `checks/`); header keys in the module's own namespace; contribution slots known (standard or provided by a targeted module), items well formed; the component's actual imports ⊆ `capabilities.imports`; `describe()` output equals `schema.json`; `limits.deadline-ms` ≤ 10,000; supported `host-api` and `editor-api`.
 
+- *Amended by DEC-20 D1 and D8 (2026-12-13), with the phase 05 PR's proposals:* also refused at install:
+  - an id other than `<scope>.<name>` (two segments of `[a-z][a-z0-9-]{0,31}`), or whose `<name>` is a well-known header field;
+  - unknown manifest keys, and file paths (`renderer.wasm`, `editor.script`, library `script` and `css`) that aren't `SafePath`s;
+  - header keys other than `"<name>.<key>"`, and any header keys when `<name>` equals an ancestor's namespace;
+  - check ids outside `[a-z][a-z0-9-]{0,63}`, reusing 1–16, or repeated in the chain; a waiver of anything but criteria 1–12 or an id added in the chain (13–16 are `core.blog` probes, not baseline);
+  - a contribution without a `name` unique in the module, a `head-link` outside `head-links`, a `rel` other than `alternate`, `author`, `license` or `me`, or an `href` that isn't page-relative, `{instance}` followed by `/`, `?`, `#` or nothing, or `https://` (never a leading `/` or `//`, and no `\`, whitespace, control or markup characters); a near miss of a standard slot name (other unknown slots warn);
+  - a `custom-elements` name that isn't a valid HTML custom element name, or is one of the eight reserved names (04 M6);
+  - `deadline-ms` outside 1–10,000, a root module without `[renderer]`, `isolation = "frame"`, and a `core.*` id from a package or a dev link (04 M11).
+
+  A waiver without `scope` is page-wide; `scope = { selector }` is an element exemption. "Re-enable" (§2.4) and "loosen" (P5c) have no manifest syntax yet. Contributions default to `requires-js = false`.
+
 **Waivers are read-only in the editor.** They live in the hash-locked manifest, so the module management screen shows them but can't change them, except for dev-linked modules (`module link`), whose manifest the author edits in place (05 B28, 03 Design 19).
 
 ### 2.2 Installation, discovery and the site lock (M2, D8)
 
 - **Install root:** the per-user data directory (e.g. `$XDG_DATA_HOME/site-editor`), reached only through the `Store` namespace `modules/` so E4 can map it to S3. Layout: `modules/<id>/<version>/…`.
+  - *Amended by DEC-20 D5 (2026-12-13):* one site per data folder; its layout is in §5.3.
 - **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into the editor's own cache, deserialized only from that cache), transpile for the browser. **Cache rules (DEC-16, S15):** `Component::deserialize` is `unsafe` (a modified file can run arbitrary code), and wasmtime checks only its major version and ignores NaN canonicalization. So the cache key is the component's sha256 + the full wasmtime version + `Engine::precompile_compatibility_hash` + the editor version, `ModuleVersionStrategy::Custom` is set to the same versions so wasmtime rejects artifacts from any other build, and entries are written to a temp file and renamed into place, never rewritten.
 - **Discovery:** at start, scan `modules/*/*/module.toml` into the registry. **Dev links** (`module link <dir>`) point at a build directory that is watched and hot-reloaded into open previews.
+  - *Amended by DEC-20 D8 and D9 (2026-12-13):* a dev link to a `core.*` id is refused, and a Save is refused while any entry uses a dev-linked module, which has no lock row.
 - **Site lock (DEC-14 D8):** the repo stores `_source/_site/modules.lock`, not module packages. One row per module the site uses, parents included: `{id, version, sha256, source}` where `source` is `"package"` or `"builtin"`; built-in rows add `editor = "<editor version>"` (05 B20). Missing or mismatched modules raise an install prompt that shows the hash and source (04 M11). `_`-prefixed paths under `_source/` are reserved for system files, so no entry path starts with `_`.
+  - *Amended by DEC-20 D9 (2026-12-13):* built-in rows keep `sha256`, the embedded package's hash, and `source = "builtin"` goes with exactly the `core.*` ids.
 
 ### 2.3 Versioning and compatibility
 
 | Axis | Rule |
 |---|---|
 | Module | semver, built-ins included; a major bump means the field schema or content format changed incompatibly |
-| Entry → module | header `module = "core.blog@1"` (id + major); the lock pins the exact version; an upgrade within a major rebuilds the site (every Save is a full build anyway, D5) |
+| Entry → module | header `module = "core.blog@1"` (id + major); the lock pins the exact version; an upgrade within a major rebuilds the site (every Save is a full build anyway, D5). *DEC-20 D1: the value is `<id>@<major>` with a plain integer major, checked by the site layer* |
 | Content format | `format = "blog-entry/1"` (spec §1.3); a format major bump needs an optional `migrate` export (later); v1 refuses with a diagnostic |
 | Host API | WIT `site:module@0.x`; the host supports the current and previous minor through adapters |
 | Editor API | integer `editor-api`; unsupported versions are refused |
@@ -208,7 +224,8 @@ At load the host builds the parent chain, rejecting a missing parent, an unmet r
 | Libraries, slots, contributions | union, ancestors first; a same-name library is replaced by the child's |
 | Assets | `module:` lookups try the child, then ancestors; ancestors never see the child's assets |
 | `requires-js` | inherited; a child may set `false` only with its own renderer |
-| Checks | inherited; the child may add, waive with a reason, or re-enable |
+| Checks | inherited; the child may add, waive with a reason, or re-enable. *DEC-20 D8: "re-enable" is deferred; added ids are unique in the chain* |
+| Header namespaces | *DEC-20 D1:* a child may use its ancestors' namespaces, inheriting their declarations and never retyping them; a child whose own namespace equals an ancestor's declares no keys |
 | Limits | the child's own, else inherited |
 
 At run time each module in the chain is a **separate instance in its own Store**. The host wires the child's `parent` import to the parent instance's `renderer` export, and so on up. No interface lets a parent reach a child (M6).
@@ -286,7 +303,7 @@ export_module!(Recipe);
 | Page assembly, transclusion, assets | §3.2–§3.4 | A5, AN20, M7, TR, R6, R7 |
 | KaTeX | TeX passes through in `.math` (spec §3.5); a formula budget on nesting depth and length (`E-MATH-BUDGET`, limits set in phase 06); the site build pre-renders each `.math` element with the pinned KaTeX (0.18.10, 04 M16) and adds KaTeX's CSS and fonts only to pages with math (§3.2) | DEC-7, DEC-17 |
 | Search index | host output `index.json` `{id, url, title, subtitle, date, tags}` for a page whose module returns a `search-index` query; Pagefind later for full text | A3 |
-| Diagnostics | one type: code, severity, location (entry, part, range), origin (`render-core`, `module:<id>`, `host`) | AN6, SEC5 |
+| Diagnostics | one type: code, severity, location (entry, part, range), origin (`render-core`, `module:<id>`, `host`). *Amended by DEC-20 D2 (2026-12-13): code, severity, message, entry?, part?, field?, range?, origin. `range` is a byte range in the part's stored source. Severity is authoritative: the host refuses a module diagnostic whose `E-`/`W-` prefix disagrees with it. The host sets `origin`* | AN6, SEC5 |
 
 **Citation markers.** The marker syntax is fixed by **spec draft 3 (approved, DEC-15)**: the image form `![locator](cite:key)`, with references kept per entry and adjacent APA citations merged into one parenthetical (Chicago keeps one b-number each). A citation is one indivisible inline atom: an annotation boundary can't fall inside it (E-ATOM), and AN4 keeps citations out of notes. The image atom with reserved schemes (`cite:`, `tx:`, `ex:`) follows 05 S10.
 
@@ -294,7 +311,8 @@ export_module!(Recipe);
 
 1. **Sanitize the module's `page`** with the `module` profile (§3.1). Inner slots in `main` are `<site-slot name="…">` placeholders declared in `slots.provides`.
 2. **Fill slots.** The standard slots are, once and for all: `head-links`, `header`, `after-entry`, `footer` (05 B24); modules may add inner slots. Contributions come from manifests (§2.1) and are filtered by target. A `requires-js` contribution on a page whose module doesn't require JavaScript is dropped with a warning (A5, M7). Order: the author's override (`config.toml [slots]`, which can also hide or move), then declared `order`, then module id. v1 items are structured (`head-link`, `link`) and rendered by render-core templates; no raw HTML (A5).
-3. **Head (AN20, N-META):** title, description, Open Graph, canonical URL (configured origin + path), `lang`, alternate links.
+   *Amended by DEC-20 D8 (2026-12-13):* ties break on `order`, then module id, instance path and contribution `name`, which also identifies a contribution for the author's overrides. No target means every page; a target matches the module and its descendants. `head-link` goes only in `head-links`; `{title}` is the contributing instance's title part as plain text.
+3. **Head (AN20, N-META):** title, description, Open Graph, canonical URL (configured origin + path; *DEC-20 D10: the config's `url` plus the page's path*), `lang`, alternate links.
 4. **Noscript (M7):** driven by the **manifest**, not by scanning output (05 B10). If the page's module declares `requires-js`, render-core puts `data-requires-js` on the root element of the module's page part (for `core.blog`, the spec's `<article class="ann-entry" …>`, which already carries it) and adds the head `<style>` and body notice (spec §3.9).
 5. **URLs (DEC-14 technical choice, 05 B9):** every internal URL is **page-relative** (`../../shared/…`), so the same `site/` works at `https://<login>.github.io/<repo>/` before the custom domain is live. Only canonical and Open Graph URLs use the configured origin. Library names resolve to hashed `shared/…` files, deduplicated across the chain; runtime scripts and KaTeX only when used.
 6. **Assets:** rewrite references, emit the copy plan, add `width`/`height` (§3.4).
@@ -362,8 +380,9 @@ interface types {
   type html = string;      // module HTML is sanitized by the host (`module` profile)
   enum severity { error, warning, info }
   record diagnostic { severity: severity, code: string, message: string,
-                      entry: option<entry-id>, field: option<string>,
-                      range: option<tuple<u32, u32>> }
+                      entry: option<entry-id>, part: option<string>,  // part: DEC-20 D2
+                      field: option<string>,
+                      range: option<tuple<u32, u32>> }     // bytes in the part's stored source
   record instance { id: entry-id, path: string,
                     header: json,                            // whole dictionary (A7)
                     sections: list<tuple<string, string>> }  // part name -> source
@@ -486,7 +505,7 @@ Iteration 2 adds the rules for composite members and `organize` (§10).
 
 | Entity | Key fields | Stored in | Traces |
 |---|---|---|---|
-| Site | config (domain, title, `lang`, citation style, default image, slot overrides), module lock | `_source/_site/` | G2, B4, A5, D8 |
+| Site | config (`url`, title, `lang`, citation style, default image, slot overrides; `url` replaces `domain`, DEC-20 D10), module lock | `_source/_site/` | G2, B4, A5, D8 |
 | Entry | **stable ID** (lowercase ULID), path (from file location), header, sections, ETag | `_source/<path>.md` | R4, A6a |
 | Header | well-known typed nullable fields + free-form keys + module-namespaced keys | TOML front matter | A7 |
 | Section | name, raw source | `::: name` part | spec §1.3 |
@@ -498,15 +517,21 @@ Iteration 2 adds the rules for composite members and `organize` (§10).
 | Excerpt capture (**iteration 2**; iteration 1 only parses and validates the part) | ID, source URL, selectors (text quote + prefix/suffix, text position, structural range), document metadata (title, canonical, DOI/citation tags), sanitized HTML copy, per-item media choices, `captured-at` | `excerpts` part; copied media next to the entry. Check status (`last-checked`, `status`) lives in local `state/excerpts/`, so re-checks never change the source (05 B14) | EX2–EX6 |
 | Discarded save | job ID, PR number, pre-discard versions of the entries the save covered, discarded-at | local git ref `refs/site-editor/discarded/<job>`; never pushed; pruned after 30 days | DEC-13, D13 |
 
+- *Amended by DEC-20 D10 (2026-12-13), with the phase 05 PR's proposals:* the config's `url` is the site's full base URL: lowercase `https://`, without user info, IPv6 literals or markup characters. Setup writes it, and it changes when a custom domain goes live. `title` and `citation-style` are required; setup writes the defaults (phase 21). `default-image` is a raster image (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif`) under `_source/` and counts as a use, so it is committed. `lang` is a BCP 47 tag.
+
 There is no separate draft store: the `workspace/` namespace is DEC-13's server-side draft store (05 S7, B15). Autosave writes it atomically, and it maps to S3 later (E4).
 
 **Well-known header fields** (A7): `id`, `module` (required), `format`, `date`, `updated`, `draft`, `tags`, `series` (string or null), `part` (number or null), `description`, `image`, `image_alt`, `lang`. Free-form keys are allowed. Module keys live in TOML tables named for the namespace (`[recipe]`). A wrongly typed key is a validation error.
+
+- *Amended by DEC-20 D1, D7 and D8 (2026-12-13):* a module's keys live in the table named for its id's `<name>` (`me.recipe` → `[recipe]`), never a well-known field name. A wrongly typed module key is E-HEADER-TYPE; an undeclared key in the namespace is a warning. Front matter is TOML 1.1, and the entry keeps it as written: the typed header is a parsed view. `id` is optional in the model; minting an id for a file without one, and duplicates, are decided in phase 08 or 14.
 
 **`draft = true` (DEC-14 D9, R3 as amended, 05 B5).** A draft entry is not published and never leaves the machine. It is absent from the **publish view**: the Publish-profile SiteIndex (so aggregator lists, `index.json` and `feed.xml` never see it), `site/`, and the commit's `_source/`. Media under `_source/` are committed only when a published entry uses them, so media used only by draft entries stay local (confirmed, DEC-15). Marking a live entry as draft takes it offline at the next save; the Save dialog says so (03 Design 10). The preview (Editor profile) shows drafts.
 
 **Entry states in the UI (05 B6):** *unsaved* (typing not yet autosaved), *changed since live* (the workspace differs from `main`), *in review* (part of an open save PR), *draft* (`draft = true`). "Unpublished" is not used.
 
 **Entry path.** Logical path `blog/on-margins` is the file `_source/blog/on-margins.md` and renders to `site/blog/on-margins/index.html`; the root entry is `_source/index.md`. **Decided (DEC-15, R4):** entry files are `_source/path/to/entry.md`; the suffix question (05 B34) is closed. The spec's `slug` key becomes derived (last path segment) and isn't stored; spec draft 3 aligns its example (`id`, `module`, no `slug`).
+
+- *Amended by DEC-20 D3 (2026-12-13):* path segments use lowercase letters (any script), digits, `-` and `_` only, and the path doesn't start with `_`. `index` is refused at any depth, so `_source/blog/index.md` is not an entry file, and `shared` is refused at the top level. Paths are unique on their case-folded NFC form; Windows rules apply per segment; a path is at most 200 bytes.
 
 ```toml
 +++
@@ -544,6 +569,11 @@ pub enum Precondition { None, IfMatch(ETag), IfNoneMatch }
 ```
 
 Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 draft store), `modules/`, `cache/`, `state/` (setup, jobs, excerpt check status). Keys are validated logical paths (`SafePath`, 04 M8), never OS paths. `LocalFs` writes atomically (temp + rename) with sha256 ETags; concurrency is optimistic (`If-Match`), covering several tabs and external edits. Publish receives a `Tree` (key → bytes), not a `.git` path: local mode writes objects and commits with **git2** in the local clone (05 B1, S13); discarded saves are local refs in the same clone. A hosted mode could use the Git Data API (not designed).
+
+- *Amended by DEC-20 D4–D6 (2026-12-13), with the phase 05 PR's proposals:*
+  - **Data folder (D5):** one site per data folder, claimed by a `.site-editor-data` marker file at first open. `open` refuses a non-empty folder without the marker and changes nothing there (a lone `.DS_Store` doesn't count). Outside the four namespaces it holds `tmp/` (the store's temp files) and `git/`, the git directory, whose working tree is `workspace/`; a data-folder resolver hands git2 its OS path, never `Store`. `SafePath` refuses `.git` in any spelling (`.GIT`, `.git.`, `git~1`).
+  - **Contract (D6):** `ETag` is opaque (`LocalFs`: sha256). `Meta` = `{key, size, etag?}`: `list` is recursive under a folder prefix and returns no ETags; `head` and `get` do. `watch` has a `Rescan` change and also reports what a newly appearing folder holds. `IfNoneMatch` creation is atomic (a hard link); `IfMatch` is atomic within the process and best effort against outside editors. A write goes temp file in `<data>/tmp/`, fsync, rename, fsync the folder; `open` removes only the store's own temp files.
+  - **Confinement (D4, 04 M8):** every path component is checked for links on all six operations, and the last is opened with `O_NOFOLLOW`; the root is resolved once at open. Names match by exact bytes, and a case or file-system alias of an existing name is a collision. `list` reports refused on-disk names with a reason. Keys must be NFC; the API normalizes input.
 
 ---
 
@@ -782,3 +812,15 @@ Applies the accepted phase 04 spike results (S08, S12; reports in `planning/spik
 
 - §3.4: the metadata strip is field-level and lossless in all four formats, HEIC included; owner names vs author credit; MakerNote and JPEG trailers stripped (S12).
 - §7.6: the frame is laid out under an opaque panel; the pre-flight route adds `crossorigin` and the capability origin in the page's CSP; the runner pauses while the tab is hidden; 1 and 11 run one frame at a time; the blocking set is confirmed (S08).
+
+## Revision 2026-12-13 (DEC-20)
+
+Applies the phase 05 doc review (DEC-20 D1–D10) and the phase 05 PR's proposals, accepted by the user.
+
+- §2.1: contribution `name`s and the `{title}` note in the example; the install-time validation rules (D1, D8).
+- §2.2: one site per data folder; dev links refuse `core.*` and block a Save; built-in lock rows keep `sha256` (D5, D8, D9).
+- §2.3, §2.4: the `module` value's grammar; header namespaces are inherited and never retyped; "re-enable" deferred (D1, D8).
+- §3.1, §4.1: the `Diagnostic` shape; the WIT record gains `part` (D2).
+- §3.2: contribution ordering, targets and `{title}`; the canonical URL uses `url` (D8, D10).
+- §5.1: site config `url`, entry path rules, the header model (D3, D7, D10).
+- §5.3: data folder, store contract and confinement (D4–D6).
