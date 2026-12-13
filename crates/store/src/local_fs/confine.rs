@@ -91,11 +91,19 @@ pub(super) struct Lookup {
     pub(super) exact: Option<Metadata>,
     /// A different name with the same fold that sorts before this one.
     pub(super) earlier_twin: Option<OsString>,
-    /// Any different name with the same fold.
+    /// Any different name with the same fold, or, when the listing has
+    /// neither, `name` itself if the file system still resolves it (an
+    /// alias, see [`lookup`]).
     pub(super) twin: Option<OsString>,
 }
 
 /// Looks `name` up in `dir`'s listing (exact bytes, plus fold twins).
+///
+/// If the listing doesn't hold `name` but the file system still resolves it,
+/// another entry answers to it: a case-insensitive or
+/// normalization-insensitive match `fold` doesn't model, or an NTFS 8.3
+/// alias such as `LONGFI~1.MD`. That counts as a twin (04 M8, T5.3, D4), so
+/// writes refuse it and reads still see the name as absent.
 pub(super) fn lookup(dir: &Path, name: &str) -> io::Result<Lookup> {
     let folded = model::fold(name);
     let mut found = false;
@@ -114,13 +122,18 @@ pub(super) fn lookup(dir: &Path, name: &str) -> io::Result<Lookup> {
             twin.get_or_insert(entry_name);
         }
     }
+    let resolved = match fs::symlink_metadata(dir.join(name)) {
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
     let exact = if found {
-        match fs::symlink_metadata(dir.join(name)) {
-            Ok(meta) => Some(meta),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        }
+        resolved
     } else {
+        if resolved.is_some() && twin.is_none() {
+            // The real name is unknown; report the alias itself.
+            twin = Some(OsString::from(name));
+        }
         None
     };
     Ok(Lookup {
@@ -169,29 +182,40 @@ pub(super) fn walk_dirs(
         if let Some(twin) = refusing_twin(&found, mode) {
             return Err(collision(key, &dirs[..i], twin));
         }
-        let next = dir.join(name);
         match &found.exact {
             Some(meta) if meta.is_dir() => {}
             Some(_) => return Err(Error::NotADirectory { key: key.clone() }),
-            None if mode == (Mode::Write { create_dirs: true }) => make_dir(&next, key)?,
+            None if mode == (Mode::Write { create_dirs: true }) => {
+                make_dir(&dir, name, key, &dirs[..i])?;
+            }
             None => return Ok(None),
         }
-        dir = next;
+        dir.push(name);
     }
     Ok(Some(dir))
 }
 
-/// Creates one folder (0700), then checks that what exists there now is a
-/// real folder (another process may have won the race).
-fn make_dir(path: &Path, key: &Key) -> Result<()> {
-    match create_dir(path) {
+/// Creates the folder `name` in `dir` (0700). If something already exists
+/// there (another process won the race, or the file system mapped `name`
+/// onto another entry), it is accepted only if the listing holds exactly
+/// `name` as a real folder (04 M8, D4).
+fn make_dir(dir: &Path, name: &str, key: &Key, parents: &[&str]) -> Result<()> {
+    match create_dir(&dir.join(name)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            let meta = fs::symlink_metadata(path).map_err(|e| Error::io(key, e))?;
-            match kind(&meta) {
-                Kind::Dir => Ok(()),
-                Kind::Link => Err(Error::Symlink { key: key.clone() }),
-                Kind::File | Kind::Other => Err(Error::NotADirectory { key: key.clone() }),
+            let found = lookup(dir, name).map_err(|e| Error::io(key, e))?;
+            match found.exact.as_ref().map(kind) {
+                Some(Kind::Dir) => Ok(()),
+                Some(Kind::Link) => Err(Error::Symlink { key: key.clone() }),
+                Some(Kind::File | Kind::Other) => Err(Error::NotADirectory { key: key.clone() }),
+                None => {
+                    let alias = OsString::from(name);
+                    Err(collision(
+                        key,
+                        parents,
+                        found.twin.as_ref().unwrap_or(&alias),
+                    ))
+                }
             }
         }
         Err(e) => Err(Error::io(key, e)),
@@ -400,5 +424,56 @@ mod tests {
         let found = lookup(dir.path(), "Blog.md").unwrap();
         assert!(found.exact.is_some());
         assert!(found.twin.is_none());
+    }
+
+    /// A name the listing doesn't hold but the file system resolves is a
+    /// twin, reported as itself when `fold` doesn't see the real one
+    /// (04 M8, T5.3, D4). Checked where the temp folder is case-insensitive
+    /// (default APFS treats `ß` and `ẞ` alike; `model::fold` doesn't).
+    #[test]
+    fn m8_lookup_treats_file_system_aliases_as_twins() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("\u{df}.md"), b"x").unwrap();
+        let alias = "\u{1e9e}.md";
+        if !dir.path().join(alias).exists() {
+            return; // case-sensitive file system
+        }
+        let found = lookup(dir.path(), alias).unwrap();
+        assert!(found.exact.is_none());
+        let twin = found.twin.clone().expect("the alias counts as a twin");
+        if model::fold("\u{df}.md") != model::fold(alias) {
+            assert_eq!(twin, alias, "reported as the alias itself");
+        }
+        // Writes refuse it; reads see the name as absent.
+        assert!(refusing_twin(&found, Mode::Write { create_dirs: true }).is_some());
+        assert!(refusing_twin(&found, Mode::Read).is_none());
+    }
+
+    /// `make_dir` accepts an existing name only if the listing holds it
+    /// exactly as a real folder.
+    #[test]
+    fn m8_make_dir_refuses_an_alias_it_did_not_create() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("\u{df}")).unwrap();
+        let key = Key::parse("workspace/\u{1e9e}/x.md").unwrap();
+        let alias = "\u{1e9e}";
+        let insensitive = dir.path().join(alias).exists();
+        let result = make_dir(dir.path(), alias, &key, &["workspace"]);
+        if insensitive {
+            assert!(
+                matches!(result, Err(Error::CaseCollision { .. })),
+                "{result:?}"
+            );
+        } else {
+            // Case-sensitive: the folder was simply created.
+            result.unwrap();
+        }
+        // An exact existing folder is accepted; a file is not.
+        make_dir(dir.path(), "\u{df}", &key, &["workspace"]).unwrap();
+        fs::write(dir.path().join("file"), b"x").unwrap();
+        assert!(matches!(
+            make_dir(dir.path(), "file", &key, &["workspace"]),
+            Err(Error::NotADirectory { .. })
+        ));
     }
 }

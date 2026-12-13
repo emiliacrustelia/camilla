@@ -20,9 +20,6 @@ async fn t5_5_root_is_tightened_to_0700_at_open() {
     let root = dir.path().join("data");
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
-    // A namespace folder that already exists, too open.
-    fs::create_dir(root.join("workspace")).unwrap();
-    fs::set_permissions(root.join("workspace"), fs::Permissions::from_mode(0o755)).unwrap();
 
     let store = LocalFs::open(&root).unwrap();
     assert_eq!(mode(store.root()), 0o700);
@@ -30,6 +27,14 @@ async fn t5_5_root_is_tightened_to_0700_at_open() {
         assert_eq!(mode(&store.root().join(ns.as_str())), 0o700, "{ns}");
     }
     assert_eq!(mode(&store.layout().tmp()), 0o700);
+    assert_eq!(mode(&store.layout().marker()), 0o600);
+
+    // Loosened later (umask, a copy): the next open tightens them again.
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(root.join("workspace"), fs::Permissions::from_mode(0o755)).unwrap();
+    let store = LocalFs::open(&root).unwrap();
+    assert_eq!(mode(store.root()), 0o700);
+    assert_eq!(mode(&store.layout().workspace()), 0o700);
 }
 
 #[tokio::test]

@@ -17,7 +17,9 @@ mod local_fs;
 use bytes::Bytes;
 use futures::stream::BoxStream;
 
-pub use data_dir::{DATA_DIR_ENV, DataDirError, DataLayout, Platform, data_dir, data_dir_from};
+pub use data_dir::{
+    DATA_DIR_ENV, DATA_FOLDER_MARKER, DataDirError, DataLayout, Platform, data_dir, data_dir_from,
+};
 pub use error::{Error, Result};
 pub use key::{Key, KeyError, Namespace};
 pub use local_fs::{Listing, LocalFs, Refused, RefusedReason};

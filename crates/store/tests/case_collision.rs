@@ -163,3 +163,84 @@ async fn d4_case_twins_on_disk_list_the_first_and_refuse_the_rest() {
         assert!(listing.refused.is_empty());
     }
 }
+
+#[tokio::test]
+async fn m8_final_sigma_and_long_s_collide() {
+    // Real case folding (model::fold): `ς` folds to `σ`, `ſ` to `s`.
+    let (_dir, fs) = open();
+    for (first, second) in [("\u{3c3}.md", "\u{3c2}.md"), ("s.md", "\u{17f}.md")] {
+        fs.put(
+            &key(&format!("workspace/{first}")),
+            "first".into(),
+            Precondition::None,
+        )
+        .await
+        .unwrap();
+        assert_collision(
+            fs.put(
+                &key(&format!("workspace/{second}")),
+                "second".into(),
+                Precondition::None,
+            )
+            .await,
+            &format!("workspace/{first}"),
+        );
+    }
+}
+
+/// Whether the file system resolves `alias` to the existing file `real` in
+/// `dir` (a case-insensitive volume, such as default APFS).
+fn fs_aliases(dir: &std::path::Path, real: &str, alias: &str) -> bool {
+    dir.join(real).exists() && dir.join(alias).exists()
+}
+
+#[tokio::test]
+async fn m8_file_system_aliases_are_refused() {
+    // Default APFS treats `ß` and `ẞ` as the same name; `model::fold` maps
+    // them to "ss" and "ß". The file system's own answer closes the gap.
+    let (_dir, fs) = open();
+    let ws = fs.root().join("workspace");
+    fs.put(
+        &key("workspace/\u{df}.md"),
+        "real".into(),
+        Precondition::None,
+    )
+    .await
+    .unwrap();
+    fs.put(
+        &key("workspace/\u{df}/x.md"),
+        "x".into(),
+        Precondition::None,
+    )
+    .await
+    .unwrap();
+    if !fs_aliases(&ws, "\u{df}.md", "\u{1e9e}.md") {
+        // A case-sensitive file system: no alias to refuse here.
+        return;
+    }
+    let alias = key("workspace/\u{1e9e}.md");
+    assert!(fs.get(&alias).await.unwrap().is_none());
+    assert!(fs.head(&alias).await.unwrap().is_none());
+    assert!(matches!(
+        fs.put(&alias, "alias".into(), Precondition::None).await,
+        Err(Error::CaseCollision { .. })
+    ));
+    assert!(matches!(
+        fs.put(&alias, "alias".into(), Precondition::IfNoneMatch)
+            .await,
+        Err(Error::CaseCollision { .. })
+    ));
+    // The same for a folder component.
+    assert!(matches!(
+        fs.put(
+            &key("workspace/\u{1e9e}/y.md"),
+            "y".into(),
+            Precondition::None
+        )
+        .await,
+        Err(Error::CaseCollision { .. })
+    ));
+    let body = fs.get(&key("workspace/\u{df}.md")).await.unwrap();
+    assert_eq!(&body.unwrap().body[..], b"real");
+    assert!(!ws.join("\u{df}/y.md").exists());
+}

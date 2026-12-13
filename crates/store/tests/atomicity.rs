@@ -23,7 +23,7 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn j8_interrupted_write_leaves_the_old_file_and_reopen_empties_tmp() {
+async fn j8_interrupted_write_leaves_the_old_file_and_reopen_removes_the_temp() {
     let dir = tempfile::tempdir().unwrap();
     let k = key("workspace/_source/index.md");
     let old = {
@@ -32,13 +32,9 @@ async fn j8_interrupted_write_leaves_the_old_file_and_reopen_empties_tmp() {
     };
 
     // A crash mid-write: the temp file holds part of the new body, the
-    // rename never happened. Also a leftover folder and a link.
+    // rename never happened. (Foreign files in tmp/: data_folder.rs.)
     let tmp = dir.path().join("tmp");
     fs::write(tmp.join("put-999-0.tmp"), b"new, but cut sh").unwrap();
-    fs::create_dir(tmp.join("leftover")).unwrap();
-    fs::write(tmp.join("leftover/x"), b"x").unwrap();
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(dir.path().join("workspace"), tmp.join("link")).unwrap();
 
     let fs = LocalFs::open(dir.path()).unwrap();
     let object = fs.get(&k).await.unwrap().unwrap();
@@ -46,10 +42,8 @@ async fn j8_interrupted_write_leaves_the_old_file_and_reopen_empties_tmp() {
     assert_eq!(object.meta.etag, Some(old));
     assert!(
         names(&fs.root().join("tmp")).is_empty(),
-        "tmp/ was not emptied"
+        "the leftover temp file was not removed"
     );
-    // Removing the link in tmp/ removed the link, not what it pointed to.
-    assert!(fs.root().join("workspace/_source/index.md").is_file());
 }
 
 #[tokio::test]
@@ -109,6 +103,7 @@ async fn d6_successful_put_replaces_the_bytes() {
 #[tokio::test]
 async fn d5_open_leaves_git_and_run_alone() {
     let dir = tempfile::tempdir().unwrap();
+    drop(LocalFs::open(dir.path()).unwrap());
     fs::create_dir_all(dir.path().join("git/objects")).unwrap();
     fs::write(dir.path().join("git/HEAD"), b"ref: refs/heads/main\n").unwrap();
     fs::create_dir(dir.path().join("run")).unwrap();
@@ -117,6 +112,7 @@ async fn d5_open_leaves_git_and_run_alone() {
     assert_eq!(
         names(fs.root()),
         [
+            ".site-editor-data",
             "cache",
             "git",
             "modules",
@@ -130,4 +126,5 @@ async fn d5_open_leaves_git_and_run_alone() {
     assert!(fs.layout().run().join("lock").is_file());
     assert_eq!(fs.layout().workspace(), fs.root().join("workspace"));
     assert_eq!(fs.layout().tmp(), fs.root().join("tmp"));
+    assert_eq!(fs.layout().marker(), fs.root().join(".site-editor-data"));
 }

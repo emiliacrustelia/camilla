@@ -167,6 +167,21 @@ async fn m8_list_hides_links_and_scan_reports_them() {
 }
 
 #[tokio::test]
+async fn m8_watch_through_a_link_yields_one_rescan() {
+    use futures::StreamExt;
+    let f = fixture();
+    // The stream ends after the one Rescan, so nothing from the outside
+    // folder can follow (D4).
+    let changes: Vec<store::Change> = f.fs.watch(&key("workspace/_source/blog")).collect().await;
+    assert_eq!(changes, [store::Change::Rescan]);
+    let below: Vec<store::Change> =
+        f.fs.watch(&key("workspace/_source/blog/sub"))
+            .collect()
+            .await;
+    assert_eq!(below, [store::Change::Rescan]);
+}
+
+#[tokio::test]
 async fn m8_a_namespace_folder_replaced_by_a_link_is_refused() {
     let f = fixture();
     let cache = f.fs.root().join("cache");

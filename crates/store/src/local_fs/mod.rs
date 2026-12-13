@@ -5,6 +5,7 @@ mod confine;
 mod scan;
 mod watch;
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 pub use scan::{Listing, Refused, RefusedReason};
 
-use crate::data_dir::DataLayout;
+use crate::data_dir::{DATA_FOLDER_MARKER, DataLayout, MARKER_CONTENT};
 use crate::error::{Error, Result};
 use crate::key::{Key, Namespace};
 use crate::{Change, ETag, Meta, Object, Precondition, Store};
@@ -25,6 +26,11 @@ use confine::Mode;
 
 /// The temp folder's name in the data folder (D6).
 const TMP: &str = "tmp";
+
+/// Temp file names are `put-<pid>-<counter>.tmp`; `open` removes only
+/// regular files named this way from `tmp/` (02 J8.1, T5.6).
+const TEMP_PREFIX: &str = "put-";
+const TEMP_SUFFIX: &str = ".tmp";
 
 /// The [`Store`] over one data folder (01 §5.3).
 ///
@@ -52,10 +58,19 @@ struct Inner {
 impl LocalFs {
     /// Opens the data folder at `root`, creating it if needed.
     ///
-    /// Canonicalizes `root` once (D4), sets it to mode 0700 on unix (T5.5),
-    /// creates the namespace folders and `tmp/` (0700), and empties `tmp/`,
-    /// deleting temp files an interrupted write left behind (02 J8.1, D6).
-    /// Other top-level entries (`git/`, `run/`) are left alone.
+    /// Canonicalizes `root` once (D4) and checks that it is a data folder:
+    /// it must hold the marker file [`DATA_FOLDER_MARKER`](crate::DATA_FOLDER_MARKER),
+    /// or be empty (or missing), in which case the marker is written. Any
+    /// other folder, such as `$HOME` named by a mistaken
+    /// `SITE_EDITOR_DATA_DIR`, is refused with [`Error::DataFolder`] before
+    /// anything in it changes (T5.6).
+    ///
+    /// Then sets the folder to mode 0700 on unix (T5.5), creates the
+    /// namespace folders and `tmp/` (0700), and deletes the temp files an
+    /// interrupted write left in `tmp/` (02 J8.1, D6): only regular files
+    /// named like the store's own (`put-<digits>-<digits>.tmp`), nothing
+    /// else and nothing below. Other top-level entries (`git/`, `run/`) are
+    /// left alone.
     ///
     /// This does blocking I/O; call it at startup or from a blocking task.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
@@ -69,6 +84,8 @@ impl LocalFs {
                 problem: "it is not a folder",
             });
         }
+        // Nothing may change before this check passes (T5.6).
+        claim(&root)?;
         confine::tighten(&root).map_err(|e| Error::io("the data folder", e))?;
         for name in Namespace::ALL
             .map(Namespace::as_str)
@@ -77,7 +94,7 @@ impl LocalFs {
         {
             ensure_top_dir(&root, name)?;
         }
-        empty_tmp(&root.join(TMP))?;
+        clean_tmp(&root.join(TMP))?;
         Ok(Self {
             inner: Arc::new(Inner {
                 root,
@@ -370,7 +387,7 @@ impl TempFile {
         let mut attempts = 0;
         loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = tmp.join(format!("put-{pid}-{n}.tmp"));
+            let path = tmp.join(format!("{TEMP_PREFIX}{pid}-{n}{TEMP_SUFFIX}"));
             match confine::create_new_file(&path) {
                 Ok(mut file) => {
                     let temp = Self {
@@ -446,24 +463,97 @@ fn ensure_top_dir(root: &Path, name: &str) -> Result<()> {
     confine::tighten(&path).map_err(|e| Error::io(name, e))
 }
 
-/// Deletes everything in `<data>/tmp/` (02 J8.1, D6). Links are removed,
-/// never followed.
-fn empty_tmp(tmp: &Path) -> Result<()> {
+/// Makes sure `root` is a data folder (T5.6): it holds the marker as a
+/// regular file, or it is empty and the marker is written now (0600).
+/// Otherwise refuses, having changed nothing.
+fn claim(root: &Path) -> Result<()> {
+    let at = |e| Error::io("the data folder", e);
+    let marker_problem = |problem| Error::DataFolder {
+        entry: DATA_FOLDER_MARKER.to_owned(),
+        problem,
+    };
+    let found = confine::lookup(root, DATA_FOLDER_MARKER).map_err(at)?;
+    match found.exact.as_ref().map(confine::kind) {
+        Some(confine::Kind::File) => return Ok(()),
+        Some(confine::Kind::Link) => {
+            return Err(marker_problem("it is a symbolic link or reparse point"));
+        }
+        Some(confine::Kind::Dir | confine::Kind::Other) => {
+            return Err(marker_problem("it is not a regular file"));
+        }
+        None => {}
+    }
+    if fs::read_dir(root).map_err(at)?.next().is_some() {
+        return Err(Error::DataFolder {
+            entry: ".".to_owned(),
+            problem: "the folder is not empty and has no .site-editor-data marker, so it is \
+                      not a site-editor data folder (check SITE_EDITOR_DATA_DIR)",
+        });
+    }
+    let mut marker = confine::create_new_file(&root.join(DATA_FOLDER_MARKER)).map_err(at)?;
+    marker.write_all(MARKER_CONTENT).map_err(at)?;
+    marker.sync_all().map_err(at)?;
+    confine::sync_dir(root).map_err(at)
+}
+
+/// Whether `name` is one of [`TempFile`]'s names: `put-<digits>-<digits>.tmp`.
+fn is_temp_name(name: &OsStr) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    name.to_str()
+        .and_then(|name| name.strip_prefix(TEMP_PREFIX))
+        .and_then(|rest| rest.strip_suffix(TEMP_SUFFIX))
+        .and_then(|middle| middle.split_once('-'))
+        .is_some_and(|(pid, n)| digits(pid) && digits(n))
+}
+
+/// Deletes the store's own leftover temp files from `<data>/tmp/` (02 J8.1,
+/// D6): regular files with [`TempFile`] names only. Anything else stays,
+/// and nothing is entered or followed (T5.6).
+fn clean_tmp(tmp: &Path) -> Result<()> {
     let entries = fs::read_dir(tmp).map_err(|e| Error::io(TMP, e))?;
     for entry in entries {
         let entry = entry.map_err(|e| Error::io(TMP, e))?;
-        let path = entry.path();
-        let meta = entry.metadata().map_err(|e| Error::io(TMP, e))?;
-        let removed = if confine::kind(&meta) == confine::Kind::Dir {
-            // Doesn't follow links inside (std, since CVE-2022-21658).
-            fs::remove_dir_all(&path)
-        } else {
-            fs::remove_file(&path)
+        if !is_temp_name(&entry.file_name()) {
+            continue;
+        }
+        let meta = match entry.metadata() {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(Error::io(TMP, e)),
         };
-        // A directory link or junction on Windows needs `remove_dir`.
-        #[cfg(windows)]
-        let removed = removed.or_else(|_| fs::remove_dir(&path));
-        removed.map_err(|e| Error::io(TMP, e))?;
+        if confine::kind(&meta) != confine::Kind::File {
+            continue;
+        }
+        match fs::remove_file(entry.path()) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Error::io(TMP, e)),
+        }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t5_6_temp_names_match_only_the_store_pattern() {
+        for name in ["put-1-0.tmp", "put-12345-67.tmp"] {
+            assert!(is_temp_name(OsStr::new(name)), "{name}");
+        }
+        for name in [
+            "put-1.tmp",
+            "put--1.tmp",
+            "put-1-.tmp",
+            "put-a-1.tmp",
+            "put-1-2.tmp.bak",
+            "put-1-2-3.tmp",
+            "xput-1-2.tmp",
+            "notes.txt",
+            "put-\u{661}-1.tmp",
+        ] {
+            assert!(!is_temp_name(OsStr::new(name)), "{name}");
+        }
+    }
 }
