@@ -1,0 +1,196 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+//! The publish view (D9, DEC-15, DEC-20 D10; 04 M12(a), T4.7, T6.9): what a
+//! save commit may carry, and that drafts and their media stay local. Fails
+//! closed on envelope and header errors.
+
+use render_core::{PublishFiles, RenderCore};
+use serde_json::json;
+
+fn entry(front: &str, body: &str) -> String {
+    format!("+++\n{front}+++\n::: title\nT\n:::\n::: body\n{body}\n:::\n")
+}
+
+fn core(entries: &[(&str, String)], config: Option<&str>, files: &[&str]) -> RenderCore {
+    let entries: Vec<_> = entries
+        .iter()
+        .map(|(p, s)| json!({"path": p, "source": s}))
+        .collect();
+    let snap = json!({"version": 1, "profile": "publish", "entries": entries,
+                      "config": config, "files": files});
+    let mut rc = RenderCore::new();
+    rc.load(snap.to_string().as_bytes()).unwrap();
+    rc
+}
+
+const CONFIG: &str = "url = \"https://example.org/\"\ntitle = \"T\"\nlang = \"en\"\n\
+                      citation-style = \"apa\"\ndefault-image = \"media/cover.png\"\n";
+
+fn fixture() -> (Vec<(&'static str, String)>, Vec<&'static str>) {
+    let entries = vec![
+        (
+            "_source/blog/live.md",
+            entry(
+                "id = \"live\"\nimage = \"hero.jpg\"\n",
+                "![a](a.png) ![b](../shared/b.png \"t\") ![c](my%20c.png#x)\n\n\
+                 ![d](https://example.org/d.png) ![](tx:secret#a) ![p](cite:k)\n\n\
+                 ![e](../../outside.png) ![f](/abs.png) ![g](draft.md)",
+            ),
+        ),
+        (
+            "_source/blog/draft.md",
+            entry(
+                "id = \"draft\"\ndraft = true\n",
+                "![s](secret.png) ![a](a.png)",
+            ),
+        ),
+        ("_source/index.md", entry("id = \"home\"\n", "Hello.")),
+    ];
+    let files = vec![
+        "_source/_site/config.toml",
+        "_source/_site/modules.lock",
+        "_source/blog/a.png",
+        "_source/blog/hero.jpg",
+        "_source/blog/my c.png",
+        "_source/blog/secret.png",
+        "_source/blog/unused.png",
+        "_source/shared/b.png",
+        "_source/media/cover.png",
+        "_source/media/other.png",
+        "_source/outside.png",
+        "_source/abs.png",
+        "_source/blog/live.md",
+    ];
+    (entries, files)
+}
+
+#[test]
+fn m12_carry_and_local_only() {
+    let (entries, files) = fixture();
+    let rc = core(&entries, Some(CONFIG), &files);
+    assert!(rc.diagnostics().is_empty(), "{:?}", rc.diagnostics());
+    let PublishFiles { carry, local_only } = rc.publish_view().unwrap();
+    assert_eq!(
+        carry,
+        [
+            "_source/_site/config.toml",
+            "_source/_site/modules.lock",
+            "_source/blog/a.png",
+            "_source/blog/hero.jpg",
+            "_source/blog/live.md",
+            "_source/blog/my c.png",
+            "_source/index.md",
+            "_source/media/cover.png",
+            "_source/shared/b.png",
+        ]
+    );
+    assert_eq!(
+        local_only,
+        [
+            "_source/abs.png",
+            "_source/blog/draft.md",
+            "_source/blog/secret.png",
+            "_source/blog/unused.png",
+            "_source/media/other.png",
+            "_source/outside.png",
+        ]
+    );
+}
+
+#[test]
+fn t4_7_draft_entry_and_draft_only_media_are_absent() {
+    let (entries, files) = fixture();
+    let view = core(&entries, None, &files).publish_view().unwrap();
+    assert!(
+        !view
+            .carry
+            .iter()
+            .any(|f| f.contains("draft") || f.contains("secret"))
+    );
+    assert!(
+        view.local_only
+            .contains(&"_source/blog/draft.md".to_owned())
+    );
+    // Without a config, the default image is not carried.
+    assert!(
+        view.local_only
+            .contains(&"_source/media/cover.png".to_owned())
+    );
+}
+
+#[test]
+fn t4_7_live_entry_marked_draft_disappears() {
+    let (mut entries, files) = fixture();
+    let rc = core(&entries, Some(CONFIG), &files);
+    assert!(
+        rc.publish_view()
+            .unwrap()
+            .carry
+            .contains(&"_source/blog/live.md".to_owned())
+    );
+    entries[0].1 = entries[0].1.replacen("+++\n", "+++\ndraft = true\n", 1);
+    let rc = core(&entries, Some(CONFIG), &files);
+    let view = rc.publish_view().unwrap();
+    for gone in [
+        "_source/blog/live.md",
+        "_source/blog/hero.jpg",
+        "_source/blog/a.png",
+    ] {
+        assert!(!view.carry.contains(&gone.to_owned()), "{gone}");
+        assert!(view.local_only.contains(&gone.to_owned()), "{gone}");
+    }
+    // The same through a delta.
+    let mut rc = core(&fixture().0, Some(CONFIG), &files);
+    let delta = json!({"version": 1, "ops": [
+        {"op": "put-entry", "path": "_source/blog/live.md", "source": entries[0].1}]});
+    rc.apply_delta(delta.to_string().as_bytes()).unwrap();
+    assert_eq!(rc.publish_view().unwrap(), view);
+}
+
+#[test]
+fn dec20_d10_default_image_is_carried() {
+    let rc = core(
+        &[("_source/index.md", entry("id = \"home\"\n", "Hi."))],
+        Some(CONFIG),
+        &["_source/media/cover.png", "_source/media/other.png"],
+    );
+    let view = rc.publish_view().unwrap();
+    assert_eq!(view.carry, ["_source/index.md", "_source/media/cover.png"]);
+    assert_eq!(view.local_only, ["_source/media/other.png"]);
+}
+
+#[test]
+fn m12_fails_closed_on_a_wrongly_typed_draft() {
+    let (mut entries, files) = fixture();
+    entries[1].1 = entries[1].1.replace("draft = true", "draft = \"yes\"");
+    let err = core(&entries, Some(CONFIG), &files)
+        .publish_view()
+        .unwrap_err();
+    assert_eq!(err.len(), 1);
+    assert_eq!(err[0].code, "E-HEADER-TYPE");
+    assert!(err[0].message.starts_with("_source/blog/draft.md: "));
+    // An envelope error fails closed too.
+    entries[1].1 = "::: title\nT\n:::\n".to_owned();
+    let err = core(&entries, Some(CONFIG), &files)
+        .publish_view()
+        .unwrap_err();
+    assert_eq!(err[0].code, "E-ENV");
+    // No snapshot: no view.
+    assert!(RenderCore::new().publish_view().is_err());
+}
+
+#[test]
+fn m12_media_in_notes_are_carried() {
+    let src = "::: title\nT\n:::\n::: body\nB[]{ann-start=a}x[]{ann-end=a}\n:::\n\
+               ::: notes\n[^a]: See ![n](note.png).\n\n[^b]: ![m](more.png)\n:::\n";
+    let rc = core(
+        &[("_source/index.md", src.to_owned())],
+        None,
+        &["_source/note.png", "_source/more.png", "_source/other.png"],
+    );
+    let view = rc.publish_view().unwrap();
+    assert_eq!(
+        view.carry,
+        ["_source/index.md", "_source/more.png", "_source/note.png"]
+    );
+    assert_eq!(view.local_only, ["_source/other.png"]);
+}

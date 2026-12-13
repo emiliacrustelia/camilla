@@ -10,6 +10,23 @@
 //! call stack, and each method matches one exported function. Functions that
 //! later phases build return [`unimplemented_in`] diagnostics.
 
+// No unchecked indexing on input outside tests (.claude/rules/rust.md).
+#![cfg_attr(not(test), warn(clippy::indexing_slicing))]
+
+pub mod diag;
+pub mod envelope;
+mod index;
+pub mod json;
+pub mod markdown;
+pub mod math;
+mod publish;
+pub mod query;
+pub mod snapshot;
+pub mod unicode;
+mod unicode_tables;
+
+pub use index::FileDiagnostic;
+
 pub use model::{ByteRange, Diagnostic, Origin, Severity};
 
 /// The diagnostic code for a function a later phase implements.
@@ -104,7 +121,16 @@ pub struct PublishFiles {
 
 /// render-core's state: the loaded snapshot and the call stack.
 #[derive(Debug, Default)]
-pub struct RenderCore {}
+pub struct RenderCore {
+    /// The SiteIndex, once a snapshot is loaded.
+    index: Option<index::SiteIndex>,
+    /// The host's calls, for diagnostic attribution (01 §3.5).
+    calls: diag::CallStack,
+}
+
+fn no_snapshot() -> Vec<Diagnostic> {
+    vec![diag::rc_error(diag::E_SNAPSHOT, "no snapshot is loaded")]
+}
 
 impl RenderCore {
     /// An empty render-core: no snapshot loaded.
@@ -112,59 +138,103 @@ impl RenderCore {
         Self::default()
     }
 
-    /// `snapshot.load`: replaces the state with a versioned JSON snapshot.
+    /// `snapshot.load`: replaces the state with a versioned JSON snapshot
+    /// ([`snapshot`] describes the format; 05 S1: the one way to build a
+    /// SiteIndex). On an error the previous state is kept.
     pub fn load(&mut self, data: &[u8]) -> Result<(), Vec<Diagnostic>> {
-        let _ = data;
-        Err(vec![unimplemented_in("snapshot.load", 6)])
+        let index = index::SiteIndex::load(data)?;
+        self.index = Some(index);
+        self.calls.clear_stray();
+        Ok(())
     }
 
-    /// `snapshot.apply-delta`: applies a versioned JSON delta.
+    /// `snapshot.apply-delta`: applies a versioned JSON delta. All or
+    /// nothing; the result equals a full load of the changed snapshot.
     pub fn apply_delta(&mut self, data: &[u8]) -> Result<(), Vec<Diagnostic>> {
-        let _ = data;
-        Err(vec![unimplemented_in("snapshot.apply-delta", 6)])
+        match self.index.as_mut() {
+            Some(index) => index.apply(data),
+            None => Err(no_snapshot()),
+        }
     }
 
     /// `snapshot.enter-call`: the host starts a call on behalf of `caller`.
     pub fn enter_call(&mut self, caller: Caller) {
-        let _ = caller;
+        self.calls.enter(caller);
     }
 
     /// `snapshot.exit-call`: ends the innermost call and returns the
-    /// diagnostics reported during it.
+    /// diagnostics reported during it, with origin `module:<id>` (DEC-20 D2).
     pub fn exit_call(&mut self) -> Vec<Diagnostic> {
-        Vec::new()
+        self.calls.exit()
     }
 
     /// `diagnostics.report`: a module reports a diagnostic during a call.
+    /// One whose `E-`/`W-` prefix disagrees with its severity, or one made
+    /// outside any call, is replaced by an `E-MODULE-DIAGNOSTIC` error
+    /// ([`diag`]).
     pub fn report(&mut self, diagnostic: Diagnostic) {
-        let _ = diagnostic;
+        self.calls.report(diagnostic);
     }
 
-    /// `site.get`.
+    /// render-core's own diagnostics for the loaded snapshot (entries, site
+    /// files, duplicate IDs), then refused reports made outside any call.
+    /// Not a WIT function yet.
+    pub fn diagnostics(&self) -> Vec<FileDiagnostic> {
+        let mut out: Vec<FileDiagnostic> = self
+            .index
+            .as_ref()
+            .map(|i| i.diagnostics().to_vec())
+            .unwrap_or_default();
+        out.extend(self.calls.stray().iter().map(|d| FileDiagnostic {
+            file: None,
+            diagnostic: d.clone(),
+        }));
+        out
+    }
+
+    /// `site.get`: the entry with this ID, if it is in the profile's view
+    /// (a draft is absent when publishing, DEC-14 D9).
     pub fn get(&self, id: &str) -> Option<EntrySummary> {
-        let _ = id;
-        None
+        self.index.as_ref()?.by_id(id)?.summary()
     }
 
-    /// `site.find`.
+    /// `site.find` ([`query`] describes the semantics).
     pub fn find(&self, query: &Query) -> Vec<EntrySummary> {
-        let _ = query;
-        Vec::new()
+        self.index
+            .as_ref()
+            .map(|i| query::find(i, query))
+            .unwrap_or_default()
     }
 
-    /// `site.header`: the whole header as a JSON object.
+    /// `site.header`: the whole header as a JSON object ([`json`]).
     pub fn header(&self, id: &str) -> Option<String> {
-        let _ = id;
-        None
+        let entry = self.index.as_ref()?.by_id(id)?;
+        entry.header_json.as_ref().map(serde_json::Value::to_string)
     }
 
-    /// `site.config`: the site config as a JSON object.
+    /// `site.config`: the site config as a JSON object, or `{}` when there is
+    /// none or it doesn't parse.
     pub fn config(&self) -> String {
-        "{}".to_owned()
+        self.index
+            .as_ref()
+            .and_then(|i| i.config.as_ref())
+            .map_or_else(|| "{}".to_owned(), |c| json::config_json(c).to_string())
     }
 
-    /// `build.publish-view`.
+    /// `build.publish-view` (D9, DEC-15, 04 M12(a), T4.7): the `_source/`
+    /// files the save commit may carry and those that stay local. Fails
+    /// closed: an entry with an envelope or header error (`E-ENV`,
+    /// `E-HEADER-TYPE`) gives those errors, never a list. `carry` holds the
+    /// published entries' files, every `_source/_site/**` file, the media a
+    /// published entry uses (relative Markdown image destinations in its
+    /// title, subtitle, body and notes, and the header `image`, resolved against the entry's folder and kept inside
+    /// `_source/`; never an entry or `.md` file) and the config's
+    /// `default-image`; `local_only` holds every other listed file and the
+    /// draft entries' files. Module field media join in phase 13.
     pub fn publish_view(&self) -> Result<PublishFiles, Vec<Diagnostic>> {
-        Err(vec![unimplemented_in("build.publish-view", 6)])
+        match self.index.as_ref() {
+            Some(index) => publish::publish_view(index),
+            None => Err(no_snapshot()),
+        }
     }
 }
