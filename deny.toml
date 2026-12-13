@@ -29,6 +29,13 @@ allow = [
 confidence-threshold = 0.93
 # Workspace crates are publish = false; check them as MIT like everything else.
 private = { ignore = false }
+# Phase 05 (store's `watch`, 01 §5.3): notify is CC0-1.0 (public-domain
+# dedication) and its hasher xxhash-rust is BSL-1.0. Both are permissive;
+# allowed for these two crates only, not globally.
+exceptions = [
+    { crate = "notify", allow = ["CC0-1.0"] },
+    { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+]
 
 [bans]
 multiple-versions = "warn"

@@ -7,7 +7,7 @@ One row per feature. Status moves from **planned** to **in progress** (partly bu
 | Feature | Status | Version | Docs | Requirement IDs |
 |---|---|---|---|---|
 | Local editor service: install, open, session security | planned | 0.1 (target) | — | E1, E5, E6, DEC-2, research A |
-| Entries, paths, headers and drafts | planned | 0.1 (target) | — | R4, A6, A7, M3, DEC-14 D9, DEC-15 |
+| Entries, paths, headers and drafts | in progress | 0.1 (target) | — | R4, A6, A7, M3, DEC-14 D9, DEC-15 |
 | Live preview in the browser | planned | 0.1 (target) | — | E5, DEC-1, DEC-10, DEC-14 D1, D6 |
 | Module system: install, inheritance, capabilities, limits | planned | 0.1 (target) | — | S2, M1–M7, SEC5, DEC-4, DEC-9, DEC-14 D8 |
 | Writing your own module (SDK and CLI) | planned | 0.1 (target) | — | M4, M5, M6, DEC-4 |

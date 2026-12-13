@@ -1,0 +1,29 @@
+[package]
+name = "store"
+description = "Storage abstraction (Store trait) and the local file-system store with path confinement (01 §5.3, E4, 04 M8)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+bytes = "1.12.2"
+futures = "0.3.34"
+model = { version = "0.0.0", path = "../model" }
+notify = "9.0.0"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
