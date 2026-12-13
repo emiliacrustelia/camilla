@@ -8,12 +8,16 @@
 //! `import-func-*`) only give the exports their WIT types, and the outer
 //! component satisfies them when it instantiates the wrapper. Their imports
 //! can only be met from inside, so they don't count.
+//!
+//! A top-level export of a core module or a component (rather than of an
+//! instance) counts too: a host could instantiate it with imports of its own
+//! choosing (security review finding 8). wit-component exports instances.
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
-use wasmparser::{Encoding, Parser, Payload};
+use wasmparser::{ComponentExternalKind, Encoding, Parser, Payload};
 
 /// Every import in `bytes`, which must be a component: those of the
 /// top-level component, as `component: <name>`, and those of every core
@@ -38,6 +42,20 @@ pub fn list_imports(bytes: &[u8]) -> Result<Vec<String>, String> {
                 for import in reader {
                     let import = import.map_err(invalid)?;
                     imports.push(format!("component: {}", import.name.name));
+                }
+            }
+            Payload::ComponentExportSection(reader) if depth == 1 => {
+                for export in reader {
+                    let export = export.map_err(invalid)?;
+                    let what = match export.kind {
+                        ComponentExternalKind::Module => "core module",
+                        ComponentExternalKind::Component => "component",
+                        _ => continue,
+                    };
+                    imports.push(format!(
+                        "exported {what} (instantiable with any imports): {}",
+                        export.name.name
+                    ));
                 }
             }
             Payload::ImportSection(reader) => {
@@ -131,6 +149,40 @@ mod tests {
         let bytes = b"\0asm\x0d\0\x01\0\x04\x08\0asm\x0d\0\x01\0\
             \x0a\x06\x01\x00\x01r\x03\x01";
         assert_eq!(list_imports(bytes), Ok(vec!["component: r".to_owned()]));
+    }
+
+    /// `(component (core module $m) (export "m" (core module $m)))`
+    const EXPORTS_A_MODULE: &[u8] =
+        b"\0asm\x0d\0\x01\0\x01\x08\0asm\x01\0\0\0\x0b\x08\x01\x00\x01m\x00\x11\x00\x00";
+
+    /// `(component (component $c) (export "c" (component $c)))`
+    const EXPORTS_A_COMPONENT: &[u8] =
+        b"\0asm\x0d\0\x01\0\x04\x08\0asm\x0d\0\x01\0\x0b\x07\x01\x00\x01c\x04\x00\x00";
+
+    /// `(component (core module $m) (core instance (instantiate $m))
+    /// (component $c) (instance $j (instantiate $c)) (export "j" (instance $j)))`
+    const EXPORTS_AN_INSTANCE: &[u8] = b"\0asm\x0d\0\x01\0\x01\x08\0asm\x01\0\0\0\
+        \x02\x04\x01\x00\x00\x00\x04\x08\0asm\x0d\0\x01\0\x05\x04\x01\x00\x00\x00\
+        \x0b\x07\x01\x00\x01j\x05\x00\x00";
+
+    /// Security review finding 8 (01 §1.2): an exported module or component
+    /// could be instantiated with any imports, so it counts; an exported
+    /// instance doesn't.
+    #[test]
+    fn counts_exports_of_uninstantiated_modules_and_components() {
+        assert_eq!(
+            list_imports(EXPORTS_A_MODULE),
+            Ok(vec![
+                "exported core module (instantiable with any imports): m".to_owned()
+            ])
+        );
+        assert_eq!(
+            list_imports(EXPORTS_A_COMPONENT),
+            Ok(vec![
+                "exported component (instantiable with any imports): c".to_owned()
+            ])
+        );
+        assert_eq!(list_imports(EXPORTS_AN_INSTANCE), Ok(Vec::new()));
     }
 
     #[test]

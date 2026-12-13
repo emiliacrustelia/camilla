@@ -291,6 +291,57 @@ mod tests {
         }
     }
 
+    /// `unsafe_code = "deny"` would let a later `#[allow(unsafe_code)]`
+    /// compile anywhere in the crate: there must be exactly one, on the
+    /// wasm32-only module that holds wit-bindgen's `export!` (security
+    /// review finding 9, .claude/rules/rust.md).
+    #[test]
+    fn rust_md_render_core_wasm_allows_unsafe_only_on_the_export_glue() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/render-core-wasm/src");
+        let mut files = Vec::new();
+        let mut dirs = vec![src];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        for path in files {
+            let text = fs::read_to_string(&path).unwrap();
+            let lines: Vec<String> = text.lines().map(|l| l.trim().to_owned()).collect();
+            for (i, line) in lines.iter().enumerate() {
+                if line.contains("allow(unsafe_code)") {
+                    found.push((path.clone(), i, lines.clone()));
+                }
+            }
+        }
+        assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
+        let (path, i, lines) = &found[0];
+        assert!(path.ends_with("src/lib.rs"), "{}", path.display());
+        let at = |k: usize| lines.get(k).map(String::as_str).unwrap_or_default();
+        assert_eq!(at(i - 1), "#[cfg(target_arch = \"wasm32\")]");
+        assert_eq!(at(*i), "#[allow(unsafe_code)]");
+        assert_eq!(at(i + 1), "mod component_exports {");
+        let body: Vec<&str> = lines[i + 2..]
+            .iter()
+            .map(String::as_str)
+            .take_while(|l| *l != "}")
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(
+            body,
+            [
+                "use super::Component;",
+                "crate::export!(Component with_types_in crate);"
+            ]
+        );
+    }
+
     fn machine() -> Machine {
         Machine {
             root: PathBuf::from("/nonexistent/ws"),
