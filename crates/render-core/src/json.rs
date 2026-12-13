@@ -239,17 +239,54 @@ pub fn json_eq(a: &Value, b: &Value) -> bool {
 }
 
 fn number_cmp(x: &Number, y: &Number) -> Ordering {
-    match (x.as_i64(), y.as_i64()) {
-        (Some(p), Some(q)) => p.cmp(&q),
-        _ => match (x.as_u64(), y.as_u64()) {
-            (Some(p), Some(q)) => p.cmp(&q),
-            _ => {
-                let p = x.as_f64().unwrap_or(f64::NAN);
-                let q = y.as_f64().unwrap_or(f64::NAN);
-                p.total_cmp(&q)
-            }
-        },
+    match (exact(x), exact(y)) {
+        (Exact::Int(p), Exact::Int(q)) => p.cmp(&q),
+        (Exact::Int(p), Exact::Float(q)) => int_float_cmp(p, q),
+        (Exact::Float(p), Exact::Int(q)) => int_float_cmp(q, p).reverse(),
+        (Exact::Float(p), Exact::Float(q)) => p.partial_cmp(&q).unwrap_or_else(|| p.total_cmp(&q)),
     }
+}
+
+/// A JSON number in a form that compares exactly: every `i64` and `u64`
+/// fits an `i128`.
+enum Exact {
+    Int(i128),
+    Float(f64),
+}
+
+fn exact(x: &Number) -> Exact {
+    if let Some(i) = x.as_i64() {
+        Exact::Int(i128::from(i))
+    } else if let Some(u) = x.as_u64() {
+        Exact::Int(i128::from(u))
+    } else {
+        Exact::Float(x.as_f64().unwrap_or(f64::NAN))
+    }
+}
+
+/// Compares an integer with a float exactly, so the order stays transitive
+/// when integers and floats mix beyond 2^53 (`sort_by` may panic on an
+/// order that isn't total; security review, 04 M9). JSON numbers are
+/// finite; a NaN (unreachable) sorts after every integer.
+fn int_float_cmp(n: i128, f: f64) -> Ordering {
+    /// 2^127: every float below it in magnitude truncates to an `i128` exactly.
+    const LIMIT: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
+    if f.is_nan() || f >= LIMIT {
+        return Ordering::Less;
+    }
+    if f < -LIMIT {
+        return Ordering::Greater;
+    }
+    let t = f.trunc();
+    // |t| <= 2^127 and t is integral, so the cast is exact.
+    let ti = t as i128;
+    n.cmp(&ti).then(if f > t {
+        Ordering::Less
+    } else if f < t {
+        Ordering::Greater
+    } else {
+        Ordering::Equal
+    })
 }
 
 fn type_rank(v: &Value) -> u8 {
@@ -295,6 +332,68 @@ pub fn json_cmp(a: &Value, b: &Value) -> Ordering {
 
 #[cfg(test)]
 mod tests {
+    use std::cmp::Ordering;
+
+    fn n(s: &str) -> Value {
+        serde_json::from_str(s).unwrap()
+    }
+
+    /// Security review finding 2 (04 M9): integers and floats near 2^53.
+    #[test]
+    fn m9_number_order_is_exact_beyond_2_pow_53() {
+        let big = n("9007199254740993");
+        let less = n("9007199254740992");
+        let float = n("9007199254740992.0");
+        assert_eq!(json_cmp(&big, &less), Ordering::Greater);
+        assert_eq!(json_cmp(&less, &float), Ordering::Equal);
+        assert_eq!(json_cmp(&big, &float), Ordering::Greater);
+        assert_eq!(json_cmp(&float, &big), Ordering::Less);
+        assert_eq!(json_cmp(&n("0"), &n("-0.0")), Ordering::Equal);
+        assert_eq!(json_cmp(&n("-0.0"), &n("0.0")), Ordering::Equal);
+        assert_eq!(json_cmp(&n("2"), &n("2.5")), Ordering::Less);
+        assert_eq!(json_cmp(&n("-2"), &n("-2.5")), Ordering::Greater);
+        assert_eq!(
+            json_cmp(&n("18446744073709551615"), &n("1e300")),
+            Ordering::Less
+        );
+        assert_eq!(
+            json_cmp(&n("-9223372036854775808"), &n("-1e300")),
+            Ordering::Greater
+        );
+    }
+
+    fn number_strategy() -> impl proptest::strategy::Strategy<Value = Value> {
+        use proptest::prelude::*;
+        let near = 9_007_199_254_740_992_i64;
+        prop_oneof![
+            (near - 4..near + 4).prop_map(|i| n(&i.to_string())),
+            (-near - 4..-near + 4).prop_map(|i| n(&i.to_string())),
+            (near - 4..near + 4).prop_map(|i| n(&format!("{i}.0"))),
+            any::<i64>().prop_map(|i| n(&i.to_string())),
+            any::<u64>().prop_map(|u| n(&u.to_string())),
+            (-1e20f64..1e20f64).prop_map(|f| n(&format!("{f:?}"))),
+            (-4i64..4).prop_map(|i| n(&format!("{i}.5"))),
+        ]
+    }
+
+    proptest::proptest! {
+        /// Security review finding 2: the order is total, so `sort_by`
+        /// can't panic on mixed numbers (04 M9).
+        #[test]
+        fn m9_number_order_is_total(
+            a in number_strategy(), b in number_strategy(), c in number_strategy()
+        ) {
+            use Ordering::*;
+            proptest::prop_assert_eq!(json_cmp(&a, &b), json_cmp(&b, &a).reverse());
+            let le = |x: &Value, y: &Value| json_cmp(x, y) != Greater;
+            if le(&a, &b) && le(&b, &c) {
+                proptest::prop_assert!(le(&a, &c));
+            }
+            if json_cmp(&a, &b) == Equal && json_cmp(&b, &c) == Equal {
+                proptest::prop_assert_eq!(json_cmp(&a, &c), Equal);
+            }
+        }
+    }
     use super::*;
 
     #[test]

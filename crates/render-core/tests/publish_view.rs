@@ -33,7 +33,8 @@ fn fixture() -> (Vec<(&'static str, String)>, Vec<&'static str>) {
                 "id = \"live\"\nimage = \"hero.jpg\"\n",
                 "![a](a.png) ![b](../shared/b.png \"t\") ![c](my%20c.png#x)\n\n\
                  ![d](https://example.org/d.png) ![](tx:secret#a) ![p](cite:k)\n\n\
-                 ![e](../../outside.png) ![f](/abs.png) ![g](draft.md)",
+                 ![e](../../outside.png) ![f](/abs.png) ![g](draft.md)\n\n\
+                 ![h](draft%2Emd) ![i](%2e%2e/%2e%2e/outside.png) ![j](%2Fabs.png)",
             ),
         ),
         (
@@ -80,7 +81,6 @@ fn m12_carry_and_local_only() {
             "_source/blog/my c.png",
             "_source/index.md",
             "_source/media/cover.png",
-            "_source/shared/b.png",
         ]
     );
     assert_eq!(
@@ -92,6 +92,8 @@ fn m12_carry_and_local_only() {
             "_source/blog/unused.png",
             "_source/media/other.png",
             "_source/outside.png",
+            // `../shared/b.png` leaves the entry's directory (R6, 04 M8).
+            "_source/shared/b.png",
         ]
     );
 }

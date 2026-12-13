@@ -183,3 +183,17 @@ fn s13_linear_time_on_60_kb() {
         assert!(md.atoms.windows(2).all(|w| w[0].end <= w[1].start));
     }
 }
+
+/// Security review finding 3 (04 M9): images and entities are checked
+/// against formulas with a binary search. About 1 MiB of alternating
+/// formulas, entities and images was ~10^10 comparisons with the old scan.
+#[test]
+fn m9_many_formulas_entities_and_images_stay_fast() {
+    let s = "$x$&amp;![a](b.png)".repeat(1024 * 1024 / 20);
+    let started = Instant::now();
+    let md = parse(&s, Profile::Block);
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(10), "took {took:?}");
+    assert!(md.atoms.windows(2).all(|w| w[0].end <= w[1].start));
+    assert_eq!(md.images.len(), 1024 * 1024 / 20);
+}

@@ -144,7 +144,7 @@ impl RenderCore {
     pub fn load(&mut self, data: &[u8]) -> Result<(), Vec<Diagnostic>> {
         let index = index::SiteIndex::load(data)?;
         self.index = Some(index);
-        self.calls.clear_stray();
+        self.calls.reset();
         Ok(())
     }
 

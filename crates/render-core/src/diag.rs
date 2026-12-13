@@ -80,7 +80,11 @@ impl CallStack {
         &self.stray
     }
 
-    pub(crate) fn clear_stray(&mut self) {
+    /// Forgets every open call and stray refusal (`snapshot.load`). A host
+    /// that skipped `exit-call` after a module trap can't leave a stale
+    /// frame that absorbs later reports (security review finding 4).
+    pub(crate) fn reset(&mut self) {
+        self.frames.clear();
         self.stray.clear();
     }
 
@@ -94,7 +98,7 @@ impl CallStack {
                 E_MODULE_DIAGNOSTIC,
                 format!(
                     "a module reported {} outside any call; it was dropped",
-                    diagnostic.code
+                    shown_code(&diagnostic.code)
                 ),
             ));
             return;
@@ -105,8 +109,9 @@ impl CallStack {
                 frame.reported.push(rc_error(
                     E_MODULE_DIAGNOSTIC,
                     format!(
-                        "caller {:?} is not a module id; its diagnostic {} was dropped",
-                        frame.caller.module_id, diagnostic.code
+                        "caller {} is not a module id; its diagnostic {} was dropped",
+                        shown_code(&frame.caller.module_id),
+                        shown_code(&diagnostic.code)
                     ),
                 ));
                 return;
@@ -118,10 +123,13 @@ impl CallStack {
                 format!(
                     "module {module} reported {} with severity {:?}; the code's prefix \
                      must match the severity, so it was dropped",
-                    diagnostic.code, diagnostic.severity
+                    shown_code(&diagnostic.code),
+                    diagnostic.severity
                 ),
             );
-            refusal.entry = diagnostic.entry.clone().or_else(|| instance(&frame.caller));
+            // render-core's own diagnostic: its entry comes from the caller,
+            // never from what the module claimed.
+            refusal.entry = instance(&frame.caller);
             frame.reported.push(refusal);
             return;
         }
@@ -130,6 +138,25 @@ impl CallStack {
             d.entry = instance(&frame.caller);
         }
         frame.reported.push(d);
+    }
+}
+
+/// The most bytes of a module-supplied string quoted in render-core's own
+/// messages (security review finding 4).
+const MAX_SHOWN: usize = 64;
+
+/// A module-supplied string as render-core quotes it: Rust-escaped, cut to
+/// [`MAX_SHOWN`] bytes at a character boundary.
+fn shown_code(s: &str) -> String {
+    let mut end = s.len().min(MAX_SHOWN);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = s.get(..end).unwrap_or_default();
+    if cut.len() < s.len() {
+        format!("{cut:?}…")
+    } else {
+        format!("{cut:?}")
     }
 }
 
@@ -163,6 +190,48 @@ mod tests {
         assert_eq!(out[0].origin.to_string(), "module:core.blog");
         assert_eq!(out[0].entry.as_ref().map(EntryId::as_str), Some("e1"));
         assert_eq!(out[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn d2_refusals_quote_and_cut_the_module_code() {
+        let mut stack = CallStack::default();
+        stack.enter(caller("core.blog"));
+        let long = format!("W-{}\n<b>", "x".repeat(200));
+        stack.report(Diagnostic::error(long, "m").with_entry(EntryId::parse("other").unwrap()));
+        let out = stack.exit();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, E_MODULE_DIAGNOSTIC);
+        assert_eq!(out[0].origin, Origin::RenderCore);
+        assert!(!out[0].message.contains('\n'), "{}", out[0].message);
+        assert!(!out[0].message.contains("<b>"), "{}", out[0].message);
+        assert!(out[0].message.len() < 200, "{}", out[0].message);
+        // The refusal's entry is the caller's instance, not the module's claim.
+        assert_eq!(out[0].entry.as_ref().map(EntryId::as_str), Some("e1"));
+    }
+
+    #[test]
+    fn d2_reset_drops_stale_frames() {
+        let mut stack = CallStack::default();
+        stack.enter(caller("core.blog"));
+        stack.reset();
+        stack.report(Diagnostic::warning("W-X", "m"));
+        assert_eq!(
+            stack.stray().len(),
+            1,
+            "a report after reset is outside any call"
+        );
+        assert_eq!(stack.exit()[0].code, E_MODULE_DIAGNOSTIC);
+    }
+
+    #[test]
+    fn m9_stray_reports_are_capped() {
+        let mut stack = CallStack::default();
+        for _ in 0..MAX_STRAY_REPORTS + 1 {
+            stack.report(Diagnostic::warning("W-X", "m"));
+        }
+        assert_eq!(stack.stray().len(), MAX_STRAY_REPORTS);
+        stack.reset();
+        assert!(stack.stray().is_empty());
     }
 
     #[test]

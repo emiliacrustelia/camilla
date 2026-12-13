@@ -362,15 +362,22 @@ fn run(input: &str) -> Walk {
     let masked = math::mask(input, &formulas);
     let mut pass2 = walk(&masked);
     pass2.atoms = merge(pass2.atoms, &formulas);
-    pass2.images.retain(|img| {
-        !formulas
-            .iter()
-            .any(|f| f.start < img.end && img.start < f.end)
-    });
+    pass2
+        .images
+        .retain(|img| !overlaps_formula(&formulas, img.start, img.end));
     pass2
         .entities
-        .retain(|(start, _)| !formulas.iter().any(|f| f.start <= *start && *start < f.end));
+        .retain(|(start, _)| !overlaps_formula(&formulas, *start, start.saturating_add(1)));
     pass2
+}
+
+/// Whether `[start, end)` overlaps a formula. `formulas` are sorted and
+/// disjoint, so a binary search finds the only candidate: O(log m) per
+/// query instead of a scan of every formula (security review finding 3,
+/// 04 M9).
+fn overlaps_formula(formulas: &[Formula], start: usize, end: usize) -> bool {
+    let i = formulas.partition_point(|f| f.end <= start);
+    formulas.get(i).is_some_and(|f| f.start < end)
 }
 
 /// Pass-2 atoms that touch a formula are dropped and the formula atoms
@@ -923,6 +930,27 @@ fn find_backticks(s: &[u8], from: usize, hi: usize, n: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    proptest::proptest! {
+        /// Security review finding 3: the binary search agrees with a scan
+        /// of every formula.
+        #[test]
+        fn m9_overlaps_formula_matches_a_scan(
+            gaps in proptest::collection::vec((0usize..5, 1usize..5), 0..20),
+            start in 0usize..80, len in 0usize..6,
+        ) {
+            let mut formulas = Vec::new();
+            let mut at = 0;
+            for (gap, width) in gaps {
+                at += gap;
+                formulas.push(Formula { start: at, end: at + width, display: false });
+                at += width;
+            }
+            let end = start + len;
+            let scan = formulas.iter().any(|f| f.start < end && start < f.end);
+            proptest::prop_assert_eq!(overlaps_formula(&formulas, start, end), scan);
+        }
+    }
 
     fn kinds(text: &str, profile: Profile) -> Vec<(String, AtomKind)> {
         parse(text, profile)

@@ -20,9 +20,10 @@
 //! line grammar), and
 //! its header `image`. A destination counts when it is a relative path: not
 //! empty, not starting with `/` or `\`, no URL scheme (so no `https:`,
-//! `data:` or reserved scheme); a query or fragment is dropped and
-//! percent-escapes are decoded; it resolves against the entry file's folder
-//! and may use `..` only within `_source/`. The resolved file must be in the
+//! `data:` or reserved scheme), also after decoding; a query or fragment is
+//! dropped and percent-escapes are decoded; it resolves against the entry
+//! file's folder and stays within it, subfolders allowed (R6, 01 §3.4,
+//! 04 M8). The resolved file must be in the
 //! snapshot's file list. Media references never carry an entry file or any
 //! `.md` file (a draft's source can't leave through an image link, T6.9).
 //! Media that modules' fields reference join in phase 13 (asset pipeline).
@@ -88,14 +89,23 @@ pub(crate) fn resolve(entry_file: &str, dest: &str) -> Option<String> {
         return None;
     }
     let dest = percent_decode(dest)?;
+    // Again after decoding: `%2Fx.png` is `/x.png`, which browsers and the
+    // copy plan resolve from the site root, not the entry's folder
+    // (security review finding 5, 04 M12, T6.9).
+    if dest.starts_with(['/', '\\']) || has_scheme(&dest) {
+        return None;
+    }
     let mut segs: Vec<&str> = entry_file.split('/').collect();
     segs.pop(); // the entry file's name
+    // An entry's media sit in its own source directory (R6, 01 §3.4,
+    // 04 M8: "within the entry directory"); `..` may not climb above it.
+    let floor = segs.len();
     for seg in dest.split('/') {
         match seg {
             "" | "." => {}
             ".." => {
-                if segs.len() <= 1 {
-                    return None; // would leave _source/
+                if segs.len() <= floor {
+                    return None; // would leave the entry's directory
                 }
                 segs.pop();
             }
@@ -189,8 +199,8 @@ mod tests {
             Some("_source/blog/a/b.png")
         );
         assert_eq!(
-            resolve(f, "../img/c.png?v=1").as_deref(),
-            Some("_source/img/c.png")
+            resolve(f, "./a/../c.png?v=1").as_deref(),
+            Some("_source/blog/c.png")
         );
         assert_eq!(
             resolve(f, "my%20pic.png").as_deref(),
@@ -199,6 +209,15 @@ mod tests {
         assert_eq!(
             resolve("_source/index.md", "cover.png").as_deref(),
             Some("_source/cover.png")
+        );
+        // The root entry's directory is `_source/` itself.
+        assert_eq!(
+            resolve("_source/index.md", "blog/a.png").as_deref(),
+            Some("_source/blog/a.png")
+        );
+        assert_eq!(
+            resolve(f, "draft%2Emd").as_deref(),
+            Some("_source/blog/draft.md")
         );
         for bad in [
             "",
@@ -211,9 +230,17 @@ mod tests {
             "cite:smith2020",
             "tx:e1#a",
             "../../x.png",
+            // R6, 01 §3.4, 04 M8: never above the entry's own directory.
+            "../img/c.png",
+            "..%2Fx.png",
+            "a/../../x.png",
             "../../../etc/passwd",
             "%zz.png",
             "a/.git/config",
+            "%2Fx.png",
+            "%5Cx.png",
+            "%2e%2e/%2e%2e/x.png",
+            "https%3A//example.org/x.png",
         ] {
             assert_eq!(resolve(f, bad), None, "{bad}");
         }

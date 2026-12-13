@@ -318,6 +318,62 @@ fn d9_publish_profile_hides_drafts() {
     assert!(publish.find(&drafts).is_empty());
 }
 
+/// Security review: a draft that holds a duplicated ID first by path. In
+/// the publish profile nothing of the draft is exposed, and its published
+/// twin, the duplicate, stays hidden too (T4.7, DEC-20 D7).
+#[test]
+fn t4_7_draft_holding_a_duplicate_id_exposes_nothing() {
+    let mut snap = Snap::fixture("publish");
+    snap.entries.insert(
+        "_source/a/draft.md".to_owned(),
+        entry("id = \"twin\"\ndraft = true\n", "Secret title", "Secret."),
+    );
+    snap.entries.insert(
+        "_source/b/live.md".to_owned(),
+        entry("id = \"twin\"\n", "Live title", "Text."),
+    );
+    let rc = snap.core();
+    assert_eq!(rc.get("twin"), None);
+    assert_eq!(rc.header("twin"), None);
+    let all = rc.find(&q());
+    assert!(!ids(&all).contains(&"twin"), "{:?}", ids(&all));
+    assert!(all.iter().all(|e| !e.title.contains("Secret")));
+    let by_title = Query {
+        where_eq: vec![("id".into(), "\"twin\"".into())],
+        ..q()
+    };
+    assert!(rc.find(&by_title).is_empty());
+}
+
+/// 04 M9: `find` returns at most 5,000 results, whatever `limit` says.
+#[test]
+fn m9_find_is_capped_at_5000() {
+    let mut snap = Snap::fixture("editor");
+    for i in 0..5_010 {
+        snap.entries.insert(
+            format!("_source/many/e{i:05}.md"),
+            entry(&format!("id = \"m{i}\"\n"), "T", "B"),
+        );
+    }
+    let rc = snap.core();
+    for limit in [None, Some(u32::MAX), Some(6_000)] {
+        let got = rc.find(&Query { limit, ..q() });
+        assert_eq!(
+            got.len(),
+            render_core::query::MAX_QUERY_RESULTS,
+            "{limit:?}"
+        );
+    }
+    assert_eq!(
+        rc.find(&Query {
+            limit: Some(7),
+            ..q()
+        })
+        .len(),
+        7
+    );
+}
+
 #[test]
 fn dec20_d7_duplicate_ids_keep_the_first_by_path() {
     let rc = Snap::fixture("editor").core();
