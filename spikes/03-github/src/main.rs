@@ -47,9 +47,10 @@ fn spike_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// Prints the URL for the user to open in the browser signed in as the
+/// sandbox account. Opening the default browser could act as the wrong account.
 fn open_browser(url: &str) {
-    log::line(&format!("opening browser at {}", redact::url(url)));
-    let _ = std::process::Command::new("open").arg(url).status();
+    log::line(&format!("OPEN THIS URL (sandbox account's browser): {}", redact::url(url)));
 }
 
 fn html_escape(s: &str) -> String {
