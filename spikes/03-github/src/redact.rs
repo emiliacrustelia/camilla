@@ -29,6 +29,18 @@ const SECRET_KEYS: &[&str] = &[
     "private_key",
 ];
 
+/// Profile fields: personal data, kept out of logs and reports.
+const PERSONAL_KEYS: &[&str] = &[
+    "name",
+    "email",
+    "bio",
+    "company",
+    "location",
+    "blog",
+    "twitter_username",
+    "notification_email",
+];
+
 /// Hosts whose URLs may keep their query string. Any other host's query
 /// (for example a signed artifact download URL) is redacted.
 const QUERY_SAFE_HOSTS: &[&str] = &["github.com", "api.github.com"];
@@ -163,6 +175,8 @@ pub fn json(v: &mut Value) {
             for (k, val) in map.iter_mut() {
                 if SECRET_KEYS.contains(&k.as_str()) && !val.is_null() {
                     *val = Value::String("[REDACTED]".into());
+                } else if PERSONAL_KEYS.contains(&k.as_str()) && val.is_string() {
+                    *val = Value::String("[REDACTED personal]".into());
                 } else {
                     json(val);
                 }
@@ -230,6 +244,15 @@ mod tests {
         assert!(!s.contains("s3cr3t") && !s.contains("abc"));
         assert!(s.contains("Iv23liTEST"));
         assert!(v["code"].is_null(), "null stays null so absence is visible");
+    }
+
+    #[test]
+    fn personal_profile_fields_are_redacted() {
+        let mut v = serde_json::json!({"login": "octo", "name": "Real Name", "email": "a@example.org", "id": 1});
+        json(&mut v);
+        let s = v.to_string();
+        assert!(!s.contains("Real Name") && !s.contains("a@example.org"));
+        assert!(s.contains("octo"));
     }
 
     #[test]

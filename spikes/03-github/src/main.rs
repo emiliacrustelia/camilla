@@ -50,7 +50,10 @@ fn spike_dir() -> PathBuf {
 /// Prints the URL for the user to open in the browser signed in as the
 /// sandbox account. Opening the default browser could act as the wrong account.
 fn open_browser(url: &str) {
-    log::line(&format!("OPEN THIS URL (sandbox account's browser): {}", redact::url(url)));
+    log::line(&format!(
+        "OPEN THIS URL (sandbox account's browser): {}",
+        redact::url(url)
+    ));
 }
 
 fn html_escape(s: &str) -> String {
@@ -260,6 +263,14 @@ fn login() -> Result<(), String> {
         return Err("state mismatch: refusing the code (T6.2)".into());
     }
     log::line("state matches");
+    // RFC 9207 issuer identification, when GitHub sends it (mix-up defence).
+    match cb.params.get("iss").map(String::as_str) {
+        Some("https://github.com/login/oauth") => {
+            log::line("iss matches https://github.com/login/oauth")
+        }
+        Some(other) => return Err(format!("unexpected iss {other}")),
+        None => log::line("no iss parameter"),
+    }
     let code = SecretString::from(cb.params.get("code").cloned().ok_or("no code")?);
     let cid = SecretString::from(client_id);
     let red = SecretString::from(redirect);
