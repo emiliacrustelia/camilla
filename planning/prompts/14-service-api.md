@@ -40,7 +40,7 @@ Turn `site-editor` into the loopback web service, with the full ingress lockdown
    - `/status`, `/changes?since=&wait=25` (long-poll, a versioned in-memory log, `{reset: true}` past the window; events per 01 §6.3);
    - `/site/config`;
    - `/entries`: list, create (mints the ULID and writes `_source/<path>.md`), get, put (`If-Match`, atomic, 412 on conflict), move (ID kept; 409 with dependents unless `force`), delete;
-   - `/entries/{id}/assets`: upload (size rules; `svg` profile on SVG; metadata findings; large-file warning) and `…/strip-metadata` (D10);
+   - `/entries/{id}/assets`: upload (size rules; `svg` profile on SVG; metadata findings, with author credit as its own kind, DEC-19; large-file warning) and `…/strip-metadata` (D10);
    - `/modules`: list, install, link, delete;
    - `/preview/bundle` and `/preview/snapshot` (Editor profile, drafts included, compressed, **no media bytes**: D6);
    - `/auth/logout` (local part: end sessions; token revocation is phase 23);
@@ -48,6 +48,7 @@ Turn `site-editor` into the loopback web service, with the full ingress lockdown
 6. **Capability route** `/p/{cap}/…` (M4):
    - a 256-bit per-session capability; GET only; immutable resources only (preview code, the runtime, KaTeX, media by hash, and later pre-flight build pages under `/p/{cap}/build/<id>/…`);
    - headers: `CSP: sandbox` (plus `allow-scripts` and `default-src 'none'` with the capability prefix, `blob:` and `data:` for `frame.html` and build pages), `nosniff`, `no-referrer`, `Access-Control-Allow-Origin: *` without credentials, `Cache-Control: immutable`.
+   - pre-flight build pages only (when they arrive): the route adds `crossorigin="anonymous"` to the page's `<script src>` tags and the capability origin next to `'self'` in the page's meta CSP (DEC-19, spike S08, 01 §7.6). The published page is never rewritten; covered by the 🔒 review.
 7. **Embedded UI:** a `rust-embed` placeholder `index.html` until phase 16, served `immutable` except the entry HTML.
 8. **Workspace and recovery** (02 J8): the Store namespaces; the watcher feeds `snapshot.delta` events; leftover temp files are cleaned at start.
 9. **Hygiene** (M2, T1.5, T5.5):

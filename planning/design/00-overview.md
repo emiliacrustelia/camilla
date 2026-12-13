@@ -35,8 +35,8 @@ Status: **decisions D1–D18 taken (DEC-14, all recommendations accepted); resol
 
 **Privacy and publishing (04, 02, 05)**
 - D9. **Decided:** `draft` entries never leave the machine; R3 narrowed (01 §5.1, 02 §2.3).
-- D10. **Decided:** warn about photo location/camera metadata and offer a lossless strip; R7 amended (01 §3.4, 02 J3).
-- D11. **Decided:** failed saves visible in the PR are accepted; responsive checks also run locally before pushing (01 §7.6, 02 J5, 04 RR2).
+- D10. **Decided:** warn about photo location/camera metadata and offer a lossless strip; R7 amended (01 §3.4, 02 J3). *DEC-19 (2026-12-13): lossless in all four formats, HEIC included; the strip is field-level (spike S12).*
+- D11. **Decided:** failed saves visible in the PR are accepted; responsive checks also run locally before pushing (01 §7.6, 02 J5, 04 RR2). *DEC-19 (2026-12-13): the local blocking set is confirmed (spike S08).*
 - D12. **Decided:** each Save is one fresh commit, force-pushed with lease to the save branch; amends DEC-13 step 3 (02 §2.4).
 - D13. **Decided:** Discard also reverts local edits, recoverable for 30 days (02 J6).
 
@@ -89,3 +89,7 @@ Nothing from this list is open: DEC-15 settled excerpt scope, the `.md` suffix, 
 ## Revision 2026-12-12 (DEC-18)
 
 - D14 note: Repository creation is no longer requested (spike S01). Early spikes 1, 2, 6, 7 and 9, and S16, are reported in `planning/spikes/` (phase 03).
+
+## Revision 2026-12-13 (DEC-19)
+
+- D10 and D11 notes: the metadata strip is lossless in all four formats and field-level (S12); the local blocking set holds (S08). Early spikes 8, 10 and 12, and S17, are reported in `planning/spikes/` (phase 04).

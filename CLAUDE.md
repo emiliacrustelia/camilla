@@ -9,7 +9,7 @@ Camilla is a personal-website framework. One Rust binary, `site-editor`, runs on
 Authority, highest first. If two sources disagree, the higher one wins, and you raise a CONFLICT (below):
 
 1. `planning/REQUIREMENTS.md`: requirement IDs (G, P, R, E, S, M, W, TR, EX, D, B, AN, A, SEC, X).
-2. `planning/ARCHITECTURE_NOTES.md`: decisions DEC-1 to DEC-18. These are binding, and a later DEC amends an earlier one (DEC-14 holds D1–D18; DEC-15 holds the follow-up confirmations; DEC-16, DEC-17 and DEC-18 hold the spike results of phases 01, 02 and 03).
+2. `planning/ARCHITECTURE_NOTES.md`: decisions DEC-1 to DEC-19. These are binding, and a later DEC amends an earlier one (DEC-14 holds D1–D18; DEC-15 holds the follow-up confirmations; DEC-16 to DEC-19 hold the spike results of phases 01 to 04).
 3. `planning/design/annotation-syntax.md`: the annotation spec, draft 3, approved (DEC-15). Its oracle is `planning/design/annotation_ref/`.
 4. `planning/design/01`–`04`: the design. A PROPOSAL in them is part of the design unless a DEC overrides it.
 5. `planning/design/05-simplifications.md` and `06-fact-check.md`: rationale and corrections.

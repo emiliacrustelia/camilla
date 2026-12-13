@@ -18,18 +18,19 @@ Build the responsive-check harness (Playwright, three engines, every page × sev
 
 ## Preconditions and checkpoints
 
-- 🧪 S08, S10 and S17 accepted (the local blocking set, the approximation thresholds, the emulation settings). S09 and S16 accepted 2026-12-12 (DEC-18): attest `subject-path: ${{ runner.temp }}/artifact.tar` from the pinned `upload-pages-artifact`; no `required_signatures` in the ruleset; `actions/checkout` at v7.
+- 🧪 S08, S10 and S17 accepted 2026-12-13 (DEC-19): the local blocking set is unchanged; CLS > 0.11 and timer-heartbeat gap > 60 ms "approx." in Firefox and WebKit; `isMobile` off in every engine. The S08 and S10 fixtures and probes in `spikes/04-checks/` are the starting point. S09 and S16 accepted 2026-12-12 (DEC-18): attest `subject-path: ${{ runner.temp }}/artifact.tar` from the pinned `upload-pages-artifact`; no `required_signatures` in the ruleset; `actions/checkout` at v7.
 - Ask before adding packages (Playwright, pinned to one version; the matching Playwright Docker image digest is looked up with permission).
 
 ## Tasks
 
 1. **`ui/site-checks`** (TypeScript, built to a single `harness.mjs`):
    - `plan`: read `.site/check-plan.json`, and output a matrix of 3 engines × shards of about 100 page-viewport pairs, at most 10 shards per engine (D16, 02 §4.2);
-   - `run --engine --shard`: a static server that behaves like Pages (`dir/` → `index.html`, `dir` → 301, 404s, MIME types, other origins aborted and recorded); a fresh context per page × P6 viewport, using the S17 emulation set-up; load, then wait for fonts, KaTeX-ready and tx-refresh; a scripted scroll, a resize and an orientation swap; then the probes;
+   - `run --engine --shard`: a static server that behaves like Pages (`dir/` → `index.html`, `dir` → 301, 404s, MIME types, other origins aborted and recorded); a fresh context per page × P6 viewport, using the S17 emulation set-up (viewport and DPR from P6, `hasTouch` on tablets and phones, `isMobile` off; DEC-19); load, then wait for fonts, KaTeX-ready and tx-refresh; a scripted scroll, a resize and an orientation swap; then the probes;
    - retry policy: 2 of 3 failing fails; 1 of 3 is **flaky**;
    - `report --results`: aggregate the results and create the **`site-checks report`** check run: `output.summary` as a grid per engine; `output.text` as JSON `site-checks-report/1` (≤ 65,535 characters with a `truncated` flag), each finding with page, entry ID, engine, viewport, criterion id and number, waivable, value, threshold, selector and screenshot names; at most 50 annotations per request, on `_source/<path>.md` (02 §4.5).
 2. **Probes** (02 §4.3, one file per criterion, pure in-page `(ctx) => Finding[]`):
-   - criteria 1–12: Chromium native for 1 and 11, and the S10 approximations in Firefox and WebKit, labelled "approx.";
+   - criteria 1–12: Chromium native for 1 (`layout-shift` session windows) and 11 (`longtask` entries over 50 ms; LoAF only for attribution), and the S10 approximations in Firefox and WebKit (CLS > 0.11; 10 ms timer heartbeat, gap > 60 ms), labelled "approx." (DEC-19);
+   - static lints: a missing meta viewport under 6, off-origin URLs under 12; a swap whose `resize` never arrives is inconclusive (9); probes detect touch with `(pointer: coarse)` (DEC-19);
    - `core.blog` probes 13–16 shipped in `modules/core.blog/checks/` (P5b, 02 §4.4); 16 uses a perturbed `fragments.json`.
 
    Build one **probe bundle** that CI injects with `addInitScript` and that the local runner (phase 25) injects through `/p/{cap}/build/…` (01 §7.6).

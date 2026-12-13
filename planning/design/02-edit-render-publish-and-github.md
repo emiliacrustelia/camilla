@@ -265,10 +265,10 @@ Each ends as `couldnt-complete {reason}` with the run link where there is one. R
 | render-core and module diagnostics, annotation spec, sanitizer policy (E-POLICY), duplicate IDs | yes, blocks | no (needs the modules) |
 | links and assets resolve; check plan valid (every waiver has a reason; no waiver of non-waivable checks) | yes, blocks | re-checked (§3.3, §4.4) |
 | drafts left out of the SiteIndex and the commit (D9) | by construction (publish view) | — |
-| location/camera metadata in images (D10) | warning with a lossless strip | — |
+| location/camera metadata in images (D10) | warning with a lossless strip (field-level, all four formats; DEC-19, S12) | — |
 | secret patterns (`ghu_`, `ghr_`, `github_pat_`, private keys) | yes, blocks (localhost-security C.3) | GitHub push protection |
 | file sizes (≤ 100 MB, warning at 50 MB; `site/` < 1 GB); paths (no symlinks; dotfiles only in `site/.well-known/`) | yes, blocks | lint |
-| responsive checks (P3–P8, DEC-12) | in-page probes in the author's browser, on pages whose output changed, at the seven widths (01 §7.6). Criteria 3–10, 12 and module checks stop the Save (Keep editing / confirmed Push anyway); 1 and 11 advisory; 2 CI only | **required**, every page, three engines (§4.2, D16) |
+| responsive checks (P3–P8, DEC-12) | in-page probes in the author's browser, on pages whose output changed, at the seven widths (01 §7.6). Criteria 3–10, 12 and module checks stop the Save (Keep editing / confirmed Push anyway); 1 and 11 advisory; 2 CI only (confirmed by DEC-19, S08) | **required**, every page, three engines (§4.2, D16) |
 | EX3 source re-check (iteration 2) | not in iteration 1 | no |
 
 ---
@@ -430,34 +430,34 @@ jobs:
 
 ### 4.3 Measuring the DEC-12 criteria (P4, P6, P7)
 
-**Per page and P6 viewport:** a fresh context with viewport, `deviceScaleFactor` and, on tablets and phones, `hasTouch` (per-engine mobile emulation is a spike). Load, then wait for fonts and tx-refresh (math is pre-rendered at build, DEC-17, so there is no KaTeX-ready wait), then a scripted scroll, a resize and an orientation swap, then measure. A failure is retried twice: 2 of 3 failing fails; 1 of 3 is reported as *flaky*.
+**Per page and P6 viewport:** a fresh context with viewport, `deviceScaleFactor` and, on tablets and phones, `hasTouch`. *Settled by DEC-19 (2026-12-13), spike S17: the same settings in all three engines, with `isMobile` off (it suppresses Chromium's layout-shift entries and hangs Firefox's rotation swap on wide pages); a page without a meta viewport is caught by the criterion 6 lint instead.* Load, then wait for fonts and tx-refresh (math is pre-rendered at build, DEC-17, so there is no KaTeX-ready wait), then a scripted scroll, a resize and an orientation swap, then measure. A failure is retried twice: 2 of 3 failing fails; 1 of 3 is reported as *flaky*.
 
 **One number ↔ id table (05 B12).** Manifests, check plans and reports use the id; the UI shows both.
 
 | # | id | Criterion | Method (CI) | Local pre-flight |
 |---|---|---|---|---|
-| 1 | `layout-shift` | layout shift ≤ 0.1 | Chromium: `layout-shift` session windows (load, scroll, resize). Firefox/WebKit: probe computing impact × distance from rAF-sampled rects | advisory |
+| 1 | `layout-shift` | layout shift ≤ 0.1 | Chromium: `layout-shift` session windows (load, scroll, resize). Firefox/WebKit: probe computing impact × distance from rAF-sampled rects, with the same session windows; threshold CLS > 0.11 "approx." (DEC-19, S10) | advisory (one frame at a time; Chromium's native value counts only when the approximation agrees, DEC-19) |
 | 2 | `blank-screen` (**non-waivable**) | blank or unstyled frames | frames during load: near-uniform after first paint; sentinel CSS property missing at first paint; font-swap reflow | CI only |
 | 3 | `overlap` | unintended overlap | intersecting text `Range` rects and replaced-element boxes (excluding ancestors, exemptions, declared overlays), at several scroll positions | yes |
 | 4 | `horizontal-overflow` | page wider than viewport | `scrollWidth > innerWidth`; culprit = outermost protruding element outside `overflow-x: auto/scroll` | yes |
 | 5 | `clipped-content` | clipped content | `overflow: hidden/clip` text boxes whose scroll size exceeds the client size | yes |
-| 6 | `small-text` | text too small on phones | computed size < 12 CSS px on phones (configurable) | yes |
+| 6 | `small-text` | text too small on phones | computed size < 12 CSS px on phones (configurable); lint: no `<meta name="viewport" content="width=device-width">` (DEC-19, S08, S17) | yes |
 | 7 | `tap-targets` | tap targets | < 24×24 CSS px without WCAG 2.2 SC 2.5.8 spacing; inline links exempt | yes |
 | 8 | `media-size` | distorted or unsized media | no width/height or aspect ratio; ratio > 1% off natural without `object-fit` | yes |
-| 9 | `resize-rotation` | breaks after resize or rotation | swap w↔h and back; re-run 1, 3, 4 | yes (width swap) |
+| 9 | `resize-rotation` | breaks after resize or rotation | swap w↔h and back; re-run 1, 3, 4. A swap whose `resize` event never arrives is inconclusive, not a pass; `resize` events with no size change are ignored (DEC-19) | yes (width swap) |
 | 10 | `hidden-under-fixed` | content under fixed/sticky elements | navigate to each `#id` target (incl. AN19 notes); `elementFromPoint` at the target's top | yes |
-| 11 | `jank` | main-thread tasks > 50 ms | Chromium: Long Animation Frames. Firefox/WebKit: probe on gaps between rAF callbacks | advisory |
-| 12 | `broken-resources` (**non-waivable**) | broken resources | `requestfailed`, HTTP ≥ 400, console errors, `pageerror`, `naturalWidth == 0`, blocked off-origin requests | yes (in-page signals) |
+| 11 | `jank` | main-thread tasks > 50 ms | Chromium: `longtask` entries over 50 ms; Long Animation Frames only to attribute the script. Firefox/WebKit: a 10 ms timer heartbeat, gap > 60 ms "approx." (rAF gaps miss tasks before first paint; DEC-19, S10) | advisory (one frame at a time) |
+| 12 | `broken-resources` (**non-waivable**) | broken resources | `requestfailed`, HTTP ≥ 400, console errors, `pageerror`, `naturalWidth == 0`, blocked off-origin requests; lint: off-origin URLs in the built page (DEC-19, S08) | yes (in-page signals, with the pre-flight route's `crossorigin` and CSP changes, 01 §7.6, plus the off-origin lint) |
 | 13 | `blog-wide-math` | wide formulas scroll in their own box | `core.blog` probe (§4.4) | yes |
 | 14 | `blog-margin-notes` | notes aligned, not overlapping, reachable on narrow screens | `core.blog` probe | yes |
 | 15 | `blog-focus-shift` | focus causes no layout shift | `core.blog` probe | yes |
 | 16 | `blog-render-complete` | no raw LaTeX left after the build's KaTeX pre-render, counting `.katex-error` elements as raw LaTeX (DEC-17); transcluded fragments fill reserved space | `core.blog` probe; a perturbed `fragments.json` forces a swap | yes |
 
-**CONFLICT (fidelity, P8 vs DEC-12 1 and 11):** only Chromium implements Layout Instability and Long Animation Frames. In Firefox and WebKit, criteria 1 and 11 are approximations: calibrated against Chromium in the harness suite (§5.1) and labelled "approx." in reports.
+**CONFLICT (fidelity, P8 vs DEC-12 1 and 11):** only Chromium implements Layout Instability and Long Animation Frames. In Firefox and WebKit, criteria 1 and 11 are approximations: calibrated against Chromium in the harness suite (§5.1) and labelled "approx." in reports. *Updated by DEC-19 (2026-12-13), spike S10: on the calibration pages the layout-shift approximation is within −0.002 to +0.032 of Chromium's value, and the timer heartbeat agrees with Chromium's long tasks on 45 of 45 runs; the S10 calibration pages seed the harness suite.*
 
 ### 4.4 Module checks, waivers, non-waivable checks (P5)
 
-- **Module checks (P5b, PROPOSAL).** A module package may ship `checks/<id>.js`, a pure in-page probe `(ctx) => Finding[]` with no Node access. The build copies the probes of every locked module into `.site/checks/<module>/<version>/`, so CI can run them without the editor. Checks 13–16 ship this way. Under SEC5, a probe is trusted as much as its module.
+- **Module checks (P5b, PROPOSAL).** A module package may ship `checks/<id>.js`, a pure in-page probe `(ctx) => Finding[]` with no Node access. The build copies the probes of every locked module into `.site/checks/<module>/<version>/`, so CI can run them without the editor. Checks 13–16 ship this way. Under SEC5, a probe is trusted as much as its module. *Added by DEC-19 (2026-12-13), spike S17: probes detect touch devices with `matchMedia('(pointer: coarse)')`, not `navigator.maxTouchPoints`, which stays 0 in Firefox and WebKit under emulation.*
 - **Plan (01 §3.2 step 8).** For each page: the checks by id, page-wide waivers `{check, module, reason}` and element exemptions `{check, selector, module, reason}`. Exemptions exist **only in the plan**; no attribute marks exempt elements (05 B13).
 - **Outcomes.** Each finding is *waived* (reported with module and reason), *exempt* (the element matches a plan selector) or *failing*. Contributions can't waive page-wide (01 §3.2).
 - **Non-waivable checks (P5e).** Checks 2 and 12 are hard-coded in the harness. A plan that waives either one fails as `invalid-waiver`, even though install-time validation should already have rejected it.
@@ -723,3 +723,11 @@ Applies the accepted phase 03 spike results (S01, S02, S06, S07, S09, S16; repor
 - §2.3: git2 with `https` and `vendored-openssl`; the lease in `push_negotiation`. §2.4: auto-merge survives a force-push. §2.5: GH013 not tested; `UNPROCESSABLE` and 409 handling; the direct-merge fallback for a stuck `CLEAN` PR; refresh errors.
 - §4.2, §4.6: `actions/checkout` comments say v7 (current release v7.0.1). §4.5: artifact endpoints, redirect handling and digest check. §4.6: attestation subject path confirmed.
 - §4.7: `required_signatures` dropped from `site-main` (S16 decision).
+
+## Revision 2026-12-13 (DEC-19)
+
+Applies the accepted phase 04 spike results (S08, S10, S12, S17; reports in `planning/spikes/`).
+
+- §2.6: metadata strip is field-level in all four formats (S12); the local blocking set is confirmed (S08).
+- §4.3: emulation settled, `isMobile` off (S17); criterion 1 approx. threshold 0.11 and one frame at a time locally; criterion 6 meta-viewport lint; criterion 9 inconclusive swaps; criterion 11 by `longtask` in Chromium and a timer heartbeat in Firefox/WebKit; criterion 12 off-origin lint and the pre-flight route changes; CONFLICT note updated with the calibration results (S08, S10).
+- §4.4: module probes detect touch with `(pointer: coarse)` (S17).
