@@ -1,10 +1,18 @@
-//! Build and check tasks for the Camilla workspace (01 §1.2, phase 00 task 4).
+//! Build and check tasks for the Camilla workspace (01 §1.2, phase 00 task 4,
+//! phase 06 task 3).
 //!
-//! `cargo xtask ci` runs the local CI suite in order and stops at the first
-//! failure. Later phases add `build-wasm`, `check-imports`, `conformance`,
-//! `dist` and `test-modules`.
+//! - `cargo xtask ci` runs the local CI suite in order and stops at the first
+//!   failure.
+//! - `cargo xtask build-wasm [--verify-reproducible]` builds
+//!   `target/render-core.wasm` ([`build_wasm`]).
+//! - `cargo xtask check-imports [path]` fails unless the component imports
+//!   nothing ([`check_imports`]).
 //!
-//! Std only: no dependencies until one is approved (04 M21).
+//! Later phases add `conformance`, `dist` and `test-modules`. Dependencies
+//! (04 M21, approved for phase 06): `sha2`, `wasmparser`, `wit-component`.
+
+mod build_wasm;
+mod check_imports;
 
 use std::env;
 use std::ffi::OsString;
@@ -21,8 +29,9 @@ struct Step {
 }
 
 /// The `ci` steps, in the order CLAUDE.md "Testing and verification" lists them
-/// (M21: `--locked` everywhere).
-fn ci_steps(cargo: &OsString) -> Vec<Step> {
+/// (M21: `--locked` everywhere). `xtask` is this program: the wasm steps
+/// run it again, so each one is a separate, named step.
+fn ci_steps(cargo: &OsString, xtask: &OsString) -> Vec<Step> {
     vec![
         Step {
             name: "fmt",
@@ -48,11 +57,60 @@ fn ci_steps(cargo: &OsString) -> Vec<Step> {
             args: vec!["test", "--workspace", "--locked"],
         },
         Step {
+            name: "build-wasm",
+            program: xtask.clone(),
+            args: vec!["build-wasm"],
+        },
+        Step {
+            name: "check-imports",
+            program: xtask.clone(),
+            args: vec!["check-imports"],
+        },
+        Step {
             name: "annotation-oracle",
             program: OsString::from("python3"),
             args: vec!["-I", "planning/design/annotation_ref/annref.py", "test"],
         },
     ]
+}
+
+/// A task and its options, from the command line.
+#[derive(Debug, PartialEq, Eq)]
+enum Task {
+    /// `ci`.
+    Ci,
+    /// `build-wasm [--verify-reproducible]`.
+    BuildWasm { verify_reproducible: bool },
+    /// `check-imports [path]`; `None` is `target/render-core.wasm`.
+    CheckImports { path: Option<PathBuf> },
+}
+
+/// Parses the arguments after `cargo xtask`.
+fn parse_args(args: &[String]) -> Result<Task, String> {
+    let (task, rest) = args.split_first().ok_or("no task given")?;
+    match task.as_str() {
+        "ci" => match rest {
+            [] => Ok(Task::Ci),
+            [extra, ..] => Err(format!("ci takes no arguments, got {extra:?}")),
+        },
+        "build-wasm" => match rest {
+            [] => Ok(Task::BuildWasm {
+                verify_reproducible: false,
+            }),
+            [flag] if flag == "--verify-reproducible" => Ok(Task::BuildWasm {
+                verify_reproducible: true,
+            }),
+            [extra, ..] => Err(format!("build-wasm: unexpected argument {extra:?}")),
+        },
+        "check-imports" => match rest {
+            [] => Ok(Task::CheckImports { path: None }),
+            [path] if !path.starts_with('-') => Ok(Task::CheckImports {
+                path: Some(PathBuf::from(path)),
+            }),
+            [extra, ..] => Err(format!("check-imports: unexpected argument {extra:?}")),
+        },
+        other => Err(format!("unknown task {other:?}")),
+    }
 }
 
 /// Why a task stopped.
@@ -117,30 +175,97 @@ fn run_process(root: &Path, step: &Step) -> Result<(bool, Option<i32>), io::Erro
 }
 
 fn usage() -> &'static str {
-    "usage: cargo xtask <task>\n\ntasks:\n  ci    fmt, clippy, test and the annotation oracle; stops at the first failure"
+    "usage: cargo xtask <task>\n\n\
+     tasks:\n  \
+     ci                                    fmt, clippy, test, build-wasm, check-imports and the\n                                        \
+     annotation oracle; stops at the first failure\n  \
+     build-wasm [--verify-reproducible]    build target/render-core.wasm; with the flag, build\n                                        \
+     twice from scratch and require identical bytes\n  \
+     check-imports [path]                  fail unless the component (default\n                                        \
+     target/render-core.wasm) imports nothing"
+}
+
+/// This machine's paths for `build-wasm`. The sysroot comes from the
+/// toolchain `rust-toolchain.toml` pins; without it, the build still runs
+/// and the path scan still guards the artifact.
+fn machine(root: PathBuf, cargo: OsString) -> build_wasm::Machine {
+    let home = env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from);
+    let cargo_home = env::var_os("CARGO_HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|h| h.join(".cargo")));
+    let rustc = env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
+    let sysroot = Command::new(rustc)
+        .args(["--print", "sysroot"])
+        .current_dir(&root)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| PathBuf::from(s.trim()))
+        .filter(|p| p.is_absolute());
+    build_wasm::Machine {
+        root,
+        cargo,
+        cargo_home,
+        home,
+        sysroot,
+    }
+}
+
+fn run_task(task: Task) -> Result<(), String> {
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+    let root = workspace_root();
+    match task {
+        Task::Ci => {
+            let xtask = env::current_exe()
+                .map_err(|e| format!("cannot find the xtask binary: {e}"))?
+                .into_os_string();
+            run_steps(&ci_steps(&cargo, &xtask), |step| run_process(&root, step))
+                .map_err(|failure| format!("ci failed: {failure:?}"))
+        }
+        Task::BuildWasm {
+            verify_reproducible,
+        } => build_wasm::run(&machine(root, cargo), verify_reproducible),
+        Task::CheckImports { path } => match path {
+            Some(path) => {
+                let shown = path.display().to_string();
+                check_imports::run(&path, &shown)
+            }
+            None => check_imports::run(
+                &root.join("target").join(build_wasm::COMPONENT_FILE),
+                &format!("target/{}", build_wasm::COMPONENT_FILE),
+            ),
+        },
+    }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let mut err = io::stderr();
-    match args.first().map(String::as_str) {
-        Some("ci") => {
-            let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-            let root = workspace_root();
-            match run_steps(&ci_steps(&cargo), |step| run_process(&root, step)) {
-                Ok(()) => {
-                    let _ = writeln!(err, "xtask: ci passed");
-                    ExitCode::SUCCESS
-                }
-                Err(failure) => {
-                    let _ = writeln!(err, "xtask: ci failed: {failure:?}");
-                    ExitCode::FAILURE
-                }
-            }
+    let task = match parse_args(&args) {
+        Ok(task) => task,
+        Err(e) => {
+            let _ = writeln!(err, "xtask: {e}\n\n{}", usage());
+            return ExitCode::from(2);
         }
-        _ => {
-            let _ = writeln!(err, "{}", usage());
-            ExitCode::from(2)
+    };
+    let name = match task {
+        Task::Ci => "ci",
+        Task::BuildWasm { .. } => "build-wasm",
+        Task::CheckImports { .. } => "check-imports",
+    };
+    match run_task(task) {
+        Ok(()) => {
+            let _ = writeln!(err, "xtask: {name} passed");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            let _ = writeln!(err, "xtask: {name} failed: {e}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -151,14 +276,24 @@ mod tests {
 
     #[test]
     fn ci_steps_run_in_documented_order() {
-        let steps = ci_steps(&OsString::from("cargo"));
+        let steps = ci_steps(&OsString::from("cargo"), &OsString::from("xtask"));
         let names: Vec<_> = steps.iter().map(|s| s.name).collect();
-        assert_eq!(names, ["fmt", "clippy", "test", "annotation-oracle"]);
+        assert_eq!(
+            names,
+            [
+                "fmt",
+                "clippy",
+                "test",
+                "build-wasm",
+                "check-imports",
+                "annotation-oracle"
+            ]
+        );
     }
 
     #[test]
     fn m21_cargo_steps_are_locked() {
-        for step in ci_steps(&OsString::from("cargo")) {
+        for step in ci_steps(&OsString::from("cargo"), &OsString::from("xtask")) {
             if matches!(step.name, "clippy" | "test") {
                 assert!(
                     step.args.contains(&"--locked"),
@@ -171,7 +306,7 @@ mod tests {
 
     #[test]
     fn clippy_denies_warnings() {
-        let steps = ci_steps(&OsString::from("cargo"));
+        let steps = ci_steps(&OsString::from("cargo"), &OsString::from("xtask"));
         let clippy = steps
             .iter()
             .find(|s| s.name == "clippy")
@@ -181,7 +316,7 @@ mod tests {
 
     #[test]
     fn oracle_runs_python_isolated() {
-        let steps = ci_steps(&OsString::from("cargo"));
+        let steps = ci_steps(&OsString::from("cargo"), &OsString::from("xtask"));
         let oracle = steps.last().expect("oracle step");
         assert_eq!(oracle.program, OsString::from("python3"));
         assert_eq!(oracle.args.first(), Some(&"-I"));
@@ -189,7 +324,7 @@ mod tests {
 
     #[test]
     fn stops_at_first_failure() {
-        let steps = ci_steps(&OsString::from("cargo"));
+        let steps = ci_steps(&OsString::from("cargo"), &OsString::from("xtask"));
         let mut ran = Vec::new();
         let result = run_steps(&steps, |step| {
             ran.push(step.name);
@@ -207,7 +342,7 @@ mod tests {
 
     #[test]
     fn spawn_error_stops_the_run() {
-        let steps = ci_steps(&OsString::from("cargo"));
+        let steps = ci_steps(&OsString::from("cargo"), &OsString::from("xtask"));
         let mut ran = 0;
         let result = run_steps(&steps, |_| {
             ran += 1;
@@ -218,8 +353,64 @@ mod tests {
     }
 
     #[test]
+    fn wasm_steps_rerun_xtask() {
+        let steps = ci_steps(&OsString::from("cargo"), &OsString::from("xtask"));
+        for name in ["build-wasm", "check-imports"] {
+            let step = steps.iter().find(|s| s.name == name).expect("wasm step");
+            assert_eq!(step.program, OsString::from("xtask"));
+            assert_eq!(step.args, [name]);
+        }
+    }
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn parses_every_task() {
+        assert_eq!(parse_args(&args(&["ci"])), Ok(Task::Ci));
+        assert_eq!(
+            parse_args(&args(&["build-wasm"])),
+            Ok(Task::BuildWasm {
+                verify_reproducible: false
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["build-wasm", "--verify-reproducible"])),
+            Ok(Task::BuildWasm {
+                verify_reproducible: true
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["check-imports"])),
+            Ok(Task::CheckImports { path: None })
+        );
+        assert_eq!(
+            parse_args(&args(&["check-imports", "x/y.wasm"])),
+            Ok(Task::CheckImports {
+                path: Some(PathBuf::from("x/y.wasm"))
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_bad_arguments() {
+        for bad in [
+            &[][..],
+            &["nope"],
+            &["ci", "extra"],
+            &["build-wasm", "--verify"],
+            &["build-wasm", "--verify-reproducible", "again"],
+            &["check-imports", "--help"],
+            &["check-imports", "a.wasm", "b.wasm"],
+        ] {
+            assert!(parse_args(&args(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn all_steps_pass() {
-        let steps = ci_steps(&OsString::from("cargo"));
+        let steps = ci_steps(&OsString::from("cargo"), &OsString::from("xtask"));
         assert_eq!(run_steps(&steps, |_| Ok((true, Some(0)))), Ok(()));
     }
 }
