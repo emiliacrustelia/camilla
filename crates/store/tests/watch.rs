@@ -108,3 +108,32 @@ async fn d6_watching_a_missing_folder_yields_one_rescan() {
     let changes: Vec<Change> = fs.watch(&key("workspace/none")).collect().await;
     assert_eq!(changes, [Change::Rescan]);
 }
+
+/// A folder moved in whole is listed, so the files inside it are reported
+/// too: FSEvents reports only the folder, and inotify adds its watch only
+/// after the move (D6).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d6_files_in_a_folder_moved_in_are_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let fs = LocalFs::open(&data).unwrap();
+    fs.put(
+        &key("workspace/_source/index.md"),
+        "x".into(),
+        Precondition::None,
+    )
+    .await
+    .unwrap();
+    let mut changes = fs.watch(&key("workspace"));
+
+    // Built outside the data folder, on the same volume, then moved in.
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(outside.join("notes/2026")).unwrap();
+    std::fs::write(outside.join("notes/2026/deep.md"), b"x").unwrap();
+    std::fs::rename(&outside, fs.root().join("workspace/_source/moved")).unwrap();
+
+    let deep = key("workspace/_source/moved/notes/2026/deep.md");
+    expect_change(&mut changes, &Change::Changed(deep))
+        .await
+        .unwrap();
+}
