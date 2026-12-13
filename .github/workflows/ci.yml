@@ -35,6 +35,9 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The component glue in render-core-wasm only compiles for wasm32.
+      - name: clippy (render-core-wasm, wasm32)
+        run: cargo clippy -p render-core-wasm --target wasm32-unknown-unknown --locked -- -D warnings
 
   test:
     name: test
@@ -50,12 +53,18 @@ jobs:
         run: rustup toolchain install
       - name: build
         run: cargo build --workspace --locked
-      # `model` must keep building for wasm32: render-core depends on it and
-      # ships only as render-core.wasm (01 §1.2, DEC-14 D1; phase 05).
-      - name: build model for wasm32
-        run: cargo build -p model --target wasm32-unknown-unknown --locked
+      # `model` and `render-core` must keep building for wasm32: render-core
+      # ships only as render-core.wasm (01 §1.2, DEC-14 D1; phases 05, 06).
+      - name: build model and render-core for wasm32
+        run: cargo build -p model -p render-core --target wasm32-unknown-unknown --locked
       - name: test
         run: cargo test --workspace --locked
+      # render-core.wasm: built twice in fresh target folders, which must give
+      # identical bytes, then checked to import nothing (01 §1.2; phase 06).
+      - name: build render-core.wasm (reproducible)
+        run: cargo xtask build-wasm --verify-reproducible
+      - name: check render-core.wasm imports nothing
+        run: cargo xtask check-imports
 
   annotation-oracle:
     name: annotation-oracle
