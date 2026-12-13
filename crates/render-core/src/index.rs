@@ -97,6 +97,15 @@ impl IndexedEntry {
                     d.range = part.stored_range(blank.start, blank.end);
                     diagnostics.push(d);
                 }
+                for (atom, why) in md.over_budget(&part.text) {
+                    let mut d = rc_error(crate::math::E_MATH_BUDGET, why.message())
+                        .with_part(name.as_str());
+                    d.range = md
+                        .atoms
+                        .get(atom)
+                        .and_then(|a| part.stored_range(a.start, a.end));
+                    diagnostics.push(d);
+                }
                 for img in &md.images {
                     if md
                         .atoms

@@ -267,8 +267,136 @@ pub fn mask(s: &str, formulas: &[Formula]) -> String {
     out
 }
 
+// --------------------------------------------------------------------------
+// Formula budget (DEC-17, S11; limits approved by the user 2026-12-13)
+// --------------------------------------------------------------------------
+
+/// The code for a formula over budget (DEC-17, 01 §3.1 KaTeX row).
+pub const E_MATH_BUDGET: &str = "E-MATH-BUDGET";
+
+/// The longest TeX source a formula may have, in bytes. S11: a 40 kB formula
+/// takes 0.7–2.9 s to render.
+pub const MAX_FORMULA_BYTES: usize = 8 * 1024;
+
+/// The deepest a formula may nest. S11: Chromium 160 crashes at 124 nested
+/// `\frac`, `\sqrt` or `^{}`.
+pub const MAX_FORMULA_DEPTH: usize = 64;
+
+/// Why a formula is over budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverBudget {
+    /// Its TeX source has this many bytes (more than [`MAX_FORMULA_BYTES`]).
+    TooLong(usize),
+    /// It nests this deep (more than [`MAX_FORMULA_DEPTH`]).
+    TooDeep(usize),
+}
+
+impl OverBudget {
+    /// The diagnostic message.
+    pub fn message(self) -> String {
+        match self {
+            OverBudget::TooLong(n) => {
+                format!("formula is {n} bytes of TeX; the limit is {MAX_FORMULA_BYTES} (DEC-17)")
+            }
+            OverBudget::TooDeep(d) => {
+                format!("formula nests {d} levels deep; the limit is {MAX_FORMULA_DEPTH} (DEC-17)")
+            }
+        }
+    }
+}
+
+/// How deep a formula's TeX source nests: `{…}` groups, `\left…\right` and
+/// `\begin…\end` pairs. A control symbol (`\{`, `\}`, `\\`) and a `%`
+/// comment to the end of its line don't count. Unbalanced closers are
+/// ignored. Linear time.
+pub fn tex_depth(tex: &str) -> usize {
+    let b = tex.as_bytes();
+    let (mut depth, mut max) = (0usize, 0usize);
+    let mut i = 0;
+    while let Some(&c) = b.get(i) {
+        match c {
+            b'\\' => {
+                let start = i + 1;
+                let mut j = start;
+                while b.get(j).is_some_and(u8::is_ascii_alphabetic) {
+                    j += 1;
+                }
+                if j == start {
+                    // A control symbol: skip the next byte. A UTF-8
+                    // continuation byte left behind never matches below.
+                    i += 2;
+                    continue;
+                }
+                match tex.get(start..j) {
+                    Some("left" | "begin") => {
+                        depth += 1;
+                        max = max.max(depth);
+                    }
+                    Some("right" | "end") => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                i = j;
+                continue;
+            }
+            b'%' => {
+                while b.get(i).is_some_and(|&c| c != b'\n') {
+                    i += 1;
+                }
+                continue;
+            }
+            b'{' => {
+                depth += 1;
+                max = max.max(depth);
+            }
+            b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        i += 1;
+    }
+    max
+}
+
+/// Checks a formula's TeX source (without its delimiters) against the
+/// budget: length first, then depth.
+pub fn check_budget(tex: &str) -> Option<OverBudget> {
+    if tex.len() > MAX_FORMULA_BYTES {
+        return Some(OverBudget::TooLong(tex.len()));
+    }
+    let depth = tex_depth(tex);
+    (depth > MAX_FORMULA_DEPTH).then_some(OverBudget::TooDeep(depth))
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn dec17_tex_depth() {
+        assert_eq!(tex_depth("x"), 0);
+        assert_eq!(tex_depth(r"\frac{a}{b}"), 1);
+        assert_eq!(tex_depth(r"\frac{\frac{a}{b}}{c}"), 2);
+        assert_eq!(tex_depth(r"\{ \} \\ \%"), 0);
+        assert_eq!(tex_depth(r"\left( \left[ x \right] \right)"), 2);
+        assert_eq!(tex_depth(r"\begin{matrix} a \end{matrix}"), 2);
+        assert_eq!(tex_depth("a % {{{{\n b"), 0);
+        assert_eq!(tex_depth("}}}{"), 1);
+        assert_eq!(tex_depth("\\é{"), 1);
+        assert_eq!(tex_depth("x^{y^{z}}"), 2);
+    }
+
+    #[test]
+    fn dec17_budget_limits() {
+        let nest = |d: usize| format!("{}x{}", r"\frac{".repeat(d), "}{y}".repeat(d));
+        assert_eq!(check_budget(&nest(MAX_FORMULA_DEPTH)), None);
+        assert_eq!(
+            check_budget(&nest(MAX_FORMULA_DEPTH + 1)),
+            Some(OverBudget::TooDeep(MAX_FORMULA_DEPTH + 1))
+        );
+        assert_eq!(check_budget(&"x".repeat(MAX_FORMULA_BYTES)), None);
+        assert_eq!(
+            check_budget(&"x".repeat(MAX_FORMULA_BYTES + 1)),
+            Some(OverBudget::TooLong(MAX_FORMULA_BYTES + 1))
+        );
+    }
     use super::*;
 
     fn leaf(s: &str) -> Shape {

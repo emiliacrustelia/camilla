@@ -171,6 +171,24 @@ pub fn gap(atoms: &[Atom], offset: usize) -> Result<usize, usize> {
 }
 
 impl Markdown {
+    /// The formula atoms over the formula budget (DEC-17): the atom's index
+    /// and why. `text` is the clean text this was parsed from.
+    pub fn over_budget(&self, text: &str) -> Vec<(usize, math::OverBudget)> {
+        self.atoms
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| {
+                let d = match a.kind {
+                    AtomKind::InlineMath => 1,
+                    AtomKind::DisplayMath => 2,
+                    _ => return None,
+                };
+                let tex = text.get(a.start + d..a.end.saturating_sub(d))?;
+                math::check_budget(tex).map(|why| (i, why))
+            })
+            .collect()
+    }
+
     /// The text an atom stands for: a character, an escape's character, an
     /// entity's decoded text; formulas as TeX without delimiters; a code
     /// span's content; an image's alt text as written; nothing for raw HTML,
