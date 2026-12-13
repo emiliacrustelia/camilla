@@ -1,0 +1,20 @@
+[package]
+name = "render-core-wasm"
+description = "The render-core.wasm component: render-core behind the WIT world site:module/render-core, which imports nothing (01 §1.2, §3.5, §4.1)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+render-core = { path = "../render-core" }
+serde_json = "1.0.157"
+wit-bindgen = { version = "=0.64.1", default-features = false, features = ["macros", "realloc", "std"] }
