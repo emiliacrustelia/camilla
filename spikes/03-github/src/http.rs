@@ -151,7 +151,7 @@ pub fn log_resp(label: &str, r: &Resp) {
         }
     }
     let mut b = redact::body(&r.body);
-    if b.len() > 8000 {
+    if b.len() > 8000 && std::env::var_os("SPIKE_FULL").is_none() {
         let mut cut = 8000;
         while !b.is_char_boundary(cut) {
             cut -= 1;
