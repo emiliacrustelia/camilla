@@ -12,7 +12,7 @@ const code: M = { type: "code" };
 const t = (text: string, ...marks: M[]): JSONContent => (marks.length ? { type: "text", text, marks } : { type: "text", text });
 const math = (latex: string, ...marks: M[]): JSONContent => ({ type: "inlineMath", attrs: { latex }, ...(marks.length ? { marks } : {}) });
 const cite = (key: string, locator: string, ...marks: M[]): JSONContent => ({ type: "citation", attrs: { key, locator }, ...(marks.length ? { marks } : {}) });
-const p = (content: JSONContent[], anchor?: string): JSONContent => ({ type: "paragraph", ...(anchor ? { attrs: { anchor } } : {}), content });
+const p = (content: JSONContent[], anchor_block?: string): JSONContent => ({ type: "paragraph", ...(anchor_block ? { attrs: { anchor_block } } : {}), content });
 const note = (id: string, ...content: JSONContent[]): JSONContent => ({ type: "annotationNote", attrs: { id }, content });
 const doc = (title: JSONContent[], subtitle: JSONContent[], body: JSONContent[], notes: JSONContent[]): JSONContent => ({
   type: "doc",

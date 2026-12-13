@@ -99,12 +99,12 @@ function blockFromPM(n: JSONContent, anchors: Model["anchors"]): Block {
     case "blockMath": b = atom({ type: "display_math", tex: a.latex }); break;
     case "horizontalRule": b = atom({ type: "rule" }); break;
     case "embed":
-      b = a.kind === "tx" ? atom({ type: "transclusion", entry: a.entry, anchor: a.anchor_ref })
+      b = a.kind === "tx" ? atom({ type: "transclusion", entry: a.entry, anchor_ref: a.anchor_ref })
         : atom({ type: "excerpt", capture: a.capture });
       break;
     default: throw new Error("adapter prototype: unmapped block " + n.type);
   }
-  if (a.anchor) { b.anchor_block = a.anchor; anchors[a.anchor as string] = { kind: "block" }; }
+  if (a.anchor_block) { b.anchor_block = a.anchor_block; anchors[a.anchor_block as string] = { kind: "block" }; }
   return b;
 }
 
@@ -148,7 +148,7 @@ function inlineToPM(items: Inline[]): JSONContent[] {
 }
 
 function blockToPM(b: Block): JSONContent {
-  const anchor = b.anchor_block ? { anchor: b.anchor_block } : {};
+  const anchor = b.anchor_block ? { anchor_block: b.anchor_block } : {};
   const nm = marksOrNone(idMarks(b as { ann?: string[]; anchors?: string[] }));
   const content = (c: unknown) => { const x = c as JSONContent[]; return x.length ? { content: x } : {}; };
   switch (b.type) {
@@ -164,7 +164,7 @@ function blockToPM(b: Block): JSONContent {
     case "picture": return { type: "image", attrs: { src: b.src, alt: b.alt, ...anchor }, ...nm };
     case "display_math": return { type: "blockMath", attrs: { latex: b.tex, ...anchor }, ...nm };
     case "rule": return { type: "horizontalRule", ...nm };
-    case "transclusion": return { type: "embed", attrs: { kind: "tx", entry: b.entry, anchor_ref: b.anchor, ...anchor }, ...nm };
+    case "transclusion": return { type: "embed", attrs: { kind: "tx", entry: b.entry, anchor_ref: b.anchor_ref, ...anchor }, ...nm };
     case "excerpt": return { type: "embed", attrs: { kind: "ex", capture: b.capture, ...anchor }, ...nm };
     default: throw new Error("adapter prototype: unmapped model block " + b.type);
   }

@@ -55,18 +55,19 @@ export const Annotation = idMark("annotation", "ann-edit", "data-ann-id");
 // §7.7 the range-anchor mark, separate from annotation.
 export const Anchor = idMark("anchor", "anchor-edit", "data-anchor-id");
 
-// §7.7 block anchor: a node attribute on block nodes.
+// §7.7 block anchor: a node attribute on block nodes, named anchor_block (user decision 2026-12-12;
+// the embed's target is anchor_ref, so the two never share a name).
 export const BlockAnchor = Extension.create({
   name: "blockAnchor",
   addGlobalAttributes() {
     return [{
       types: BLOCK_ANCHOR_TYPES,
       attributes: {
-        anchor: {
+        anchor_block: {
           default: null,
           parseHTML: (el: HTMLElement) => el.getAttribute("data-anchor-block"),
           renderHTML: (attrs: Record<string, any>) =>
-            attrs.anchor ? { "data-anchor-block": attrs.anchor } : {},
+            attrs.anchor_block ? { "data-anchor-block": attrs.anchor_block } : {},
         },
       },
     }];
