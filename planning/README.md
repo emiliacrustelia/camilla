@@ -5,7 +5,7 @@ Requirements, decisions, research and design documents for the Camilla personal-
 | Document | Status |
 |---|---|
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Requirements register with IDs (G, P, R, E, S, M, D, B, AN, TR, EX, A, SEC). Authoritative. |
-| [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) | Architecture decisions DEC-1 to DEC-17, plus open questions. Binding. |
+| [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) | Architecture decisions DEC-1 to DEC-18, plus open questions. Binding. |
 | [design/annotation-syntax.md](design/annotation-syntax.md) | Blog annotation syntax spec. **Draft 3, approved (DEC-15).** |
 | [design/annotation_ref/](design/annotation_ref/) | Reference checker and conformance cases for the annotation spec (`python3 -I design/annotation_ref/annref.py test`; 94/94 pass). |
 | [design/00-overview.md](design/00-overview.md) | **Start here:** index of the design package, decisions D1–D18 (accepted as DEC-14), early spikes. |

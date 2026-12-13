@@ -7,7 +7,7 @@
 
 Package `site-editor` for desktop use (E6):
 
-- a signed and notarized macOS app;
+- a signed and notarized macOS app (with OpenSSL linked statically through git2's `vendored-openssl`, DEC-18, so the binary doesn't depend on Homebrew's `libssl`);
 - a signed Windows MSI;
 - attested Linux packages;
 - immutable, attested releases;

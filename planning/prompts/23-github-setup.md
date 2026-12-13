@@ -19,7 +19,7 @@ Also build the permission re-request flow (02 J7), logout, and "Connect existing
 ## Read first
 
 - 03 Designs **9** and **27** (and Design 8's banner).
-- R1, R2, R5; G2; DEC-2, DEC-3, DEC-11; DEC-14 D14, D15, D17.
+- R1, R2, R5; G2; DEC-2, DEC-3, DEC-11; DEC-14 D14, D15, D17; DEC-18 (phase 03 spike results).
 - 02 J1 (all steps), J7 (permission table, detect, step-down, re-request, script path), J8.4, §2.5 (retries), §4.7 (ruleset JSON and settings), §4.8.
 - 01 §6.1 (setup endpoints, `/github/permissions`, `/oauth/callback`, `/auth/logout`), §6.4.
 - research/localhost-security.md B, C.
@@ -30,7 +30,7 @@ Also build the permission re-request flow (02 J7), logout, and "Connect existing
 ## Preconditions and checkpoints
 
 - 🎨 Run `/figma-checkpoint 9 27`.
-- 🧪 S01, S02 and S16 verdicts applied. If repo creation by user token or the loopback `redirect_url` failed, the **fallbacks** (manual repo creation; manual code paste) become the main path, as recorded in the Checkpoint log.
+- 🧪 S01, S02 and S16 verdicts applied (accepted 2026-12-12, DEC-18): the loopback `redirect_url` works (no manual paste); new repos are created by the user on github.com (manual path); `required_signatures` is dropped.
 - Ask before adding crates (`keyring` per localhost-security C.1, `oauth2` or hand-rolled PKCE, a GitHub REST/GraphQL client or `reqwest` plus typed calls, `git2`).
 - For end-to-end runs against real GitHub, the user's sandbox account (from phase 03) is used **only by the user**. Claude runs the mock-GitHub tests.
 
@@ -44,21 +44,21 @@ Also build the permission re-request flow (02 J7), logout, and "Connect existing
 2. **Client:** REST and GraphQL with the retry policy of 02 §2.5 (backoff with jitter at most 5 times on network errors and 5xx; `retry-after`; 401 → refresh once; 403 with `X-Accepted-GitHub-Permissions` → re-request flow; 422 shown, not retried). Conditional requests. All git work via **git2** with a credential callback (no token in URLs or argv).
 3. **Permissions model** (02 J7): each release declares a versioned permission set (kept vs setup-only vs per task). Compare it with the installation's `permissions`. `GET /api/v1/github/permissions` serves the result, and a `permissions` change-feed event announces changes.
 4. **Setup state machine** `state/setup.json` (01 §6.1, 02 J1). Each step reads GitHub's current state and applies only what is missing:
-   1. register the app (manifest auto-POST, `state`, conversion within 1 h; or the S02 fallback);
-   2. sign in, then `GET /user`;
-   3. choose an existing repo (empty, an earlier editor site, or confirmed non-conflicting), or create one (public by default; the private-repo warnings of 02 J1.4) via `POST /user/repos` (or the S01 fallback);
-   4. install the app on the repo (polling, without `setup_url`);
+   1. register the app (manifest auto-POST, `state`, conversion within 1 h; permissions without Repository creation, DEC-18);
+   2. sign in (check `state` and `iss`; store each new refresh token before use; read token-endpoint errors from the body, DEC-18), then `GET /user`;
+   3. choose an existing repo (empty, an earlier editor site, or confirmed non-conflicting), or create one on github.com through a prefilled `github.com/new` link (public by default; the private-repo warnings of 02 J1.4), then continue as existing (DEC-18, S01);
+   4. install the app on that repo only (polling, without `setup_url`);
    5. **automation**, in the order of 02 J1.5:
       - commit A (templates v1 from phase 22, `actions.lock`, harness, `.gitattributes`, README, `_source/_site/config.toml`) pushed to `main` **before** any ruleset;
       - repo settings (squash only, `allow_auto_merge`, `delete_branch_on_merge`, squash title and body from the PR);
       - Actions settings (GitHub-owned actions only, `sha_pinning_required`, **Require lockfile**, read-only default token, Actions can't approve PRs, fork-PR approval for all external contributors);
       - security (secret scanning, push protection, Dependabot alerts on, **no** `dependabot.yml`);
-      - Pages `build_type: workflow`, with the `github-pages` environment limited to `main`;
-      - the ruleset `site-main` exactly as 02 §4.7, with `integration_id` looked up via `GET /apps/github-actions` and `required_signatures` per S16;
+      - Pages `build_type: workflow`; verify that GitHub limited the `github-pages` environment to `main` (S09);
+      - the ruleset `site-main` exactly as 02 §4.7, with `integration_id` looked up via `GET /apps/github-actions`, and without `required_signatures` (S16, DEC-18);
    6. **first Save**: a step that calls the seed (phase 21) and then the publish job. It stays `pending` until phase 25 wires it;
    7. **custom domain** (optional, M17): show the `_github-pages-challenge-<login>` TXT record and **require verification before** `PUT /pages {cname}`; warn about wildcard DNS; poll `GET /pages/health` and `GET /pages` until the certificate is ready, then set `https_enforced`;
-   8. **drop setup-only permissions** (D14): guide the user to set Administration, Workflows, Pages and Repository creation to *No access*; poll until the installation shows the reduced set; refresh the token.
-5. **Re-request flow** (02 J7.3, Design 27c–d): a dialog naming the permission, the task and how long; the two GitHub steps (add on the app settings, approve on the installation); poll; refresh; run the task; then step down again. The persistent banner (Design 8, 27b) while extra permissions are granted.
+   8. **drop setup-only permissions** (D14): guide the user to set Administration, Workflows and Pages to *No access*; poll until the installation shows the reduced set (no token refresh needed, S02).
+5. **Re-request flow** (02 J7.3, Design 27c–d): a dialog naming the permission, the task and how long; the two GitHub steps (add on the app settings, approve on the installation); poll; run the task; then step down again. The persistent banner (Design 8, 27b) while extra permissions are granted.
 6. **`site-editor doctor --permissions`**: print and verify the steps (02 J7.4). `doctor` also checks the custom domain's DNS and verification (M17), and flags elevated permissions (M13).
 7. **Connect existing site** (J8.4): re-register the app (secrets can't be recovered), clone, install the locked modules (with the install prompt showing hash and source), and offer an open `save/*` PR as "continue the unfinished save".
 8. **UI:**
