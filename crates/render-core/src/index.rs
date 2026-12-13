@@ -1,0 +1,546 @@
+//! The SiteIndex (01 §3.1 row "SiteIndex"; A2, A6, A7; DEC-10, 05 S1):
+//! entries by stable ID and by path, their headers and summaries, the site
+//! config, the lock and the manifests.
+//!
+//! **One code path** (05 S1): the index is only ever built from a snapshot
+//! ([`SiteIndex::load`]) and changed by deltas ([`SiteIndex::apply`]).
+//! Entries are parsed here, with the one envelope and Markdown parser. A
+//! delta re-parses only the entries it changes, then rebuilds the derived
+//! maps from scratch, so the state is exactly what a full load of the
+//! result gives.
+//!
+//! - The entry path comes from the file path
+//!   ([`EntryPath::from_source_file`]); the ID from the header. `id` is
+//!   optional in the model (DEC-20 D7): an entry without one is indexed by
+//!   path only and is never returned by an ID lookup or a query.
+//! - Two entries with one ID: the first by path order keeps it; the other
+//!   gets an `E-ENTRY-ID-DUP` error and is left out of lookups and queries.
+//! - In the `publish` profile, an entry with `draft = true` is absent from
+//!   every lookup, query and header (DEC-14 D9, 04 M12(a), T4.7). So is an
+//!   entry whose envelope or header has an error, since its draft status
+//!   can't be trusted (fail closed).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use model::header::{E_ENV, E_HEADER_TYPE};
+use model::{Diagnostic, EntryPath, Header, Manifest, ModulesLock, Origin, SafePath, SiteConfig};
+use serde_json::Value;
+
+use crate::diag::{E_ENTRY_ID_DUP, E_SITE_FILE, E_SNAPSHOT, rc_error};
+use crate::envelope::{self, PartName};
+use crate::json::{self, header_json};
+use crate::markdown::{self, AtomKind};
+use crate::snapshot::{Delta, IndexProfile, Op, Snapshot, VERSION};
+use crate::{EntrySummary, Profile};
+
+/// A diagnostic and the file it is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileDiagnostic {
+    /// The repository path (`_source/blog/x.md`), if a file applies.
+    pub file: Option<String>,
+    /// The diagnostic.
+    pub diagnostic: Diagnostic,
+}
+
+/// One parsed entry.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct IndexedEntry {
+    /// `_source/<path>.md`.
+    pub file: String,
+    /// The logical path.
+    pub path: EntryPath,
+    /// The header, when the envelope and the TOML are valid.
+    pub header: Option<Header>,
+    /// The header as JSON (for `site.header` and `where_eq`).
+    pub header_json: Option<Value>,
+    /// The title part as plain text.
+    pub title: String,
+    /// The subtitle part as plain text, if present and non-empty.
+    pub subtitle: Option<String>,
+    /// Image destinations (decoded) in the title, subtitle, body and notes,
+    /// in document order.
+    pub media: Vec<String>,
+    /// Envelope, header and inline-part diagnostics.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl IndexedEntry {
+    /// Parses one entry file (spec §1.2 steps 1, 2 and 4).
+    pub(crate) fn parse(file: &str, path: EntryPath, source: &str) -> IndexedEntry {
+        let env = envelope::parse(source);
+        let mut diagnostics = env.diagnostics.clone();
+        let mut title = String::new();
+        let mut subtitle = None;
+        let mut media = Vec::new();
+        if env.header.is_some() {
+            // `references` and `excerpts` are TOML data (draft 3), not
+            // Markdown; their media are phase EX's.
+            for name in [
+                PartName::Title,
+                PartName::Subtitle,
+                PartName::Body,
+                PartName::Notes,
+            ] {
+                let Some(part) = env.part(name) else { continue };
+                let profile = match name {
+                    PartName::Body => Profile::Block,
+                    PartName::Notes => Profile::Note,
+                    _ => Profile::Inline,
+                };
+                let md = markdown::parse(&part.text, profile);
+                if let Some(blank) = md.blank_lines.first() {
+                    let mut d = rc_error(
+                        E_ENV,
+                        format!("part '{}' must be a single paragraph", name.as_str()),
+                    )
+                    .with_part(name.as_str());
+                    d.range = part.stored_range(blank.start, blank.end);
+                    diagnostics.push(d);
+                }
+                for (atom, why) in md.over_budget(&part.text) {
+                    let mut d = rc_error(crate::math::E_MATH_BUDGET, why.message())
+                        .with_part(name.as_str());
+                    d.range = md
+                        .atoms
+                        .get(atom)
+                        .and_then(|a| part.stored_range(a.start, a.end));
+                    diagnostics.push(d);
+                }
+                for img in &md.images {
+                    if md
+                        .atoms
+                        .get(img.atom)
+                        .is_some_and(|a| a.kind == AtomKind::Image)
+                    {
+                        media.push(img.dest.clone());
+                    }
+                }
+                match name {
+                    PartName::Title => title = md.plain_text(&part.text),
+                    PartName::Subtitle => {
+                        subtitle = Some(md.plain_text(&part.text)).filter(|s| !s.is_empty());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let id = env.header.as_ref().and_then(|h| h.id.clone());
+        if let Some(id) = &id {
+            for d in &mut diagnostics {
+                d.entry = Some(id.clone());
+            }
+        }
+        IndexedEntry {
+            file: file.to_owned(),
+            path,
+            header_json: env.header.as_ref().map(header_json),
+            header: env.header,
+            title,
+            subtitle,
+            media,
+            diagnostics,
+        }
+    }
+
+    /// The entry's ID, if its header has one.
+    pub(crate) fn id(&self) -> Option<&str> {
+        self.header.as_ref()?.id.as_ref().map(|id| id.as_str())
+    }
+
+    /// Whether `draft = true`.
+    pub(crate) fn is_draft(&self) -> bool {
+        self.header.as_ref().and_then(|h| h.draft) == Some(true)
+    }
+
+    /// Whether the envelope or the header has an error: the entry can't be
+    /// trusted, so the publish view fails closed on it (04 M12(a)).
+    pub(crate) fn blocking_errors(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.diagnostics
+            .iter()
+            .filter(|d| d.is_error() && (d.code == E_ENV || d.code == E_HEADER_TYPE))
+    }
+
+    /// The entry as a query result (WIT `site.entry-summary`).
+    pub(crate) fn summary(&self) -> Option<EntrySummary> {
+        let h = self.header.as_ref()?;
+        let id = h.id.as_ref()?;
+        let path = self.path.as_str().to_owned();
+        Some(EntrySummary {
+            id: id.to_string(),
+            url: if path.is_empty() {
+                String::new()
+            } else {
+                format!("{path}/")
+            },
+            path,
+            module: h.module.clone().unwrap_or_default(),
+            title: self.title.clone(),
+            subtitle: self.subtitle.clone(),
+            date: h.date.as_ref().map(json::rfc3339),
+            tags: h.tags.clone().unwrap_or_default(),
+            series: h.series.clone(),
+            part: h.part.map(|p| match p {
+                model::PartNumber::Integer(i) => i as f64,
+                model::PartNumber::Float(f) => f,
+            }),
+        })
+    }
+}
+
+/// A manifest as parsed (later phases resolve module chains from these).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ManifestEntry {
+    pub parsed: Option<Manifest>,
+    diagnostic: Option<Diagnostic>,
+}
+
+/// The SiteIndex.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SiteIndex {
+    pub profile: IndexProfile,
+    /// Entries by logical path.
+    pub entries: BTreeMap<String, IndexedEntry>,
+    pub config: Option<SiteConfig>,
+    config_error: Option<Diagnostic>,
+    pub lock: Option<ModulesLock>,
+    lock_error: Option<Diagnostic>,
+    pub manifests: BTreeMap<(String, String), ManifestEntry>,
+    /// Every file under `_source/`.
+    pub files: BTreeSet<String>,
+    // Derived by `rebuild`.
+    /// ID -> logical path of the entry that keeps it.
+    by_id: BTreeMap<String, String>,
+    diagnostics: Vec<FileDiagnostic>,
+}
+
+fn snapshot_error(message: impl Into<String>) -> Vec<Diagnostic> {
+    vec![rc_error(E_SNAPSHOT, message)]
+}
+
+/// Validates an entry file path: a safe path that maps to an entry.
+fn entry_path(file: &str) -> Result<EntryPath, Vec<Diagnostic>> {
+    let safe =
+        SafePath::parse(file).map_err(|e| snapshot_error(format!("entry path {file:?}: {e}")))?;
+    EntryPath::from_source_file(&safe)
+        .map_err(|e| snapshot_error(format!("entry path {file:?}: {e}")))
+}
+
+/// Validates a file path: a safe path under `_source/`.
+fn file_path(file: &str) -> Result<String, Vec<Diagnostic>> {
+    let safe =
+        SafePath::parse(file).map_err(|e| snapshot_error(format!("file path {file:?}: {e}")))?;
+    if !safe.as_str().starts_with("_source/") {
+        return Err(snapshot_error(format!(
+            "file path {file:?} is not under _source/"
+        )));
+    }
+    Ok(safe.as_str().to_owned())
+}
+
+fn parse_config(source: Option<&str>) -> (Option<SiteConfig>, Option<Diagnostic>) {
+    match source {
+        None => (None, None),
+        Some(src) => match SiteConfig::parse(src) {
+            Ok(c) => (Some(c), None),
+            Err(e) => (None, Some(rc_error(E_SITE_FILE, e.to_string()))),
+        },
+    }
+}
+
+fn parse_lock(source: Option<&str>) -> (Option<ModulesLock>, Option<Diagnostic>) {
+    match source {
+        None => (None, None),
+        Some(src) => match ModulesLock::parse(src) {
+            Ok(l) => (Some(l), None),
+            Err(e) => (None, Some(rc_error(E_SITE_FILE, e.to_string()))),
+        },
+    }
+}
+
+fn parse_manifest(id: &str, version: &str, source: &str) -> ManifestEntry {
+    let (parsed, diagnostic) = match Manifest::parse(source) {
+        Ok(m) if m.module.id.to_string() == id && m.module.version.to_string() == version => {
+            (Some(m), None)
+        }
+        Ok(m) => (
+            None,
+            Some(rc_error(
+                E_SITE_FILE,
+                format!(
+                    "manifest listed as {id}@{version} declares {}@{}",
+                    m.module.id, m.module.version
+                ),
+            )),
+        ),
+        Err(d) => (None, Some(d.with_origin(Origin::RenderCore))),
+    };
+    ManifestEntry { parsed, diagnostic }
+}
+
+impl SiteIndex {
+    /// `snapshot.load` (01 §3.5).
+    pub(crate) fn load(data: &[u8]) -> Result<SiteIndex, Vec<Diagnostic>> {
+        let snap: Snapshot = serde_json::from_slice(data)
+            .map_err(|e| snapshot_error(format!("the snapshot is not valid: {e}")))?;
+        if snap.version != VERSION {
+            return Err(snapshot_error(format!(
+                "snapshot version {} is not supported (expected {VERSION})",
+                snap.version
+            )));
+        }
+        let mut entries = BTreeMap::new();
+        let mut folded: BTreeMap<String, String> = BTreeMap::new();
+        for e in &snap.entries {
+            let path = entry_path(&e.path)?;
+            let key = path.as_str().to_owned();
+            if let Some(other) = folded.insert(path.folded(), key.clone()) {
+                return Err(snapshot_error(format!(
+                    "entry paths {other:?} and {key:?} are the same path (D3)"
+                )));
+            }
+            entries.insert(key, IndexedEntry::parse(&e.path, path, &e.source));
+        }
+        let mut files = BTreeSet::new();
+        for f in &snap.files {
+            files.insert(file_path(f)?);
+        }
+        let mut manifests = BTreeMap::new();
+        for m in snap.manifests {
+            let key = (m.id.clone(), m.version.clone());
+            if manifests.contains_key(&key) {
+                return Err(snapshot_error(format!(
+                    "manifest {}@{} is listed twice",
+                    m.id, m.version
+                )));
+            }
+            manifests.insert(key, parse_manifest(&m.id, &m.version, &m.source));
+        }
+        let (config, config_error) = parse_config(snap.config.as_deref());
+        let (lock, lock_error) = parse_lock(snap.lock.as_deref());
+        let mut index = SiteIndex {
+            profile: snap.profile,
+            entries,
+            config,
+            config_error,
+            lock,
+            lock_error,
+            manifests,
+            files,
+            by_id: BTreeMap::new(),
+            diagnostics: Vec::new(),
+        };
+        index.rebuild();
+        Ok(index)
+    }
+
+    /// `snapshot.apply-delta` (01 §3.5, §7.2). All or nothing: on an error
+    /// the index is unchanged.
+    pub(crate) fn apply(&mut self, data: &[u8]) -> Result<(), Vec<Diagnostic>> {
+        let delta: Delta = serde_json::from_slice(data)
+            .map_err(|e| snapshot_error(format!("the delta is not valid: {e}")))?;
+        if delta.version != VERSION {
+            return Err(snapshot_error(format!(
+                "delta version {} is not supported (expected {VERSION})",
+                delta.version
+            )));
+        }
+        // Stage every change, checking it against the state as the earlier
+        // ops leave it.
+        let mut entry_ops: BTreeMap<String, Option<(String, EntryPath, String)>> = BTreeMap::new();
+        let mut folded: BTreeMap<String, String> = self
+            .entries
+            .values()
+            .map(|e| (e.path.folded(), e.path.as_str().to_owned()))
+            .collect();
+        let mut config: Option<String> = None;
+        let mut lock: Option<String> = None;
+        let mut manifest_ops: BTreeMap<(String, String), Option<String>> = BTreeMap::new();
+        let mut files: Option<BTreeSet<String>> = None;
+        for op in delta.ops {
+            match op {
+                Op::PutEntry { path, source } => {
+                    let ep = entry_path(&path)?;
+                    let key = ep.as_str().to_owned();
+                    if let Some(other) = folded.get(&ep.folded())
+                        && *other != key
+                    {
+                        return Err(snapshot_error(format!(
+                            "entry paths {other:?} and {key:?} are the same path (D3)"
+                        )));
+                    }
+                    folded.insert(ep.folded(), key.clone());
+                    entry_ops.insert(key, Some((path, ep, source)));
+                }
+                Op::RemoveEntry { path } => {
+                    let ep = entry_path(&path)?;
+                    let key = ep.as_str().to_owned();
+                    let exists = match entry_ops.get(&key) {
+                        Some(staged) => staged.is_some(),
+                        None => self.entries.contains_key(&key),
+                    };
+                    if !exists {
+                        return Err(snapshot_error(format!(
+                            "remove-entry: no entry at {path:?}"
+                        )));
+                    }
+                    folded.remove(&ep.folded());
+                    entry_ops.insert(key, None);
+                }
+                Op::PutConfig { source } => config = Some(source),
+                Op::PutLock { source } => lock = Some(source),
+                Op::PutManifest {
+                    id,
+                    version,
+                    source,
+                } => {
+                    manifest_ops.insert((id, version), Some(source));
+                }
+                Op::RemoveManifest { id, version } => {
+                    let key = (id, version);
+                    let exists = match manifest_ops.get(&key) {
+                        Some(staged) => staged.is_some(),
+                        None => self.manifests.contains_key(&key),
+                    };
+                    if !exists {
+                        return Err(snapshot_error(format!(
+                            "remove-manifest: no manifest {}@{}",
+                            key.0, key.1
+                        )));
+                    }
+                    manifest_ops.insert(key, None);
+                }
+                Op::PutFiles { files: list } => {
+                    let mut set = BTreeSet::new();
+                    for f in &list {
+                        set.insert(file_path(f)?);
+                    }
+                    files = Some(set);
+                }
+            }
+        }
+        // Commit.
+        for (key, op) in entry_ops {
+            match op {
+                Some((file, ep, source)) => {
+                    let entry = IndexedEntry::parse(&file, ep, &source);
+                    self.entries.insert(key, entry);
+                }
+                None => {
+                    self.entries.remove(&key);
+                }
+            }
+        }
+        if let Some(src) = config {
+            (self.config, self.config_error) = parse_config(Some(&src));
+        }
+        if let Some(src) = lock {
+            (self.lock, self.lock_error) = parse_lock(Some(&src));
+        }
+        for ((id, version), op) in manifest_ops {
+            match op {
+                Some(src) => {
+                    let m = parse_manifest(&id, &version, &src);
+                    self.manifests.insert((id, version), m);
+                }
+                None => {
+                    self.manifests.remove(&(id, version));
+                }
+            }
+        }
+        if let Some(set) = files {
+            self.files = set;
+        }
+        self.rebuild();
+        Ok(())
+    }
+
+    /// Rebuilds the derived maps and the diagnostics from the entries.
+    fn rebuild(&mut self) {
+        self.by_id.clear();
+        self.diagnostics.clear();
+        let site = |d: &Option<Diagnostic>, file: &str| {
+            d.clone().map(|diagnostic| FileDiagnostic {
+                file: Some(file.to_owned()),
+                diagnostic,
+            })
+        };
+        self.diagnostics
+            .extend(site(&self.config_error, "_source/_site/config.toml"));
+        self.diagnostics
+            .extend(site(&self.lock_error, "_source/_site/modules.lock"));
+        for ((id, version), m) in &self.manifests {
+            if let Some(d) = &m.diagnostic {
+                self.diagnostics.push(FileDiagnostic {
+                    file: None,
+                    diagnostic: {
+                        let mut d = d.clone();
+                        d.message = format!("{id}@{version}: {}", d.message);
+                        d
+                    },
+                });
+            }
+        }
+        for (key, e) in &self.entries {
+            for d in &e.diagnostics {
+                self.diagnostics.push(FileDiagnostic {
+                    file: Some(e.file.clone()),
+                    diagnostic: d.clone(),
+                });
+            }
+            let Some(id) = e.id() else { continue };
+            match self.by_id.get(id) {
+                None => {
+                    self.by_id.insert(id.to_owned(), key.clone());
+                }
+                Some(first) => {
+                    let first_file = self
+                        .entries
+                        .get(first)
+                        .map_or_else(String::new, |f| f.file.clone());
+                    let mut d = rc_error(
+                        E_ENTRY_ID_DUP,
+                        format!(
+                            "entry ID '{id}' is already used by {first_file}; \
+                             this entry is left out of the site index"
+                        ),
+                    )
+                    .with_field("id");
+                    d.entry = e.header.as_ref().and_then(|h| h.id.clone());
+                    self.diagnostics.push(FileDiagnostic {
+                        file: Some(e.file.clone()),
+                        diagnostic: d,
+                    });
+                }
+            }
+        }
+    }
+
+    /// The index's diagnostics: site files, then entries in path order.
+    pub(crate) fn diagnostics(&self) -> &[FileDiagnostic] {
+        &self.diagnostics
+    }
+
+    /// Whether this entry is in the profile's view (DEC-14 D9).
+    pub(crate) fn visible(&self, e: &IndexedEntry) -> bool {
+        match self.profile {
+            IndexProfile::Editor => true,
+            IndexProfile::Publish => e.blocking_errors().next().is_none() && !e.is_draft(),
+        }
+    }
+
+    /// The entries that queries see: with an ID they keep, in the profile's
+    /// view, in path order.
+    pub(crate) fn queryable(&self) -> impl Iterator<Item = &IndexedEntry> {
+        self.entries.iter().filter_map(|(key, e)| {
+            let id = e.id()?;
+            let keeps = self.by_id.get(id).is_some_and(|k| k == key);
+            (keeps && self.visible(e)).then_some(e)
+        })
+    }
+
+    /// The entry that holds `id`, if it is in the profile's view.
+    pub(crate) fn by_id(&self, id: &str) -> Option<&IndexedEntry> {
+        let key = self.by_id.get(id)?;
+        self.entries.get(key).filter(|e| self.visible(e))
+    }
+}

@@ -1,0 +1,242 @@
+//! Diagnostics (01 §3.1 row "Diagnostics"; DEC-20 D2; AN6, SEC5): the one
+//! type from `model`, with origin attribution.
+//!
+//! render-core's own diagnostics carry [`Origin::RenderCore`]. A module
+//! reports through the `diagnostics` import during a call that the host
+//! brackets with `enter-call`/`exit-call` (01 §3.5, §4.4): the report is
+//! recorded with [`Origin::Module`] of the innermost caller. A report whose
+//! `E-`/`W-` prefix disagrees with its severity, or one made outside any
+//! call, is refused: it is dropped and replaced by an `E-MODULE-DIAGNOSTIC`
+//! error that names the module (DEC-20 D2).
+
+use model::{ByteRange, Diagnostic, EntryId, ModuleId, Origin};
+
+use crate::Caller;
+
+/// A module diagnostic was refused (DEC-20 D2).
+pub const E_MODULE_DIAGNOSTIC: &str = "E-MODULE-DIAGNOSTIC";
+
+/// A snapshot or delta can't be loaded (01 §3.5 `snapshot`).
+pub const E_SNAPSHOT: &str = "E-SNAPSHOT";
+
+/// Two entries share one `id` (DEC-20 D7: the first by path order is kept).
+pub const E_ENTRY_ID_DUP: &str = "E-ENTRY-ID-DUP";
+
+/// The site config, the module lock or a manifest doesn't parse.
+pub const E_SITE_FILE: &str = "E-SITE-FILE";
+
+/// A byte range from `usize` offsets; `None` only past 4 GiB.
+pub(crate) fn byte_range(start: usize, end: usize) -> Option<ByteRange> {
+    let s = u32::try_from(start).ok()?;
+    let e = u32::try_from(end.max(start)).ok()?;
+    ByteRange::new(s, e).ok()
+}
+
+/// An error that render-core reports.
+pub(crate) fn rc_error(code: &str, message: impl Into<String>) -> Diagnostic {
+    Diagnostic::error(code, message).with_origin(Origin::RenderCore)
+}
+
+/// The most refusals for reports outside any call that are kept until the
+/// next `snapshot.load` (a host bug can't grow render-core's memory without
+/// bound; 04 M9).
+pub const MAX_STRAY_REPORTS: usize = 100;
+
+/// One open call: who is calling and what it reported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Frame {
+    caller: Caller,
+    reported: Vec<Diagnostic>,
+}
+
+/// The host's call stack, as render-core sees it (01 §3.5 `snapshot`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct CallStack {
+    frames: Vec<Frame>,
+    /// Refusals for reports made outside any call (and `exit-call` without
+    /// a call); returned by [`crate::RenderCore::diagnostics`].
+    stray: Vec<Diagnostic>,
+}
+
+impl CallStack {
+    pub(crate) fn enter(&mut self, caller: Caller) {
+        self.frames.push(Frame {
+            caller,
+            reported: Vec::new(),
+        });
+    }
+
+    pub(crate) fn exit(&mut self) -> Vec<Diagnostic> {
+        match self.frames.pop() {
+            Some(frame) => frame.reported,
+            None => vec![rc_error(
+                E_MODULE_DIAGNOSTIC,
+                "exit-call without a matching enter-call",
+            )],
+        }
+    }
+
+    pub(crate) fn stray(&self) -> &[Diagnostic] {
+        &self.stray
+    }
+
+    /// Forgets every open call and stray refusal (`snapshot.load`). A host
+    /// that skipped `exit-call` after a module trap can't leave a stale
+    /// frame that absorbs later reports (security review finding 4).
+    pub(crate) fn reset(&mut self) {
+        self.frames.clear();
+        self.stray.clear();
+    }
+
+    /// Records a module's report in the innermost call (DEC-20 D2).
+    pub(crate) fn report(&mut self, diagnostic: Diagnostic) {
+        let Some(frame) = self.frames.last_mut() else {
+            if self.stray.len() >= MAX_STRAY_REPORTS {
+                return;
+            }
+            self.stray.push(rc_error(
+                E_MODULE_DIAGNOSTIC,
+                format!(
+                    "a module reported {} outside any call; it was dropped",
+                    shown_code(&diagnostic.code)
+                ),
+            ));
+            return;
+        };
+        let module = match ModuleId::parse(&frame.caller.module_id) {
+            Ok(id) => id,
+            Err(_) => {
+                frame.reported.push(rc_error(
+                    E_MODULE_DIAGNOSTIC,
+                    format!(
+                        "caller {} is not a module id; its diagnostic {} was dropped",
+                        shown_code(&frame.caller.module_id),
+                        shown_code(&diagnostic.code)
+                    ),
+                ));
+                return;
+            }
+        };
+        if !diagnostic.severity_matches_code() {
+            let mut refusal = rc_error(
+                E_MODULE_DIAGNOSTIC,
+                format!(
+                    "module {module} reported {} with severity {:?}; the code's prefix \
+                     must match the severity, so it was dropped",
+                    shown_code(&diagnostic.code),
+                    diagnostic.severity
+                ),
+            );
+            // render-core's own diagnostic: its entry comes from the caller,
+            // never from what the module claimed.
+            refusal.entry = instance(&frame.caller);
+            frame.reported.push(refusal);
+            return;
+        }
+        let mut d = diagnostic.with_origin(Origin::Module(module));
+        if d.entry.is_none() {
+            d.entry = instance(&frame.caller);
+        }
+        frame.reported.push(d);
+    }
+}
+
+/// The most bytes of a module-supplied string quoted in render-core's own
+/// messages (security review finding 4).
+const MAX_SHOWN: usize = 64;
+
+/// A module-supplied string as render-core quotes it: Rust-escaped, cut to
+/// [`MAX_SHOWN`] bytes at a character boundary.
+fn shown_code(s: &str) -> String {
+    let mut end = s.len().min(MAX_SHOWN);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = s.get(..end).unwrap_or_default();
+    if cut.len() < s.len() {
+        format!("{cut:?}…")
+    } else {
+        format!("{cut:?}")
+    }
+}
+
+/// The caller's instance as an entry ID, if it is one.
+fn instance(caller: &Caller) -> Option<EntryId> {
+    caller
+        .instance
+        .as_deref()
+        .and_then(|s| EntryId::parse(s).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model::Severity;
+
+    fn caller(id: &str) -> Caller {
+        Caller {
+            module_id: id.to_owned(),
+            instance: Some("e1".to_owned()),
+        }
+    }
+
+    #[test]
+    fn d2_module_origin_and_instance_attribution() {
+        let mut stack = CallStack::default();
+        stack.enter(caller("core.blog"));
+        stack.report(Diagnostic::warning("W-X", "m"));
+        let out = stack.exit();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].origin.to_string(), "module:core.blog");
+        assert_eq!(out[0].entry.as_ref().map(EntryId::as_str), Some("e1"));
+        assert_eq!(out[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn d2_refusals_quote_and_cut_the_module_code() {
+        let mut stack = CallStack::default();
+        stack.enter(caller("core.blog"));
+        let long = format!("W-{}\n<b>", "x".repeat(200));
+        stack.report(Diagnostic::error(long, "m").with_entry(EntryId::parse("other").unwrap()));
+        let out = stack.exit();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, E_MODULE_DIAGNOSTIC);
+        assert_eq!(out[0].origin, Origin::RenderCore);
+        assert!(!out[0].message.contains('\n'), "{}", out[0].message);
+        assert!(!out[0].message.contains("<b>"), "{}", out[0].message);
+        assert!(out[0].message.len() < 200, "{}", out[0].message);
+        // The refusal's entry is the caller's instance, not the module's claim.
+        assert_eq!(out[0].entry.as_ref().map(EntryId::as_str), Some("e1"));
+    }
+
+    #[test]
+    fn d2_reset_drops_stale_frames() {
+        let mut stack = CallStack::default();
+        stack.enter(caller("core.blog"));
+        stack.reset();
+        stack.report(Diagnostic::warning("W-X", "m"));
+        assert_eq!(
+            stack.stray().len(),
+            1,
+            "a report after reset is outside any call"
+        );
+        assert_eq!(stack.exit()[0].code, E_MODULE_DIAGNOSTIC);
+    }
+
+    #[test]
+    fn m9_stray_reports_are_capped() {
+        let mut stack = CallStack::default();
+        for _ in 0..MAX_STRAY_REPORTS + 1 {
+            stack.report(Diagnostic::warning("W-X", "m"));
+        }
+        assert_eq!(stack.stray().len(), MAX_STRAY_REPORTS);
+        stack.reset();
+        assert!(stack.stray().is_empty());
+    }
+
+    #[test]
+    fn d2_byte_range_helper() {
+        assert_eq!(byte_range(2, 5).map(|r| (r.start(), r.end())), Some((2, 5)));
+        assert_eq!(byte_range(5, 2).map(|r| (r.start(), r.end())), Some((5, 5)));
+    }
+}

@@ -31,3 +31,13 @@ panic = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
+
+# render-core.wasm (`cargo xtask build-wasm`): small and reproducible (01 §1.2,
+# phase 06). xtask also remaps absolute paths, so the artifact holds none.
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false

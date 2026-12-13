@@ -1,0 +1,36 @@
+[package]
+name = "render-core-wasm"
+description = "The render-core.wasm component: render-core behind the WIT world site:module/render-core, which imports nothing (01 §1.2, §3.5, §4.1)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The workspace lints, except `unsafe_code`: `deny` instead of `forbid`, so
+# that the one module holding wit-bindgen's generated `export!` glue (the
+# core-module export symbols) can allow it. This crate has no hand-written
+# `unsafe` (.claude/rules/rust.md). Keep the rest identical to the root
+# Cargo.toml `[workspace.lints]` (Cargo can't override one workspace lint);
+# xtask's test `rust_md_render_core_wasm_lints_match_the_workspace` checks it.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+render-core = { path = "../render-core" }
+wit-bindgen = { version = "=0.64.1", default-features = false, features = ["macros", "realloc", "std"] }

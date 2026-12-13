@@ -1,0 +1,255 @@
+//! The publish view (WIT `build.publish-view`; DEC-14 D9, DEC-15, 01 §3.1
+//! row "Publish view", §5.1; 04 M12(a), T4.7, T6.9).
+//!
+//! Which `_source/` files the save commit may carry, and which stay on this
+//! machine:
+//!
+//! - **carry**: the files of published entries (`draft` not `true`); every
+//!   `_source/_site/**` file; media that a published entry uses; the site
+//!   config's `default-image` (DEC-20 D10).
+//! - **local_only**: everything else in the snapshot's file list, and the
+//!   files of draft entries.
+//!
+//! **Fails closed.** If any entry's envelope or header has an error
+//! (`E-ENV`, `E-HEADER-TYPE`; for example `draft = "yes"`), its draft status
+//! can't be trusted, so the view returns those errors and no file list.
+//!
+//! **Media a published entry uses**: the destinations of its Markdown images
+//! in the title, subtitle, body and notes (not `cite:`, `tx:` or `ex:`
+//! atoms; the notes part read with the note profile until phase 08 adds its
+//! line grammar), and
+//! its header `image`. A destination counts when it is a relative path: not
+//! empty, not starting with `/` or `\`, no URL scheme (so no `https:`,
+//! `data:` or reserved scheme), also after decoding; a query or fragment is
+//! dropped and percent-escapes are decoded; it resolves against the entry
+//! file's folder and stays within it, subfolders allowed (R6, 01 §3.4,
+//! 04 M8). The resolved file must be in the
+//! snapshot's file list. Media references never carry an entry file or any
+//! `.md` file (a draft's source can't leave through an image link, T6.9).
+//! Media that modules' fields reference join in phase 13 (asset pipeline).
+//!
+//! Both lists are sorted and disjoint.
+
+use std::collections::BTreeSet;
+
+use model::{Diagnostic, SafePath};
+
+use crate::PublishFiles;
+use crate::index::SiteIndex;
+
+/// The folder that holds entry sources and media (R4).
+const SOURCE: &str = "_source";
+
+/// `_source/_site/`: site files, always carried.
+const SITE_DIR: &str = "_source/_site/";
+
+/// Whether `s` starts with a URL scheme (`[A-Za-z][A-Za-z0-9+.-]*:`).
+fn has_scheme(s: &str) -> bool {
+    let Some((scheme, _)) = s.split_once(':') else {
+        return false;
+    };
+    let mut chars = scheme.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+fn hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Decodes `%XX` escapes; `None` for a malformed escape or invalid UTF-8.
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while let Some(&c) = b.get(i) {
+        if c == b'%' {
+            let hi = hex(*b.get(i + 1)?)?;
+            let lo = hex(*b.get(i + 2)?)?;
+            out.push(hi * 16 + lo);
+            i += 3;
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Resolves a media destination against the entry file's folder; `None`
+/// when it isn't a relative path inside `_source/`.
+pub(crate) fn resolve(entry_file: &str, dest: &str) -> Option<String> {
+    let dest = dest.split(['#', '?']).next().unwrap_or_default();
+    if dest.is_empty() || dest.starts_with(['/', '\\']) || has_scheme(dest) {
+        return None;
+    }
+    let dest = percent_decode(dest)?;
+    // Again after decoding: `%2Fx.png` is `/x.png`, which browsers and the
+    // copy plan resolve from the site root, not the entry's folder
+    // (security review finding 5, 04 M12, T6.9).
+    if dest.starts_with(['/', '\\']) || has_scheme(&dest) {
+        return None;
+    }
+    let mut segs: Vec<&str> = entry_file.split('/').collect();
+    segs.pop(); // the entry file's name
+    // An entry's media sit in its own source directory (R6, 01 §3.4,
+    // 04 M8: "within the entry directory"); `..` may not climb above it.
+    let floor = segs.len();
+    for seg in dest.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if segs.len() <= floor {
+                    return None; // would leave the entry's directory
+                }
+                segs.pop();
+            }
+            s => segs.push(s),
+        }
+    }
+    if segs.first() != Some(&SOURCE) || segs.len() < 2 {
+        return None;
+    }
+    let path = segs.join("/");
+    SafePath::parse(&path).ok().map(|p| p.as_str().to_owned())
+}
+
+fn is_markdown(path: &str) -> bool {
+    path.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md"))
+}
+
+/// `build.publish-view`.
+pub(crate) fn publish_view(index: &SiteIndex) -> Result<PublishFiles, Vec<Diagnostic>> {
+    let mut errors = Vec::new();
+    for e in index.entries.values() {
+        for d in e.blocking_errors() {
+            let mut d = d.clone();
+            d.message = format!("{}: {}", e.file, d.message);
+            errors.push(d);
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+
+    let entry_files: BTreeSet<&str> = index.entries.values().map(|e| e.file.as_str()).collect();
+    let mut carry: BTreeSet<String> = BTreeSet::new();
+    let mut local: BTreeSet<String> = BTreeSet::new();
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    let mut use_media = |path: Option<String>| {
+        if let Some(p) = path
+            && index.files.contains(&p)
+            && !entry_files.contains(p.as_str())
+            && !is_markdown(&p)
+        {
+            used.insert(p);
+        }
+    };
+    for e in index.entries.values() {
+        if e.is_draft() {
+            local.insert(e.file.clone());
+            continue;
+        }
+        carry.insert(e.file.clone());
+        for dest in &e.media {
+            use_media(resolve(&e.file, dest));
+        }
+        if let Some(image) = e.header.as_ref().and_then(|h| h.image.as_deref()) {
+            use_media(resolve(&e.file, image));
+        }
+    }
+    if let Some(img) = index.config.as_ref().and_then(|c| c.default_image.as_ref()) {
+        use_media(Some(format!("{SOURCE}/{}", img.as_str())));
+    }
+    for f in &index.files {
+        if entry_files.contains(f.as_str()) {
+            continue;
+        }
+        if f.starts_with(SITE_DIR) || used.contains(f) {
+            carry.insert(f.clone());
+        } else {
+            local.insert(f.clone());
+        }
+    }
+    Ok(PublishFiles {
+        carry: carry.into_iter().collect(),
+        local_only: local.into_iter().collect(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m12_resolve_relative_media() {
+        let f = "_source/blog/on-margins.md";
+        assert_eq!(
+            resolve(f, "margin.png").as_deref(),
+            Some("_source/blog/margin.png")
+        );
+        assert_eq!(
+            resolve(f, "./a/b.png#x").as_deref(),
+            Some("_source/blog/a/b.png")
+        );
+        assert_eq!(
+            resolve(f, "./a/../c.png?v=1").as_deref(),
+            Some("_source/blog/c.png")
+        );
+        assert_eq!(
+            resolve(f, "my%20pic.png").as_deref(),
+            Some("_source/blog/my pic.png")
+        );
+        assert_eq!(
+            resolve("_source/index.md", "cover.png").as_deref(),
+            Some("_source/cover.png")
+        );
+        // The root entry's directory is `_source/` itself.
+        assert_eq!(
+            resolve("_source/index.md", "blog/a.png").as_deref(),
+            Some("_source/blog/a.png")
+        );
+        assert_eq!(
+            resolve(f, "draft%2Emd").as_deref(),
+            Some("_source/blog/draft.md")
+        );
+        for bad in [
+            "",
+            "#top",
+            "/abs.png",
+            "//host/x.png",
+            "\\x.png",
+            "https://example.org/x.png",
+            "data:image/png;base64,AA",
+            "cite:smith2020",
+            "tx:e1#a",
+            "../../x.png",
+            // R6, 01 §3.4, 04 M8: never above the entry's own directory.
+            "../img/c.png",
+            "..%2Fx.png",
+            "a/../../x.png",
+            "../../../etc/passwd",
+            "%zz.png",
+            "a/.git/config",
+            "%2Fx.png",
+            "%5Cx.png",
+            "%2e%2e/%2e%2e/x.png",
+            "https%3A//example.org/x.png",
+        ] {
+            assert_eq!(resolve(f, bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn m12_markdown_extension() {
+        assert!(is_markdown("_source/a.md"));
+        assert!(is_markdown("_source/a.MD"));
+        assert!(!is_markdown("_source/a.png"));
+    }
+}

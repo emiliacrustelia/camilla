@@ -6,8 +6,8 @@ The Rust workspace, from 01 §1.2. Each phase that adds or changes a crate updat
 |---|---|---|---|
 | `model` | Shared data types: entry IDs and paths, `SafePath`, module ids, the entry header, diagnostics, the module manifest and its pure validation, the site lock and site config. No I/O. | native, wasm32 | phase 05 |
 | `store` | The `Store` trait (E4) and `LocalFs`: path confinement (04 M8), atomic writes, sha256 ETags, preconditions, `watch`, the per-user data folder. | native | phase 05 |
-| `render-core` | Parsing, the annotation spec, sanitizing, page assembly. No I/O, clock or randomness. | wasm32 (shipped), native for tests | phase 06 |
-| `render-core-wasm` | Component wrapper that builds `render-core.wasm`. | wasm32 component | phase 06 |
+| `render-core` | Parsing, the annotation spec, sanitizing, page assembly. No I/O, clock or randomness. Built so far: the envelope (spec L1), Markdown and math atoms (L3), the site index loaded from a snapshot (queries, headers, deltas), module diagnostic attribution, and the publish view. | wasm32 (shipped), native for tests | phase 06 (base); 08, 10–13 |
+| `render-core-wasm` | Wraps `render-core` as the component `render-core.wasm` (WIT world `site:module/render-core`), which imports nothing. Functions later phases build return `E-UNIMPLEMENTED` naming the phase. | wasm32 component, native for tests | phase 06 |
 | `module-sdk` | Guest crate for content modules: bindings, typed fields, a native mock host. | wasm32, native | phase 07 |
 | `module-host` | Packages, install, manifests, inheritance, the wasmtime linker, limits, the precompile cache. | native | phase 07 |
 | `engine` | Snapshot export, the publish view, full builds, the copy plan, the check plan. | native | phase 13 |
@@ -15,15 +15,58 @@ The Rust workspace, from 01 §1.2. Each phase that adds or changes a crate updat
 | `github` | App manifest flow, OAuth, keyring, REST and GraphQL, git through git2. | native | phase 23 |
 | `publish` | Publish view to commit, push, PR and auto-merge; discard and recovery. | native | phase 24 |
 | `site-editor` | The binary: `open`, `serve`, `build`, `module …`, `doctor`. | native | phase 13 |
-| `xtask` | Build and check tasks (`cargo xtask ci`). | native | phase 00 |
+| `xtask` | Build and check tasks: `ci`, `build-wasm`, `check-imports`. | native | phase 00, 06 |
 
 `excerpts` (01 §1.2) is iteration 2 and isn't built in iteration 1.
 
 ## Layering
 
-- `render-core` depends only on `model`. `model` has no I/O and must keep building for `wasm32-unknown-unknown`; CI checks this with `cargo build -p model --target wasm32-unknown-unknown --locked`.
+- `render-core` depends only on `model`, `pulldown-cmark`, `serde` and `serde_json`. `model` and `render-core` have no I/O and must keep building for `wasm32-unknown-unknown`; CI checks this with `cargo build -p model -p render-core --target wasm32-unknown-unknown --locked`.
 - Every path that names a file the editor reads or writes is a `model::SafePath`, never an OS path. `store` turns it into an OS path only inside `LocalFs`.
 - `store::Key` is a `SafePath` whose first segment is a namespace: `workspace/`, `modules/`, `cache/` or `state/` (01 §5.3).
+
+## render-core so far
+
+Phase 06 builds render-core's base. Hosts reach it only through the WIT functions below; the native crate exists for `cargo test`.
+
+| WIT function | What it does now |
+|---|---|
+| `snapshot.load`, `snapshot.apply-delta` | Load a versioned JSON snapshot of raw sources (entries, `config.toml`, `modules.lock`, manifests, the `_source/` file list) or apply a delta to it. render-core parses every entry itself, so there is one parser. A delta that fails changes nothing, and a successful one leaves the same state as a full reload. |
+| `snapshot.enter-call`, `snapshot.exit-call`, `diagnostics.report` | Bracket a module call; `exit-call` returns the diagnostics the module reported during it, marked as the module's (DEC-20 D2). A diagnostic whose `E-`/`W-` prefix disagrees with its severity, or one reported outside a call, becomes `E-MODULE-DIAGNOSTIC`. |
+| `site.get`, `site.find`, `site.header`, `site.config` | Entry summaries, queries (at most 5,000 results), the header and config as JSON. Dates are RFC 3339 strings; a non-finite `part` is `"nan"`, `"inf"` or `"-inf"`. In the publish profile, drafts and entries with envelope or header-type errors are absent. |
+| `build.publish-view` | The `_source/` files a save commit may carry (published entries, `_source/_site/**`, media that published entries use from their own folder (R6), the config's `default-image`) and those that stay local. Fails closed: any `E-ENV` or `E-HEADER-TYPE` returns the errors and no list (D9, 04 M12). |
+| everything else | `E-UNIMPLEMENTED`, naming the phase that builds it: `content.*` and `editor.*` 08, `content.bibliography` 10, `transclusion.embed` 11, `build.assemble-page` and `build.site-outputs` 12, `assets.resolve` 13. `content.plain-text` has no error channel and returns an empty string until phase 08. |
+
+Where the spec, spike S13 and the reference checker `annref.py` disagree about input the canonical serializer never writes, render-core follows `annref.py` (decision of 2026-12-13, recorded in `planning/prompts/PROGRESS.md`). The `$` rules use Python's `isdigit`/`isspace` classes, from tables generated by `crates/render-core/scripts/gen-unicode-tables.py`.
+
+Formula budget (DEC-17, S11): when a snapshot loads, a formula whose TeX source is longer than 8,192 bytes, or nests deeper than 64 levels, is reported as `E-MATH-BUDGET` with the formula's range. Nesting counts `{…}` groups, `\left`…`\right` and `\begin`…`\end`; escaped braces and `%` comments don't count. The publish view doesn't fail on it, because it doesn't affect whether an entry is a draft.
+
+## WIT and render-core.wasm
+
+`wit/site-module.wit` is the package `site:module@0.1.0` (01 §4.1). It has two worlds:
+
+| World | Imports | Exports | Built by |
+|---|---|---|---|
+| `content-module` | `content`, `site`, `assets`, `transclusion`, `diagnostics`, `parent` | `renderer` | each content module (phase 07) |
+| `render-core` | nothing | `types`, `content`, `site`, `assets`, `transclusion`, `diagnostics`, `editor`, `snapshot`, `build` | `render-core-wasm` |
+
+The `render-core` world exports `types` as well. Without that, an exported interface that uses `types` would pull it in as an import.
+
+Build and check the component:
+
+```bash
+cargo xtask build-wasm
+```
+
+```bash
+cargo xtask check-imports
+```
+
+- `build-wasm` builds `render-core-wasm` for `wasm32-unknown-unknown` with the `wasm` profile, makes the component in-process with `wit-component`, and writes `target/render-core.wasm` with its sha256.
+- It remaps every absolute path rustc could embed (workspace, target folder, cargo home, Rust sysroot) to a fixed prefix, then fails if the component still contains the workspace or home folder path. The bytes don't depend on where the machine keeps things.
+- `build-wasm --verify-reproducible` builds twice in fresh folders under `target/wasm-repro/` and fails unless the bytes are identical. CI runs it in the `test` job.
+- `check-imports` prints `imports: <n>` and fails unless it is 0. It counts the component's own imports, those of every core module inside it, and any top-level export of an uninstantiated module or component (a host could instantiate one with imports of its choosing). Imports of the small nested components wit-component makes for each export are met from inside the component, so they don't count.
+- The `export!` glue wit-bindgen generates needs `unsafe`. `render-core-wasm` therefore sets `unsafe_code = "deny"` instead of the workspace `forbid`, and allows it only on the wasm32-only module holding that glue. xtask tests check the crate's copy of the lint table against the workspace's, and that the crate has exactly one `#[allow(unsafe_code)]`, on that module.
 
 ## Data folder
 
