@@ -483,7 +483,13 @@ fn claim(root: &Path) -> Result<()> {
         }
         None => {}
     }
-    if fs::read_dir(root).map_err(at)?.next().is_some() {
+    // macOS Finder drops a `.DS_Store` into folders it shows; that alone
+    // doesn't make a folder someone else's.
+    let mut entries = fs::read_dir(root).map_err(at)?;
+    let foreign = entries.try_fold(false, |seen, entry| {
+        entry.map(|e| seen || e.file_name() != ".DS_Store")
+    });
+    if foreign.map_err(at)? {
         return Err(Error::DataFolder {
             entry: ".".to_owned(),
             problem: "the folder is not empty and has no .site-editor-data marker, so it is \

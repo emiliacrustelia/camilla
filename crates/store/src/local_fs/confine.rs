@@ -130,10 +130,7 @@ pub(super) fn lookup(dir: &Path, name: &str) -> io::Result<Lookup> {
     let exact = if found {
         resolved
     } else {
-        if resolved.is_some() && twin.is_none() {
-            // The real name is unknown; report the alias itself.
-            twin = Some(OsString::from(name));
-        }
+        twin = twin_for_missing(twin, resolved.is_some(), name);
         None
     };
     Ok(Lookup {
@@ -141,6 +138,14 @@ pub(super) fn lookup(dir: &Path, name: &str) -> io::Result<Lookup> {
         earlier_twin,
         twin,
     })
+}
+
+/// The twin to report for a name the listing doesn't hold: a fold twin if
+/// there is one, else the name itself when the file system still resolves it.
+/// That second case is an alias `fold` can't see, such as an NTFS 8.3 short
+/// name (`LONGFI~1.md`) or a file system's own case rules (04 M8, D4).
+fn twin_for_missing(fold_twin: Option<OsString>, resolves: bool, name: &str) -> Option<OsString> {
+    fold_twin.or_else(|| resolves.then(|| OsString::from(name)))
 }
 
 /// The colliding twin that refuses this lookup under `mode`, if any.
@@ -426,10 +431,32 @@ mod tests {
         assert!(found.twin.is_none());
     }
 
+    /// The alias rule on its own: a name the listing lacks but the file
+    /// system resolves, with no fold twin, is reported as a twin itself
+    /// (04 M8, D4). This is the NTFS 8.3 case, which `fold` can't see.
+    #[test]
+    fn m8_alias_without_a_fold_twin_is_a_twin() {
+        let twin = OsString::from("Blog.md");
+        assert_eq!(
+            twin_for_missing(None, true, "LONGFI~1.md"),
+            Some(OsString::from("LONGFI~1.md"))
+        );
+        assert_eq!(twin_for_missing(None, false, "x.md"), None);
+        assert_eq!(
+            twin_for_missing(Some(twin.clone()), true, "blog.md"),
+            Some(twin.clone())
+        );
+        assert_eq!(
+            twin_for_missing(Some(twin.clone()), false, "blog.md"),
+            Some(twin)
+        );
+    }
+
     /// A name the listing doesn't hold but the file system resolves is a
-    /// twin, reported as itself when `fold` doesn't see the real one
-    /// (04 M8, T5.3, D4). Checked where the temp folder is case-insensitive
-    /// (default APFS treats `ß` and `ẞ` alike; `model::fold` doesn't).
+    /// twin (04 M8, T5.3, D4). Checked where the temp folder is
+    /// case-insensitive (default APFS treats `ß` and `ẞ` alike); `fold` maps
+    /// both to `ss` too, so this exercises the combined path, and
+    /// `m8_alias_without_a_fold_twin_is_a_twin` covers the alias rule alone.
     #[test]
     fn m8_lookup_treats_file_system_aliases_as_twins() {
         let dir = tempfile::tempdir().unwrap();

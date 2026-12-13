@@ -196,8 +196,8 @@ fn fs_aliases(dir: &std::path::Path, real: &str, alias: &str) -> bool {
 
 #[tokio::test]
 async fn m8_file_system_aliases_are_refused() {
-    // Default APFS treats `ß` and `ẞ` as the same name; `model::fold` maps
-    // them to "ss" and "ß". The file system's own answer closes the gap.
+    // Default APFS treats `ß` and `ẞ` as the same name, and `model::fold`
+    // maps both to "ss"; the store refuses the alias either way.
     let (_dir, fs) = open();
     let ws = fs.root().join("workspace");
     fs.put(

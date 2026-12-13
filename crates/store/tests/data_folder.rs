@@ -177,3 +177,23 @@ fn t5_6_marker_is_never_a_key() {
     assert!(Key::parse(DATA_FOLDER_MARKER).is_err());
     assert!(Key::parse(&format!("workspace/../{DATA_FOLDER_MARKER}")).is_err());
 }
+
+#[test]
+fn t5_6_a_folder_holding_only_ds_store_counts_as_empty() {
+    // A folder just made in macOS Finder may already hold `.DS_Store`.
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("fresh");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join(".DS_Store"), b"finder").unwrap();
+    let store = LocalFs::open(&root).unwrap();
+    assert!(store.layout().marker().is_file());
+    assert_eq!(fs::read(root.join(".DS_Store")).unwrap(), b"finder");
+
+    // Anything else still makes it someone else's folder.
+    let other = dir.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join(".DS_Store"), b"finder").unwrap();
+    fs::write(other.join("notes.txt"), b"mine").unwrap();
+    assert!(LocalFs::open(&other).is_err());
+    assert!(!other.join(DATA_FOLDER_MARKER).exists());
+}
