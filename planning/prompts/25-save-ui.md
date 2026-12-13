@@ -42,9 +42,10 @@ Wire setup step 7 (the first Save), and prove the whole loop on a real sandbox r
    - **no** commit-message field;
    - **no excerpt re-check row** (DEC-15: excerpts are iteration 2).
 2. **Local pre-flight runner** (01 §7.6, D11):
-   - for each changed page, a hidden `sandbox="allow-scripts"` frame loads `/p/{cap}/build/<build-id>/<path>/` at each of the seven P6 widths;
-   - the route injects phase 22's probe bundle; findings come back over a `MessageChannel`;
-   - criteria 3–10, 12 and module checks **block**; 1 and 11 are advisory; 2 runs in CI only. Apply S08's final list;
+   - for each changed page, a hidden `sandbox="allow-scripts"` frame loads `/p/{cap}/build/<build-id>/<path>/` at each of the seven P6 widths. The frame is laid out in the viewport under an opaque panel, not off-screen or `visibility: hidden` (DEC-19, S08);
+   - the route injects phase 22's probe bundle, adds `crossorigin="anonymous"` to the page's `<script src>` tags and the capability origin next to `'self'` in the page's meta CSP (DEC-19, 🔒); findings come back over a `MessageChannel`;
+   - criteria 3–10, 12 and module checks **block**; 1 and 11 are advisory; 2 runs in CI only (confirmed by S08, DEC-19). Pages for 1 and 11 run one frame at a time, and Chromium's native layout shift counts only when the approximation agrees;
+   - the runner pauses while the tab is hidden, reruns pages that overlapped a hidden period, and shows the paused state of Design 10 (DEC-19);
    - progress "checking N pages at 7 widths in this browser";
    - the results panel (page × width × criterion, advisory items marked, the note "only checked in this browser");
    - **Keep editing** (default) ends the job `stopped-locally`;

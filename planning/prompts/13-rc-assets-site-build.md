@@ -22,7 +22,7 @@ Complete the build:
 
 ## Preconditions and checkpoints
 
-- 🧪 S12 accepted. If HEIC is warn-only, that's recorded in the Checkpoint log.
+- 🧪 S12 accepted 2026-12-13 (DEC-19): HEIC strips losslessly, so there is no warn-only fallback; the strip is field-level.
 
 ## Tasks
 
@@ -37,8 +37,10 @@ Complete the build:
    - videos need an author-supplied aspect ratio (a diagnostic if it's missing).
 4. **Large files** (R7, DEC-15; 02 J3.4, §2.6): warn above 1 MB at upload (endpoint in phase 14) and at pre-flight; warn at 50 MB; refuse above 100 MB; `site/` must stay under 1 GB.
 5. **Location and camera metadata** (D10; service-side, not render-core):
-   - a scanner for EXIF GPS, XMP/IPTC location, owner names and camera or lens serials, using the S12 method;
-   - a lossless strip that rewrites only those segments (pixels and orientation untouched), applied to the source file in the workspace, and only on the author's choice;
+   - a scanner for EXIF GPS, XMP/IPTC location, owner names and camera or lens serials, using the S12 method (a custom scanner per container: no crate reads XMP or IPTC location);
+   - a lossless strip that removes only those fields, at the same length (pixels, coded image data and orientation untouched; HEIC's Exif and XMP item payloads overwritten in place), applied to the source file in the workspace, and only on the author's choice (DEC-19, 01 §3.4);
+   - author credit (`Artist`, `Copyright`, `dc:creator`, `dc:rights`, IPTC By-line) is a separate finding kind, kept unless the author ticks it; the EXIF MakerNote and any data after a JPEG's end marker are stripped (DEC-19);
+   - new crates: an XML parser for XMP and an inflate crate for compressed PNG text chunks. Ask before adding them (04 M21);
    - findings go into the Asset entity (01 §5.1).
 
    The API and UI come in phases 14, 17 and 25.
@@ -60,7 +62,7 @@ Complete the build:
 ## Security actions
 
 - **M8:** the copy plan runs only within the entry directory and the module chain; symlinked media are refused.
-- **M12(a, b):** a draft fixture is absent from the tree, `index.json` and the `_source/` list; a GPS JPEG is detected and stripped losslessly (pixel hash equal).
+- **M12(a, b):** a draft fixture is absent from the tree, `index.json` and the `_source/` list; a GPS image in each format (JPEG, PNG, WebP, HEIC) is detected and stripped losslessly: pixel hash and coded data equal, orientation kept, no residual field (DEC-19; start from `spikes/04-metadata/fixtures/`).
 - T6.5.
 
 ## Acceptance criteria

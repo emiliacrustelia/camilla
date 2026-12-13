@@ -49,7 +49,8 @@ Each part is built from the Figma designs and checked in three browser engines.
    - the notes list and back-links (Design 4);
    - math, figures, code and scroll containers (Design 5);
    - citation markers, pop-up placement from `--cite-x`/`--cite-y`, the "Citations" list and the bibliography (Design 6);
-   - the noscript notice (Design 7).
+   - the noscript notice (Design 7);
+   - `font: inherit` on `button`, `input`, `select` and `textarea`: WebKit's 11 px default otherwise trips check 6 (DEC-19, spike S08).
 4. **Site fixture** `tests/sites/blog/`: the spec's worked examples 1 and 3 as entries, a long entry with 12 notes, wide formulas, code, pictures, and both citation styles (two site variants).
 5. **Port `browser_check.mjs`:** `ui/page-runtime/tests/conformance.spec.ts` runs the same 74 assertions against **pages built by render-core** (not by `annref.py page`), in Chromium, Firefox and WebKit. Wire the command `pnpm --filter page-runtime test:conformance`.
 6. **Hostile-input tests** (M7): crafted endnote content and bibliography entries can't inject markup through the pop-up.

@@ -37,7 +37,7 @@ Let the author see, install, link and remove modules, with their declared checks
 3. **Lockfile prompt** (D8, M11, T12.4): when `modules.lock` needs a module that isn't installed, or one with a mismatched hash, show the install prompt with version, sha256 and source. A lock change requires confirmation.
 4. **Third-party notice** (RR6, SEC2): the install flow states that iteration 1 is for **modules you wrote yourself**, and that third-party modules aren't protected against malice yet. This copy comes from Design 19 if it's there; otherwise raise a PROPOSAL for the wording.
 5. **CLI** (01 §2.8):
-   - `module new <name> [--parent <id>]` scaffolds a Rust `cdylib` on `module-sdk`, a `ts/` directory (editor, libraries, check probes) and a `module.toml`;
+   - `module new <name> [--parent <id>]` scaffolds a Rust `cdylib` on `module-sdk`, a `ts/` directory (editor, libraries, check probes; the probe template detects touch with `(pointer: coarse)`, DEC-19) and a `module.toml`;
    - `module build`: `cargo build --target wasm32-unknown-unknown`, then wrap as a component in-process, run `describe` to write `schema.json`, and check imports ⊆ capabilities;
    - `module pack` makes the `.sitemod`;
    - `module test` runs golden fixtures in wasmtime against the real `render-core.wasm` with the manifest's budget (the authoritative test);
