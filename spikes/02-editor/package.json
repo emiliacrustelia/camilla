@@ -16,5 +16,17 @@
     "@tiptap/starter-kit": "3.35.2",
     "katex": "0.18.10",
     "lit": "3.3.3"
+  },
+  "scripts": {
+    "s11:corpus": "node katex/corpus/extract-spec.mjs",
+    "s11:prepare": "node katex/prepare.mjs",
+    "s11:node": "node katex/node-render.mjs",
+    "s11:compare": "node katex/prepare.mjs && node katex/run-browsers.mjs compare",
+    "s11:cls": "node katex/prepare.mjs && node katex/run-browsers.mjs cls",
+    "s11:all": "node katex/corpus/extract-spec.mjs && node katex/node-render.mjs && node katex/prepare.mjs && node katex/run-browsers.mjs compare cls",
+    "s03:typecheck": "tsc -p tiptap/tsconfig.json",
+    "s03:dev": "vite --config tiptap/vite.config.ts",
+    "s03:e2e": "node e2e/run.mjs",
+    "s03:all": "tsc -p tiptap/tsconfig.json && node e2e/run.mjs"
   }
 }
