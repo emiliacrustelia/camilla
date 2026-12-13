@@ -1,1 +1,669 @@
-//! render-core.wasm wrapper (01 §3.5). Filled in phase 06.
+//! render-core.wasm (01 §1.2, §3.5, §4.1): [`render_core::RenderCore`]
+//! behind the WIT world `site:module/render-core@0.1.0`, which exports the
+//! host interfaces plus `editor`, `snapshot` and `build`, and imports nothing.
+//!
+//! `cargo xtask build-wasm` builds this crate for `wasm32-unknown-unknown`
+//! and turns the core module into a component; `cargo xtask check-imports`
+//! proves the component has no import (01 §1.2).
+//!
+//! Layout: the generated bindings compile on every target, so the
+//! conversions between WIT and render-core types are plain functions that
+//! `cargo test -p render-core-wasm` checks natively. Only `export!`, which
+//! emits the core-module export symbols, is limited to `wasm32`.
+
+wit_bindgen::generate!({
+    path: "../../wit",
+    world: "render-core",
+    // Lets the native tests compare WIT values; unused code in the wasm build.
+    additional_derives: [PartialEq],
+});
+
+use std::cell::RefCell;
+
+use exports::site::module::build::PublishFiles as WitPublishFiles;
+use exports::site::module::site::EntrySummary as WitEntrySummary;
+use exports::site::module::snapshot::Caller as WitCaller;
+use exports::site::module::types::{
+    Diagnostic as WitDiagnostic, Query as WitQuery, Severity as WitSeverity,
+};
+use render_core::{
+    ByteRange, Caller, Diagnostic, EntrySummary, PublishFiles, Query, RenderCore, Severity,
+    unimplemented_in,
+};
+
+thread_local! {
+    /// The one render-core instance of this component. wasm32 is
+    /// single-threaded, so this is a plain cell; a component instance can't
+    /// be re-entered (render-core imports nothing, so no export runs while
+    /// another is on the stack), so no borrow is live when an export starts.
+    static CORE: RefCell<RenderCore> = RefCell::new(RenderCore::new());
+}
+
+/// Runs `f` with exclusive access to the component's [`RenderCore`].
+fn with_core<R>(f: impl FnOnce(&mut RenderCore) -> R) -> R {
+    CORE.with(|core| f(&mut core.borrow_mut()))
+}
+
+// --- Conversions (pure; unit-tested natively) ---------------------------------
+
+/// A WIT diagnostic from a module (`diagnostics.report`) as the model type
+/// (DEC-20 D2). An entry ID that isn't valid (spec §7.6) and a range whose
+/// start is after its end are dropped, not trusted: the diagnostic itself
+/// survives. The origin is left at its default; render-core sets it from the
+/// current caller.
+pub fn diagnostic_from_wit(d: WitDiagnostic) -> Diagnostic {
+    let mut out = match d.severity {
+        WitSeverity::Error => Diagnostic::error(d.code, d.message),
+        WitSeverity::Warning => Diagnostic::warning(d.code, d.message),
+        WitSeverity::Info => Diagnostic::info(d.code, d.message),
+    };
+    out.entry = d.entry.and_then(|id| id.parse().ok());
+    out.part = d.part;
+    out.field = d.field;
+    out.range = d
+        .range
+        .and_then(|(start, end)| ByteRange::new(start, end).ok());
+    out
+}
+
+/// A model diagnostic as the WIT record. The origin is dropped: WIT has no
+/// field for it, and the host knows which call it made (DEC-20 D2).
+pub fn diagnostic_to_wit(d: Diagnostic) -> WitDiagnostic {
+    WitDiagnostic {
+        severity: match d.severity {
+            Severity::Error => WitSeverity::Error,
+            Severity::Warning => WitSeverity::Warning,
+            Severity::Info => WitSeverity::Info,
+        },
+        code: d.code,
+        message: d.message,
+        entry: d.entry.map(String::from),
+        part: d.part,
+        field: d.field,
+        range: d.range.map(|r| (r.start(), r.end())),
+    }
+}
+
+/// [`diagnostic_to_wit`] over a list.
+pub fn diagnostics_to_wit(ds: Vec<Diagnostic>) -> Vec<WitDiagnostic> {
+    ds.into_iter().map(diagnostic_to_wit).collect()
+}
+
+/// A WIT `snapshot.caller` as render-core's [`Caller`] (01 §3.5).
+pub fn caller_from_wit(c: WitCaller) -> Caller {
+    Caller {
+        module_id: c.module_id,
+        instance: c.instance,
+    }
+}
+
+/// A WIT `types.query` as render-core's [`Query`] (A2).
+pub fn query_from_wit(q: WitQuery) -> Query {
+    Query {
+        modules: q.modules,
+        path_prefix: q.path_prefix,
+        tags_all: q.tags_all,
+        series: q.series,
+        where_eq: q.where_eq,
+        order_by: q.order_by,
+        limit: q.limit,
+    }
+}
+
+/// render-core's [`EntrySummary`] as the WIT `site.entry-summary` (A2, A7).
+pub fn entry_summary_to_wit(e: EntrySummary) -> WitEntrySummary {
+    WitEntrySummary {
+        id: e.id,
+        path: e.path,
+        url: e.url,
+        module: e.module,
+        title: e.title,
+        subtitle: e.subtitle,
+        date: e.date,
+        tags: e.tags,
+        series: e.series,
+        part: e.part,
+    }
+}
+
+/// render-core's [`PublishFiles`] as the WIT `build.publish-files` (D9, DEC-15).
+pub fn publish_files_to_wit(p: PublishFiles) -> WitPublishFiles {
+    WitPublishFiles {
+        carry: p.carry,
+        local_only: p.local_only,
+    }
+}
+
+/// The `E-UNIMPLEMENTED` error for a function `phase` builds, as WIT
+/// (phase 06 task 2).
+fn unimplemented(function: &str, phase: u8) -> WitDiagnostic {
+    diagnostic_to_wit(unimplemented_in(function, phase))
+}
+
+/// [`unimplemented`] as the error list most functions return.
+fn unimplemented_list<T>(function: &str, phase: u8) -> Result<T, Vec<WitDiagnostic>> {
+    Err(vec![unimplemented(function, phase)])
+}
+
+// --- The component -------------------------------------------------------------
+
+/// The component: one implementation of every exported interface.
+#[derive(Debug)]
+pub struct Component;
+
+/// The core-module exports, generated by wit-bindgen's `export!`. The glue
+/// needs `unsafe` (`export_name` symbols and the canonical-ABI lifting), so
+/// this module is the crate's one exception to `unsafe_code = "deny"`; it
+/// holds no hand-written code.
+#[cfg(target_arch = "wasm32")]
+#[allow(unsafe_code)]
+mod component_exports {
+    use super::Component;
+
+    crate::export!(Component with_types_in crate);
+}
+
+mod content_impl {
+    use super::exports::site::module::content::{AnnotatedEntry, Guest, Profile};
+    use super::exports::site::module::types::{Diagnostic, Html, Json};
+    use super::{Component, unimplemented_list};
+
+    impl Guest for Component {
+        fn markdown(
+            _src: String,
+            _p: Profile,
+            _refs: Option<Json>,
+        ) -> Result<Html, Vec<Diagnostic>> {
+            unimplemented_list("content.markdown", 8)
+        }
+
+        fn annotated(
+            _parts: Vec<(String, String)>,
+            _refs: Option<Json>,
+        ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
+            unimplemented_list("content.annotated", 8)
+        }
+
+        fn bibliography(_refs: Json) -> Result<Html, Vec<Diagnostic>> {
+            unimplemented_list("content.bibliography", 10)
+        }
+
+        /// Phase 08 implements this. WIT gives `plain-text` no error channel,
+        /// so until then it returns an empty string rather than a diagnostic.
+        fn plain_text(_src: String, _p: Profile) -> String {
+            String::new()
+        }
+    }
+}
+
+mod site_impl {
+    use super::exports::site::module::site::{EntrySummary, Guest};
+    use super::exports::site::module::types::{EntryId, Json, Query};
+    use super::{Component, entry_summary_to_wit, query_from_wit, with_core};
+
+    impl Guest for Component {
+        fn get(id: EntryId) -> Option<EntrySummary> {
+            with_core(|core| core.get(&id)).map(entry_summary_to_wit)
+        }
+
+        fn find(q: Query) -> Vec<EntrySummary> {
+            let q = query_from_wit(q);
+            with_core(|core| core.find(&q))
+                .into_iter()
+                .map(entry_summary_to_wit)
+                .collect()
+        }
+
+        fn header(id: EntryId) -> Option<Json> {
+            with_core(|core| core.header(&id))
+        }
+
+        fn config() -> Json {
+            with_core(|core| core.config())
+        }
+    }
+}
+
+mod assets_impl {
+    use super::exports::site::module::assets::{Asset, Guest};
+    use super::exports::site::module::types::Diagnostic;
+    use super::{Component, unimplemented};
+
+    impl Guest for Component {
+        fn resolve(_reference: String) -> Result<Asset, Diagnostic> {
+            Err(unimplemented("assets.resolve", 13))
+        }
+    }
+}
+
+mod transclusion_impl {
+    use super::exports::site::module::transclusion::Guest;
+    use super::exports::site::module::types::{Diagnostic, EntryId, Html};
+    use super::{Component, unimplemented};
+
+    impl Guest for Component {
+        fn embed(_source: EntryId, _anchor: String) -> Result<Html, Diagnostic> {
+            Err(unimplemented("transclusion.embed", 11))
+        }
+    }
+}
+
+mod diagnostics_impl {
+    use super::exports::site::module::diagnostics::Guest;
+    use super::exports::site::module::types::Diagnostic;
+    use super::{Component, diagnostic_from_wit, with_core};
+
+    impl Guest for Component {
+        fn report(d: Diagnostic) {
+            let d = diagnostic_from_wit(d);
+            with_core(|core| core.report(d));
+        }
+    }
+}
+
+mod editor_impl {
+    use super::exports::site::module::editor::Guest;
+    use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
+    use super::{Component, unimplemented_list};
+
+    impl Guest for Component {
+        fn parse_entry(_source: String) -> Result<Json, Vec<Diagnostic>> {
+            unimplemented_list("editor.parse-entry", 8)
+        }
+
+        fn serialize_entry(_model: Json) -> Result<String, Vec<Diagnostic>> {
+            unimplemented_list("editor.serialize-entry", 8)
+        }
+
+        fn render_preview(_id: EntryId) -> Result<Output, Vec<Diagnostic>> {
+            unimplemented_list("editor.render-preview", 8)
+        }
+    }
+}
+
+mod snapshot_impl {
+    use super::exports::site::module::snapshot::{Caller, Guest};
+    use super::exports::site::module::types::Diagnostic;
+    use super::{Component, caller_from_wit, diagnostics_to_wit, with_core};
+
+    impl Guest for Component {
+        fn load(data: Vec<u8>) -> Result<(), Vec<Diagnostic>> {
+            with_core(|core| core.load(&data)).map_err(diagnostics_to_wit)
+        }
+
+        fn apply_delta(data: Vec<u8>) -> Result<(), Vec<Diagnostic>> {
+            with_core(|core| core.apply_delta(&data)).map_err(diagnostics_to_wit)
+        }
+
+        fn enter_call(c: Caller) {
+            let c = caller_from_wit(c);
+            with_core(|core| core.enter_call(c));
+        }
+
+        fn exit_call() -> Vec<Diagnostic> {
+            diagnostics_to_wit(with_core(|core| core.exit_call()))
+        }
+    }
+}
+
+mod build_impl {
+    use super::exports::site::module::build::{Guest, PublishFiles};
+    use super::exports::site::module::types::{Diagnostic, EntryId, Json};
+    use super::{
+        Component, diagnostics_to_wit, publish_files_to_wit, unimplemented_list, with_core,
+    };
+
+    impl Guest for Component {
+        fn publish_view() -> Result<PublishFiles, Vec<Diagnostic>> {
+            with_core(|core| core.publish_view())
+                .map(publish_files_to_wit)
+                .map_err(diagnostics_to_wit)
+        }
+
+        fn assemble_page(_id: EntryId) -> Result<Json, Vec<Diagnostic>> {
+            unimplemented_list("build.assemble-page", 12)
+        }
+
+        fn site_outputs() -> Result<Json, Vec<Diagnostic>> {
+            unimplemented_list("build.site-outputs", 12)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exports::site::module::{
+        assets, build, content, diagnostics, editor, site, snapshot, transclusion,
+    };
+    use super::*;
+    use render_core::{E_UNIMPLEMENTED, Origin};
+
+    /// A fresh render-core for a stateful test (tests may share a thread).
+    fn reset_core() {
+        CORE.with(|core| *core.borrow_mut() = RenderCore::new());
+    }
+
+    fn wit_diagnostic() -> WitDiagnostic {
+        WitDiagnostic {
+            severity: WitSeverity::Warning,
+            code: "W-X".to_owned(),
+            message: "m".to_owned(),
+            entry: Some("01jfz3k8q2v9w4x5y6z7a8b9c0".to_owned()),
+            part: Some("body".to_owned()),
+            field: Some("tags".to_owned()),
+            range: Some((2, 7)),
+        }
+    }
+
+    #[test]
+    fn d2_diagnostic_from_wit_keeps_every_field() {
+        let d = diagnostic_from_wit(wit_diagnostic());
+        assert_eq!(d.severity, Severity::Warning);
+        assert_eq!(d.code, "W-X");
+        assert_eq!(d.message, "m");
+        assert_eq!(
+            d.entry.as_ref().map(ToString::to_string).as_deref(),
+            Some("01jfz3k8q2v9w4x5y6z7a8b9c0")
+        );
+        assert_eq!(d.part.as_deref(), Some("body"));
+        assert_eq!(d.field.as_deref(), Some("tags"));
+        assert_eq!(d.range.map(|r| (r.start(), r.end())), Some((2, 7)));
+    }
+
+    #[test]
+    fn d2_diagnostic_from_wit_drops_invalid_entry_id() {
+        for bad in ["", "Upper", "-lead", "has space", &"a".repeat(65)] {
+            let mut w = wit_diagnostic();
+            w.entry = Some(bad.to_owned());
+            let d = diagnostic_from_wit(w);
+            assert_eq!(d.entry, None, "{bad:?}");
+            assert_eq!(d.code, "W-X", "the diagnostic itself survives");
+        }
+    }
+
+    #[test]
+    fn d2_diagnostic_from_wit_drops_reversed_range() {
+        let mut w = wit_diagnostic();
+        w.range = Some((7, 2));
+        assert_eq!(diagnostic_from_wit(w).range, None);
+        let mut w = wit_diagnostic();
+        w.range = Some((4, 4));
+        assert_eq!(
+            diagnostic_from_wit(w).range.map(|r| (r.start(), r.end())),
+            Some((4, 4)),
+            "an empty range is a position, and valid"
+        );
+    }
+
+    #[test]
+    fn d2_severity_maps_both_ways() {
+        for (wit, model) in [
+            (WitSeverity::Error, Severity::Error),
+            (WitSeverity::Warning, Severity::Warning),
+            (WitSeverity::Info, Severity::Info),
+        ] {
+            let mut w = wit_diagnostic();
+            w.severity = wit;
+            let d = diagnostic_from_wit(w);
+            assert_eq!(d.severity, model);
+            assert_eq!(diagnostic_to_wit(d).severity, wit);
+        }
+    }
+
+    #[test]
+    fn d2_diagnostic_to_wit_drops_origin_and_round_trips() {
+        let w = wit_diagnostic();
+        let mut d = diagnostic_from_wit(w.clone());
+        d.origin = Origin::RenderCore;
+        assert_eq!(diagnostic_to_wit(d.clone()), w);
+        d.origin = Origin::Host;
+        assert_eq!(diagnostic_to_wit(d), w, "origin never reaches WIT");
+    }
+
+    #[test]
+    fn caller_from_wit_maps_every_field() {
+        let c = caller_from_wit(WitCaller {
+            module_id: "core.blog".to_owned(),
+            instance: Some("e1".to_owned()),
+        });
+        assert_eq!(
+            c,
+            Caller {
+                module_id: "core.blog".to_owned(),
+                instance: Some("e1".to_owned()),
+            }
+        );
+    }
+
+    #[test]
+    fn a2_query_from_wit_maps_every_field() {
+        let q = query_from_wit(WitQuery {
+            modules: vec!["core.blog".to_owned()],
+            path_prefix: Some("blog".to_owned()),
+            tags_all: vec!["a".to_owned(), "b".to_owned()],
+            series: Some("s".to_owned()),
+            where_eq: vec![("recipe.serves".to_owned(), "4".to_owned())],
+            order_by: vec!["-date".to_owned()],
+            limit: Some(3),
+        });
+        assert_eq!(
+            q,
+            Query {
+                modules: vec!["core.blog".to_owned()],
+                path_prefix: Some("blog".to_owned()),
+                tags_all: vec!["a".to_owned(), "b".to_owned()],
+                series: Some("s".to_owned()),
+                where_eq: vec![("recipe.serves".to_owned(), "4".to_owned())],
+                order_by: vec!["-date".to_owned()],
+                limit: Some(3),
+            }
+        );
+    }
+
+    #[test]
+    fn a2_entry_summary_to_wit_maps_every_field() {
+        let e = entry_summary_to_wit(EntrySummary {
+            id: "e1".to_owned(),
+            path: "blog/x".to_owned(),
+            url: "blog/x/".to_owned(),
+            module: "core.blog@1".to_owned(),
+            title: "T".to_owned(),
+            subtitle: Some("S".to_owned()),
+            date: Some("2026-12-13T00:00:00Z".to_owned()),
+            tags: vec!["a".to_owned()],
+            series: Some("s".to_owned()),
+            part: Some(2.0),
+        });
+        assert_eq!(
+            e,
+            WitEntrySummary {
+                id: "e1".to_owned(),
+                path: "blog/x".to_owned(),
+                url: "blog/x/".to_owned(),
+                module: "core.blog@1".to_owned(),
+                title: "T".to_owned(),
+                subtitle: Some("S".to_owned()),
+                date: Some("2026-12-13T00:00:00Z".to_owned()),
+                tags: vec!["a".to_owned()],
+                series: Some("s".to_owned()),
+                part: Some(2.0),
+            }
+        );
+    }
+
+    #[test]
+    fn d9_publish_files_to_wit_maps_both_lists() {
+        let p = publish_files_to_wit(PublishFiles {
+            carry: vec!["_source/blog/x.md".to_owned()],
+            local_only: vec!["_source/drafts/y.md".to_owned()],
+        });
+        assert_eq!(p.carry, ["_source/blog/x.md"]);
+        assert_eq!(p.local_only, ["_source/drafts/y.md"]);
+    }
+
+    /// Asserts `errs` is exactly one `E-UNIMPLEMENTED` naming `function`
+    /// and `phase` (phase 06 task 2).
+    fn assert_unimplemented(errs: &[WitDiagnostic], function: &str, phase: u8) {
+        assert_eq!(errs.len(), 1, "{function}");
+        let d = &errs[0];
+        assert_eq!(d.severity, WitSeverity::Error, "{function}");
+        assert_eq!(d.code, E_UNIMPLEMENTED, "{function}");
+        assert!(d.message.contains(function), "{}", d.message);
+        assert!(
+            d.message.contains(&format!("phase {phase:02}")),
+            "{}",
+            d.message
+        );
+    }
+
+    #[test]
+    fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
+        let p = content::Profile::Block;
+        let s = String::new;
+        let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
+            (
+                "content.markdown",
+                8,
+                <Component as content::Guest>::markdown(s(), p, None).unwrap_err(),
+            ),
+            (
+                "content.annotated",
+                8,
+                <Component as content::Guest>::annotated(Vec::new(), None).unwrap_err(),
+            ),
+            (
+                "content.bibliography",
+                10,
+                <Component as content::Guest>::bibliography(s()).unwrap_err(),
+            ),
+            (
+                "editor.parse-entry",
+                8,
+                <Component as editor::Guest>::parse_entry(s()).unwrap_err(),
+            ),
+            (
+                "editor.serialize-entry",
+                8,
+                <Component as editor::Guest>::serialize_entry(s()).unwrap_err(),
+            ),
+            (
+                "editor.render-preview",
+                8,
+                <Component as editor::Guest>::render_preview(s()).unwrap_err(),
+            ),
+            (
+                "transclusion.embed",
+                11,
+                vec![<Component as transclusion::Guest>::embed(s(), s()).unwrap_err()],
+            ),
+            (
+                "build.assemble-page",
+                12,
+                <Component as build::Guest>::assemble_page(s()).unwrap_err(),
+            ),
+            (
+                "build.site-outputs",
+                12,
+                <Component as build::Guest>::site_outputs().unwrap_err(),
+            ),
+            (
+                "assets.resolve",
+                13,
+                vec![<Component as assets::Guest>::resolve(s()).unwrap_err()],
+            ),
+        ];
+        for (function, phase, errs) in cases {
+            assert_unimplemented(&errs, function, phase);
+        }
+    }
+
+    #[test]
+    fn phase06_plain_text_is_empty_until_phase_08() {
+        let out = <Component as content::Guest>::plain_text(
+            "# Title".to_owned(),
+            content::Profile::Inline,
+        );
+        assert_eq!(out, "");
+    }
+
+    // The wiring tests run the same calls on a separate `RenderCore` and
+    // expect the component to answer exactly as render-core does, so they
+    // hold whatever render-core returns (DEC-10, 05 S1).
+
+    #[test]
+    fn dec10_snapshot_load_and_delta_delegate_to_render_core() {
+        reset_core();
+        let mut expected = RenderCore::new();
+        for data in [&b"not json"[..], br#"{"version":1}"#] {
+            assert_eq!(
+                <Component as snapshot::Guest>::load(data.to_vec()),
+                expected.load(data).map_err(diagnostics_to_wit),
+            );
+            assert_eq!(
+                <Component as snapshot::Guest>::apply_delta(data.to_vec()),
+                expected.apply_delta(data).map_err(diagnostics_to_wit),
+            );
+        }
+    }
+
+    #[test]
+    fn d2_report_inside_a_call_delegates_to_render_core() {
+        reset_core();
+        let caller = || snapshot::Caller {
+            module_id: "core.blog".to_owned(),
+            instance: Some("e1".to_owned()),
+        };
+        <Component as snapshot::Guest>::enter_call(caller());
+        <Component as diagnostics::Guest>::report(wit_diagnostic());
+        let got = <Component as snapshot::Guest>::exit_call();
+
+        let mut expected = RenderCore::new();
+        expected.enter_call(caller_from_wit(caller()));
+        expected.report(diagnostic_from_wit(wit_diagnostic()));
+        assert_eq!(got, diagnostics_to_wit(expected.exit_call()));
+    }
+
+    #[test]
+    fn a2_site_queries_delegate_to_render_core() {
+        reset_core();
+        let expected = RenderCore::new();
+        assert_eq!(
+            <Component as site::Guest>::get("e1".to_owned()),
+            expected.get("e1").map(entry_summary_to_wit)
+        );
+        let q = WitQuery {
+            modules: Vec::new(),
+            path_prefix: None,
+            tags_all: Vec::new(),
+            series: None,
+            where_eq: Vec::new(),
+            order_by: Vec::new(),
+            limit: None,
+        };
+        assert_eq!(
+            <Component as site::Guest>::find(q.clone()),
+            expected
+                .find(&query_from_wit(q))
+                .into_iter()
+                .map(entry_summary_to_wit)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            <Component as site::Guest>::header("e1".to_owned()),
+            expected.header("e1")
+        );
+        assert_eq!(<Component as site::Guest>::config(), expected.config());
+    }
+
+    #[test]
+    fn d9_publish_view_delegates_to_render_core() {
+        reset_core();
+        assert_eq!(
+            <Component as build::Guest>::publish_view(),
+            RenderCore::new()
+                .publish_view()
+                .map(publish_files_to_wit)
+                .map_err(diagnostics_to_wit)
+        );
+    }
+}

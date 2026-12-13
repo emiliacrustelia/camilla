@@ -8,13 +8,29 @@ repository.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true
+# The workspace lints, except `unsafe_code`: `deny` instead of `forbid`, so
+# that the one module holding wit-bindgen's generated `export!` glue (the
+# core-module export symbols) can allow it. This crate has no hand-written
+# `unsafe` (.claude/rules/rust.md). Keep the rest identical to the root
+# Cargo.toml `[workspace.lints]` (Cargo can't override one workspace lint);
+# xtask's test `rust_md_render_core_wasm_lints_match_the_workspace` checks it.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 render-core = { path = "../render-core" }
-serde_json = "1.0.157"
 wit-bindgen = { version = "=0.64.1", default-features = false, features = ["macros", "realloc", "std"] }

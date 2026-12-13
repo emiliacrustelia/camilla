@@ -627,7 +627,6 @@ name = "render-core-wasm"
 version = "0.0.0"
 dependencies = [
  "render-core",
- "serde_json",
  "wit-bindgen",
 ]
 
