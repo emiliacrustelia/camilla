@@ -28,7 +28,7 @@ use confine::Mode;
 const TMP: &str = "tmp";
 
 /// Temp file names are `put-<pid>-<counter>.tmp`; `open` removes only
-/// regular files named this way from `tmp/` (02 J8.1, T5.6).
+/// regular files named this way from `tmp/` (02 J8.1, D5).
 const TEMP_PREFIX: &str = "put-";
 const TEMP_SUFFIX: &str = ".tmp";
 
@@ -63,7 +63,7 @@ impl LocalFs {
     /// or be empty (or missing), in which case the marker is written. Any
     /// other folder, such as `$HOME` named by a mistaken
     /// `SITE_EDITOR_DATA_DIR`, is refused with [`Error::DataFolder`] before
-    /// anything in it changes (T5.6).
+    /// anything in it changes (D5).
     ///
     /// Then sets the folder to mode 0700 on unix (T5.5), creates the
     /// namespace folders and `tmp/` (0700), and deletes the temp files an
@@ -84,7 +84,7 @@ impl LocalFs {
                 problem: "it is not a folder",
             });
         }
-        // Nothing may change before this check passes (T5.6).
+        // Nothing may change before this check passes (D5).
         claim(&root)?;
         confine::tighten(&root).map_err(|e| Error::io("the data folder", e))?;
         for name in Namespace::ALL
@@ -463,7 +463,7 @@ fn ensure_top_dir(root: &Path, name: &str) -> Result<()> {
     confine::tighten(&path).map_err(|e| Error::io(name, e))
 }
 
-/// Makes sure `root` is a data folder (T5.6): it holds the marker as a
+/// Makes sure `root` is a data folder (D5): it holds the marker as a
 /// regular file, or it is empty and the marker is written now (0600).
 /// Otherwise refuses, having changed nothing.
 fn claim(root: &Path) -> Result<()> {
@@ -514,7 +514,7 @@ fn is_temp_name(name: &OsStr) -> bool {
 
 /// Deletes the store's own leftover temp files from `<data>/tmp/` (02 J8.1,
 /// D6): regular files with [`TempFile`] names only. Anything else stays,
-/// and nothing is entered or followed (T5.6).
+/// and nothing is entered or followed (D5).
 fn clean_tmp(tmp: &Path) -> Result<()> {
     let entries = fs::read_dir(tmp).map_err(|e| Error::io(TMP, e))?;
     for entry in entries {
@@ -544,7 +544,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn t5_6_temp_names_match_only_the_store_pattern() {
+    fn d5_temp_names_match_only_the_store_pattern() {
         for name in ["put-1-0.tmp", "put-12345-67.tmp"] {
             assert!(is_temp_name(OsStr::new(name)), "{name}");
         }

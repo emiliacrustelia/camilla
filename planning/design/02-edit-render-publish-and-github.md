@@ -64,7 +64,7 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 
 ### J3 · Creating and editing entries with live preview (E5, DEC-10)
 
-1. **New entry:** choose a module and a path. Paths are lowercase, unique, with no leading `_`. `POST /entries` mints the ULID and writes `_source/<path>.md`.
+1. **New entry:** choose a module and a path. Paths are lowercase, unique, with no leading `_` (*DEC-20 D3: segments of lowercase letters, digits, `-` and `_`; `index` refused at any depth and `shared` at the top level; unique on the case-folded NFC form; at most 200 bytes; 01 §5.1*). `POST /entries` mints the ULID and writes `_source/<path>.md`.
 2. **Edit:** each change goes to the worker as `apply-delta` and renders into the frame; the server is not involved (DEC-10).
 3. **Autosave:** a debounced `PUT /entries/{id}` with `If-Match` writes the workspace atomically (§2.1). A 412 (the file changed on disk) asks: mine, theirs, or a text merge against the `main` version.
 4. **Media** go next to the entry (R6). Files over 1 MB get a warning (R7, confirmed in DEC-15); files over 100 MB are refused because GitHub rejects them. **Location and camera metadata (D10):** a photo with GPS/location data, owner name or device serials raises a warning at upload with **Strip location and camera data** (lossless; pixels untouched, 01 §3.4). The warning comes back at pre-flight if the author keeps the data.
@@ -123,7 +123,7 @@ One list for every doc (05 B11, as decided by D14):
 
 ### J8 · Recovery after a crash or restart
 
-1. **Process:** a lock file plus a socket keep one instance; a stale lock is taken over. `LocalFs` writes are atomic, and leftover temp files are deleted.
+1. **Process:** a lock file plus a socket keep one instance; a stale lock is taken over. `LocalFs` writes are atomic, and leftover temp files are deleted (*DEC-20 D5, D6: temp files live only in `<data>/tmp/`, and only the store's own are deleted; a marker file claims the data folder, 01 §5.3*).
 2. **Workspace:** autosave writes the workspace atomically, and it is the draft store (05 S7), so there is nothing to reconcile. At most one autosave interval (about 1 s) of typing is lost; an optional OPFS cache could cover it (DEC-13).
 3. **Git, jobs, auth:** fetch `origin` and reconcile `main` (§2.4). Unfinished jobs resume from their journal (§2.5). Discarded-save refs older than 30 days are pruned. A dead refresh token reruns only sign-in.
 4. **New machine:** "Connect existing site" re-registers the app (secrets can't be recovered), clones the repo and installs the locked modules. An open `save/*` PR is offered as "continue the unfinished save", with its `_source/` checked out into the workspace; this is DEC-13's cross-machine store. **Drafts and discarded saves stay on the machine that made them** (D9, D13); the editor says so and points to the data directory for backups.
@@ -138,6 +138,7 @@ One list for every doc (05 B11, as decided by D14):
 |---|---|---|
 | Store `workspace/` | git working tree: `main` plus the author's edits, drafts included; DEC-13's server-side draft store (05 S7) | autosave (temp + rename) |
 | local refs `refs/site-editor/discarded/<job>` | pre-discard versions of the entries a Discard reverted, on top of the save commit; never pushed | Discard; pruned after 30 days (D13) |
+| `<data>/git/`, outside every namespace | the git directory; its working tree is `workspace/` (DEC-20 D5) | git2 |
 | `state/jobs/<job>.json` | publish journal (§2.5) | each stage |
 | `state/excerpts/` | iteration 2: excerpt `last-checked` and status (B14) | re-check |
 
@@ -224,6 +225,8 @@ sequenceDiagram
 
 **After the merge,** local `main` and the index move to the squash commit (its tree equals the save tree). Only `site/`, `.site/` and `.github/` are checked out, so later `_source/` edits and drafts stay in the workspace. **Cleanup:** `delete_branch_on_merge` handles merged branches; Discard deletes the ref. At start, the editor prunes `save/*` branches whose PRs closed more than 7 days ago, never one with an open PR, and local discarded refs older than 30 days.
 
+*Amended by DEC-20 D5 (2026-12-13):* checkouts write the working tree outside the store's checks, so git2 opens the repo at `<data>/git/` without searching parent folders and sets `core.symlinks=false`, `core.protectNTFS=true` and `core.protectHFS=true`.
+
 ### 2.5 Idempotency, concurrency, partial failure, retries, timeouts
 
 **Concurrency:** one publish job per repo (mutex plus `state/publish.lock`; all tabs share the server). A Save during a job:
@@ -282,7 +285,7 @@ Each ends as `couldnt-complete {reason}` with the run link where there is one. R
 ├── README.md                    # written once at setup, then user-owned
 ├── .gitattributes               # site/** -text -diff linguist-generated; _source/**/*.md eol=lf
 ├── _source/                     # R4: published source only (R3 as amended by D9)
-│   ├── _site/config.toml        # domain, title, lang, citation style, slot overrides
+│   ├── _site/config.toml        # url (DEC-20 D10), title, lang, citation style, default image, slot overrides
 │   ├── _site/modules.lock       # D8: id, exact version, sha256, source per module (+ parents)
 │   ├── index.md                 # root SPA entry (core.spa, W1)
 │   └── blog/on-margins.md, blog/fig-1.png    # entry file + its media (R6)
@@ -342,6 +345,8 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
 ```
 
 The lock pins each module's exact version and package sha256, parents included. Built-ins keep their own semver and record the editor that ships them: `{id = "core.blog", version = "1.2.0", source = "builtin", editor = "0.4.1"}` (05 B20). **PROPOSAL:** pages carry `<meta name="generator" content="site-editor 0.4">` (major.minor only, so patch releases don't rewrite every page). The same source tree, lock and editor version always produce the same `site/` tree id; framework CI checks this on three OSes (01 §3.6).
+
+*Amended by DEC-20 D9 (2026-12-13):* built-in rows keep `sha256` too, the embedded package's hash, as 01 §2.2 has it. A Save is refused while any entry uses a dev-linked module, which has no lock row.
 
 ---
 
@@ -459,6 +464,7 @@ jobs:
 
 - **Module checks (P5b, PROPOSAL).** A module package may ship `checks/<id>.js`, a pure in-page probe `(ctx) => Finding[]` with no Node access. The build copies the probes of every locked module into `.site/checks/<module>/<version>/`, so CI can run them without the editor. Checks 13–16 ship this way. Under SEC5, a probe is trusted as much as its module. *Added by DEC-19 (2026-12-13), spike S17: probes detect touch devices with `matchMedia('(pointer: coarse)')`, not `navigator.maxTouchPoints`, which stays 0 in Firefox and WebKit under emulation.*
 - **Plan (01 §3.2 step 8).** For each page: the checks by id, page-wide waivers `{check, module, reason}` and element exemptions `{check, selector, module, reason}`. Exemptions exist **only in the plan**; no attribute marks exempt elements (05 B13).
+- *Amended by DEC-20 D8 (2026-12-13):* the baseline is criteria 1–12; 13–16 are `core.blog`'s probes. A module's added check ids match `[a-z][a-z0-9-]{0,63}`, don't reuse 1–16 and are unique in its chain, so a probe file under `.site/checks/` can't pose as a baseline check. A waiver without `scope` is page-wide; `scope = { selector }` is an element exemption.
 - **Outcomes.** Each finding is *waived* (reported with module and reason), *exempt* (the element matches a plan selector) or *failing*. Contributions can't waive page-wide (01 §3.2).
 - **Non-waivable checks (P5e).** Checks 2 and 12 are hard-coded in the harness. A plan that waives either one fails as `invalid-waiver`, even though install-time validation should already have rejected it.
 
@@ -731,3 +737,12 @@ Applies the accepted phase 04 spike results (S08, S10, S12, S17; reports in `pla
 - §2.6: metadata strip is field-level in all four formats (S12); the local blocking set is confirmed (S08).
 - §4.3: emulation settled, `isMobile` off (S17); criterion 1 approx. threshold 0.11 and one frame at a time locally; criterion 6 meta-viewport lint; criterion 9 inconclusive swaps; criterion 11 by `longtask` in Chromium and a timer heartbeat in Firefox/WebKit; criterion 12 off-origin lint and the pre-flight route changes; CONFLICT note updated with the calibration results (S08, S10).
 - §4.4: module probes detect touch with `(pointer: coarse)` (S17).
+
+## Revision 2026-12-13 (DEC-20)
+
+Applies the phase 05 doc review (DEC-20 D1–D10), accepted by the user.
+
+- J3: entry path rules (D3). J8: temp files and the data folder marker (D5, D6).
+- §2.1: the git directory sits at `<data>/git/` (D5). §2.4: git2 opens it without parent search and with `core.symlinks=false`, `protectNTFS` and `protectHFS` (D5).
+- §3.1: the config's `url` replaces `domain` (D10). §3.4: built-in lock rows keep `sha256`; dev-linked modules block a Save (D9).
+- §4.4: baseline checks 1–12, added check ids, waiver scope (D8).

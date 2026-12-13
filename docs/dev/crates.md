@@ -42,7 +42,7 @@ Layout under the data folder:
 | `modules/` | installed module packages | `store` |
 | `cache/` | precompiled modules and other caches | `store` |
 | `state/` | setup, jobs, excerpt check status | `store` |
-| `.site-editor-data` | marker file that claims the folder (04 T5.6) | `store`, at first open |
+| `.site-editor-data` | marker file that claims the folder (D5) | `store`, at first open |
 | `tmp/` | temp files for atomic writes; the store's own temp files are removed when it opens | `store` only |
 | `git/` | the git directory, outside every namespace (D5) | git2, from phase 23 |
 | `run/` | instance lock and socket (later-phase item L7) | phase 14 |

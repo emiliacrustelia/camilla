@@ -4,7 +4,7 @@
 //!
 //! | Entry | What | Reached through |
 //! |---|---|---|
-//! | `.site-editor-data` | marker file: this folder is a data folder (T5.6) | `LocalFs::open` only |
+//! | `.site-editor-data` | marker file: this folder is a data folder (D5) | `LocalFs::open` only |
 //! | `workspace/`, `modules/`, `cache/`, `state/` | the store namespaces (01 §5.3) | [`Store`](crate::Store) keys |
 //! | `tmp/` | temp files of atomic writes; the store's own are deleted at open (D6, 02 J8.1) | `LocalFs` only |
 //! | `git/` | the repository's git directory; its work tree is `workspace/` (D5) | [`DataLayout::git`], for git2 |
@@ -13,7 +13,7 @@
 //! `LocalFs::open` keeps the folder at mode 0700 on unix (T5.5). It opens
 //! only a folder that holds the marker or is empty (then writes the marker),
 //! so a mistaken `SITE_EDITOR_DATA_DIR` such as `$HOME` or `.` is refused
-//! before anything in it changes (T5.6). The marker is outside every
+//! before anything in it changes (D5). The marker is outside every
 //! namespace, so no key reaches it.
 
 use std::ffi::OsString;
@@ -29,7 +29,7 @@ pub const DATA_DIR_ENV: &str = "SITE_EDITOR_DATA_DIR";
 /// The folder name under the platform's per-user data location.
 const APP_DIR: &str = "site-editor";
 
-/// The marker file at the top of every data folder (T5.6).
+/// The marker file at the top of every data folder (D5).
 pub const DATA_FOLDER_MARKER: &str = ".site-editor-data";
 
 /// The marker's content: a fixed format line.
@@ -167,7 +167,7 @@ impl DataLayout {
     }
 
     /// `<data>/.site-editor-data`: the marker that makes this a data folder
-    /// (T5.6).
+    /// (D5).
     pub fn marker(&self) -> PathBuf {
         self.root.join(DATA_FOLDER_MARKER)
     }
