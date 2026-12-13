@@ -10,7 +10,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 |---|---|---|---|---|---|---|---|
 | 00 | Repository bootstrap | — | ✅ planning docs synced (DEC-15) | done | ✅ planning docs synced, cleared 2026-12-11 | [#3](https://github.com/emiliacrustelia/camilla/pull/3) | 2026-12-12 |
 | 01 | Spikes: wasmtime cross-Store, jco determinism, parser, CSL, cwasm (S04, S05, S13–S15) | 00 | 🧪 | done | 🧪 verdicts accepted and CONFLICTs resolved 2026-12-12 | [#5](https://github.com/emiliacrustelia/camilla/pull/5) | 2026-12-12 |
-| 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | in progress | plan approved 2026-12-12 | | |
+| 02 | Spikes: Tiptap in shadow DOM, KaTeX pin (S03, S11) | 00 | 🧪 | blocked | 🧪 S03/S11 verdicts open; CONFLICTs: spec §7.7 `anchor` name clash (S03), DEC-7/spec §3.5 vs DEC-12 check 1 CLS (S11) | | |
 | 03 | Spikes: GitHub App, repo creation, auto-merge, artifacts, attestation, signatures (S01, S02, S06, S07, S09, S16) | 00 | ✅ sandbox account · 🧪 | not started | ✅ sandbox account cleared 2026-12-12 (`fivebluepetals`, personal) | | |
 | 04 | Spikes: pre-flight probes, Firefox/WebKit metrics, mobile emulation, metadata stripping (S08, S10, S12, S17) | 00 | 🧪 | not started | | | |
 | 05 | Foundation: `model` and `store` crates | 01 | — | not started | | | |
@@ -61,6 +61,7 @@ Record every checkpoint raised and cleared: date, phase, type, what was asked, t
 | Date | Phase | Type | Question or need | Answer / outcome | Cleared by |
 |---|---|---|---|---|---|
 | 2026-12-12 | 01 | 🧪 | Accept the S04, S05, S13, S14 and S15 verdicts (all "confirmed with changes") and decide their PROPOSALs (01 §2.2, §3.1, §3.6, §4.3, §4.4, §7.5; 04 M14). | All five verdicts accepted; all PROPOSALs accepted (see "Decisions during build"). | user, 2026-12-12 |
+| 2026-12-12 | 02 | 🧪 | Accept the S03 and S11 verdicts (both "confirmed with changes"), decide their PROPOSALs, and resolve two CONFLICTs: spec §7.7 names both the block anchor and the embed target `anchor`; DEC-7 and spec §3.5 (TeX rendered in the browser) fail DEC-12 check 1 (CLS 0.1) at 390x844. | open | |
 | 2026-12-12 | 01 | CONFLICT | S13: spec §1.6 says GFM `[^x]` is literal text in title, subtitle and body, but in both parsers a body line `[^a]: url` is a link reference definition, so `[^a]` renders as a link. Options: (a) serializer escapes `\[^`; (b) amend the spec; (c) diagnostic for such definitions. | (a): the serializer escapes `\[^` in title, subtitle and body. Spec §1.6 unchanged. | user, 2026-12-12 |
 | 2026-12-12 | 01 | CONFLICT | S14: spec §7.3 example collapses repeated APA authors as "Smith, 2020, 2021"; Hayagriva gives "Smith, 2020; 2021" (APA style sets no `cite-group-delimiter`). Options: (a) amend the spec example; (b) set `cite_group_delimiter = ", "` on the loaded APA style; (c) report upstream and wait. | (b): set `cite_group_delimiter = ", "` on the loaded APA style. Spec §7.3 unchanged. | user, 2026-12-12 |
 | 2026-12-12 | 03 | ✅ | Sandbox GitHub account for the GitHub spikes (test app, repo creation and deletion). | Personal account `fivebluepetals`. The user does every browser step and signs `gh` in to it for the spike; no credentials shared with Claude. | user, 2026-12-12 |
