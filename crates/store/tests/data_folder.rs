@@ -1,4 +1,4 @@
-//! 04 T5.6 data-folder safety: `LocalFs::open` claims only an empty folder
+//! D5 data-folder safety: `LocalFs::open` claims only an empty folder
 //! or one with the `.site-editor-data` marker, so a mistaken
 //! `SITE_EDITOR_DATA_DIR` (`$HOME`, `.`) is refused before anything changes,
 //! and only the store's own temp files are deleted from `tmp/` (02 J8.1, D6).
@@ -43,7 +43,7 @@ fn key(s: &str) -> Key {
 }
 
 #[test]
-fn t5_6_missing_and_empty_folders_are_claimed_with_a_marker() {
+fn d5_missing_and_empty_folders_are_claimed_with_a_marker() {
     let dir = tempfile::tempdir().unwrap();
     let empty = dir.path().join("empty");
     fs::create_dir(&empty).unwrap();
@@ -67,7 +67,7 @@ fn t5_6_missing_and_empty_folders_are_claimed_with_a_marker() {
 }
 
 #[test]
-fn t5_6_unmarked_non_empty_folder_is_refused_and_untouched() {
+fn d5_unmarked_non_empty_folder_is_refused_and_untouched() {
     // Stands in for `$HOME` or `.`: files, a `tmp/` with a name the store
     // would otherwise delete, and an open mode.
     let dir = tempfile::tempdir().unwrap();
@@ -96,7 +96,7 @@ fn t5_6_unmarked_non_empty_folder_is_refused_and_untouched() {
 }
 
 #[tokio::test]
-async fn t5_6_marked_folder_reopens() {
+async fn d5_marked_folder_reopens() {
     let dir = tempfile::tempdir().unwrap();
     let k = key("workspace/_source/index.md");
     {
@@ -111,7 +111,7 @@ async fn t5_6_marked_folder_reopens() {
 }
 
 #[test]
-fn t5_6_only_store_temp_files_are_removed_from_tmp() {
+fn d5_only_store_temp_files_are_removed_from_tmp() {
     let dir = tempfile::tempdir().unwrap();
     let tmp = LocalFs::open(dir.path()).unwrap().layout().tmp();
     fs::write(tmp.join("put-12-3.tmp"), b"ours").unwrap();
@@ -148,7 +148,7 @@ fn t5_6_only_store_temp_files_are_removed_from_tmp() {
 }
 
 #[test]
-fn t5_6_marker_that_is_not_a_regular_file_is_refused() {
+fn d5_marker_that_is_not_a_regular_file_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join(DATA_FOLDER_MARKER)).unwrap();
     assert!(matches!(
@@ -159,7 +159,7 @@ fn t5_6_marker_that_is_not_a_regular_file_is_refused() {
 
 #[cfg(unix)]
 #[test]
-fn t5_6_marker_link_is_refused() {
+fn d5_marker_link_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     drop(LocalFs::open(&data).unwrap());
@@ -173,13 +173,13 @@ fn t5_6_marker_link_is_refused() {
 }
 
 #[test]
-fn t5_6_marker_is_never_a_key() {
+fn d5_marker_is_never_a_key() {
     assert!(Key::parse(DATA_FOLDER_MARKER).is_err());
     assert!(Key::parse(&format!("workspace/../{DATA_FOLDER_MARKER}")).is_err());
 }
 
 #[test]
-fn t5_6_a_folder_holding_only_ds_store_counts_as_empty() {
+fn d5_a_folder_holding_only_ds_store_counts_as_empty() {
     // A folder just made in macOS Finder may already hold `.DS_Store`.
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("fresh");
