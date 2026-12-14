@@ -130,6 +130,22 @@ cargo xtask test-modules --build-only
 
 All imports are `site:module/<interface>@0.1.0`. `types` carries only types; the component imports it because the exported `renderer` uses them.
 
+module-host's test-only constructors (another wasmtime `Config`, a lower memory or return cap, a link without the import check, a spoiled snapshot) exist only with its `test-support` feature. Only module-host's own tests turn it on, through a dev-dependency on itself; an xtask test fails if any other manifest names the feature.
+
+### Determinism corpus
+
+`crates/module-host/tests/determinism.rs` runs the cases in `tests/determinism/cases/*.json` against `target/render-core.wasm` (01 §3.6 items 4a and 4b; phase 07 decision H). The file's header documents the case and output formats.
+
+```bash
+cargo xtask build-wasm
+cargo test -p module-host --test determinism --locked
+```
+
+- Each case runs twice in fresh engines and instances; the outputs must be identical.
+- Each case's output sha256 must equal its entry in `tests/determinism/expected.json`. On a mismatch, the outputs go to `target/determinism/<case>.json`.
+- `UPDATE_GOLDEN=1` rewrites `expected.json`. Review the diff: a changed hash means render-core's output changed.
+- The CI `determinism` job runs it on ubuntu-24.04, macos-15 and windows-2025, each with its own build of `render-core.wasm`, and logs that build's sha256.
+
 ## Data folder
 
 One site per data folder (decision D5, 2026-12-13). `store::data_dir()` picks it in this order:

@@ -72,10 +72,15 @@ One budget applies to every top-level call (SEC5, 04 M9, M14).
 | Time per call | `limits.deadline-ms`: default 2,000, at most 10,000. Applied to the module's Store and to render-core's, so render-core's own loops are interrupted too. | `E-BUDGET-DEADLINE` |
 | Memory | 256 MiB per linear memory | `E-BUDGET-MEMORY` |
 | Data returned to a module | 64 MiB across all its imports in one call | `E-BUDGET-RETURN` |
+| Diagnostics | 100 reported and 100 returned per module call; the rest become one summary | `E-MODULE-DIAGNOSTIC` |
 | One build | 300 s | `E-BUDGET-BUILD` |
 | Trap or crash | Any trap in the module or in render-core | `E-MODULE-TRAP` |
 
 A trap fails the call with a diagnostic that names the module and the entry. There is no "last good page". Every call gets a fresh instance, so one call can't leave state for the next.
+
+When a module uses up its time, render-core is not affected: the host's own bookkeeping after the call has a short deadline of its own. If render-core itself traps, the host starts it again and restores the site data. If that restore fails, every later call fails with `E-MODULE-TRAP` until the site data is loaded again. A build never runs against an empty site.
+
+Calls on one site run one at a time, so their limits and diagnostics never mix.
 
 ### Inheritance
 
@@ -85,11 +90,15 @@ A module has at most one parent. A chain holds at most 8 modules, the module inc
 - A root module gets `E-MODULE-NO-PARENT` back as data and can fall back on its own output.
 - The effective manifest follows the rules in 01 §2.4: renderer and editor section from the nearest module that has one; libraries, slots and contributions as a union, ancestors first; `module:` assets looked up in the module and then its ancestors; checks inherited; header namespaces joined; limits own or inherited. Folding of field schemas waits for a schema format.
 
-Each diagnostic names who reported it: `module:<id>` for what a module reports, `render-core` for the notice that a call went past 100 reports (the rest become one summary on the caller's entry), and `host` for refusals by the host.
+Each diagnostic names who reported it: `module:<id>` for what a module reports or returns, `render-core` for the notice that a call went past 100 reports (the rest become one summary on the caller's entry), and `host` for refusals by the host, including the notice that a module returned more than 100 diagnostics.
 
 ### Site lock
 
 `_source/_site/modules.lock` records each module a site uses, with its version, sha256 and source (package or built-in). Built-in rows also record the editor version. The lock covers a module and its parents. If an installed module doesn't match a row, the host reports `E-MODULE-LOCK`. The message gives the id, version, source and full sha256 the lock asks for, so you know which package to install.
+
+### Determinism
+
+`render-core.wasm` must give byte-identical output for the same site data on every computer (01 §3.6). A corpus of 10 cases checks this: snapshot loads and changes, site queries, headers and config, the publish view, drafts, diagnostics, Unicode text and a generated site of 500 entries. Each case runs twice in fresh instances, and its output hash must match the one recorded in the repository. CI runs the corpus on Linux x86-64, macOS aarch64 and Windows x86-64, each with the `render-core.wasm` it built itself. `cargo xtask check-imports` also fails if the component holds a relaxed-SIMD instruction, whose results can differ between CPUs (DEC-16, S05).
 
 ### Aux files
 
@@ -111,22 +120,24 @@ A module can return extra files for its own output folder, such as `feed.xml`. A
 - Field-schema folding for inheritance waits for a schema format.
 - Package caps: 4,096 files, 32 MiB per file, 128 MiB in total.
 - Built-in modules (`core.*`) are not shipped yet; the host can register them.
+- Module HTML is not sanitized yet. The sanitizer comes in phase 09, before any output is written.
+- The number of pending site changes kept between two full loads is not capped yet; the editor starts sending them in phase 08.
 
 ## Requirement IDs
 
-M2, M5, M6, SEC5, S2 (partly), DEC-4, DEC-9, DEC-14 D8, DEC-16, DEC-20; 01 §2.1 to §2.8, §4.2 to §4.4; 04 M8, M9, M11, M14.
+M2, M5, M6, SEC5, S2 (partly), DEC-4, DEC-9, DEC-14 D8, DEC-16, DEC-20; 01 §2.1 to §2.8, §3.6, §4.2 to §4.4; 04 M8, M9, M11, M14.
 
 ## Security notes
 
 - Modules are written by you, so the module threat model is bugs, not malice (SEC5). The limits above contain runaway loops, memory use and crashes.
 - You approve a module's import list at install. It is the permission list.
 - 04 M8: package paths, link and special-file refusals, size and file caps, aux names.
-- 04 M9: per-call deadline, memory, return-size and build limits.
+- 04 M9: per-call deadline, memory, return-size, diagnostic and build limits. Each Store also holds at most 32 instances, 2 memories and 8 tables, so the memory limit bounds the whole Store.
 - 04 M11: packages are stored unchanged, hashed at every load, and recorded in the site lock. `core.*` is reserved.
-- 04 M14: wasmtime configuration and no WASI.
+- 04 M14: wasmtime configuration and no WASI. A test checks every disabled proposal.
 
 ## Changelog
 
 | Date | Version | Change | PR |
 |---|---|---|---|
-| 2026-12-14 | Unreleased | In progress: module host with packages, install checks, capabilities, limits, inheritance, site lock. | — |
+| 2026-12-14 | Unreleased | In progress: module host with packages, install checks, capabilities, limits, inheritance, site lock, and the determinism corpus. | — |

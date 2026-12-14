@@ -16,3 +16,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: repository scaffolding, CI and security policy.
 - Internal: data model and storage layer with path confinement (M8).
 - Internal: render-core base (envelope, Markdown, site index) and the WIT host API v0.1.
+- Internal: a determinism check of render-core's output on Linux, macOS and Windows (01 §3.6).
