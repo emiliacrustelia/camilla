@@ -38,6 +38,13 @@ jobs:
       # The component glue in render-core-wasm only compiles for wasm32.
       - name: clippy (render-core-wasm, wasm32)
         run: cargo clippy -p render-core-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+      # So do module-sdk's import calls and the test modules' export glue
+      # (phase 07).
+      - name: clippy (module-sdk and test modules, wasm32)
+        run: >-
+          cargo clippy -p module-sdk -p t-alloc -p t-badaux -p t-badimport -p t-child
+          -p t-deep -p t-echo -p t-loop -p t-rcimport
+          --target wasm32-unknown-unknown --locked -- -D warnings
 
   test:
     name: test
@@ -57,6 +64,13 @@ jobs:
       # ships only as render-core.wasm (01 §1.2, DEC-14 D1; phases 05, 06).
       - name: build model and render-core for wasm32
         run: cargo build -p model -p render-core --target wasm32-unknown-unknown --locked
+      # Tests that need target/render-core.wasm or target/test-modules/ fail
+      # when they are missing, so both are built before the tests (phase 07
+      # decision G).
+      - name: build render-core.wasm
+        run: cargo xtask build-wasm
+      - name: build the test modules
+        run: cargo xtask test-modules --build-only
       - name: test
         run: cargo test --workspace --locked
       # render-core.wasm: built twice in fresh target folders, which must give
