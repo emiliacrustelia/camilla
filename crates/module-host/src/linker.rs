@@ -630,13 +630,12 @@ fn frame_body<T>(
         rc.rebuilds()
     };
 
-    let limiter = Limiter::new();
     let mut store = Store::new(
         module.pre.engine(),
         ModState {
             call: Arc::clone(call),
             module: Arc::clone(module),
-            limiter: limiter.clone(),
+            limiter: Limiter::new(),
         },
     );
     store.limiter(|s| &mut s.limiter);
@@ -646,6 +645,8 @@ fn frame_body<T>(
         .pre
         .instantiate(&mut store)
         .and_then(|m: ContentModule| f(m.site_module_renderer(), &mut store));
+    // Read before the Store goes: the flag lives in its data (DEC-16).
+    let memory_hit = store.data().limiter.hit();
     drop(store);
 
     // Close the frame unless render-core was rebuilt meanwhile (a rebuilt
@@ -685,7 +686,7 @@ fn frame_body<T>(
         },
         Ok(HostStop::Poisoned) => stopped(TrapKind::Other, "render-core is unavailable".into()),
         Err(e) => {
-            let kind = TrapKind::classify(&e, limiter.hit());
+            let kind = TrapKind::classify(&e, memory_hit);
             stopped(kind, trap_summary(&e))
         }
     })
