@@ -1,0 +1,84 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "Some "
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "claim"
+    },
+    {
+     "text": "."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "See "
+   },
+   {
+    "marks": [
+     "bold"
+    ],
+    "text": "bold"
+   },
+   {
+    "text": ", "
+   },
+   {
+    "marks": [
+     "italic"
+    ],
+    "text": "italic"
+   },
+   {
+    "text": ", "
+   },
+   {
+    "ann": [],
+    "text": "code",
+    "type": "code"
+   },
+   {
+    "text": ", "
+   },
+   {
+    "link": {
+     "href": "https://example.org"
+    },
+    "text": "a link"
+   },
+   {
+    "text": " and "
+   },
+   {
+    "ann": [],
+    "tex": "x^2",
+    "type": "math"
+   },
+   {
+    "text": "."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Rich notes"
+  }
+ ]
+}

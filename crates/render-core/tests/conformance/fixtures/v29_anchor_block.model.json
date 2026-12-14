@@ -1,0 +1,50 @@
+{
+ "anchors": {
+  "build": {
+   "kind": "block"
+  },
+  "fig": {
+   "kind": "block"
+  },
+  "setup": {
+   "kind": "block"
+  }
+ },
+ "body": [
+  {
+   "anchor_block": "setup",
+   "content": [
+    {
+     "text": "Setup"
+    }
+   ],
+   "level": 2,
+   "type": "heading"
+  },
+  {
+   "anchor_block": "build",
+   "ann": [],
+   "info": "sh",
+   "text": "cargo build\n",
+   "type": "code_block"
+  },
+  {
+   "alt": "A cat",
+   "anchor_block": "fig",
+   "ann": [],
+   "src": "cat.png",
+   "type": "picture"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {},
+ "numbers": {},
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Block anchors"
+  }
+ ]
+}

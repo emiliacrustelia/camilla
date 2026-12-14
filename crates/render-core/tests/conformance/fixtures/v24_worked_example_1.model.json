@@ -1,0 +1,188 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "Readers skim. A "
+    },
+    {
+     "marks": [
+      "bold"
+     ],
+     "text": "margin note "
+    },
+    {
+     "ann": [
+      "k3"
+     ],
+     "marks": [
+      "bold"
+     ],
+     "text": "lets them"
+    },
+    {
+     "ann": [
+      "k3"
+     ],
+     "text": " choose how "
+    },
+    {
+     "ann": [
+      "k3",
+      "q9"
+     ],
+     "text": "deep to go"
+    },
+    {
+     "ann": [
+      "q9"
+     ],
+     "text": ", and "
+    },
+    {
+     "ann": [
+      "q9"
+     ],
+     "tex": "e^{i\\pi}+1=0",
+     "type": "math"
+    },
+    {
+     "ann": [
+      "q9"
+     ],
+     "text": " stays whole"
+    },
+    {
+     "text": "."
+    }
+   ],
+   "type": "paragraph"
+  },
+  {
+   "content": [
+    {
+     "ann": [
+      "n5"
+     ],
+     "text": "A second paragraph"
+    }
+   ],
+   "type": "paragraph"
+  },
+  {
+   "alt": "A page with notes in the margin",
+   "ann": [
+    "n5",
+    "p4"
+   ],
+   "src": "margin.png",
+   "type": "picture"
+  },
+  {
+   "content": [
+    {
+     "ann": [
+      "n5"
+     ],
+     "text": "ends here"
+    },
+    {
+     "text": "."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"\nslug = \"on-margins\"\ndate = 2026-12-09",
+ "notes": {
+  "k3": [
+   {
+    "text": "Starts inside "
+   },
+   {
+    "marks": [
+     "bold"
+    ],
+    "text": "bold"
+   },
+   {
+    "text": " and ends after it."
+   }
+  ],
+  "n5": [
+   {
+    "text": "Runs across a picture into the next paragraph."
+   }
+  ],
+  "p4": [
+   {
+    "text": "Covers the picture only."
+   }
+  ],
+  "q9": [
+   {
+    "text": "Crosses note 3 and covers "
+   },
+   {
+    "ann": [],
+    "tex": "e^{i\\pi}+1=0",
+    "type": "math"
+   },
+   {
+    "text": " whole."
+   }
+  ],
+  "s2": [
+   {
+    "text": "Tufte popularised this layout."
+   }
+  ],
+  "t7": [
+   {
+    "text": "From Latin "
+   },
+   {
+    "marks": [
+     "italic"
+    ],
+    "text": "margo"
+   },
+   {
+    "text": ", \"edge\"."
+   }
+  ]
+ },
+ "numbers": {
+  "k3": 3,
+  "n5": 5,
+  "p4": 6,
+  "q9": 4,
+  "s2": 2,
+  "t7": 1
+ },
+ "references": null,
+ "subtitle": [
+  {
+   "text": "Why notes belong "
+  },
+  {
+   "ann": [
+    "s2"
+   ],
+   "text": "beside the text"
+  }
+ ],
+ "title": [
+  {
+   "text": "On "
+  },
+  {
+   "ann": [
+    "t7"
+   ],
+   "text": "margins"
+  }
+ ]
+}
