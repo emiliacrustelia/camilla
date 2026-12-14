@@ -6,7 +6,8 @@
 //! - `cargo xtask build-wasm [--verify-reproducible]` builds
 //!   `target/render-core.wasm` ([`build_wasm`]).
 //! - `cargo xtask check-imports [path]` fails unless the component imports
-//!   nothing ([`check_imports`]).
+//!   nothing and holds no relaxed-SIMD instruction ([`check_imports`];
+//!   DEC-16, S05).
 //! - `cargo xtask test-modules [--build-only]` builds the test modules into
 //!   `target/test-modules/` and runs the module host's tests against them
 //!   ([`test_modules`], phase 07).
@@ -202,7 +203,8 @@ fn usage() -> &'static str {
      build-wasm [--verify-reproducible]    build target/render-core.wasm; with the flag, build\n                                        \
      twice from scratch and require identical bytes\n  \
      check-imports [path]                  fail unless the component (default\n                                        \
-     target/render-core.wasm) imports nothing\n  \
+     target/render-core.wasm) imports nothing and holds no\n                                        \
+     relaxed-SIMD instruction\n  \
      test-modules [--build-only]           build tests/modules/* into target/test-modules/;\n                                        \
      without the flag, also build render-core.wasm and run\n                                        \
      cargo test -p module-host --test modules"
