@@ -27,7 +27,7 @@
 //!   "Process model").
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::time::Instant;
 
 use model::aux_name::check_aux_name;
@@ -187,7 +187,8 @@ fn elapsed_ms(since: Instant) -> u64 {
 /// could overflow the native stack and abort the editor instead of
 /// trapping (04 M9, DEC-22 "Process model"). The caller's thread waits;
 /// a call made on a pool worker runs there. A full queue refuses the call
-/// with [`HostError::PoolBusy`].
+/// with [`HostError::PoolBusy`], and so does a busy host when the call is
+/// made on a pool worker, which never waits for another call.
 pub struct ModuleHost {
     /// Keeps the epoch ticker running for as long as this host lives.
     host: HostEngine,
@@ -255,8 +256,20 @@ impl ModuleHost {
     }
 
     /// The gate, unless an earlier call panicked under it (fail closed).
+    /// A pool worker never waits for it: the gate's holder may be waiting
+    /// for that worker, so a worker that waited could deadlock the pool.
+    /// A busy gate refuses a worker's call at once with
+    /// [`HostError::PoolBusy`] (04 M9, DEC-22; phase 08 security review).
     fn gate(&self) -> Result<MutexGuard<'_, ()>, HostError> {
-        let gate = self.gate.lock().map_err(|_| poisoned())?;
+        let gate = if pool::on_worker() {
+            match self.gate.try_lock() {
+                Ok(gate) => gate,
+                Err(TryLockError::WouldBlock) => return Err(HostError::PoolBusy),
+                Err(TryLockError::Poisoned(_)) => return Err(poisoned()),
+            }
+        } else {
+            self.gate.lock().map_err(|_| poisoned())?
+        };
         if self.panicked.load(Ordering::Acquire) {
             return Err(poisoned());
         }
@@ -292,6 +305,8 @@ impl ModuleHost {
 
     /// render-core, for the host's own calls (snapshot, deltas, build).
     /// Waits for a running module call to finish, and holds off the next.
+    /// On a pool worker it doesn't wait: a busy host is
+    /// [`HostError::PoolBusy`].
     /// Drop it before calling `render`, `validate`, `describe` or
     /// `describe_package` on the same thread: they wait for it, so holding
     /// it deadlocks.

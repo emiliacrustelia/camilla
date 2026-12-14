@@ -529,6 +529,45 @@ fn m9_full_chain_on_a_pool_worker() {
     assert_eq!(main.matches("<div class=\"deep\">").count(), 7, "{main}");
 }
 
+/// 04 M9, DEC-22 (phase 08 security review): a pool worker never waits
+/// for a host's gate, because the gate's holder may be waiting for that
+/// worker. With one worker, a job that waited for the gate while its
+/// holder waited for the job would never end; the job's calls are refused
+/// at once with `PoolBusy` instead, and run once the gate is free.
+#[test]
+fn m9_a_worker_never_waits_for_the_gate() {
+    let pool = Arc::new(CallPool::with_workers(1).unwrap());
+    let f = Arc::new(Fixture::on(Arc::clone(&pool)));
+    let (busy, free) = (
+        f.load("t.echo", true).unwrap(),
+        f.load("t.echo", true).unwrap(),
+    );
+    let held = f.host.render_core().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let f2 = Arc::clone(&f);
+    pool.submit(move || {
+        let render = f2.host.render(&busy, &inst("e1"), &BuildBudget::start());
+        let rc = f2.host.render_core().map(|_| ());
+        tx.send((render.map(|_| ()), rc)).unwrap();
+    })
+    .unwrap();
+    let (render, rc) = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("a pool worker waited for the gate its holder kept");
+    assert!(matches!(render, Err(HostError::PoolBusy)), "{render:?}");
+    assert!(matches!(rc, Err(HostError::PoolBusy)), "{rc:?}");
+    drop(held);
+    let (tx, rx) = mpsc::channel();
+    let f2 = Arc::clone(&f);
+    pool.submit(move || {
+        let out = f2.host.render(&free, &inst("e1"), &BuildBudget::start());
+        tx.send(out.map(|o| o.failed())).unwrap();
+    })
+    .unwrap();
+    let failed = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(matches!(failed, Ok(false)), "{failed:?}");
+}
+
 /// 04 M9, DEC-22 "Process model": the public API runs every top-level
 /// call on the pool, so the deepest allowed chain completes, and a forced
 /// deeper one is refused as data, even when the caller's thread has a
