@@ -1,0 +1,56 @@
+{
+  "about": "snapshot.apply-delta: every op, all-or-nothing refusals, and queries after each change (01 §3.5, §7.2; DEC-10, DEC-21; 05 S1).",
+  "steps": [
+    {"call": "snapshot.load", "snapshot": {
+      "version": 1, "profile": "editor",
+      "entries": [
+        {"path": "_source/index.md", "source": ["+++", "id = 'home'", "+++", "::: title", "Home", ":::", "::: body", "Hi.", ":::"]},
+        {"path": "_source/blog/a.md", "source": ["+++", "id = 'a'", "module = 'core.blog@1'", "date = 2026-01-02", "+++", "::: title", "A", ":::", "::: body", "![p](p.png)", ":::"]},
+        {"path": "_source/blog/b.md", "source": ["+++", "id = 'b'", "module = 'core.blog@1'", "date = 2026-01-03", "+++", "::: title", "B", ":::", "::: body", "B.", ":::"]}
+      ],
+      "config": ["url = \"https://example.org/\"", "title = \"Before\"", "lang = \"en\"", "citation-style = \"apa\""],
+      "files": ["_source/blog/p.png", "_source/blog/q.png", "_source/_site/config.toml"]}},
+    {"call": "site.find", "query": {"order-by": ["-date"]}},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": []}},
+    {"call": "snapshot.apply-delta", "note": "add, replace, remove", "delta": {"version": 1, "ops": [
+      {"op": "put-entry", "path": "_source/blog/c.md", "source": ["+++", "id = 'c'", "module = 'core.blog@1'", "date = 2026-01-04", "+++", "::: title", "C", ":::", "::: body", "![q](q.png)", ":::"]},
+      {"op": "put-entry", "path": "_source/blog/a.md", "source": ["+++", "id = 'a'", "module = 'core.blog@1'", "draft = true", "+++", "::: title", "A, now a draft", ":::", "::: body", "![p](p.png)", ":::"]},
+      {"op": "remove-entry", "path": "_source/blog/b.md"}]}},
+    {"call": "site.find", "query": {"order-by": ["-date"]}},
+    {"call": "site.get", "id": "b"},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.apply-delta", "note": "config, lock, manifests, files", "delta": {"version": 1, "ops": [
+      {"op": "put-config", "source": ["url = \"https://example.org/\"", "title = \"After\"", "lang = \"de\"", "citation-style = \"chicago\"", "default-image = \"blog/q.png\""]},
+      {"op": "put-lock", "source": "version = 1\n"},
+      {"op": "put-manifest", "id": "me.recipe", "version": "1.2.0", "source": [
+        "[module]", "id = \"me.recipe\"", "version = \"1.2.0\"", "host-api = \"^0.1\"", "format = \"recipe/1\"", "",
+        "[renderer]", "wasm = \"renderer.wasm\"", "sha256 = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\""]},
+      {"op": "put-files", "files": ["_source/blog/q.png", "_source/_site/config.toml", "_source/_site/logo.svg", "_source/old.png"]}]}},
+    {"call": "site.config"},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": [{"op": "remove-manifest", "id": "me.recipe", "version": "1.2.0"}]}},
+    {"call": "snapshot.apply-delta", "note": "remove then re-add one path in one delta", "delta": {"version": 1, "ops": [
+      {"op": "remove-entry", "path": "_source/blog/c.md"},
+      {"op": "put-entry", "path": "_source/blog/c.md", "source": ["+++", "id = 'c2'", "+++", "::: title", "C again", ":::", "::: body", "B.", ":::"]}]}},
+    {"call": "site.get", "id": "c"},
+    {"call": "site.get", "id": "c2"},
+    {"call": "snapshot.apply-delta", "note": "a duplicate ID: the first by path keeps it", "delta": {"version": 1, "ops": [
+      {"op": "put-entry", "path": "_source/aaa.md", "source": ["+++", "id = 'c2'", "+++", "::: title", "Earlier path", ":::", "::: body", "B.", ":::"]}]}},
+    {"call": "site.get", "id": "c2"},
+    {"call": "site.find"},
+    {"call": "snapshot.apply-delta", "note": "refused: the earlier put-entry is not applied either", "delta": {"version": 1, "ops": [
+      {"op": "put-entry", "path": "_source/new.md", "source": ["+++", "id = 'n'", "+++", "::: title", "N", ":::", "::: body", "B.", ":::"]},
+      {"op": "remove-entry", "path": "_source/missing.md"}]}},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": [{"op": "remove-manifest", "id": "me.nope", "version": "1.0.0"}]}},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": [{"op": "rename-entry", "path": "_source/aaa.md"}]}},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": [{"op": "put-entry", "path": "_source/BLOG/c.md", "source": ""}]}},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": [{"op": "put-entry", "path": "_source/straße.md", "source": ["+++", "id = 'st'", "+++", "::: title", "Straße", ":::", "::: body", "B.", ":::"]}]}},
+    {"call": "snapshot.apply-delta", "note": "a case-folded twin of an existing path (D3)", "delta": {"version": 1, "ops": [{"op": "put-entry", "path": "_source/strasse.md", "source": ""}]}},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": [{"op": "put-files", "files": ["_source/a\\b.png"]}]}},
+    {"call": "snapshot.apply-delta", "delta": {"version": 2, "ops": []}},
+    {"call": "snapshot.apply-delta", "raw": "[]"},
+    {"call": "site.get", "id": "n"},
+    {"call": "site.find"},
+    {"call": "site.config"}
+  ]
+}
