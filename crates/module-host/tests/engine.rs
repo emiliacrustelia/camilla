@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use module_host::cache::{CacheOutcome, cache_key, load_component};
 use module_host::engine::{
-    EDITOR_VERSION, HostEngine, WASMTIME_VERSION, module_version_tag, posture_config,
+    EDITOR_VERSION, HostEngine, UNUSED_PROPOSALS, WASMTIME_VERSION, module_version_tag,
+    posture_config,
 };
 use module_host::pool::{CallPool, QUEUE_CAPACITY};
 use module_host::{HostError, cache};
@@ -65,27 +66,14 @@ fn m14_config_posture() {
         "wasm_reference_types: true",
         "wasm_component_model: true",
     ];
-    let off = [
-        "wasm_threads: false",
-        "wasm_shared_everything_threads: false",
-        "wasm_tail_call: false",
-        "wasm_multi_memory: false",
-        "wasm_exceptions: false",
-        "wasm_legacy_exceptions: false",
-        "wasm_memory64: false",
-        "wasm_extended_const: false",
-        "wasm_function_references: false",
-        "wasm_gc: false",
-        "wasm_custom_page_sizes: false",
-        "wasm_stack_switching: false",
-        "wasm_wide_arithmetic: false",
-        "wasm_cm_async: false",
-        "wasm_cm_async_stackful: false",
-        "wasm_cm_threading: false",
-        "wasm_cm_gc: false",
-        "wasm_cm64: false",
-    ];
-    for want in on.iter().chain(off.iter()) {
+    // Every unused proposal, from the set itself, so a flag added to it
+    // is checked too (Config's Debug prints each flag as `wasm_<name>`).
+    let off: Vec<String> = UNUSED_PROPOSALS
+        .iter_names()
+        .map(|(name, _)| format!("wasm_{}: false", name.to_lowercase()))
+        .collect();
+    assert!(off.len() >= 27, "{off:?}");
+    for want in on.iter().copied().chain(off.iter().map(String::as_str)) {
         assert!(dbg.contains(want), "Config lacks `{want}`:\n{dbg}");
     }
     for want in [
@@ -309,4 +297,33 @@ async fn t4_9_corrupt_entry_is_replaced() {
         .unwrap();
     let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
     assert_eq!(o, CacheOutcome::Compiled);
+}
+
+/// 04 M9: a Store holds at most `MAX_MEMORIES` linear memories and
+/// `MAX_INSTANCES` instances, so the 256 MiB cap per memory bounds the
+/// whole Store.
+#[test]
+fn m9_store_counts_are_capped() {
+    use module_host::limiter::{Limiter, MAX_INSTANCES, MAX_MEMORIES};
+    // `(module (memory 1))` and `(module)`.
+    const ONE_MEMORY: &[u8] = &[
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01,
+    ];
+    const EMPTY: &[u8] = &[0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+    let h = HostEngine::new().unwrap();
+    let with_memory = Module::new(h.engine(), ONE_MEMORY).unwrap();
+    let mut store = Store::new(h.engine(), Limiter::new());
+    store.limiter(|l| l);
+    for _ in 0..MAX_MEMORIES {
+        Instance::new(&mut store, &with_memory, &[]).unwrap();
+    }
+    assert!(Instance::new(&mut store, &with_memory, &[]).is_err());
+
+    let empty = Module::new(h.engine(), EMPTY).unwrap();
+    let mut store = Store::new(h.engine(), Limiter::new());
+    store.limiter(|l| l);
+    for _ in 0..MAX_INSTANCES {
+        Instance::new(&mut store, &empty, &[]).unwrap();
+    }
+    assert!(Instance::new(&mut store, &empty, &[]).is_err());
 }

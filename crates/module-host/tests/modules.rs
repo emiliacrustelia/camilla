@@ -378,3 +378,133 @@ fn m5_deep_chain_is_an_error_not_a_trap() {
         .unwrap();
     assert!(out.value.is_some(), "{:?}", out.diagnostics);
 }
+
+/// 04 M9 (security review): the epoch ticker lives as long as any host
+/// that sets deadlines, so dropping the `HostEngine` the caller built
+/// can't leave `t.loop` running forever.
+#[test]
+fn m9_ticker_outlives_the_host_engine() {
+    let h = HostEngine::new().unwrap();
+    let host = ModuleHost::new(&h, common::render_core(&h));
+    let m = manifest("t.loop");
+    let c = component(&h, "t.loop");
+    let looping = host
+        .load(ModuleSpec {
+            id: m.module.id.clone(),
+            deadline_ms: 200,
+            capabilities: &m.capabilities.imports,
+            component: &c,
+            parent: None,
+        })
+        .unwrap();
+    drop(h);
+    let out = host
+        .render(&looping, &inst("e1"), &BuildBudget::start())
+        .unwrap();
+    assert_eq!(codes(&out.diagnostics), [E_BUDGET_DEADLINE]);
+}
+
+/// 04 M9, DEC-20 D2 (security review): concurrent top-level calls on one
+/// host are serialized, so each call's diagnostics stay its own.
+#[test]
+fn m9_concurrent_calls_keep_their_frames() {
+    let f = Fixture::new();
+    let echo = f.load("t.echo", true).unwrap();
+    let child = f.load("t.child", true).unwrap();
+    std::thread::scope(|s| {
+        for (k, m) in [&echo, &child, &echo, &child].into_iter().enumerate() {
+            let host = &f.host;
+            s.spawn(move || {
+                for i in 0..25 {
+                    let id = format!("c{k}x{i}");
+                    let out = host.render(m, &inst(&id), &BuildBudget::start()).unwrap();
+                    assert!(!out.failed(), "{id}: {:?}", out.diagnostics);
+                    assert_eq!(codes(&out.diagnostics), ["W-ECHO"], "{id}");
+                    let d = &out.diagnostics[0];
+                    assert_eq!(d.entry.as_ref().map(|e| e.as_str()), Some(id.as_str()));
+                    assert!(d.message.ends_with(&format!("blog/{id}")), "{d:?}");
+                }
+            });
+        }
+    });
+}
+
+/// DEC-16, S04 (security review): a module that uses its whole budget
+/// doesn't make render-core trap on the way out; render-core's Store is
+/// never rebuilt.
+#[test]
+fn m9_module_deadline_leaves_render_core_alone() {
+    let f = Fixture::new();
+    let m = f.load("t.loop", true).unwrap();
+    for _ in 0..5 {
+        let out = f
+            .host
+            .render(&m, &inst("e1"), &BuildBudget::start())
+            .unwrap();
+        assert_eq!(codes(&out.diagnostics), [E_BUDGET_DEADLINE]);
+        assert!(!out.diagnostics[0].message.contains("render-core stopped"));
+    }
+    assert_eq!(f.host.render_core().unwrap().rebuilds(), 0);
+}
+
+/// 04 M9 (security review): a full chain of 8 nested Stores runs on a
+/// call-pool worker without overflowing its native stack.
+#[test]
+fn m9_full_chain_on_a_pool_worker() {
+    let f = Arc::new(Fixture::new());
+    let eight = f.load("t.deep-8", true).unwrap();
+    let pool = module_host::pool::CallPool::with_workers(1).unwrap();
+    let f2 = Arc::clone(&f);
+    let out = pool
+        .submit(move || {
+            f2.host
+                .render(&eight, &inst("e1"), &BuildBudget::start())
+                .unwrap()
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(!out.failed(), "{:?}", out.diagnostics);
+    let main = out.value.unwrap().page.unwrap().main;
+    assert_eq!(main.matches("<div class=\"deep\">").count(), 7, "{main}");
+}
+
+/// 01 §4.3 "Crash" (security review): if a rebuild can't replay the
+/// snapshot, render-core refuses calls until the host loads one again,
+/// rather than serving an empty site.
+#[test]
+fn m9_failed_replay_fails_closed() {
+    let f = Fixture::new();
+    {
+        let mut rc = f.host.render_core().unwrap();
+        rc.spoil_snapshot_for_test();
+        rc.start_top_level(0);
+        rc.invoke(|b, s| b.site_module_build().call_publish_view(s))
+            .unwrap_err();
+        assert!(rc.lost());
+    }
+    let echo = f.load("t.echo", true).unwrap();
+    let out = f
+        .host
+        .render(&echo, &inst("e1"), &BuildBudget::start())
+        .unwrap();
+    assert!(out.failed());
+    assert!(
+        out.diagnostics
+            .iter()
+            .any(|d| d.message.contains("load the snapshot again")),
+        "{:?}",
+        out.diagnostics
+    );
+    f.host
+        .render_core()
+        .unwrap()
+        .load_snapshot(&common::small_site())
+        .unwrap()
+        .unwrap();
+    let ok = f
+        .host
+        .render(&echo, &inst("e1"), &BuildBudget::start())
+        .unwrap();
+    assert!(!ok.failed(), "{:?}", ok.diagnostics);
+}

@@ -98,3 +98,22 @@ fn rc_rebuild_replays_deltas() {
         .unwrap_err();
     assert_eq!(title_of(&mut rc, "e2").as_deref(), Some("Second"));
 }
+
+/// 01 §2.2, S15 (phase 07 task 1): render-core is compiled into the
+/// editor's cache once, then loaded from it.
+#[tokio::test(flavor = "current_thread")]
+async fn t4_9_render_core_from_cache() {
+    use module_host::cache::CacheOutcome;
+    let dir = tempfile::tempdir().unwrap();
+    let store = store::LocalFs::open(dir.path()).unwrap();
+    let h = HostEngine::new().unwrap();
+    let wasm = common::render_core_wasm();
+    let (_, first) = RenderCoreHost::from_cache(&h, &store, &wasm).await.unwrap();
+    let (mut rc, second) = RenderCoreHost::from_cache(&h, &store, &wasm).await.unwrap();
+    assert_eq!(
+        (first, second),
+        (CacheOutcome::Compiled, CacheOutcome::Loaded)
+    );
+    rc.load_snapshot(&common::small_site()).unwrap().unwrap();
+    assert_eq!(title_of(&mut rc, "e1").as_deref(), Some("Hello"));
+}

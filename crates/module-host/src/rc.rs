@@ -13,9 +13,10 @@ use model::{ByteRange, Diagnostic, EntryId, Origin, Severity};
 use wasmtime::component::{Component, Linker};
 use wasmtime::{Engine, Store, Trap};
 
+use crate::cache::{CacheOutcome, load_component};
 use crate::codes::{E_BUDGET_DEADLINE, E_BUDGET_MEMORY, E_MODULE_TRAP};
 use crate::limiter::Limiter;
-use crate::limits::MAX_DEADLINE_MS;
+use crate::limits::{MAX_DEADLINE_MS, RC_BOOKKEEPING_MS};
 use crate::{HostEngine, HostError};
 
 /// Host-side bindings for `world render-core` (wit/site-module.wit).
@@ -80,7 +81,8 @@ pub struct Trapped {
 
 /// render-core's instance and Store, owned by the host.
 pub struct RenderCoreHost {
-    engine: Engine,
+    /// Keeps the epoch ticker running for as long as this host lives.
+    host: HostEngine,
     limiter: Limiter,
     pre: RenderCorePre<RcState>,
     store: Store<RcState>,
@@ -88,6 +90,9 @@ pub struct RenderCoreHost {
     snapshot: Option<Vec<u8>>,
     deltas: Vec<Vec<u8>>,
     rebuilds: u64,
+    /// A rebuild couldn't replay the snapshot: every call fails until the
+    /// host loads one again, rather than seeing an empty site.
+    lost: bool,
 }
 
 impl std::fmt::Debug for RenderCoreHost {
@@ -117,12 +122,33 @@ impl RenderCoreHost {
     /// Instantiates render-core from its compiled component. Linking fails
     /// if the component imports anything (01 §1.2): the linker is empty.
     pub fn new(engine: &HostEngine, component: &Component) -> Result<Self, HostError> {
-        Self::with_limiter(engine, component, Limiter::new())
+        Self::build(engine, component, Limiter::new())
+    }
+
+    /// Compiles render-core through the editor's cache, or loads it from
+    /// there (01 §2.2, S15: deserialized only from our own cache), and
+    /// instantiates it. The binary passes the `render-core.wasm` it embeds.
+    pub async fn from_cache(
+        engine: &HostEngine,
+        store: &dyn store::Store,
+        wasm: &[u8],
+    ) -> Result<(Self, CacheOutcome), HostError> {
+        let (component, outcome) = load_component(engine, store, wasm).await?;
+        Ok((Self::new(engine, &component)?, outcome))
     }
 
     /// The same with another memory cap. Only tests use this.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn with_limiter(
+        engine: &HostEngine,
+        component: &Component,
+        limiter: Limiter,
+    ) -> Result<Self, HostError> {
+        Self::build(engine, component, limiter)
+    }
+
+    fn build(
         engine: &HostEngine,
         component: &Component,
         limiter: Limiter,
@@ -132,7 +158,7 @@ impl RenderCoreHost {
         let mut store = new_store(engine.engine(), &limiter);
         let rc = pre.instantiate(&mut store)?;
         Ok(Self {
-            engine: engine.engine().clone(),
+            host: engine.clone(),
             limiter,
             pre,
             store,
@@ -140,6 +166,7 @@ impl RenderCoreHost {
             snapshot: None,
             deltas: Vec::new(),
             rebuilds: 0,
+            lost: false,
         })
     }
 
@@ -162,6 +189,15 @@ impl RenderCoreHost {
         &mut self,
         f: impl FnOnce(&RenderCore, &mut Store<RcState>) -> wasmtime::Result<T>,
     ) -> Result<T, Trapped> {
+        if self.lost {
+            return Err(Trapped {
+                kind: TrapKind::Other,
+                diagnostic: Box::new(Diagnostic::error(
+                    E_MODULE_TRAP,
+                    "render-core lost the site data after a trap; load the snapshot again",
+                )),
+            });
+        }
         match f(&self.rc, &mut self.store) {
             Ok(v) => Ok(v),
             Err(e) => {
@@ -176,6 +212,35 @@ impl RenderCoreHost {
         }
     }
 
+    /// Host bookkeeping inside a module call (`enter-call`, `exit-call`):
+    /// a short deadline of its own, then `restore_ms`, what is left of the
+    /// call's budget (DEC-16, S04).
+    pub fn bookkeeping<T>(
+        &mut self,
+        restore_ms: u64,
+        f: impl FnOnce(&RenderCore, &mut Store<RcState>) -> wasmtime::Result<T>,
+    ) -> Result<T, Trapped> {
+        self.store.set_epoch_deadline(RC_BOOKKEEPING_MS);
+        let r = self.invoke(f);
+        self.store.set_epoch_deadline(restore_ms);
+        r
+    }
+
+    /// Whether a failed replay left render-core without site data.
+    pub fn lost(&self) -> bool {
+        self.lost
+    }
+
+    /// Spoils the kept snapshot so the next rebuild's replay fails. Only
+    /// tests use this.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn spoil_snapshot_for_test(&mut self) {
+        if let Some(s) = self.snapshot.as_mut() {
+            *s = b"not json".to_vec();
+        }
+    }
+
     /// A direct call from the host (not on behalf of a module), with the
     /// largest deadline.
     fn direct<T>(
@@ -187,11 +252,12 @@ impl RenderCoreHost {
     }
 
     /// Drops the poisoned Store, instantiates render-core again and replays
-    /// the snapshot and deltas. If the replay traps too, render-core is left
-    /// empty and the snapshot forgotten: the next `load` starts over.
+    /// the snapshot and deltas under one deadline for the whole replay. If
+    /// the replay fails, render-core is marked lost and refuses every call
+    /// until the next `load` (fail closed).
     fn rebuild(&mut self) {
         self.rebuilds += 1;
-        let mut store = new_store(&self.engine, &self.limiter);
+        let mut store = new_store(self.host.engine(), &self.limiter);
         let Ok(rc) = self.pre.instantiate(&mut store) else {
             // Instantiating a component that instantiated before can only
             // fail on resource exhaustion; keep the old (poisoned) Store,
@@ -208,15 +274,16 @@ impl RenderCoreHost {
             .site_module_snapshot()
             .call_load(&mut self.store, &snapshot);
         if !matches!(loaded, Ok(Ok(()))) {
+            self.lost = true;
             return;
         }
         for d in &deltas {
-            self.start_top_level(MAX_DEADLINE_MS);
             let applied = self
                 .rc
                 .site_module_snapshot()
                 .call_apply_delta(&mut self.store, d);
             if !matches!(applied, Ok(Ok(()))) {
+                self.lost = true;
                 return;
             }
         }
@@ -227,6 +294,8 @@ impl RenderCoreHost {
     /// `snapshot.load` (01 §3.5): `Ok(Err(..))` is render-core refusing the
     /// snapshot, `Err` a trap.
     pub fn load_snapshot(&mut self, data: &[u8]) -> Result<Result<(), Vec<Diagnostic>>, Trapped> {
+        // The one call allowed while lost; a refusal leaves it lost.
+        let was_lost = std::mem::replace(&mut self.lost, false);
         let r = self.direct(|rc, s| rc.site_module_snapshot().call_load(s, data))?;
         Ok(match r {
             Ok(()) => {
@@ -234,7 +303,10 @@ impl RenderCoreHost {
                 self.deltas.clear();
                 Ok(())
             }
-            Err(ds) => Err(from_wit_list(ds, &Origin::RenderCore)),
+            Err(ds) => {
+                self.lost = was_lost;
+                Err(from_wit_list(ds, &Origin::RenderCore))
+            }
         })
     }
 

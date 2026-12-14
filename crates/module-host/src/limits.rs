@@ -7,15 +7,33 @@ pub const DEFAULT_DEADLINE_MS: u64 = 2_000;
 pub const MAX_DEADLINE_MS: u64 = 10_000;
 /// Every linear memory, in every Store, module and render-core alike.
 pub const MEMORY_LIMIT_BYTES: usize = 256 << 20;
+/// Diagnostics one module frame may report, and may return from `render`
+/// or `validate`; the rest are dropped and counted in one
+/// `E-MODULE-DIAGNOSTIC` (decision C; render-core's `MAX_REPORTS_PER_CALL`).
+pub const MAX_MODULE_DIAGNOSTICS: usize = 100;
 /// Bytes the host may return to one module across all its imports during
 /// one top-level call (decision C).
 pub const MAX_RETURN_BYTES: u64 = 64 << 20;
-/// `main` and each aux file a module returns (01 §4.3).
-pub const MAX_OUTPUT_FILE_BYTES: usize = 16 << 20;
+/// The deadline for the host's `enter-call`/`exit-call` bookkeeping
+/// around a module frame, so a module that used its whole budget doesn't
+/// make render-core trap on the way out (DEC-16, S04).
+pub const RC_BOOKKEEPING_MS: u64 = 100;
 /// Wall-clock limit for one site build (decision C).
 pub const BUILD_TIME_LIMIT_MS: u64 = 300_000;
 /// The longest parent chain, the module itself included (01 §2.4, §4.4).
 pub const MAX_CHAIN_DEPTH: usize = 8;
+/// wasmtime's `max_wasm_stack`, set explicitly: the native stack one wasm
+/// call may use (04 M9).
+pub const WASM_STACK_BYTES: usize = 512 << 10;
+/// The native stack of a call-pool worker. A top-level call nests one
+/// wasm call per chain module plus render-core on the same thread, so the
+/// worker holds all of them with room for host frames; an overflow traps
+/// in wasm instead of aborting the editor (04 M9).
+pub const WORKER_STACK_BYTES: usize = (MAX_CHAIN_DEPTH + 2) * WASM_STACK_BYTES + (4 << 20);
+
+// 04 M9: checked at compile time, so a change to either size can't leave
+// a worker too small for a full chain plus render-core and host frames.
+const _: () = assert!(WORKER_STACK_BYTES >= (MAX_CHAIN_DEPTH + 1) * WASM_STACK_BYTES + (4 << 20));
 /// Files in one `.sitemod` (decision C).
 pub const PACKAGE_MAX_FILES: usize = 4_096;
 /// Uncompressed bytes of one file in a `.sitemod`, counted while reading.

@@ -10,6 +10,10 @@ pub const E_BUDGET_MEMORY: &str = "E-BUDGET-MEMORY";
 pub const E_BUDGET_RETURN: &str = "E-BUDGET-RETURN";
 /// A build ran past its time limit (04 M9).
 pub const E_BUDGET_BUILD: &str = "E-BUDGET-BUILD";
+/// render-core's notice that a module frame reported more than
+/// [`crate::limits::MAX_MODULE_DIAGNOSTICS`] diagnostics (DEC-20 D2,
+/// decision C); the host uses it too for diagnostics a module returns.
+pub const E_MODULE_DIAGNOSTIC: &str = "E-MODULE-DIAGNOSTIC";
 /// A module or render-core trapped (01 §4.3 "Crash").
 pub const E_MODULE_TRAP: &str = "E-MODULE-TRAP";
 /// A call would make the chain deeper than 8 (01 §4.4 rule 4).

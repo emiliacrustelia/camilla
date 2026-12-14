@@ -27,6 +27,13 @@ dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
 
+[features]
+# Test-only escape hatches: another Config, lower caps, a link without the
+# import check (phase 07 security review). Only this crate's own tests turn
+# it on, through the dev-dependency on itself below; an xtask test checks
+# that no other manifest does (04 M9, M14).
+test-support = []
+
 [dependencies]
 # Already in the tree through `store`, `model` and `render-core` (no new
 # crates, 04 M21): package bytes, versions and `schema.json` comparison.
@@ -44,5 +51,6 @@ wasmtime = { version = "=48.0.11", default-features = false, features = ["cranel
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+module-host = { path = ".", features = ["test-support"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["macros", "rt"] }

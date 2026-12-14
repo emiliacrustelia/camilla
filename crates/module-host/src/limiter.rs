@@ -11,6 +11,14 @@ use crate::limits::MEMORY_LIMIT_BYTES;
 
 /// Table elements one Store may hold; far above what Rust output uses.
 pub const MAX_TABLE_ELEMENTS: usize = 1 << 20;
+/// Core instances one Store may hold. A component built by wit-component
+/// instantiates a handful (the module, its shims and adapters).
+pub const MAX_INSTANCES: usize = 32;
+/// Linear memories one Store may hold, so the per-memory cap also bounds
+/// the Store: a Rust component has one (04 M9).
+pub const MAX_MEMORIES: usize = 2;
+/// Tables one Store may hold.
+pub const MAX_TABLES: usize = 8;
 
 /// A `ResourceLimiter` that remembers when the memory cap was hit.
 #[derive(Debug, Clone)]
@@ -71,5 +79,17 @@ impl ResourceLimiter for Limiter {
         _maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
         Ok(desired <= MAX_TABLE_ELEMENTS)
+    }
+
+    fn instances(&self) -> usize {
+        MAX_INSTANCES
+    }
+
+    fn memories(&self) -> usize {
+        MAX_MEMORIES
+    }
+
+    fn tables(&self) -> usize {
+        MAX_TABLES
     }
 }

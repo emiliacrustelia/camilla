@@ -34,11 +34,13 @@ use wasmtime::{Engine, Store};
 
 use crate::codes::{
     E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_RETURN, E_MODULE_CHAIN, E_MODULE_DEPTH,
-    E_MODULE_IMPORTS, E_MODULE_NO_PARENT, E_MODULE_TRAP,
+    E_MODULE_DIAGNOSTIC, E_MODULE_IMPORTS, E_MODULE_NO_PARENT, E_MODULE_TRAP,
 };
 use crate::install::{WIT_PACKAGE, check_imports};
 use crate::limiter::Limiter;
-use crate::limits::{BUILD_TIME_LIMIT_MS, MAX_CHAIN_DEPTH, MAX_DEADLINE_MS, MAX_RETURN_BYTES};
+use crate::limits::{
+    BUILD_TIME_LIMIT_MS, MAX_CHAIN_DEPTH, MAX_DEADLINE_MS, MAX_MODULE_DIAGNOSTICS, MAX_RETURN_BYTES,
+};
 use crate::rc::bindings::exports::site::module as rcx;
 use crate::rc::{self, RenderCoreHost, TrapKind, Trapped, trap_summary};
 use crate::{HostEngine, HostError};
@@ -104,7 +106,9 @@ pub struct ModuleSpec<'a> {
     pub capabilities: &'a [Capability],
     /// The renderer component (the nearest one in the chain).
     pub component: &'a Component,
-    /// The loaded parent, if the module has one.
+    /// The loaded parent of the module that owns the renderer. For a
+    /// module without a renderer of its own, that is the owner's parent,
+    /// not the module's own: otherwise the owner's code would run twice.
     pub parent: Option<Arc<LoadedModule>>,
 }
 
@@ -119,6 +123,19 @@ pub struct CallOutcome<T> {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+impl<T> CallOutcome<T> {
+    /// Whether the call failed: no value, or any error diagnostic, even
+    /// beside a value (a guest that dropped a refusal). Callers decide
+    /// with this, never with `value` alone (01 §4.3 "Crash").
+    pub fn failed(&self) -> bool {
+        self.value.is_none()
+            || self
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == model::Severity::Error)
+    }
+}
+
 /// The time limit of one site build (04 M9, decision C).
 #[derive(Debug, Clone, Copy)]
 pub struct BuildBudget {
@@ -129,10 +146,14 @@ pub struct BuildBudget {
 impl BuildBudget {
     /// A build starting now, with the 300 s limit.
     pub fn start() -> Self {
-        Self::with_limit_ms(BUILD_TIME_LIMIT_MS)
+        Self {
+            start: Instant::now(),
+            limit_ms: BUILD_TIME_LIMIT_MS,
+        }
     }
 
     /// The same with another limit. Only tests use this.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn with_limit_ms(limit_ms: u64) -> Self {
         Self {
@@ -153,9 +174,34 @@ fn elapsed_ms(since: Instant) -> u64 {
 
 /// Loads modules and runs their calls against one render-core.
 pub struct ModuleHost {
-    engine: Engine,
+    /// Keeps the epoch ticker running for as long as this host lives.
+    host: HostEngine,
     rc: Arc<Mutex<RenderCoreHost>>,
+    /// One top-level call or direct render-core use at a time: they share
+    /// render-core's Store, deadline and frame stack (01 §3.5, DEC-20 D2).
+    gate: Mutex<()>,
     return_limit: u64,
+}
+
+/// render-core, held for the host's own calls: no module call runs until
+/// it is dropped. Derefs to [`RenderCoreHost`].
+#[derive(Debug)]
+pub struct RcAccess<'a> {
+    _gate: MutexGuard<'a, ()>,
+    rc: MutexGuard<'a, RenderCoreHost>,
+}
+
+impl std::ops::Deref for RcAccess<'_> {
+    type Target = RenderCoreHost;
+    fn deref(&self) -> &RenderCoreHost {
+        &self.rc
+    }
+}
+
+impl std::ops::DerefMut for RcAccess<'_> {
+    fn deref_mut(&mut self) -> &mut RenderCoreHost {
+        &mut self.rc
+    }
 }
 
 impl std::fmt::Debug for ModuleHost {
@@ -173,14 +219,16 @@ impl ModuleHost {
     /// A host whose modules forward to `rc`.
     pub fn new(engine: &HostEngine, rc: RenderCoreHost) -> Self {
         Self {
-            engine: engine.engine().clone(),
+            host: engine.clone(),
             rc: Arc::new(Mutex::new(rc)),
+            gate: Mutex::new(()),
             return_limit: MAX_RETURN_BYTES,
         }
     }
 
     /// The same with another cap on bytes returned per call. Only tests
     /// use this.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     #[must_use]
     pub fn with_return_limit(mut self, bytes: u64) -> Self {
@@ -189,8 +237,11 @@ impl ModuleHost {
     }
 
     /// render-core, for the host's own calls (snapshot, deltas, build).
-    pub fn render_core(&self) -> Result<MutexGuard<'_, RenderCoreHost>, HostError> {
-        self.rc.lock().map_err(|_| poisoned())
+    /// Waits for a running module call to finish, and holds off the next.
+    pub fn render_core(&self) -> Result<RcAccess<'_>, HostError> {
+        let gate = self.gate.lock().map_err(|_| poisoned())?;
+        let rc = self.rc.lock().map_err(|_| poisoned())?;
+        Ok(RcAccess { _gate: gate, rc })
     }
 
     /// Links and pre-instantiates a module (01 §4.2). Refused with
@@ -215,6 +266,7 @@ impl ModuleHost {
 
     /// [`ModuleHost::load`] without the chain-length check, so a test can
     /// reach the call-stack guard behind it. Only tests use this.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn load_without_chain_check(
         &self,
@@ -227,6 +279,7 @@ impl ModuleHost {
     /// Links without [`check_imports`], to show that a component importing
     /// more than its capabilities still can't be instantiated: the linker
     /// itself holds nothing else (01 §4.2). Only tests use this.
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn load_forced(&self, spec: ModuleSpec<'_>) -> Result<Arc<LoadedModule>, Box<Diagnostic>> {
         let depth = spec.parent.as_ref().map_or(1, |p| p.depth + 1);
@@ -240,7 +293,7 @@ impl ModuleHost {
         check: bool,
     ) -> Result<Arc<LoadedModule>, Box<Diagnostic>> {
         if check {
-            let refused = check_imports(&self.engine, spec.component, spec.capabilities);
+            let refused = check_imports(self.host.engine(), spec.component, spec.capabilities);
             if let Some(first) = refused.into_iter().reduce(|mut a, b| {
                 a.message = format!("{}; {}", a.message, b.message);
                 a
@@ -257,7 +310,7 @@ impl ModuleHost {
                 .with_origin(Origin::Host),
             )
         };
-        let linker = module_linker(&self.engine, spec.capabilities).map_err(refuse)?;
+        let linker = module_linker(self.host.engine(), spec.capabilities).map_err(refuse)?;
         let pre = linker
             .instantiate_pre(spec.component)
             .and_then(ContentModulePre::new)
@@ -356,14 +409,10 @@ impl ModuleHost {
         let out = self.describe(&m, &BuildBudget::start()).map_err(|e| {
             vec![Diagnostic::error(E_MODULE_TRAP, e.to_string()).with_origin(Origin::Host)]
         })?;
-        let failed = out
-            .diagnostics
-            .iter()
-            .any(|d| d.severity == model::Severity::Error);
-        match out.value {
-            Some(json) if !failed => Ok(json),
-            _ => Err(out.diagnostics),
+        if out.failed() {
+            return Err(out.diagnostics);
         }
+        out.value.ok_or_else(Vec::new)
     }
 
     /// `renderer.describe`, as a top-level call.
@@ -394,6 +443,10 @@ impl ModuleHost {
         }
         let by_build = remaining < module.deadline_ms;
         let deadline_ms = module.deadline_ms.min(remaining);
+        // Calls on one host are serialized: concurrent ones would share
+        // render-core's frames and deadline. Parallel workers each need
+        // their own ModuleHost and render-core.
+        let _gate = self.gate.lock().map_err(|_| poisoned())?;
         let call = Arc::new(CallCtx {
             rc: Arc::clone(&self.rc),
             instance: instance.map(str::to_owned),
@@ -404,7 +457,10 @@ impl ModuleHost {
             start: Instant::now(),
             deadline_ms,
         });
-        self.render_core()?.start_top_level(deadline_ms);
+        self.rc
+            .lock()
+            .map_err(|_| poisoned())?
+            .start_top_level(deadline_ms);
         let r = run_frame(&call, module, f);
         let mut diagnostics =
             std::mem::take(&mut *call.diagnostics.lock().map_err(|_| poisoned())?);
@@ -627,8 +683,10 @@ fn frame_body<T>(
         let mut rc = call
             .rc()
             .map_err(|e| stopped(TrapKind::Other, e.to_string()))?;
-        rc.invoke(|b, s| b.site_module_snapshot().call_enter_call(s, &caller))
-            .map_err(rc_stopped)?;
+        rc.bookkeeping(call.remaining_ms(), |b, s| {
+            b.site_module_snapshot().call_enter_call(s, &caller)
+        })
+        .map_err(rc_stopped)?;
         rc.rebuilds()
     };
 
@@ -656,15 +714,10 @@ fn frame_body<T>(
     if let Ok(mut rc) = call.rc()
         && rc.rebuilds() == rebuilds
     {
-        match rc.invoke(|b, s| b.site_module_snapshot().call_exit_call(s)) {
-            Ok(ds) => call.push_diagnostics(ds.into_iter().map(|d| {
-                let origin = if d.code == "E-MODULE-DIAGNOSTIC" {
-                    Origin::RenderCore
-                } else {
-                    Origin::Module(module.id.clone())
-                };
-                rc::from_wit(d, origin)
-            })),
+        match rc.bookkeeping(call.remaining_ms(), |b, s| {
+            b.site_module_snapshot().call_exit_call(s)
+        }) {
+            Ok(ds) => call.push_diagnostics(attribute_frame(ds, &module.id)),
             Err(t) => return Err(rc_stopped(t)),
         }
     }
@@ -696,17 +749,58 @@ fn frame_body<T>(
     })
 }
 
-/// Adds a module's returned diagnostics, except copies of a refusal the
-/// host already recorded (same code and message), which a guest passing
-/// its parent's error up would otherwise duplicate.
+/// A frame's diagnostics from `exit-call`, attributed (DEC-20 D2): the
+/// module's, except render-core's cap notice. render-core keeps at most
+/// [`MAX_MODULE_DIAGNOSTICS`] reports and appends its notice after them,
+/// so the notice is the only diagnostic that can sit at that index; a
+/// module reporting the same code itself stays the module's.
+fn attribute_frame(ds: Vec<rcx::types::Diagnostic>, id: &ModuleId) -> Vec<Diagnostic> {
+    ds.into_iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let origin = if i == MAX_MODULE_DIAGNOSTICS && d.code == E_MODULE_DIAGNOSTIC {
+                Origin::RenderCore
+            } else {
+                Origin::Module(id.clone())
+            };
+            rc::from_wit(d, origin)
+        })
+        .collect()
+}
+
+/// Adds a module's returned diagnostics: at most
+/// [`MAX_MODULE_DIAGNOSTICS`], then one notice counting the rest
+/// (decision C), and without copies of a refusal the host already
+/// recorded (same code and message), which a guest passing its parent's
+/// error up would otherwise duplicate.
 fn merge_module_diags(all: &mut Vec<Diagnostic>, ds: Vec<imp::types::Diagnostic>, id: &ModuleId) {
+    let mut kept = 0usize;
+    let mut dropped = 0usize;
     for d in ds {
         let dup = all
             .iter()
             .any(|h| h.origin == Origin::Host && h.code == d.code && h.message == d.message);
-        if !dup {
-            all.push(module_diag(d, id));
+        if dup {
+            continue;
         }
+        if kept == MAX_MODULE_DIAGNOSTICS {
+            dropped += 1;
+            continue;
+        }
+        kept += 1;
+        all.push(module_diag(d, id));
+    }
+    if dropped > 0 {
+        all.push(
+            Diagnostic::error(
+                E_MODULE_DIAGNOSTIC,
+                format!(
+                    "module {id} returned {dropped} more diagnostics than the \
+                     {MAX_MODULE_DIAGNOSTICS} allowed; they were dropped"
+                ),
+            )
+            .with_origin(Origin::Host),
+        );
     }
 }
 
@@ -1129,6 +1223,23 @@ impl Returned for imp::content::AnnotatedEntry {
     }
 }
 
+impl<A: Returned, B: Returned> Returned for (A, B) {
+    fn returned(&self) -> u64 {
+        self.0.returned() + self.1.returned()
+    }
+}
+
+impl Returned for imp::types::Query {
+    fn returned(&self) -> u64 {
+        self.modules.returned()
+            + self.path_prefix.returned()
+            + self.tags_all.returned()
+            + self.series.returned()
+            + self.where_eq.returned()
+            + self.order_by.returned()
+    }
+}
+
 impl Returned for imp::types::Output {
     fn returned(&self) -> u64 {
         let page = self.page.as_ref().map_or(0, |p| {
@@ -1137,7 +1248,10 @@ impl Returned for imp::types::Output {
                 + p.head.description.returned()
                 + p.head.image.returned()
                 + p.head.image_alt.returned()
+                + p.head.published.returned()
+                + p.head.modified.returned()
                 + p.libraries.returned()
+                + p.search_index.returned()
         });
         page + self
             .aux_files
@@ -1160,6 +1274,89 @@ mod tests {
         send_sync::<LoadedModule>();
         fn takes_describe(_: &crate::install::Describe<'_>) {}
         let _ = |host: &ModuleHost| takes_describe(&|c, m| host.describe_package(c, m));
+    }
+
+    /// Decision C: every string and byte field of an `Output` a parent
+    /// returns counts against the child's budget.
+    #[test]
+    fn m9_returned_counts_every_output_field() {
+        let s = |n: usize| "x".repeat(n);
+        let out = imp::types::Output {
+            page: Some(imp::types::Page {
+                main: s(1),
+                head: imp::types::HeadMeta {
+                    title: s(2),
+                    description: Some(s(4)),
+                    image: Some(s(8)),
+                    image_alt: Some(s(16)),
+                    published: Some(s(32)),
+                    modified: Some(s(64)),
+                },
+                libraries: vec![s(128)],
+                search_index: Some(imp::types::Query {
+                    modules: vec![s(256)],
+                    path_prefix: Some(s(512)),
+                    tags_all: vec![s(1024)],
+                    series: Some(s(2048)),
+                    where_eq: vec![(s(4096), s(8192))],
+                    order_by: vec![s(16384)],
+                    limit: Some(3),
+                }),
+            }),
+            aux_files: vec![(s(32768), vec![0; 65536])],
+        };
+        assert_eq!(out.returned(), (1 << 17) - 1);
+    }
+
+    fn wit_diag(code: &str, message: &str) -> imp::types::Diagnostic {
+        imp::types::Diagnostic {
+            severity: imp::types::Severity::Warning,
+            code: code.to_owned(),
+            message: message.to_owned(),
+            entry: None,
+            part: None,
+            field: None,
+            range: None,
+        }
+    }
+
+    /// DEC-20 D2: only render-core's notice, after the full quota of
+    /// reports, is render-core's; a module using the code is the module's.
+    #[test]
+    fn dec20_d2_frame_attribution() {
+        let id = ModuleId::parse("t.echo").unwrap();
+        let own = vec![diag_to_rc(wit_diag(E_MODULE_DIAGNOSTIC, "mine"))];
+        assert_eq!(
+            attribute_frame(own, &id)[0].origin,
+            Origin::Module(id.clone())
+        );
+        let mut full: Vec<_> = (0..MAX_MODULE_DIAGNOSTICS)
+            .map(|i| diag_to_rc(wit_diag("W-X", &i.to_string())))
+            .collect();
+        let mut notice = wit_diag(E_MODULE_DIAGNOSTIC, "dropped");
+        notice.severity = imp::types::Severity::Error;
+        full.push(diag_to_rc(notice));
+        let got = attribute_frame(full, &id);
+        assert_eq!(got[MAX_MODULE_DIAGNOSTICS].origin, Origin::RenderCore);
+        assert_eq!(got[0].origin, Origin::Module(id));
+    }
+
+    /// Decision C: returned diagnostics are capped like reports.
+    #[test]
+    fn dec20_d2_returned_diagnostics_are_capped() {
+        let id = ModuleId::parse("t.echo").unwrap();
+        let ds = (0..MAX_MODULE_DIAGNOSTICS + 7)
+            .map(|i| wit_diag("W-X", &i.to_string()))
+            .collect();
+        let mut all = Vec::new();
+        merge_module_diags(&mut all, ds, &id);
+        assert_eq!(all.len(), MAX_MODULE_DIAGNOSTICS + 1);
+        let last = all.last().unwrap();
+        assert_eq!(
+            (last.code.as_str(), &last.origin),
+            (E_MODULE_DIAGNOSTIC, &Origin::Host)
+        );
+        assert!(last.message.contains(" 7 more"), "{}", last.message);
     }
 
     /// Decision C: the build budget counts down and stops at zero.

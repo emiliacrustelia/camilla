@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use crate::HostError;
+use crate::limits::WORKER_STACK_BYTES;
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
@@ -57,6 +58,7 @@ impl CallPool {
             let rx = Arc::clone(&rx);
             let t = thread::Builder::new()
                 .name(format!("wasm-call-{i}"))
+                .stack_size(WORKER_STACK_BYTES)
                 .spawn(move || worker(&rx))
                 .map_err(|e| HostError::Thread(e.to_string()))?;
             workers.push(t);

@@ -6,11 +6,13 @@
 //! refuses a `.cwasm` from any other build (DEC-16, S15).
 
 use std::hash::Hasher;
+use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use wasmtime::{Config, Engine, ModuleVersionStrategy, OptLevel, Strategy, WasmFeatures};
 
 use crate::HostError;
+use crate::limits::WASM_STACK_BYTES;
 use crate::ticker::EpochTicker;
 
 /// The exact wasmtime release this crate is built against (04 M14: the 48
@@ -74,6 +76,7 @@ pub fn posture_config() -> Result<Config, HostError> {
         .relaxed_simd_deterministic(true)
         // Deadlines (01 §4.3); no fuel.
         .epoch_interruption(true)
+        .max_wasm_stack(WASM_STACK_BYTES)
         .consume_fuel(false)
         .wasm_component_model(true)
         .parallel_compilation(true)
@@ -91,9 +94,16 @@ pub fn posture_config() -> Result<Config, HostError> {
 }
 
 /// The engine, its epoch ticker and the compatibility fingerprint used in
-/// cache keys (01 §1.1, §2.2).
-#[derive(Debug)]
+/// cache keys (01 §1.1, §2.2). Cloning is cheap and shares the ticker: it
+/// runs until the last clone is dropped, and every host that sets
+/// deadlines keeps one, so no deadline can silently stop firing (04 M9).
+#[derive(Debug, Clone)]
 pub struct HostEngine {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
     engine: Engine,
     compat: String,
     _ticker: EpochTicker,
@@ -102,26 +112,34 @@ pub struct HostEngine {
 impl HostEngine {
     /// Builds the engine from [`posture_config`] and starts its ticker.
     pub fn new() -> Result<Self, HostError> {
-        Self::from_config(&posture_config()?)
+        Self::build(&posture_config()?)
     }
 
     /// Builds an engine from another `Config`. Only tests use this, to show
-    /// that artifacts from a different `Config` are never loaded.
+    /// that artifacts from a different `Config` are never loaded
+    /// (`test-support`, never enabled outside this crate's tests).
+    #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub fn from_config(config: &Config) -> Result<Self, HostError> {
+        Self::build(config)
+    }
+
+    fn build(config: &Config) -> Result<Self, HostError> {
         let engine = Engine::new(config)?;
         let compat = compatibility_fingerprint(&engine);
         let ticker = EpochTicker::start(engine.clone())?;
         Ok(Self {
-            engine,
-            compat,
-            _ticker: ticker,
+            inner: Arc::new(Inner {
+                engine,
+                compat,
+                _ticker: ticker,
+            }),
         })
     }
 
     /// The wasmtime engine.
     pub fn engine(&self) -> &Engine {
-        &self.engine
+        &self.inner.engine
     }
 
     /// 16 hex digits of sha256 over `Engine::precompile_compatibility_hash`.
@@ -129,7 +147,7 @@ impl HostEngine {
     /// Only meaningful within one editor version, which the cache key also
     /// carries.
     pub fn compatibility_fingerprint(&self) -> &str {
-        &self.compat
+        &self.inner.compat
     }
 }
 
