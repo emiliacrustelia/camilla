@@ -42,11 +42,18 @@ pub(crate) fn rc_error(code: &str, message: impl Into<String>) -> Diagnostic {
 /// bound; 04 M9).
 pub const MAX_STRAY_REPORTS: usize = 100;
 
+/// The most diagnostics one module call keeps; the rest are counted and
+/// replaced by one `E-MODULE-DIAGNOSTIC` at `exit-call` (DEC-20 D2; phase 07
+/// decision C). Both hosts get the same budget because it lives here.
+pub const MAX_REPORTS_PER_CALL: usize = 100;
+
 /// One open call: who is calling and what it reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Frame {
     caller: Caller,
     reported: Vec<Diagnostic>,
+    /// Reports past [`MAX_REPORTS_PER_CALL`].
+    dropped: usize,
 }
 
 /// The host's call stack, as render-core sees it (01 §3.5 `snapshot`).
@@ -63,12 +70,28 @@ impl CallStack {
         self.frames.push(Frame {
             caller,
             reported: Vec::new(),
+            dropped: 0,
         });
     }
 
     pub(crate) fn exit(&mut self) -> Vec<Diagnostic> {
         match self.frames.pop() {
-            Some(frame) => frame.reported,
+            Some(mut frame) => {
+                if frame.dropped > 0 {
+                    let mut over = rc_error(
+                        E_MODULE_DIAGNOSTIC,
+                        format!(
+                            "module {} reported {} more diagnostics in this call than the \
+                             {MAX_REPORTS_PER_CALL} allowed; they were dropped",
+                            shown_code(&frame.caller.module_id),
+                            frame.dropped
+                        ),
+                    );
+                    over.entry = instance(&frame.caller);
+                    frame.reported.push(over);
+                }
+                frame.reported
+            }
             None => vec![rc_error(
                 E_MODULE_DIAGNOSTIC,
                 "exit-call without a matching enter-call",
@@ -103,6 +126,10 @@ impl CallStack {
             ));
             return;
         };
+        if frame.reported.len() >= MAX_REPORTS_PER_CALL {
+            frame.dropped += 1;
+            return;
+        }
         let module = match ModuleId::parse(&frame.caller.module_id) {
             Ok(id) => id,
             Err(_) => {
@@ -178,6 +205,48 @@ mod tests {
             module_id: id.to_owned(),
             instance: Some("e1".to_owned()),
         }
+    }
+
+    /// DEC-20 D2, phase 07 decision C: a call keeps 100 reports; the rest
+    /// become one E-MODULE-DIAGNOSTIC with the count, on the caller's entry.
+    #[test]
+    fn dec20_d2_reports_per_call_are_capped() {
+        let mut stack = CallStack::default();
+        stack.enter(caller("me.flood"));
+        for i in 0..MAX_REPORTS_PER_CALL + 7 {
+            stack.report(Diagnostic::warning("W-FLOOD", format!("n{i}")));
+        }
+        let out = stack.exit();
+        assert_eq!(out.len(), MAX_REPORTS_PER_CALL + 1);
+        assert!(
+            out[..MAX_REPORTS_PER_CALL]
+                .iter()
+                .all(|d| d.code == "W-FLOOD")
+        );
+        let last = &out[MAX_REPORTS_PER_CALL];
+        assert_eq!(last.code, E_MODULE_DIAGNOSTIC);
+        assert_eq!(last.origin, Origin::RenderCore);
+        assert!(
+            last.message.contains("7 more diagnostics"),
+            "{}",
+            last.message
+        );
+        assert_eq!(last.entry.as_ref().map(|e| e.as_str()), Some("e1"));
+    }
+
+    /// The cap is per call: a nested call has its own budget, and the
+    /// outer call's count is unaffected.
+    #[test]
+    fn dec20_d2_cap_is_per_frame() {
+        let mut stack = CallStack::default();
+        stack.enter(caller("me.outer"));
+        stack.report(Diagnostic::warning("W-A", "a"));
+        stack.enter(caller("me.inner"));
+        for _ in 0..MAX_REPORTS_PER_CALL {
+            stack.report(Diagnostic::warning("W-B", "b"));
+        }
+        assert_eq!(stack.exit().len(), MAX_REPORTS_PER_CALL);
+        assert_eq!(stack.exit().len(), 1);
     }
 
     #[test]
