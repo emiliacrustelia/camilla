@@ -14,6 +14,7 @@
 #![cfg_attr(not(test), warn(clippy::indexing_slicing))]
 
 pub mod diag;
+pub mod editor;
 pub mod envelope;
 mod index;
 pub mod json;
@@ -25,6 +26,7 @@ pub mod snapshot;
 pub mod unicode;
 mod unicode_tables;
 
+pub use editor::{AnnotatedEntry, HeadMeta, Output, Page};
 pub use index::FileDiagnostic;
 
 pub use model::{ByteRange, Diagnostic, Origin, Severity};
@@ -236,5 +238,49 @@ impl RenderCore {
             Some(index) => publish::publish_view(index),
             None => Err(no_snapshot()),
         }
+    }
+
+    /// `editor.parse-entry` (spec §4.6, DEC-8): the model JSON and the
+    /// warnings of a valid entry, or every error (RT4).
+    pub fn parse_entry(&self, _source: &str) -> Result<String, Vec<Diagnostic>> {
+        Err(vec![unimplemented_in("editor.parse-entry", 8)])
+    }
+
+    /// `editor.serialize-entry` (spec §1.9, §4.6): the canonical source of a
+    /// model, or the reasons it is refused.
+    pub fn serialize_entry(&self, _model: &str) -> Result<String, Vec<Diagnostic>> {
+        Err(vec![unimplemented_in("editor.serialize-entry", 8)])
+    }
+
+    /// `editor.render-preview` (spec §4.6; phase 08 decision C): the entry's
+    /// article markup and head values, from the loaded snapshot.
+    pub fn render_preview(&self, _id: &str) -> Result<Output, Vec<Diagnostic>> {
+        Err(vec![unimplemented_in("editor.render-preview", 8)])
+    }
+
+    /// `content.markdown` (01 §4.1): Markdown in a profile, as HTML.
+    pub fn markdown(
+        &self,
+        _src: &str,
+        _profile: Profile,
+        _refs: Option<&str>,
+    ) -> Result<String, Vec<Diagnostic>> {
+        Err(vec![unimplemented_in("content.markdown", 8)])
+    }
+
+    /// `content.annotated` (01 §4.1; spec §3): an annotated entry's parts,
+    /// as name and source pairs, rendered.
+    pub fn annotated(
+        &self,
+        _parts: &[(String, String)],
+        _refs: Option<&str>,
+    ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
+        Err(vec![unimplemented_in("content.annotated", 8)])
+    }
+
+    /// `content.plain-text` (01 §4.1): plain text, markers removed; formulas
+    /// as TeX, code as its text, pictures as alt text.
+    pub fn plain_text(&self, _src: &str, _profile: Profile) -> String {
+        String::new()
     }
 }
