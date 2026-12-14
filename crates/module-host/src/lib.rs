@@ -23,6 +23,7 @@ pub mod ticker;
 pub mod install;
 pub mod package;
 pub mod registry;
+pub mod sitelock;
 
 pub use engine::HostEngine;
 
