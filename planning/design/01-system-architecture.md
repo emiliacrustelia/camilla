@@ -46,6 +46,8 @@ flowchart LR
 
 **Process model.** tokio + axum. Wasmtime calls are synchronous, so they run on a bounded blocking pool, with one epoch-ticker thread shared by module and render-core Stores. One instance runs per OS user, guarded by a lock file plus a local socket (localhost-security.md A.3). `site-editor open` asks a running instance for a fresh boot token, or starts one. An in-process, versioned change log feeds the long-poll endpoint (§6.3).
 
+*Amended by DEC-22 (2026-12-14):* the epoch ticker ticks once per millisecond of monotonic time and is shared by every clone of the engine; each host keeps a clone, so deadlines can't stop while a host exists. The blocking pool has at most 4 workers and a queue of 64, and each worker's native stack is (8 + 2) × 512 KiB + 4 MiB, so a full chain of nested Stores plus render-core traps on overflow instead of aborting the process; every top-level module call runs on it. Calls on one module host run one at a time, since they share render-core's Store, deadline and frame stack; parallel builds use one host and render-core per worker.
+
 ### 1.2 Rust workspace
 
 | Crate | Responsibility | Targets |
@@ -100,6 +102,8 @@ checks/          in-page check probes, one file per added check (P5b, 02 §4.4) 
 assets/          icons and images the renderer references
 browser/         added at install: transpiled glue + core wasm (not shipped)
 ```
+
+*Amended by DEC-22 (2026-12-14):* the package is read strictly (04 M8): at most 4,096 files, 32 MiB per file and 128 MiB in total, counted while reading; nothing else at the top level, and a shipped `browser/` is refused; paths that escape, `.git`, device names, names (folders included) that differ only in case or Unicode form, a path that is both file and folder, links and other special files are refused; files the manifest names must exist. Problems are `E-PACKAGE`.
 
 ```toml
 [module]
@@ -190,17 +194,22 @@ Contributions therefore can't depend on site data in v1. None are planned, and A
 
   A waiver without `scope` is page-wide; `scope = { selector }` is an element exemption. "Re-enable" (§2.4) and "loosen" (P5c) have no manifest syntax yet. Contributions default to `requires-js = false`.
 
+- *Amended by DEC-22 (2026-12-14):* install stops at the first refusing step: read the package; resolve the chain without the lock, taking the highest installed match (`E-MODULE-CHAIN`); the manifest checks; actual imports ⊆ `capabilities.imports` (`E-MODULE-IMPORTS`); `describe()` equal to `schema.json` as JSON (`E-MODULE-SCHEMA`); store and register. `describe()` runs without a parent, so a child's `parent.describe` gets the `E-MODULE-NO-PARENT` stub. A module without its own renderer skips the import and describe checks. Different bytes under an installed id and version are `E-MODULE-HASH`; a component that won't compile is `E-PACKAGE`.
+
 **Waivers are read-only in the editor.** They live in the hash-locked manifest, so the module management screen shows them but can't change them, except for dev-linked modules (`module link`), whose manifest the author edits in place (05 B28, 03 Design 19).
 
 ### 2.2 Installation, discovery and the site lock (M2, D8)
 
 - **Install root:** the per-user data directory (e.g. `$XDG_DATA_HOME/site-editor`), reached only through the `Store` namespace `modules/` so E4 can map it to S3. Layout: `modules/<id>/<version>/…`.
   - *Amended by DEC-20 D5 (2026-12-13):* one site per data folder; its layout is in §5.3.
+  - *Amended by DEC-22 (2026-12-14):* the package is kept unchanged at `modules/<id>/<version>/package.sitemod`. The lock's `sha256` is that file's hash, and every load re-hashes it and reads it in memory (04 M11). render-core is compiled through the same cache.
 - **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into the editor's own cache, deserialized only from that cache), transpile for the browser. **Cache rules (DEC-16, S15):** `Component::deserialize` is `unsafe` (a modified file can run arbitrary code), and wasmtime checks only its major version and ignores NaN canonicalization. So the cache key is the component's sha256 + the full wasmtime version + `Engine::precompile_compatibility_hash` + the editor version, `ModuleVersionStrategy::Custom` is set to the same versions so wasmtime rejects artifacts from any other build, and entries are written to a temp file and renamed into place, never rewritten.
 - **Discovery:** at start, scan `modules/*/*/module.toml` into the registry. **Dev links** (`module link <dir>`) point at a build directory that is watched and hot-reloaded into open previews.
   - *Amended by DEC-20 D8 and D9 (2026-12-13):* a dev link to a `core.*` id is refused, and a Save is refused while any entry uses a dev-linked module, which has no lock row.
+  - *Amended by DEC-22 (2026-12-14):* the scan reads the `module.toml` inside each `package.sitemod`, and skips with a diagnostic any package in the wrong folder, unreadable, or claiming `core.*`.
 - **Site lock (DEC-14 D8):** the repo stores `_source/_site/modules.lock`, not module packages. One row per module the site uses, parents included: `{id, version, sha256, source}` where `source` is `"package"` or `"builtin"`; built-in rows add `editor = "<editor version>"` (05 B20). Missing or mismatched modules raise an install prompt that shows the hash and source (04 M11). `_`-prefixed paths under `_source/` are reserved for system files, so no entry path starts with `_`.
   - *Amended by DEC-20 D9 (2026-12-13):* built-in rows keep `sha256`, the embedded package's hash, and `source = "builtin"` goes with exactly the `core.*` ids.
+  - *Amended by DEC-22 (2026-12-14):* with a lock row for a parent id, the chain uses exactly that version, with no fallback. A malformed lock is `E-MODULE-LOCK`, and a mismatch names the id, version, source and full sha256 the lock asks for.
 
 ### 2.3 Versioning and compatibility
 
@@ -230,6 +239,8 @@ At load the host builds the parent chain, rejecting a missing parent, an unmet r
 
 At run time each module in the chain is a **separate instance in its own Store**. The host wires the child's `parent` import to the parent instance's `renderer` export, and so on up. No interface lets a parent reach a child (M6).
 
+*Amended by DEC-22 (2026-12-14):* folding lives in the `model` crate. A chain longer than 8 is `E-MODULE-CHAIN` at install and `E-MODULE-DEPTH` at a call. For a module without its own renderer, the renderer's parent is the renderer owner's parent, so the owner's code doesn't run twice. The field-schema row waits for a schema format; until then nothing is folded for it.
+
 ### 2.5 Lifecycle
 
 | Stage | When | Who | Result |
@@ -243,11 +254,13 @@ At run time each module in the chain is a **separate instance in its own Store**
 
 Every export is a pure function of (instance, read-only site view): no clock, randomness or state between calls.
 
+*Amended by DEC-22 (2026-12-14):* uninstall is refused with `E-MODULE-IN-USE` while entries use the module (up to five are named) and for built-ins; it deletes the package first, then the rest of the version folder. Built-ins are added either with every install check or, for `register_builtin`, with the manifest checks only; install refuses dev links.
+
 ### 2.6 Instance model (M3)
 
 - **Every instance is an entry**: one source file whose header names the module. The default SPA instance is the root entry `_source/index.md`, created by setup (W1).
 - `render` returns an `output`: `page` (at most one, at `site/<path>/index.html`, R6) and `aux-files`.
-- **PROPOSAL:** an instance may emit **auxiliary non-HTML files** into its own output folder (e.g. `feed.xml`). They aren't pages, so M3 holds. Names are one segment ending in `.xml`, `.json` or `.txt` (04 M8). **Reserved host names** (`index.html`, `index.json`, `fragments.json`) are refused (05 B26): render-core writes `index.json` for a page that declares a `search-index` query, and `fragments.json` for an entry with anchors.
+- **PROPOSAL:** an instance may emit **auxiliary non-HTML files** into its own output folder (e.g. `feed.xml`). They aren't pages, so M3 holds. Names are one segment ending in `.xml`, `.json` or `.txt` (04 M8). **Reserved host names** (`index.html`, `index.json`, `fragments.json`) are refused (05 B26): render-core writes `index.json` for a page that declares a `search-index` query, and `fragments.json` for an entry with anchors. *Amended by DEC-22 (2026-12-14):* the name check also runs at the host boundary: `render` fails with `E-AUX-NAME` before render-core sees the output. Reserved names are compared after case folding.
 - Other content comes in only through host imports: queries (A2) and transclusion (TR). Composite members are iteration 2 (§10).
 
 ### 2.7 Built-in modules (iteration 1)
@@ -283,6 +296,8 @@ export_module!(Recipe);
 ```
 
 `module build` runs `cargo build --target wasm32-unknown-unknown`, wraps the result as a component (`wit-component`, in-process), runs `describe` to write `schema.json`, and checks the imports. `module pack` makes the `.sitemod`. `module test` runs golden fixtures in wasmtime against the real `render-core.wasm` with the manifest's budget; this is the authoritative test. `cargo test` runs natively against `MockHost` for fast feedback only. `module link` gives hot reload.
+
+*Amended by DEC-22 (2026-12-14):* `Instance::fields::<T>()` reports `E-FIELDS` when the header doesn't fit; `MockHost` reports `E-MOCK-HOST`, and its `without_parent()` answers `describe` with `"{}"`. module-sdk allows `unsafe_code` only in its generated `bindings` module and in the module `export_module!` emits.
 
 ---
 
@@ -360,7 +375,7 @@ Engine keeps only I/O: reading the Store into a snapshot, executing the copy pla
 1. **Spec conformance:** the 56 `.case` files plus the draft-3 cases (anchors, citation atoms, new parts) and real Markdown constructs (lists, block quotes, tables), added to the checker first (spec §5.8, D3), run against `render-core.wasm` in wasmtime.
 2. **Host-function fixtures:** `tests/host/<interface>/<function>/<case>.{in,out}.json`, run in wasmtime; a meta-test enumerates the WIT and fails if any function lacks one (DEC-10).
 3. **Site fixtures:** `tests/sites/<name>/_source/…` must produce the expected `site/` tree byte for byte, built with the built-in modules in wasmtime.
-4. **Determinism test (kept by D1):** (a) each site fixture is built twice in fresh instances and must give identical tree ids; (b) the same on Linux x86-64, macOS aarch64 and Windows; (c) a smoke subset runs through the preview worker (jco) in Chromium, Firefox and WebKit and must match wasmtime byte for byte after URL-profile normalization. Identical bytes can still differ across engines only through NaN bit patterns or relaxed SIMD. Browsers can't canonicalize NaN, so parity with the preview rests on render-core keeping floats and relaxed SIMD out of output paths; CI fails if `render-core.wasm` contains a relaxed-SIMD instruction. wasmtime's NaN canonicalization and deterministic relaxed SIMD keep server builds identical across CPUs (4b), not equal to the browser (DEC-16, S05). The S05 harness (loopback server, Playwright, in-page hash checked against the host's) is the model for the 4c job.
+4. **Determinism test (kept by D1):** (a) each site fixture is built twice in fresh instances and must give identical tree ids; (b) the same on Linux x86-64, macOS aarch64 and Windows; (c) a smoke subset runs through the preview worker (jco) in Chromium, Firefox and WebKit and must match wasmtime byte for byte after URL-profile normalization. Identical bytes can still differ across engines only through NaN bit patterns or relaxed SIMD. Browsers can't canonicalize NaN, so parity with the preview rests on render-core keeping floats and relaxed SIMD out of output paths; CI fails if `render-core.wasm` contains a relaxed-SIMD instruction. wasmtime's NaN canonicalization and deterministic relaxed SIMD keep server builds identical across CPUs (4b), not equal to the browser (DEC-16, S05). The S05 harness (loopback server, Playwright, in-page hash checked against the host's) is the model for the 4c job. *Amended by DEC-22 (2026-12-14):* item 4 starts as a corpus of render-core calls in `tests/determinism/` (snapshot loads and deltas, site queries, headers and config, the publish view, drafts, diagnostics, Unicode, a generated 500-entry site). Each case runs twice in fresh engines (4a), and its output hash must match `tests/determinism/expected.json` on all three OSes, each with its own build of `render-core.wasm` (4b, CI job `determinism`). Site fixtures join it when sites are built. Tests that need `render-core.wasm` or the test modules fail with the build instruction and never skip.
 5. `UPDATE_GOLDEN=1` regenerates; changes are reviewed as diffs.
 
 The native-vs-WASM comparison and the dev-build parity sentinel are gone: there is no second build to drift (D1).
@@ -471,6 +486,8 @@ This is the only module world in iteration 1: contributions are manifest data (�
 
 The host links only the interfaces in `capabilities.imports`, so a component importing anything else fails to instantiate. No WASI is linked. In v1 the author approves the list at install (SEC5); it is the hook for SEC1 policy later.
 
+*Amended by DEC-22 (2026-12-14):* `site:module/types` is always allowed, since it carries only types. render-core's own `snapshot`, `editor` and `build`, WASI, and another WIT version are never allowed. A component or parent compiled on another engine is refused at load.
+
 ### 4.3 Limits and containment (SEC5): one budget, both hosts
 
 One budget comes from the effective manifest and is enforced the same way on both sides, so a render that passes in the preview can't fail at publish for budget reasons (05 B27).
@@ -485,6 +502,13 @@ One budget comes from the effective manifest and is enforced the same way on bot
 | Bad output / content | `module` sanitizer profile, URL policy, ID uniqueness, reserved names, asset checks; no write import during `render`; the host writes all output | same | same |
 | Determinism | no clock or random imports; no floats or relaxed SIMD in output paths (§3.6) | NaN canonicalization, deterministic relaxed SIMD (identical builds across CPUs) | determinism smoke test (§3.6) |
 
+*Amended by DEC-22 (2026-12-14):* on the server (04 M9):
+
+- **Per call:** at most 32 instances, 2 memories and 8 tables per Store; 64 MiB of data returned to a module across its imports (`E-BUDGET-RETURN`); 100 diagnostics reported and 100 returned per module call, the rest counted in one `E-MODULE-DIAGNOSTIC`. `enter-call` and `exit-call` around a module frame get their own 100 ms deadline, so a module that uses its whole budget doesn't make render-core trap.
+- **Per build:** 300 s (`E-BUDGET-BUILD`), including time a call waits for another on the same host.
+- **Crash:** the snapshot and later deltas are replayed under one deadline. If the replay fails, every call fails with `E-MODULE-TRAP` until a load succeeds, so a build never runs against an empty site.
+- **Not yet enforced:** the 16 MiB cap on `main` and each aux file comes with page assembly (phase 12), and a cap on the deltas kept between full loads with phase 08.
+
 Module **editor** JavaScript runs in the host UI realm in v1, so a buggy editor can misuse the session API. The remedy is `isolation = "frame"` (module-editor-ui.md §5); see 04 T2.1 and M5.
 
 ### 4.4 Reentrancy rules (DEC-9)
@@ -494,6 +518,8 @@ Module **editor** JavaScript runs in the host UI realm in v1, so a buggy editor 
 3. A render never triggers another module's render.
 4. Depth is bounded by the chain (≤ 8). The host keeps a call stack and returns an error rather than trapping. **That call stack is the only guard against re-entry:** wasmtime 51 does not trap when a host function calls back into its caller's instance. `Trap::CannotEnterComponent` only means a Store was poisoned by an earlier trap, which §4.3 "Crash" handles (DEC-16, S04).
 5. Each top-level call gets a fresh module instance; no state carries across calls.
+
+*Amended by DEC-22 (2026-12-14):* phase 07's tests confirm rule 2 on wasmtime 48.0.11 (LTS). Depth and re-entry refusals are recorded by the host (origin `host`) and returned to the guest as data. A root's `parent.*` gets `E-MODULE-NO-PARENT` as data, not recorded, so it can fall back on its own output. The re-entry guard can't be reached through the WIT, since no interface lets a parent call a child; it stays as defence. Every frame, `parent.*` frames included, gets a fresh instance. In a frame's diagnostics, `E-MODULE-DIAGNOSTIC` is render-core's (its cap notice and its refusals); a module that reports that code itself is shown as render-core's, accepted under SEC5.
 
 Iteration 2 adds the rules for composite members and `organize` (§10).
 
@@ -833,3 +859,14 @@ Applies the phase 06 decisions (DEC-21), accepted by the user.
 - §3.3: the fragment profile parses like `block`.
 - §3.4: media resolution stays within the entry's own directory; the publish view and the copy plan share it.
 - §3.5, §4.1: render-core's own WIT signatures, `E-UNIMPLEMENTED`, `check-imports` and the reproducible build; the world exports `types`.
+
+## Revision 2026-12-14 (DEC-22)
+
+Applies the phase 07 decisions (DEC-22), accepted by the user.
+
+- §1.1: the epoch ticker's lifetime, the call pool's size and worker stacks, and one call at a time per module host.
+- §2.1, §2.2, §2.5: strict package reading, the install order, storing the package unchanged and re-hashing it, the start-up scan, lock resolution, uninstall and built-ins.
+- §2.4, §4.4: folding in `model`, the renderer owner's parent, schema folding left open; how depth, re-entry and missing-parent refusals reach the guest; diagnostic attribution.
+- §2.6, §2.8: the aux-name check at the host boundary; module-sdk's codes.
+- §3.6: the determinism corpus and the CI job on three OSes.
+- §4.2, §4.3: always-allowed `types`, refused render-core interfaces and foreign engines; the per-call, per-build and crash limits; the output and delta caps deferred to phases 12 and 08.
