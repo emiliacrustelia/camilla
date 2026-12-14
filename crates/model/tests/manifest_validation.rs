@@ -186,11 +186,11 @@ fn valid_01_example_manifest() {
         m.module.parent.as_ref().map(|p| p.id.as_str()),
         Some("core.blog")
     );
-    assert!(m.module.requires_js);
+    assert!(m.module.requires_js());
     let editor = m.editor.as_ref().unwrap();
     assert_eq!(editor.mode, EditorMode::GeneratedWidgets);
     assert_eq!(editor.isolation, Isolation::None);
-    assert_eq!(m.limits.deadline_ms, 2000);
+    assert_eq!(m.limits.deadline_ms(), 2000);
     assert_eq!(m.libraries[0].css[0].as_str(), "lib/recipe-timer.css");
     let decls = m.header_decls();
     assert_eq!(decls["recipe"]["serves"].r#type, HeaderKeyType::Integer);
@@ -230,14 +230,18 @@ fn d8_absent_tables_take_defaults() {
     expect(MINIMAL, &ValidationContext::new(ModuleSource::Package), &[]);
     let m = parse(MINIMAL);
     assert!(m.editor.is_none() && m.module.parent.is_none());
-    assert!(!m.module.requires_js);
-    assert_eq!(m.limits.deadline_ms, 2000);
+    assert!(!m.module.requires_js());
+    assert_eq!(m.module.requires_js_set, None);
+    assert_eq!(m.limits.deadline_ms_set, None);
+    assert_eq!(m.limits.deadline_ms(), 2000);
     assert!(m.libraries.is_empty() && m.header.is_empty() && m.contributions.is_empty());
     assert!(m.checks.add.is_empty() && m.checks.waive.is_empty());
     assert!(m.slots.provides.is_empty() && m.capabilities.imports.is_empty());
     // An empty [limits] table defaults too.
     assert_eq!(
-        parse(&format!("{MINIMAL}\n[limits]\n")).limits.deadline_ms,
+        parse(&format!("{MINIMAL}\n[limits]\n"))
+            .limits
+            .deadline_ms(),
         2000
     );
 }

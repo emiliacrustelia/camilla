@@ -6,8 +6,10 @@
 //! nothing here reads files, clocks or randomness, and every map that can
 //! reach output is ordered.
 
+pub mod aux_name;
 pub mod checks;
 pub mod diagnostic;
+pub mod effective;
 pub mod entry;
 pub mod fields;
 pub mod header;

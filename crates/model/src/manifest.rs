@@ -88,9 +88,11 @@ pub struct ModuleSection {
     /// The single parent (M5).
     #[serde(default)]
     pub parent: Option<ParentRef>,
-    /// Whether the module's pages need JavaScript (M7).
-    #[serde(default)]
-    pub requires_js: bool,
+    /// Whether the module's pages need JavaScript (M7). `None` when the
+    /// manifest doesn't say, so an absent value is inherited (01 §2.4);
+    /// [`ModuleSection::requires_js`] gives the value with its default.
+    #[serde(default, rename = "requires-js")]
+    pub requires_js_set: Option<bool>,
     /// The WIT host API range, e.g. `^0.1`.
     pub host_api: VersionReq,
     /// The content format of its entries, e.g. `recipe/1`.
@@ -163,24 +165,28 @@ pub struct RendererSection {
 }
 
 /// `[limits]` (01 §4.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Limits {
-    /// The deadline per top-level call, in ms: default 2000, 1–10,000 (D8).
-    #[serde(default = "default_deadline")]
-    pub deadline_ms: u32,
+    /// The deadline per top-level call, in ms, as written: 1–10,000 (D8).
+    /// `None` when absent, so a child inherits its parent's (01 §2.4);
+    /// [`Limits::deadline_ms`] gives the value with its default, 2000.
+    #[serde(default, rename = "deadline-ms")]
+    pub deadline_ms_set: Option<u32>,
 }
 
-impl Default for Limits {
-    fn default() -> Self {
-        Self {
-            deadline_ms: DEFAULT_DEADLINE_MS,
-        }
+impl Limits {
+    /// The deadline in ms, 2000 when the manifest sets none.
+    pub fn deadline_ms(&self) -> u32 {
+        self.deadline_ms_set.unwrap_or(DEFAULT_DEADLINE_MS)
     }
 }
 
-fn default_deadline() -> u32 {
-    DEFAULT_DEADLINE_MS
+impl ModuleSection {
+    /// Whether the module's pages need JavaScript; `false` when unset.
+    pub fn requires_js(&self) -> bool {
+        self.requires_js_set.unwrap_or(false)
+    }
 }
 
 /// One `[[libraries]]` entry (M1b).
