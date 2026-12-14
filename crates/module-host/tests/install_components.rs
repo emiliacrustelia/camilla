@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use model::manifest::Capability;
-use model::{Diagnostic, ModuleId, ModuleSource, SafePath};
+use model::{Diagnostic, Manifest, ModuleId, ModuleSource, SafePath};
 use module_host::HostEngine;
 use module_host::cache::{load_component, sha256_hex};
 use module_host::codes::E_MODULE_IMPORTS;
@@ -27,7 +27,7 @@ use wasmtime::component::Component;
 
 const SCHEMA: &str = r#"{"fields":[]}"#;
 
-fn describe_stub(_: &Component) -> Result<String, Vec<Diagnostic>> {
+fn describe_stub(_: &Component, _: &Manifest) -> Result<String, Vec<Diagnostic>> {
     Ok(SCHEMA.into())
 }
 

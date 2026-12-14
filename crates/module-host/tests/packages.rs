@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 
 use model::{
-    Diagnostic, EntryPath, LockSource, ModuleId, ModuleSource, ModulesLock, SafePath, Severity,
+    Diagnostic, EntryPath, LockSource, Manifest, ModuleId, ModuleSource, ModulesLock, SafePath,
+    Severity,
 };
 use module_host::HostEngine;
 use module_host::cache::sha256_hex;
@@ -260,7 +261,7 @@ fn component_importing(names: &[&str]) -> Vec<u8> {
     out
 }
 
-fn describe_ok(_: &Component) -> Result<String, Vec<Diagnostic>> {
+fn describe_ok(_: &Component, _: &Manifest) -> Result<String, Vec<Diagnostic>> {
     Ok(SCHEMA.into())
 }
 
@@ -815,7 +816,8 @@ async fn install_validates_the_manifest_with_the_chain() {
 async fn describe_must_equal_schema_json() {
     let mut e = env();
     let p = Pkg::root("me.schema", "1.0.0");
-    let other = |_: &Component| Ok::<_, Vec<Diagnostic>>(r#"{"fields":[1]}"#.to_owned());
+    let other =
+        |_: &Component, _: &Manifest| Ok::<_, Vec<Diagnostic>>(r#"{"fields":[1]}"#.to_owned());
     let r = install(
         &e.engine,
         &e.store,
@@ -827,8 +829,9 @@ async fn describe_must_equal_schema_json() {
     .await;
     assert_one(&refused(r), E_MODULE_SCHEMA, "/fields/0");
 
-    let failing =
-        |_: &Component| Err::<String, _>(vec![Diagnostic::error("E-MODULE-TRAP", "boom")]);
+    let failing = |_: &Component, _: &Manifest| {
+        Err::<String, _>(vec![Diagnostic::error("E-MODULE-TRAP", "boom")])
+    };
     let r = install(
         &e.engine,
         &e.store,

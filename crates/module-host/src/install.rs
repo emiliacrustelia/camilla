@@ -19,7 +19,7 @@
 //!    (decision D), and the registry learns it.
 
 use bytes::Bytes;
-use model::manifest::Capability;
+use model::manifest::{Capability, Manifest};
 use model::{Diagnostic, ModuleSource, SUPPORTED_HOST_API, validate_manifest};
 use semver::Version;
 use serde_json::Value;
@@ -37,10 +37,11 @@ use crate::registry::{ModuleError, Registry, RegistryEntry, package_key, split_e
 /// The WIT package modules import from (01 §4.1).
 pub const WIT_PACKAGE: &str = "site:module";
 
-/// Runs a compiled renderer's `describe()` and returns its JSON. The lead
-/// wires the real one (instantiate with the module's linker, call
-/// `renderer.describe`); tests pass a stub.
-pub type Describe<'a> = dyn Fn(&Component) -> Result<String, Vec<Diagnostic>> + Sync + 'a;
+/// Runs a compiled renderer's `describe()` with its manifest's
+/// capabilities and returns its JSON: [`crate::linker::ModuleHost::describe_package`]
+/// does it in wasmtime; tests may pass a stub.
+pub type Describe<'a> =
+    dyn Fn(&Component, &Manifest) -> Result<String, Vec<Diagnostic>> + Sync + 'a;
 
 /// Whether an install wrote anything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,7 +196,7 @@ pub async fn check_component(
     if !refused.is_empty() {
         return Err(ModuleError::Refused(refused));
     }
-    let described = describe(&component).map_err(ModuleError::Refused)?;
+    let described = describe(&component, package.manifest()).map_err(ModuleError::Refused)?;
     match compare_schema(&described, package.schema()) {
         Some(d) => Err(ModuleError::one(d)),
         None => Ok(()),

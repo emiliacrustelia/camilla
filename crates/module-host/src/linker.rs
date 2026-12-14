@@ -27,20 +27,20 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use model::aux_name::check_aux_name;
-use model::manifest::Capability;
+use model::manifest::{Capability, Manifest};
 use model::{Diagnostic, EntryId, ModuleId, Origin};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Engine, Store};
 
 use crate::codes::{
     E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_RETURN, E_MODULE_CHAIN, E_MODULE_DEPTH,
-    E_MODULE_IMPORTS, E_MODULE_NO_PARENT,
+    E_MODULE_IMPORTS, E_MODULE_NO_PARENT, E_MODULE_TRAP,
 };
+use crate::install::{WIT_PACKAGE, check_imports};
 use crate::limiter::Limiter;
 use crate::limits::{BUILD_TIME_LIMIT_MS, MAX_CHAIN_DEPTH, MAX_DEADLINE_MS, MAX_RETURN_BYTES};
 use crate::rc::bindings::exports::site::module as rcx;
 use crate::rc::{self, RenderCoreHost, TrapKind, Trapped, trap_summary};
-use crate::install::check_imports;
 use crate::{HostEngine, HostError};
 
 /// Bindings for the `content-module` world (01 §4.1). Every import may
@@ -57,9 +57,7 @@ use bindings::exports::site::module::renderer::Guest as Renderer;
 use bindings::site::module as imp;
 use bindings::{ContentModule, ContentModulePre};
 
-/// The WIT package and version every import must name (01 §4.1).
-pub const WIT_PACKAGE: &str = "site:module";
-/// The host API version this host links.
+/// The host API version this host links (imports of any 0.1.x link).
 pub const WIT_VERSION: &str = "0.1.0";
 
 /// A module ready to run: its linked, pre-instantiated renderer and its
@@ -325,6 +323,38 @@ impl ModuleHost {
             value,
             diagnostics: out.diagnostics,
         })
+    }
+
+    /// `describe()` for install (01 §2.1): the package's own component
+    /// linked with its manifest's capabilities and deadline, without a
+    /// parent, so `parent.*` gets the `E-MODULE-NO-PARENT` stub. A module
+    /// describes its own fields; the host folds the chain (01 §2.4). Any
+    /// error diagnostic fails it. Fits [`crate::install::Describe`].
+    pub fn describe_package(
+        &self,
+        component: &Component,
+        manifest: &Manifest,
+    ) -> Result<String, Vec<Diagnostic>> {
+        let m = self
+            .load(ModuleSpec {
+                id: manifest.module.id.clone(),
+                deadline_ms: manifest.limits.deadline_ms(),
+                capabilities: &manifest.capabilities.imports,
+                component,
+                parent: None,
+            })
+            .map_err(|d| vec![*d])?;
+        let out = self.describe(&m, &BuildBudget::start()).map_err(|e| {
+            vec![Diagnostic::error(E_MODULE_TRAP, e.to_string()).with_origin(Origin::Host)]
+        })?;
+        let failed = out
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == model::Severity::Error);
+        match out.value {
+            Some(json) if !failed => Ok(json),
+            _ => Err(out.diagnostics),
+        }
     }
 
     /// `renderer.describe`, as a top-level call.
@@ -1084,6 +1114,17 @@ impl Returned for imp::types::Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The host is shared with install's `describe` callback and the call
+    /// pool's threads (01 §1.1).
+    #[test]
+    fn host_types_are_send_and_sync() {
+        fn send_sync<T: Send + Sync>() {}
+        send_sync::<ModuleHost>();
+        send_sync::<LoadedModule>();
+        fn takes_describe(_: &crate::install::Describe<'_>) {}
+        let _ = |host: &ModuleHost| takes_describe(&|c, m| host.describe_package(c, m));
+    }
 
     /// Decision C: the build budget counts down and stops at zero.
     #[test]
