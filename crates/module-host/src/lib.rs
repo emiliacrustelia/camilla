@@ -20,6 +20,7 @@ pub mod rc;
 pub mod ticker;
 
 // Packages, registry and site lock (phase 07 tasks 5, 8).
+pub mod install;
 pub mod package;
 pub mod registry;
 
