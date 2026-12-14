@@ -72,6 +72,41 @@ pub const E_EMBED_PART: &str = "E-EMBED-PART";
 /// (04 M9; phase 08 decision D).
 pub const E_BUDGET: &str = "E-BUDGET";
 
+/// The codes of the annotation rules (spec §2), which a whole-site index
+/// leaves to rendering.
+pub const RULE_CODES: [&str; 25] = [
+    E_ENV,
+    E_LEX,
+    E_UNMATCHED_START,
+    E_UNMATCHED_END,
+    E_END_BEFORE_START,
+    E_DUP_ID,
+    E_CROSS_PART,
+    E_MATH,
+    E_CODE,
+    E_ATOM,
+    E_EMPTY,
+    E_NOTE_MISSING,
+    E_NOTE_ORPHAN,
+    E_NOTE_DUP,
+    E_NOTE_SYNTAX,
+    E_NOTE_MARKER,
+    E_NOTE_CONTENT,
+    E_DISCONTIGUOUS,
+    W_NONCANON,
+    W_NOTE_EMPTY,
+    E_ANCHOR_BLOCK,
+    E_EMBED_INLINE,
+    E_EMBED_SYNTAX,
+    E_EMBED_PART,
+    E_BUDGET,
+];
+
+/// Whether a code is one of [`RULE_CODES`].
+pub fn is_rule_code(code: &str) -> bool {
+    RULE_CODES.contains(&code)
+}
+
 /// The largest entry source, in bytes (04 M9, `.claude/rules/module-host-wasm.md`).
 pub const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
 /// The most annotations per entry (04 M9; phase 08 decision D).
@@ -708,6 +743,14 @@ fn parse_notes(doc: &mut Doc, input: Input<'_>) {
             doc.diagnostics.push(d);
         }
         let md = markdown::parse(&text, Profile::Note);
+        for (_, why) in md.over_budget(&text) {
+            doc.diagnostics.push(err(
+                crate::math::E_MATH_BUDGET,
+                why.message(),
+                PartName::Notes,
+                range,
+            ));
+        }
         if let Some(why) = note_content_problem(&md) {
             doc.diagnostics.push(err(
                 E_NOTE_CONTENT,
@@ -725,7 +768,7 @@ fn parse_notes(doc: &mut Doc, input: Input<'_>) {
 }
 
 /// The first construct a note may not contain (spec §1.5, AN4).
-fn note_content_problem(md: &Markdown) -> Option<&'static str> {
+pub fn note_content_problem(md: &Markdown) -> Option<&'static str> {
     for a in &md.atoms {
         let bad = match a.kind {
             AtomKind::Image => "an image",
