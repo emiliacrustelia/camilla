@@ -383,7 +383,7 @@ mod tests {
     /// review finding 9, .claude/rules/rust.md).
     #[test]
     fn rust_md_render_core_wasm_allows_unsafe_only_on_the_export_glue() {
-        let found = unsafe_allows("crates/render-core-wasm/src");
+        let found = unsafe_allows("crates/render-core-wasm");
         assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
         let (path, i, lines) = &found[0];
         assert!(path.ends_with("src/lib.rs"), "{}", path.display());
@@ -406,18 +406,25 @@ mod tests {
         );
     }
 
-    /// Every `allow(unsafe_code)` in the `.rs` files under `src` (relative
-    /// to the workspace root): (file, line index, trimmed lines), in file
-    /// and line order.
-    pub(crate) fn unsafe_allows(src: &str) -> Vec<(PathBuf, usize, Vec<String>)> {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(src);
+    /// Every `allow(unsafe_code)` in the `.rs` files anywhere in the crate
+    /// folder `dir` (relative to the workspace root; `src`, `tests`,
+    /// examples and build scripts alike, `target` skipped): (file, line
+    /// index, trimmed lines), in file and line order.
+    ///
+    /// It also fails if a file overrides the lint in any other form than
+    /// those exact lines: `expect`, `warn`, `cfg_attr`, a list with other
+    /// lints, or other spacing (phase 07 security review, low 7). Each
+    /// caller then pins where the exact lines sit.
+    pub(crate) fn unsafe_allows(dir: &str) -> Vec<(PathBuf, usize, Vec<String>)> {
         let mut files = Vec::new();
-        let mut dirs = vec![src];
+        let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(dir)];
         while let Some(dir) = dirs.pop() {
             for entry in fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
-                    dirs.push(path);
+                    if path.file_name().is_some_and(|n| n != "target") {
+                        dirs.push(path);
+                    }
                 } else if path.extension().is_some_and(|e| e == "rs") {
                     files.push(path);
                 }
@@ -428,20 +435,129 @@ mod tests {
         for path in files {
             let text = fs::read_to_string(&path).unwrap();
             let lines: Vec<String> = text.lines().map(|l| l.trim().to_owned()).collect();
+            let before = found.len();
             for (i, line) in lines.iter().enumerate() {
                 if line.contains("allow(unsafe_code)") {
                     found.push((path.clone(), i, lines.clone()));
                 }
             }
+            assert_eq!(
+                unsafe_overrides(&text),
+                found.len() - before,
+                "{}: unsafe_code is overridden other than by an exact \
+                 `#[allow(unsafe_code)]` line",
+                path.display()
+            );
         }
         found
+    }
+
+    /// How many `allow(..)`, `expect(..)` or `warn(..)` lists in `text`
+    /// name `unsafe_code`, whitespace ignored, so line breaks, other lints
+    /// in the list and `cfg_attr` wrappers are all counted.
+    pub(crate) fn unsafe_overrides(text: &str) -> usize {
+        let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let mut n = 0;
+        for level in ["allow(", "expect(", "warn("] {
+            for (at, _) in flat.match_indices(level) {
+                let args = &flat[at + level.len()..];
+                let mut depth = 1usize;
+                let end = args
+                    .char_indices()
+                    .find(|&(_, c)| {
+                        match c {
+                            '(' => depth += 1,
+                            ')' => depth -= 1,
+                            _ => {}
+                        }
+                        depth == 0
+                    })
+                    .map_or(args.len(), |(k, _)| k);
+                if args[..end].split(',').any(|l| l == "unsafe_code") {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    /// Low 7: the forms the exact-line scan alone would miss.
+    #[test]
+    fn rust_md_unsafe_overrides_counts_every_form() {
+        for (text, n) in [
+            ("#[allow(unsafe_code)]", 1),
+            ("#![allow(unsafe_code)]", 1),
+            ("#[expect(unsafe_code)]", 1),
+            ("#[warn(unsafe_code)]", 1),
+            ("#[allow(dead_code, unsafe_code)]", 1),
+            ("#[allow(\n    unsafe_code,\n)]", 1),
+            ("#[allow( unsafe_code )]", 1),
+            ("#[cfg_attr(test, allow(unsafe_code))]", 1),
+            ("#[deny(unsafe_code)]", 0),
+            ("#[allow(unsafe_op_in_unsafe_fn)]", 0),
+            ("/// `unsafe_code = \"deny\"`; it allows `unsafe_code`", 0),
+        ] {
+            assert_eq!(unsafe_overrides(text), n, "{text}");
+        }
+    }
+
+    /// 04 M9, M14 (security review, low 6): module-host's test-only hatches
+    /// (another `Config`, lower caps, a link without the import check) sit
+    /// behind its `test-support` feature, which only its own tests turn on,
+    /// through a dev-dependency on itself. No other manifest names it.
+    #[test]
+    fn m9_test_support_only_in_module_host_tests() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut manifests = Vec::new();
+        let mut dirs = vec![root.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    if !(name.starts_with('.') || name == "target" || name == "node_modules") {
+                        dirs.push(path);
+                    }
+                } else if name == "Cargo.toml" {
+                    manifests.push(path);
+                }
+            }
+        }
+        assert!(manifests.len() > 10, "{manifests:?}");
+        let host = root.join("crates/module-host/Cargo.toml");
+        for path in &manifests {
+            let text = fs::read_to_string(path).unwrap();
+            if path != &host {
+                assert!(!text.contains("test-support"), "{}", path.display());
+                continue;
+            }
+            let mut table = "";
+            let mut uses = Vec::new();
+            for line in text.lines().map(str::trim) {
+                if line.starts_with('[') {
+                    table = line;
+                } else if !line.starts_with('#') && line.contains("test-support") {
+                    uses.push((table, line));
+                }
+            }
+            assert_eq!(
+                uses,
+                [
+                    ("[features]", "test-support = []"),
+                    (
+                        "[dev-dependencies]",
+                        "module-host = { path = \".\", features = [\"test-support\"] }"
+                    ),
+                ]
+            );
+        }
     }
 
     /// module-host's one `unsafe` is `Component::deserialize` of the
     /// editor's own `.cwasm` cache (01 §2.2, DEC-16, S15; 04 T4.9).
     #[test]
     fn rust_md_module_host_allows_unsafe_only_on_cache_deserialize() {
-        let found = unsafe_allows("crates/module-host/src");
+        let found = unsafe_allows("crates/module-host");
         assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
         let (path, i, lines) = &found[0];
         assert!(path.ends_with("src/cache.rs"), "{}", path.display());
@@ -478,7 +594,7 @@ mod tests {
     /// a module crate around wit-bindgen's `export!` glue (wasm32 only).
     #[test]
     fn rust_md_module_sdk_allows_unsafe_only_on_generated_code() {
-        let found = unsafe_allows("crates/module-sdk/src");
+        let found = unsafe_allows("crates/module-sdk");
         assert_eq!(found.len(), 2, "expected exactly two allow(unsafe_code)");
         for (path, _, _) in &found {
             assert!(path.ends_with("src/lib.rs"), "{}", path.display());
@@ -540,7 +656,7 @@ mod tests {
         assert!(crates.len() >= 8, "{crates:?}");
         for krate in &crates {
             lints_match_the_workspace(&format!("tests/modules/{krate}"));
-            let found = unsafe_allows(&format!("tests/modules/{krate}/src"));
+            let found = unsafe_allows(&format!("tests/modules/{krate}"));
             if krate != "t-rcimport" {
                 assert_eq!(found.len(), 0, "{krate} must not allow unsafe_code");
                 continue;
