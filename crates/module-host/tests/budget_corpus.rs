@@ -67,9 +67,11 @@ fn corpus() -> Vec<(&'static str, String, String)> {
     let (stack, stack_notes) = stacked_annotations(1000, &"word ".repeat(200_000));
     let (many, many_notes) = many_annotations(1001);
     let (allowed, allowed_notes) = many_annotations(1000);
-    let anchors: String = (0..1001)
-        .map(|i| format!("[]{{anchor-start=r{i}}}w[]{{anchor-end=r{i}}} "))
-        .collect();
+    let anchors = |n: usize| -> String {
+        (0..n)
+            .map(|i| format!("[]{{anchor-start=r{i}}}w[]{{anchor-end=r{i}}} "))
+            .collect()
+    };
     vec![
         ("source over 4 MiB", "x".repeat(4 * mib + 1), String::new()),
         (
@@ -121,14 +123,48 @@ fn corpus() -> Vec<(&'static str, String, String)> {
         ),
         ("1001 annotations", many, many_notes),
         ("1000 annotations", allowed, allowed_notes),
-        ("1001 anchors", anchors, String::new()),
+        ("1001 anchors", anchors(1001), String::new()),
+        ("1000 anchors", anchors(1000), String::new()),
         ("1000 annotations over 1 MB", stack, stack_notes),
         (
             "text needing escapes",
             "a*b_c[d]e`f<g>h#i ".repeat(100_000),
             String::new(),
         ),
+        // Quadratic before the phase 08 security review: the model listed a
+        // container's children by scanning the whole part, and each block
+        // anchor scanned every node and atom.
+        ("20k-item list", "- a\n".repeat(20_000), String::new()),
+        (
+            "1000 block anchors over 1 MB",
+            (0..1000)
+                .map(|i| format!("[]{{anchor-block=b{i}}}{}\n\n", "word ".repeat(200)))
+                .collect(),
+            String::new(),
+        ),
     ]
+}
+
+/// Any outcome but a trap other than the deadline.
+const ANY: &str = "*";
+
+/// What `parse-entry`, `annotated` and `markdown` must give for an input,
+/// beyond not trapping: an input over a cap must end in `E-BUDGET`, the
+/// same input at the cap must not, and inputs that were quadratic must
+/// finish (04 M9; phase 08 security review). `content.markdown` reads no
+/// annotations, so their counts don't apply to it. Other inputs may also
+/// reach the deadline on a slow machine, which the contract allows.
+fn expected(name: &str) -> [&'static str; 3] {
+    match name {
+        "source over 4 MiB" | "block quotes 100k deep" | "lists 10k deep" | "emphasis 10k deep" => {
+            [E_BUDGET; 3]
+        }
+        "1001 annotations" | "1001 anchors" => [E_BUDGET, E_BUDGET, "ok"],
+        "1000 annotations" | "1000 anchors" | "20k-item list" | "1000 block anchors over 1 MB" => {
+            ["ok"; 3]
+        }
+        _ => [ANY; 3],
+    }
 }
 
 /// How one call ended.
@@ -218,10 +254,17 @@ fn m9_quadratic_inputs_end_in_a_result_or_a_budget() {
     let component = common::render_core_component(&engine);
     let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
     let mut failures = Vec::new();
-    for (name, body, notes) in corpus() {
-        for (call, r, ms) in run_exports(&mut rc, &body, &notes, DEFAULT_DEADLINE_MS) {
+    let corpus = corpus();
+    let pinned = corpus.iter().filter(|c| expected(c.0) != [ANY; 3]).count();
+    assert_eq!(pinned, 10, "an expectation names an input the corpus lacks");
+    for (name, body, notes) in corpus {
+        let runs = run_exports(&mut rc, &body, &notes, DEFAULT_DEADLINE_MS);
+        for ((call, r, ms), want) in runs.into_iter().zip(expected(name)) {
             match r {
-                Ok(how) => println!("{name:32} {call:12} {how:24} {ms:>6} ms"),
+                Ok(how) if want == ANY || how == want => {
+                    println!("{name:32} {call:12} {how:24} {ms:>6} ms");
+                }
+                Ok(how) => failures.push(format!("{name}: {call}: {how}, expected {want}")),
                 Err(e) => failures.push(format!("{name}: {call}: {e} after {ms} ms")),
             }
         }

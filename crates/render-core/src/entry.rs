@@ -5,6 +5,7 @@
 //! The model holds content and annotation coverage, never syntax: render-core
 //! owns every spelling ([`crate::write`]).
 
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -415,6 +416,44 @@ struct Builder<'a> {
     /// Range anchors over each atom, by ID (shared sets, as cover sets).
     anchors_over: Covers,
     block_ids: BTreeMap<BlockRef, String>,
+    /// The part's children index, built on first use.
+    kids: OnceCell<Kids>,
+}
+
+/// Each container's children in one part, built in one pass, so that
+/// listing a container's children doesn't scan the whole part (04 M9: a
+/// long list was quadratic).
+#[derive(Default)]
+struct Kids {
+    /// Block nodes by parent (`None`: the body), in node order.
+    nodes: BTreeMap<Option<usize>, Vec<usize>>,
+    /// Block atoms by containing block node, in atom order.
+    atoms: BTreeMap<Option<usize>, Vec<usize>>,
+    /// Runs of inline atoms whose nearest block node is the key, in order.
+    runs: BTreeMap<usize, Vec<(usize, usize)>>,
+}
+
+impl Kids {
+    fn build(md: &Markdown) -> Self {
+        let mut k = Kids::default();
+        for (n, node) in md.nodes.iter().enumerate() {
+            if !node.kind.is_inline() {
+                k.nodes.entry(node.parent).or_default().push(n);
+            }
+        }
+        for (i, a) in md.atoms.iter().enumerate() {
+            if is_block_atom(a.kind) {
+                k.atoms.entry(container(md, i)).or_default().push(i);
+            } else if let Leaf::Node(c) = segments::leaf_of(md, i) {
+                let runs = k.runs.entry(c).or_default();
+                match runs.last_mut() {
+                    Some((_, end)) if *end == i => *end = i + 1,
+                    _ => runs.push((i, i + 1)),
+                }
+            }
+        }
+        k
+    }
 }
 
 impl<'a> Builder<'a> {
@@ -423,7 +462,12 @@ impl<'a> Builder<'a> {
             part,
             anchors_over: Covers::default(),
             block_ids: BTreeMap::new(),
+            kids: OnceCell::new(),
         }
+    }
+
+    fn kids(&self) -> &Kids {
+        self.kids.get_or_init(|| Kids::build(self.md()))
     }
 
     fn new(part: &'a PartDoc, doc: &Doc) -> Self {
@@ -646,35 +690,19 @@ impl<'a> Builder<'a> {
     /// The children of a container (`None`: the body), as blocks.
     fn blocks(&self, of: Option<usize>) -> Vec<Block> {
         let md = self.md();
+        let index = self.kids();
         let mut kids: Vec<(usize, Kid)> = Vec::new();
-        for (n, node) in md.nodes.iter().enumerate() {
-            if !node.kind.is_inline() && node.parent == of {
-                kids.push((node.start, Kid::Node(n)));
-            }
+        for &n in index.nodes.get(&of).into_iter().flatten() {
+            let start = md.nodes.get(n).map_or(0, |x| x.start);
+            kids.push((start, Kid::Node(n)));
         }
-        for (i, a) in md.atoms.iter().enumerate() {
-            if is_block_atom(a.kind) && container(md, i) == of {
-                kids.push((a.start, Kid::Atom(i)));
-            }
+        for &i in index.atoms.get(&of).into_iter().flatten() {
+            kids.push((atom_start(md, i), Kid::Atom(i)));
         }
         // Inline atoms directly in a container (a tight list item) form a
         // paragraph in the model.
         if let Some(c) = of {
-            let mut run: Option<(usize, usize)> = None;
-            for i in 0..md.atoms.len() {
-                let direct = segments::leaf_of(md, i) == Leaf::Node(c);
-                match (&mut run, direct) {
-                    (Some((_, end)), true) if *end == i => *end = i + 1,
-                    (_, true) => {
-                        if let Some((s, e)) = run.take() {
-                            kids.push((atom_start(md, s), Kid::Run(s, e)));
-                        }
-                        run = Some((i, i + 1));
-                    }
-                    _ => {}
-                }
-            }
-            if let Some((s, e)) = run {
+            for &(s, e) in index.runs.get(&c).into_iter().flatten() {
                 kids.push((atom_start(md, s), Kid::Run(s, e)));
             }
         }
@@ -851,13 +879,7 @@ impl<'a> Builder<'a> {
     }
 
     fn child_nodes(&self, n: usize) -> Vec<usize> {
-        self.md()
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, x)| x.parent == Some(n) && !x.kind.is_inline())
-            .map(|(i, _)| i)
-            .collect()
+        self.kids().nodes.get(&Some(n)).cloned().unwrap_or_default()
     }
 }
 

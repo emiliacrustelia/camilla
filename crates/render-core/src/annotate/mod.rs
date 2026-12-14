@@ -382,19 +382,33 @@ impl PartDoc {
     /// The block atoms and block nodes that start at clean offset `at`,
     /// outermost first (spec §7.1: a block anchor names the outermost one).
     pub fn blocks_at(&self, at: usize) -> Vec<BlockRef> {
-        let mut out: Vec<(usize, BlockRef)> = Vec::new();
+        self.block_starts().remove(&at).unwrap_or_default()
+    }
+
+    /// [`PartDoc::blocks_at`] for every offset, in one pass over the part,
+    /// so that checking many block anchors stays linear (04 M9).
+    pub fn block_starts(&self) -> BTreeMap<usize, Vec<BlockRef>> {
+        let mut at: BTreeMap<usize, Vec<(usize, BlockRef)>> = BTreeMap::new();
         for (i, n) in self.md.nodes.iter().enumerate() {
-            if !n.kind.is_inline() && n.start == at && !is_block_part(&n.kind) {
-                out.push((depth(&self.md, i), BlockRef::Node(i)));
+            if !n.kind.is_inline() && !is_block_part(&n.kind) {
+                at.entry(n.start)
+                    .or_default()
+                    .push((depth(&self.md, i), BlockRef::Node(i)));
             }
         }
         for (i, a) in self.md.atoms.iter().enumerate() {
-            if is_block_atom(a.kind) && a.start == at {
-                out.push((usize::MAX, BlockRef::Atom(i)));
+            if is_block_atom(a.kind) {
+                at.entry(a.start)
+                    .or_default()
+                    .push((usize::MAX, BlockRef::Atom(i)));
             }
         }
-        out.sort();
-        out.into_iter().map(|(_, b)| b).collect()
+        at.into_iter()
+            .map(|(k, mut v)| {
+                v.sort();
+                (k, v.into_iter().map(|(_, b)| b).collect())
+            })
+            .collect()
     }
 
     /// The atoms a block covers, as a gap interval.
@@ -1008,6 +1022,8 @@ pub fn ex_dest(src: &str) -> Option<&str> {
 }
 
 fn pair_anchors(doc: &mut Doc, raw: BTreeMap<String, Ends>) {
+    // Block starts per part, built once on the first block anchor (04 M9).
+    let mut block_starts: BTreeMap<usize, BTreeMap<usize, Vec<BlockRef>>> = BTreeMap::new();
     for (id, e) in raw {
         let first = e
             .start
@@ -1033,10 +1049,11 @@ fn pair_anchors(doc: &mut Doc, raw: BTreeMap<String, Ends>) {
             if m.gap.is_none() {
                 continue;
             }
-            let Some(p) = doc.parts.iter().find(|p| p.name == m.part) else {
+            let Some((pi, p)) = doc.parts.iter().enumerate().find(|(_, p)| p.name == m.part) else {
                 continue;
             };
-            let Some(&block) = p.blocks_at(m.offset).first() else {
+            let starts = block_starts.entry(pi).or_insert_with(|| p.block_starts());
+            let Some(&block) = starts.get(&m.offset).and_then(|v| v.first()) else {
                 doc.diagnostics.push(err(
                     E_ANCHOR_BLOCK,
                     format!("block anchor '{id}' is not at the start of a block"),
