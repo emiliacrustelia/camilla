@@ -9,6 +9,14 @@
 //! machine keeps things. After each build the component is scanned for the
 //! workspace root and the home directory, and the build fails if either is
 //! there. Messages never print those paths.
+//!
+//! Windows (the determinism CI job builds there too, 01 §3.6 item 4b):
+//! `canonicalize` returns verbatim paths (`\\?\D:\a\x`), so each path is
+//! also remapped in its plain form (`D:\a\x`); rustc compares remap
+//! prefixes component by component, so `\` and `/` and the drive letter's
+//! case already match there. The scan can't rely on that: for a path with a
+//! drive letter or a UNC prefix it treats `\` and `/` as equal and ignores
+//! ASCII case, so `d:/a/x` in the component is found too.
 
 use std::ffi::OsString;
 use std::fs;
@@ -39,8 +47,9 @@ pub struct Machine {
     pub cargo: OsString,
     /// `$CARGO_HOME`, else `~/.cargo`.
     pub cargo_home: Option<PathBuf>,
-    /// The home directory.
-    pub home: Option<PathBuf>,
+    /// The home directory, from `HOME` and `USERPROFILE` (on Windows both
+    /// may be set, in different forms), without repeats.
+    pub homes: Vec<PathBuf>,
     /// The Rust sysroot, from `rustc --print sysroot`.
     pub sysroot: Option<PathBuf>,
 }
@@ -102,15 +111,64 @@ pub fn remaps(machine: &Machine, target_dir: &Path) -> Vec<(PathBuf, &'static st
     out
 }
 
-/// `path` as given and, if different, canonicalized.
+/// `path` as given and, if different, canonicalized, both also without a
+/// Windows verbatim prefix. No form repeats.
 fn path_forms(path: &Path) -> Vec<PathBuf> {
     let mut forms = vec![path.to_path_buf()];
-    if let Ok(canonical) = path.canonicalize()
-        && canonical != path
-    {
+    if let Ok(canonical) = path.canonicalize() {
         forms.push(canonical);
     }
-    forms
+    let plain: Vec<PathBuf> = forms.iter().filter_map(|p| strip_verbatim(p)).collect();
+    forms.extend(plain);
+    let mut unique: Vec<PathBuf> = Vec::with_capacity(forms.len());
+    for form in forms {
+        if !unique.contains(&form) {
+            unique.push(form);
+        }
+    }
+    unique
+}
+
+/// A Windows verbatim path in its plain form: `\\?\D:\a` is `D:\a`, and
+/// `\\?\UNC\server\share` is `\\server\share`. `None` for any other path.
+/// Plain string handling, so it behaves the same on every host.
+pub fn strip_verbatim(path: &Path) -> Option<PathBuf> {
+    let s = path.to_str()?;
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return Some(PathBuf::from(format!(r"\\{rest}")));
+    }
+    let rest = s.strip_prefix(r"\\?\")?;
+    has_drive(rest.as_bytes()).then(|| PathBuf::from(rest))
+}
+
+/// Whether `s` starts with a drive letter and a colon (`D:`).
+fn has_drive(s: &[u8]) -> bool {
+    matches!(s, [letter, b':', ..] if letter.is_ascii_alphabetic())
+}
+
+/// Whether `s` is a Windows path: a drive letter, or a `\\` (UNC or
+/// verbatim) prefix.
+fn is_windows_path(s: &[u8]) -> bool {
+    has_drive(s) || s.starts_with(br"\\")
+}
+
+/// Whether `path` names a filesystem root (`/`, `C:\`, `C:`) or nothing:
+/// such a needle would match any path at all.
+fn is_root(path: &[u8]) -> bool {
+    let trimmed = match path.iter().rposition(|&b| b != b'/' && b != b'\\') {
+        Some(last) => &path[..=last],
+        None => return true,
+    };
+    matches!(trimmed, [letter, b':'] if letter.is_ascii_alphabetic())
+}
+
+/// One byte for comparing Windows paths: `\` is `/`, ASCII case ignored.
+fn windows_fold(b: u8) -> u8 {
+    if b == b'\\' {
+        b'/'
+    } else {
+        b.to_ascii_lowercase()
+    }
 }
 
 /// `CARGO_ENCODED_RUSTFLAGS` for `remaps`: one `--remap-path-prefix` per
@@ -147,18 +205,34 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Whether `haystack` contains any of `paths` (in any of their forms) as
-/// bytes. The filesystem root and empty paths are skipped: they would match
-/// any path at all.
+/// bytes. A Windows path (drive letter or `\\` prefix) matches with `\` and
+/// `/` equal and ASCII case ignored; any other path matches exactly. The
+/// filesystem root and empty paths are skipped: they would match any path
+/// at all.
 pub fn contains_local_path(haystack: &[u8], paths: &[&Path]) -> bool {
-    paths
-        .iter()
-        .flat_map(|p| path_forms(p))
-        .filter(|p| p.parent().is_some())
-        .any(|p| contains_bytes(haystack, p.as_os_str().as_encoded_bytes()))
+    paths.iter().flat_map(|p| path_forms(p)).any(|p| {
+        let needle = p.as_os_str().as_encoded_bytes();
+        if is_root(needle) {
+            false
+        } else if is_windows_path(needle) {
+            contains_folded(haystack, needle)
+        } else {
+            contains_bytes(haystack, needle)
+        }
+    })
 }
 
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+fn contains_folded(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack.windows(needle.len()).any(|w| {
+            w.iter()
+                .zip(needle)
+                .all(|(&a, &b)| windows_fold(a) == windows_fold(b))
+        })
 }
 
 /// One build into `target_dir`: cargo, then the component, then the path
@@ -187,7 +261,7 @@ fn build_once(machine: &Machine, target_dir: &Path) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("cannot read the core module {CORE_MODULE_FILE}: {e}"))?;
     let component = componentize(&core)?;
     let mut local: Vec<&Path> = vec![machine.root.as_path()];
-    local.extend(machine.home.as_deref());
+    local.extend(machine.homes.iter().map(PathBuf::as_path));
     if contains_local_path(&component, &local) {
         return Err(
             "the component contains an absolute path from this machine; check the \
@@ -493,8 +567,23 @@ mod tests {
             root: PathBuf::from("/nonexistent/ws"),
             cargo: OsString::from("cargo"),
             cargo_home: Some(PathBuf::from("/nonexistent/home/.cargo")),
-            home: Some(PathBuf::from("/nonexistent/home")),
+            homes: vec![PathBuf::from("/nonexistent/home")],
             sysroot: Some(PathBuf::from("/nonexistent/home/.rustup/toolchains/x")),
+        }
+    }
+
+    /// The paths of a GitHub Windows runner, under names that don't exist
+    /// (so `canonicalize` adds no form on any host). Built as strings:
+    /// `Path::join` would add `/` on Unix.
+    fn windows_machine() -> Machine {
+        Machine {
+            root: PathBuf::from(r"D:\nonexistent\camilla"),
+            cargo: OsString::from("cargo"),
+            cargo_home: Some(PathBuf::from(r"C:\Users\nonexistent\.cargo")),
+            homes: vec![PathBuf::from(r"C:\Users\nonexistent")],
+            sysroot: Some(PathBuf::from(
+                r"C:\Users\nonexistent\.rustup\toolchains\1.100.1-x86_64-pc-windows-msvc",
+            )),
         }
     }
 
@@ -531,19 +620,132 @@ mod tests {
     fn remaps_cover_every_local_prefix_longest_last() {
         let m = machine();
         let r = remaps(&m, &m.target_dir());
-        let pairs: Vec<(&str, &str)> = r
-            .iter()
-            .map(|(from, to)| (from.to_str().unwrap(), *to))
-            .collect();
         assert_eq!(
-            pairs,
+            r,
             [
-                ("/nonexistent/ws", "/camilla"),
-                ("/nonexistent/ws/target", "/target"),
-                ("/nonexistent/home/.cargo", "/cargo"),
-                ("/nonexistent/home/.rustup/toolchains/x", "/rust"),
+                (PathBuf::from("/nonexistent/ws"), "/camilla"),
+                (m.target_dir(), "/target"),
+                (PathBuf::from("/nonexistent/home/.cargo"), "/cargo"),
+                (
+                    PathBuf::from("/nonexistent/home/.rustup/toolchains/x"),
+                    "/rust"
+                ),
             ]
         );
+    }
+
+    /// 01 §3.6 item 4b: on Windows the remaps carry the drive letter and
+    /// backslashes as given; rustc matches them component by component.
+    #[test]
+    fn s3_6_4b_windows_remaps_keep_drive_letters_longest_last() {
+        let m = windows_machine();
+        let target = PathBuf::from(r"D:\nonexistent\camilla\target");
+        let flags = encoded_rustflags(&remaps(&m, &target)).unwrap();
+        assert_eq!(
+            flags.split('\x1f').collect::<Vec<_>>(),
+            [
+                r"--remap-path-prefix=D:\nonexistent\camilla=/camilla",
+                r"--remap-path-prefix=C:\Users\nonexistent\.cargo=/cargo",
+                r"--remap-path-prefix=D:\nonexistent\camilla\target=/target",
+                r"--remap-path-prefix=C:\Users\nonexistent\.rustup\toolchains\1.100.1-x86_64-pc-windows-msvc=/rust",
+            ]
+        );
+    }
+
+    /// `canonicalize` on Windows gives `\\?\` paths; their plain form is
+    /// remapped and scanned too.
+    #[test]
+    fn s3_6_4b_strip_verbatim() {
+        let s = |p: &str| strip_verbatim(Path::new(p)).map(|p| p.to_str().unwrap().to_owned());
+        assert_eq!(s(r"\\?\D:\a\camilla").as_deref(), Some(r"D:\a\camilla"));
+        assert_eq!(s(r"\\?\c:\x").as_deref(), Some(r"c:\x"));
+        assert_eq!(
+            s(r"\\?\UNC\server\share\x").as_deref(),
+            Some(r"\\server\share\x")
+        );
+        for other in [
+            r"D:\a",
+            r"\\server\share",
+            r"\\?\Volume{0}\x",
+            "/home/x",
+            "",
+        ] {
+            assert_eq!(s(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn s3_6_4b_path_forms_add_the_plain_form_once() {
+        let forms = path_forms(Path::new(r"\\?\D:\nonexistent\x"));
+        assert_eq!(
+            forms,
+            [
+                PathBuf::from(r"\\?\D:\nonexistent\x"),
+                PathBuf::from(r"D:\nonexistent\x")
+            ]
+        );
+        assert_eq!(
+            path_forms(Path::new("/nonexistent/x")),
+            [PathBuf::from("/nonexistent/x")]
+        );
+    }
+
+    /// The scan finds a Windows path whatever its separators and ASCII
+    /// case, and in the plain form of a verbatim path.
+    #[test]
+    fn s3_6_4b_path_scan_finds_windows_paths_in_any_form() {
+        let root = Path::new(r"D:\nonexistent\camilla");
+        for bytes in [
+            &br"panicked at D:\nonexistent\camilla\crates\x.rs"[..],
+            br"panicked at D:/nonexistent/camilla/crates/x.rs",
+            br"panicked at d:\NONEXISTENT\Camilla\crates/x.rs",
+            br"panicked at D:\nonexistent/camilla",
+        ] {
+            assert!(
+                contains_local_path(bytes, &[root]),
+                "{}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+        let home = Path::new(r"C:\Users\nonexistent");
+        assert!(contains_local_path(
+            br"C:\Users\nonexistent\.cargo\registry\src\x\lib.rs",
+            &[home]
+        ));
+        assert!(contains_local_path(
+            br"x D:\nonexistent\camilla\y",
+            &[Path::new(r"\\?\D:\nonexistent\camilla")]
+        ));
+        assert!(contains_local_path(
+            br"//server/share/home/x",
+            &[Path::new(r"\\server\share\home")]
+        ));
+    }
+
+    #[test]
+    fn s3_6_4b_path_scan_passes_remapped_windows_bytes() {
+        let m = windows_machine();
+        let mut local: Vec<&Path> = vec![m.root.as_path()];
+        local.extend(m.homes.iter().map(PathBuf::as_path));
+        let bytes = br"/camilla\crates\x.rs /cargo\registry\src\x\lib.rs /rust\lib\rustlib";
+        assert!(!contains_local_path(bytes, &local));
+        assert!(!contains_local_path(br"D:\other\camilla", &local));
+    }
+
+    /// POSIX paths stay exact: case and separators count.
+    #[test]
+    fn path_scan_is_exact_for_posix_paths() {
+        let home = Path::new("/nonexistent/home");
+        assert!(!contains_local_path(b"/NONEXISTENT/home/x", &[home]));
+        assert!(!contains_local_path(br"\nonexistent\home\x", &[home]));
+    }
+
+    #[test]
+    fn s3_6_4b_path_scan_ignores_windows_roots() {
+        let bytes = br"C:\ C:/x c: \\";
+        for root in [r"C:\", "C:", "c:/", r"\\", "/", ""] {
+            assert!(!contains_local_path(bytes, &[Path::new(root)]), "{root}");
+        }
     }
 
     #[test]

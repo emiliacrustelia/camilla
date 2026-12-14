@@ -250,7 +250,7 @@ fn build_components(machine: &Machine, crates: &[TestCrate]) -> Result<Vec<Built
         return Err(format!("cargo build failed ({status})"));
     }
     let mut local: Vec<&Path> = vec![machine.root.as_path()];
-    local.extend(machine.home.as_deref());
+    local.extend(machine.homes.iter().map(PathBuf::as_path));
     let mut built = Vec::new();
     for c in crates {
         let file = c.core_module_file();

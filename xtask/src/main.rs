@@ -214,14 +214,26 @@ fn usage() -> &'static str {
 /// toolchain `rust-toolchain.toml` pins; without it, the build still runs
 /// and the path scan still guards the artifact.
 fn machine(root: PathBuf, cargo: OsString) -> build_wasm::Machine {
-    let home = env::var_os("HOME")
-        .or_else(|| env::var_os("USERPROFILE"))
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from);
-    let cargo_home = env::var_os("CARGO_HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| home.as_ref().map(|h| h.join(".cargo")));
+    let var = |name: &str| {
+        env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let (home, profile) = (var("HOME"), var("USERPROFILE"));
+    // Cargo's own default home: `USERPROFILE` on Windows, where `HOME` may
+    // be a POSIX-style path from Git Bash; `HOME` elsewhere.
+    let default_home = if cfg!(windows) {
+        profile.clone().or_else(|| home.clone())
+    } else {
+        home.clone().or_else(|| profile.clone())
+    };
+    let cargo_home = var("CARGO_HOME").or_else(|| default_home.map(|h| h.join(".cargo")));
+    let mut homes: Vec<PathBuf> = Vec::new();
+    for h in [home, profile].into_iter().flatten() {
+        if !homes.contains(&h) {
+            homes.push(h);
+        }
+    }
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
     let sysroot = Command::new(rustc)
         .args(["--print", "sysroot"])
@@ -236,7 +248,7 @@ fn machine(root: PathBuf, cargo: OsString) -> build_wasm::Machine {
         root,
         cargo,
         cargo_home,
-        home,
+        homes,
         sysroot,
     }
 }
