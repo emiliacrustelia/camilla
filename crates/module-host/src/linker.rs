@@ -261,7 +261,7 @@ impl ModuleHost {
                 .with_origin(Origin::Host),
             ));
         }
-        self.load_unchecked_depth(spec, depth)
+        self.link(spec, depth, true)
     }
 
     /// [`ModuleHost::load`] without the chain-length check, so a test can
@@ -272,15 +272,27 @@ impl ModuleHost {
         spec: ModuleSpec<'_>,
     ) -> Result<Arc<LoadedModule>, Box<Diagnostic>> {
         let depth = spec.parent.as_ref().map_or(1, |p| p.depth + 1);
-        self.load_unchecked_depth(spec, depth)
+        self.link(spec, depth, true)
     }
 
-    fn load_unchecked_depth(
+    /// Links without [`check_imports`], to show that a component importing
+    /// more than its capabilities still can't be instantiated: the linker
+    /// itself holds nothing else (01 §4.2). Only tests use this.
+    #[doc(hidden)]
+    pub fn load_forced(&self, spec: ModuleSpec<'_>) -> Result<Arc<LoadedModule>, Box<Diagnostic>> {
+        let depth = spec.parent.as_ref().map_or(1, |p| p.depth + 1);
+        self.link(spec, depth, false)
+    }
+
+    fn link(
         &self,
         spec: ModuleSpec<'_>,
         depth: usize,
+        check: bool,
     ) -> Result<Arc<LoadedModule>, Box<Diagnostic>> {
-        check_imports(&self.engine, spec.component, spec.capabilities)?;
+        if check {
+            check_imports(&self.engine, spec.component, spec.capabilities)?;
+        }
         let refuse = |e: wasmtime::Error| {
             Box::new(
                 Diagnostic::error(
