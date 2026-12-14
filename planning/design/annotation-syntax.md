@@ -126,8 +126,8 @@ The file is `design/annotation_ref/examples/ex1-on-margins.md`. §6 walks it end
 ### 1.3 Envelope (front matter, title, subtitle, body, notes)
 
 - **Front matter** is optional and TOML. It opens with a first line `+++` and closes at the next line that is exactly `+++`, so it must not contain such a line. Invalid TOML is E-ENV. It holds plain metadata only: `format = "blog-entry/1"` (the format version), tags and so on. The keys `date`, `updated`, `description`, `image`, `image_alt` and `lang` feed the page head (§3.9). Draft 3 fixes the types of the well-known fields and adds namespaced module tables (§7.6). *Amended by DEC-20 (2026-12-13): the front matter is TOML 1.1, as the editor reads it; the reference checker's `tomllib` reads TOML 1.0, so the conformance cases stay within what both versions accept. The editor keeps the front matter as written, and its typed header is a parsed view.*
-- **Parts** use the fenced-div form. Each opens with a line that is exactly `::: NAME` and closes with a line that is exactly `:::`. The order is fixed: `title` (required), `subtitle` (optional), `body` (required), `notes` (optional, but present whenever a span exists, because every span needs a note), then since draft 3 `references` and `excerpts` (both optional, §7.4, §7.5). Blank lines between parts are ignored. Any other part name is E-ENV.
-- **Title and subtitle** are each one paragraph of Markdown inline content: no blank lines, and one line in canonical form. They can contain emphasis, code, links and inline math. An empty subtitle is the same as no subtitle, and the canonical form omits it. Whether the title may be empty is for the blog module's publish checks, not this layer.
+- **Parts** use the fenced-div form. Each opens with a line that is exactly `::: NAME` and closes with a line that is exactly `:::`. The order is fixed: `title` (required), `subtitle` (optional), `body` (required), `notes` (optional, but present whenever a span exists, because every span needs a note), then since draft 3 `references` and `excerpts` (both optional, §7.4, §7.5). Blank lines between parts are ignored. Any other part name is E-ENV. *Amended by DEC-21 (2026-12-13): any whitespace-only line counts as blank there (Python's `str.isspace()`), as the reference checker reads it.*
+- **Title and subtitle** are each one paragraph of Markdown inline content: no blank lines, and one line in canonical form. They can contain emphasis, code, links and inline math. An empty subtitle is the same as no subtitle, and the canonical form omits it. Whether the title may be empty is for the blog module's publish checks, not this layer. *Amended by DEC-21 (2026-12-13), following the reference checker:* block syntax in a title or subtitle (`# x`, a list marker, `>`) is literal text, and only an inner blank line is E-ENV. A whitespace-only subtitle is absent, and a lone CR in a title is a line break.
 - **Why not front matter for title and subtitle?** They need markers, Markdown and LaTeX. Inside a TOML string they would need a second escaping layer (`"$\\alpha$"`), their spans would use different coordinates from the body's, and render-core would need a second parsing path. As parts, title, subtitle and body share one pipeline; only the block parser differs.
 
 ### 1.4 Annotation markers
@@ -172,7 +172,7 @@ Both escapes apply everywhere in a part, including inside code blocks and code s
 
 **Collision analysis**
 
-- **CommonMark/GFM.** Markers never reach the Markdown parser. In particular, a marker can't join a preceding `[text]` into a collapsed reference link `[text][]`, and a marker next to `*` or `_` can't change left- or right-flanking, because flanking is computed on clean text. GFM's `[^x]` is switched off in title, subtitle and body (it is literal text there) and has meaning only in the notes part.
+- **CommonMark/GFM.** Markers never reach the Markdown parser. In particular, a marker can't join a preceding `[text]` into a collapsed reference link `[text][]`, and a marker next to `*` or `_` can't change left- or right-flanking, because flanking is computed on clean text. GFM's `[^x]` is switched off in title, subtitle and body (it is literal text there) and has meaning only in the notes part. *DEC-21 (2026-12-13): a line `[^a]: …` there is literal text too, never a definition.*
 - **`$` and `$$`.** Markers contain no `$`. Math is tokenised on clean text, so a marker can neither create nor break a formula: `[]{ann-start=a}$30` has the clean text `$30`, which is not math (v19). A marker whose offset falls inside a formula is E-MATH, including one between the two characters of a `$$` delimiter (e20).
 - **Code.** Markers are recognised inside code too, so a marker in a code span or code block is E-CODE (e21, e22), including one between the backticks of a delimiter (e23). Literal `[]{` and `:::` lines inside code still use the two escapes; both are removed before Markdown sees the code (v17).
 - **`:::` and `+++`** are not CommonMark syntax. In tools other than ours, such as GitHub's file preview, they show as plain paragraphs and markers show as literal text. That is harmless.
@@ -184,11 +184,11 @@ Both escapes apply everywhere in a part, including inside code blocks and code s
 **Content atoms**, in document order, per part:
 
 - Each character of literal text in paragraphs, headings, list items and table cells. A backslash escape (`\*`) or an entity or character reference (`&amp;`) is one atom covering its whole sequence.
-- Each soft or hard line break: one atom.
+- Each soft or hard line break: one atom. *Amended by DEC-21 (2026-12-13), following the reference checker:* a backslash before a line end is a text atom `\` followed by a soft break, and a line end after two spaces is a soft break whose spaces are syntax.
 - Each formula, inline `$…$` or display `$$…$$`: one atom, delimiters included.
 - Each inline code span: one atom, backticks included (AN16).
 - Each code block: one block atom. For a fenced block it runs from the first character of the opening fence line to the end of the closing fence line; for an indented block, from its first to its last content character (AN16).
-- Each image `![alt](src)`: one atom covering the whole construct. Draft 3 gives three destination schemes a meaning (§7): `cite:` makes a **citation atom** (always inline), and `tx:` and `ex:` make **transclusion** and **excerpt atoms**, which must be alone in their paragraph and are then block atoms.
+- Each image `![alt](src)`: one atom covering the whole construct. Draft 3 gives three destination schemes a meaning (§7): `cite:` makes a **citation atom** (always inline), and `tx:` and `ex:` make **transclusion** and **excerpt atoms**, which must be alone in their paragraph and are then block atoms. *DEC-21 (2026-12-13): the scheme is read from the destination as written (case-sensitive); a reference-style image uses its resolved destination.*
   - A paragraph whose only atom is an image is a **picture block**.
   - A paragraph whose only atom is a display formula is a **display-math block**.
 - Each raw HTML tag or autolink: one atom.
@@ -213,6 +213,11 @@ These rules apply to clean text outside code spans and code blocks. They are Pan
 - `$$` opens display math, which ends at the next `$$` in the same paragraph. It may span lines but not a blank line, and its content must not be empty.
 - A single `$` opens inline math only if the next character is not whitespace. It closes at the next `$` that has a non-space character before it and no digit after it; backslash escapes inside are skipped. Otherwise the `$` is a literal character, so `$20 and $30` contains no math.
 - The formula atom is the whole token, delimiters included.
+- *Amended by DEC-21 (2026-12-13), following the reference checker:*
+  - "whitespace" and "digit" are Python's `str.isspace()` and `str.isdigit()`, so `$y$²` is not math and a no-break space is whitespace;
+  - whitespace counts as content, so `$$ $$` is math;
+  - math can't start inside a code span or code block, raw HTML, an autolink, or an image or link destination; link text is its own container;
+  - render-core hides only a formula's interior from the Markdown parser, so the `$` delimiters stay visible to emphasis flanking: `a*$x$*b` keeps its `*`s literal.
 
 Tiptap's own Markdown tokenizers use different patterns (inline math: `/^\$([^$]+)\$(?!\$)/`). That is one more reason loading and saving must go through render-core (DEC-8). The Markdown serializer must write each formula so that it tokenises back to the same atom; for example, it must never write `$x$` immediately followed by a digit.
 
@@ -249,6 +254,7 @@ Close        <- ':::' NL
 Content      <- !Close !Open Line                 # then apply Unescape
 Open         <- '::: ' ('title' / 'subtitle' / 'body' / 'notes' / 'references' / 'excerpts') NL
 Blanks       <- ([ \t]* NL)*
+# DEC-21: any whitespace-only line also counts (Python str.isspace), as the checker reads it.
 Line         <- (!NL .)* NL
 NL           <- '\n'
 # Unescape: a Content line matching  '\'+ ':::'  loses its first '\'.
@@ -289,7 +295,7 @@ Layer 3 is CommonMark + GFM + the math tokens of §1.8, run on the clean text. P
 
 ## 2. Validation rules
 
-render-core runs these on every parse and every serialize. `E-` codes are **errors**: rendering and publishing stop, and the editor opens its raw-source fallback with the diagnostics. `W-` codes are **warnings**. render-core reports every error it finds; the one exception is E-ENV, which stops at the first.
+render-core runs these on every parse and every serialize. `E-` codes are **errors**: rendering and publishing stop, and the editor opens its raw-source fallback with the diagnostics. `W-` codes are **warnings**. render-core reports every error it finds; the one exception is E-ENV, which stops at the first. *DEC-21 (2026-12-13): a missing title and a missing body are both reported.*
 
 | Code | Rule | Req. | Minimal error case | Cases |
 |---|---|---|---|---|
@@ -326,6 +332,8 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
 | E-HEADER-TYPE | *(Draft 3)* Well-known header fields have their fixed types (§7.6). | A7 | `part = "two"` | e46 |
 | W-REF-UNUSED | *(Draft 3)* Warning: a reference is neither cited nor an excerpt's source. | B1 | an extra `[doe2021]` | v35 |
 | W-EX-UNUSED | *(Draft 3)* Warning: a capture is stored but not placed in the body. | EX3 | `[q2]` with no `![](ex:q2)` | v37 |
+
+**Formula budget (DEC-17; limits by DEC-21, 2026-12-13).** render-core also reports **E-MATH-BUDGET**, an error, for a formula whose TeX source (without delimiters) is longer than 8,192 bytes or nests deeper than 64 levels. Nesting counts `{…}` groups, `\left…\right` and `\begin…\end` pairs; escaped braces and `%` comments don't count. The reference checker doesn't model it; render-core's own tests cover it (§5.7).
 
 **Draft 3: anchors under the existing rules.** The pairing rules (E-UNMATCHED-START, E-UNMATCHED-END, E-END-BEFORE-START, E-DUP-ID, E-CROSS-PART, E-EMPTY) and the atom rules (E-MATH, E-CODE, E-ATOM) also apply to anchors. Anchor IDs form their own namespace, separate from annotation IDs, and an anchor marker in the notes part is E-NOTE-MARKER. Cases e25–e32.
 
@@ -391,7 +399,7 @@ A block atom is a single segment (`figure.ann-seg`, `div.ann-seg` or `pre.ann-se
 
 ### 3.5 Math and KaTeX (DEC-7, amended by DEC-17)
 
-render-core passes TeX through, HTML-escaped and without delimiters, inside `.math` elements. This is render-core's output, and the reference checker's cases test it.
+render-core passes TeX through, HTML-escaped and without delimiters, inside `.math` elements. This is render-core's output, and the reference checker's cases test it. *DEC-21 (2026-12-13): a formula over the budget in §2 (8,192 bytes, 64 levels) is E-MATH-BUDGET and is never passed to KaTeX.*
 
 **Pre-rendering (DEC-17, 2026-12-12).** The site build then renders each formula with the pinned KaTeX (0.18.10) and the options in 04 M16, replacing the children of each `.math` element with KaTeX's output (`displayMode` is true for `.math-display`). Published pages carry KaTeX's CSS in head and its fonts, and no KaTeX script. The TeX stays readable to assistive technology in KaTeX's MathML `annotation`. Spike S11 measured why: rendering in the reader's browser gave CLS 0.19–0.24 at 390x844 in all three engines, above DEC-12 check 1, while pre-rendered HTML with the CSS in head stayed at or below 0.007. How the build runs KaTeX (an embedded JavaScript engine, or the editor's browser handing the HTML over) is settled before phase 18.
 
@@ -765,7 +773,7 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 
 (Abbreviated; the code items are illustrative and not part of example 1.) Draft 3 adds an `anchors` map (`{"defn": {"kind": "range"}}`, carried as marks and node attributes, §7.7) and atoms `{"type": "citation", "key": "smith2020", "locator": "p. 45", "ann": […]}`, `{"type": "transclusion", "entry": "01jf…", "anchor_ref": "margins", "ann": […]}` and `{"type": "excerpt", "capture": "q1", "ann": […]}`. It also adds `references` and `excerpts`, the parsed TOML of the data parts, with the raw text kept for the verbatim round trip. Formulas, inline code and code blocks are atoms with one `ann` list each, so the model can't express a boundary inside them (AN8, AN16). `numbers` is derived and read-only, and `serialize` ignores it. A thin TypeScript adapter maps the model to and from Tiptap JSON: `ann` becomes `annotation` marks, or node marks on block atoms. The adapter knows no syntax; all syntax lives in render-core.
 
-**Amended 2026-12-12 (DEC-17).** A transclusion's target is `anchor_ref` (the example above used `anchor`, which clashed with the block anchor). A block anchor is carried as `"anchor_block": id` on its block, and range anchors as `"anchors": [ids]` on text items and atoms. The remaining shapes (display formulas, rules, headings, lists, links) are settled with render-core's WIT `editor` interface (01 §3.5) in phase 06, starting from the shapes in `spikes/S03-tiptap-shadow-dom.md`.
+**Amended 2026-12-12 (DEC-17).** A transclusion's target is `anchor_ref` (the example above used `anchor`, which clashed with the block anchor). A block anchor is carried as `"anchor_block": id` on its block, and range anchors as `"anchors": [ids]` on text items and atoms. The remaining shapes (display formulas, rules, headings, lists, links) are settled with render-core's WIT `editor` interface (01 §3.5) in phase 06, starting from the shapes in `spikes/S03-tiptap-shadow-dom.md`. *Amended by DEC-21 (2026-12-13): they are settled in phase 08, with `parse-entry` and `serialize-entry`; the model travels as `json`, so the WIT doesn't change.*
 
 ### 4.7 Round-trip guarantee
 
@@ -2363,3 +2371,16 @@ After the phase 05 doc review and the phase 05 PR's proposals, accepted by the u
 
 - §1.3: front matter is TOML 1.1; conformance cases stay within TOML 1.0, which the reference checker reads.
 - §7.6: the `module` value is `<id>@<major>` (site layer); a module's table is named for its id's `<name>`; module key types and undeclared keys are site-layer diagnostics (DEC-20 D1, D7, D8).
+
+## Revision 2026-12-13 (DEC-21)
+
+After phase 06 (render-core base), accepted by the user. Where the spec, spike S13 and the reference checker disagreed about input the canonical serializer never writes, the spec now says what the checker does. The source syntax, the reference checker and its cases are unchanged.
+
+- §1.3: whitespace-only lines between parts are blank; block syntax in a title or subtitle is literal; a whitespace-only subtitle is absent.
+- §1.6: a `[^a]: …` line in title, subtitle or body is literal.
+- §1.7: backslash and two-space line ends; reserved schemes are read from the destination as written.
+- §1.8: Python's whitespace and digit classes; `$$ $$` is math; where math can't start; delimiters stay visible to emphasis flanking.
+- §1.10: the `Blanks` note.
+- §2: E-ENV reports a missing title and a missing body together; the formula budget (E-MATH-BUDGET).
+- §3.5: a formula over budget never reaches KaTeX.
+- §4.6: the remaining model shapes are settled in phase 08, not phase 06.
