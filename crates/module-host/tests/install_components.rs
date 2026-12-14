@@ -10,26 +10,26 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use model::manifest::Capability;
-use model::{Diagnostic, Manifest, ModuleId, ModuleSource, SafePath};
+use model::{Manifest, ModuleId, ModuleSource, SafePath};
 use module_host::HostEngine;
 use module_host::cache::{load_component, sha256_hex};
 use module_host::codes::E_MODULE_IMPORTS;
 use module_host::install::{ImportKind, InstallOutcome, capability_name, classify_import, install};
+use module_host::linker::ModuleHost;
 use module_host::package::pack;
 use module_host::registry::{ModuleError, Registry};
 use semver::Version;
 use store::LocalFs;
 use wasmtime::component::Component;
 
+/// The test modules' schema (every one describes no fields yet).
 const SCHEMA: &str = r#"{"fields":[]}"#;
-
-fn describe_stub(_: &Component, _: &Manifest) -> Result<String, Vec<Diagnostic>> {
-    Ok(SCHEMA.into())
-}
 
 /// `target/test-modules/<id>/renderer.wasm`, or a failure that says how
 /// to build it (decision G).
@@ -59,16 +59,21 @@ struct Env {
     store: LocalFs,
     engine: HostEngine,
     registry: Registry,
+    /// Runs the real `describe()` (render-core.wasm, decision G).
+    host: ModuleHost,
 }
 
 fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     let store = LocalFs::open(dir.path()).unwrap();
+    let engine = HostEngine::new().unwrap();
+    let host = ModuleHost::new(&engine, common::render_core(&engine));
     Env {
         _dir: dir,
         store,
-        engine: HostEngine::new().unwrap(),
+        engine,
         registry: Registry::new(),
+        host,
     }
 }
 
@@ -102,13 +107,14 @@ impl Env {
         caps: &BTreeSet<Capability>,
     ) -> Result<InstallOutcome, ModuleError> {
         let bytes = package(id, parent, wasm, caps);
+        let host = &self.host;
         install(
             &self.engine,
             &self.store,
             &mut self.registry,
             bytes.into(),
             ModuleSource::Package,
-            &describe_stub,
+            &|c: &Component, m: &Manifest| host.describe_package(c, m),
         )
         .await
         .map(|i| i.outcome)
