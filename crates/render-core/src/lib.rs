@@ -13,6 +13,7 @@
 // No unchecked indexing on input outside tests (.claude/rules/rust.md).
 #![cfg_attr(not(test), warn(clippy::indexing_slicing))]
 
+pub mod annotate;
 pub mod diag;
 pub mod editor;
 pub mod envelope;
