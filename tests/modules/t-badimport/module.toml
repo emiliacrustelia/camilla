@@ -1,0 +1,16 @@
+# Test module t.badimport (phase 07 task 10): the component imports site,
+# but this manifest declares only diagnostics, so install must refuse it
+# (01 §4.2). The manifest itself is valid. `cargo xtask test-modules`
+# writes the built component's sha256 into [renderer].
+[module]
+id = "t.badimport"
+version = "0.1.0"
+host-api = "^0.1"
+format = "badimport/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[capabilities]
+imports = ["diagnostics"]

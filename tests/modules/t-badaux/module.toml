@@ -1,0 +1,16 @@
+# Test module t.badaux (phase 07 task 10): render returns the aux file
+# ../../.github/x.yml, which the host must refuse (01 §2.6, 04 M8).
+# `cargo xtask test-modules` writes the built component's sha256 into
+# [renderer].
+[module]
+id = "t.badaux"
+version = "0.1.0"
+host-api = "^0.1"
+format = "badaux/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[capabilities]
+imports = []

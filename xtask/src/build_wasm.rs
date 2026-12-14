@@ -22,8 +22,10 @@ use wit_component::ComponentEncoder;
 /// The component's file name in the target directory.
 pub const COMPONENT_FILE: &str = "render-core.wasm";
 const PACKAGE: &str = "render-core-wasm";
-const TARGET: &str = "wasm32-unknown-unknown";
-const PROFILE: &str = "wasm";
+/// The target every component is built for.
+pub const TARGET: &str = "wasm32-unknown-unknown";
+/// The cargo profile for components (root `Cargo.toml`, `[profile.wasm]`).
+pub const PROFILE: &str = "wasm";
 const CORE_MODULE_FILE: &str = "render_core_wasm.wasm";
 /// Where `--verify-reproducible` builds, under the target directory.
 const REPRO_DIR: &str = "wasm-repro";
@@ -197,7 +199,7 @@ fn build_once(machine: &Machine, target_dir: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Removes `dir` and everything in it, if it exists.
-fn remove_dir(dir: &Path) -> Result<(), String> {
+pub fn remove_dir(dir: &Path) -> Result<(), String> {
     match fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -443,6 +445,47 @@ mod tests {
                 "$crate::bindings::export!(__ModuleSdkExport with_types_in $crate::bindings);"
             ]
         );
+    }
+
+    /// The test modules (phase 07 task 10) copy the same lint table. They
+    /// allow nothing themselves, since `export_module!` does it for them,
+    /// except `t-rcimport`: it uses wit-bindgen directly to import
+    /// `snapshot`, and allows `unsafe_code` only on its wasm32-only
+    /// `export!` glue, like render-core-wasm.
+    #[test]
+    fn rust_md_test_modules_lints_match_and_allow_only_rcimport_glue() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/modules");
+        let mut crates: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.join("Cargo.toml").is_file())
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        crates.sort();
+        assert!(crates.iter().any(|c| c == "t-rcimport"), "{crates:?}");
+        assert!(crates.len() >= 8, "{crates:?}");
+        for krate in &crates {
+            lints_match_the_workspace(&format!("tests/modules/{krate}"));
+            let found = unsafe_allows(&format!("tests/modules/{krate}/src"));
+            if krate != "t-rcimport" {
+                assert_eq!(found.len(), 0, "{krate} must not allow unsafe_code");
+                continue;
+            }
+            assert_eq!(found.len(), 1, "{krate}: expected exactly one allow");
+            let (path, i, lines) = &found[0];
+            assert!(path.ends_with("src/lib.rs"), "{}", path.display());
+            let at = |k: usize| lines.get(k).map(String::as_str).unwrap_or_default();
+            assert_eq!(at(i - 1), "#[cfg(target_arch = \"wasm32\")]");
+            assert_eq!(at(*i), "#[allow(unsafe_code)]");
+            assert_eq!(at(i + 1), "mod component_exports {");
+            assert_eq!(
+                block_body(lines, i + 1),
+                [
+                    "use super::RcImport;",
+                    "crate::export!(RcImport with_types_in crate);"
+                ]
+            );
+        }
     }
 
     fn machine() -> Machine {

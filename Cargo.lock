@@ -1372,6 +1372,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "t-alloc"
+version = "0.0.0"
+dependencies = [
+ "module-sdk",
+]
+
+[[package]]
+name = "t-badaux"
+version = "0.0.0"
+dependencies = [
+ "module-sdk",
+]
+
+[[package]]
+name = "t-badimport"
+version = "0.0.0"
+dependencies = [
+ "module-sdk",
+]
+
+[[package]]
+name = "t-child"
+version = "0.0.0"
+dependencies = [
+ "module-sdk",
+]
+
+[[package]]
+name = "t-deep"
+version = "0.0.0"
+dependencies = [
+ "module-sdk",
+]
+
+[[package]]
+name = "t-echo"
+version = "0.0.0"
+dependencies = [
+ "module-sdk",
+]
+
+[[package]]
+name = "t-loop"
+version = "0.0.0"
+dependencies = [
+ "module-sdk",
+]
+
+[[package]]
+name = "t-rcimport"
+version = "0.0.0"
+dependencies = [
+ "wit-bindgen",
+]
+
+[[package]]
 name = "target-lexicon"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

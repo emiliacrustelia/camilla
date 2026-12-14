@@ -1,0 +1,16 @@
+# Test module t.echo (phase 07 task 10): a root module that calls site.get
+# and diagnostics.report. `cargo xtask test-modules` writes the built
+# component's sha256 into [renderer] and puts the result in
+# target/test-modules/t.echo/.
+[module]
+id = "t.echo"
+version = "0.1.0"
+host-api = "^0.1"
+format = "echo/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[capabilities]
+imports = ["site", "diagnostics"]

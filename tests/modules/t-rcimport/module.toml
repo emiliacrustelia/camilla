@@ -1,0 +1,17 @@
+# Test module t.rcimport (phase 07 task 10): the component imports
+# render-core's snapshot interface, which no module may import (04 T4.7).
+# The manifest declares an ordinary capability list and is itself valid.
+# `cargo xtask test-modules` writes the built component's sha256 into
+# [renderer].
+[module]
+id = "t.rcimport"
+version = "0.1.0"
+host-api = "^0.1"
+format = "rcimport/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[capabilities]
+imports = ["diagnostics"]
