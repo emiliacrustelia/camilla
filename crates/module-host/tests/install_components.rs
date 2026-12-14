@@ -67,7 +67,7 @@ fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     let store = LocalFs::open(dir.path()).unwrap();
     let engine = HostEngine::new().unwrap();
-    let host = ModuleHost::new(&engine, common::render_core(&engine));
+    let host = common::module_host(&engine);
     Env {
         _dir: dir,
         store,

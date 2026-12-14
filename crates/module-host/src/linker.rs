@@ -21,8 +21,12 @@
 //!   bytes returned to the guest, and a time limit per build. A trap fails
 //!   the call with a diagnostic naming the module and the instance; the
 //!   Store is dropped. Every top-level call gets fresh instances.
+//! - **Call pool.** Every top-level call runs on the host's [`CallPool`],
+//!   whose workers alone have a native stack sized for a full chain plus
+//!   render-core; the public entry points submit and wait (04 M9, DEC-22
+//!   "Process model").
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -41,6 +45,7 @@ use crate::limiter::Limiter;
 use crate::limits::{
     BUILD_TIME_LIMIT_MS, MAX_CHAIN_DEPTH, MAX_DEADLINE_MS, MAX_MODULE_DIAGNOSTICS, MAX_RETURN_BYTES,
 };
+use crate::pool::{self, CallPool};
 use crate::rc::bindings::exports::site::module as rcx;
 use crate::rc::{self, RenderCoreHost, TrapKind, Trapped, trap_summary};
 use crate::{HostEngine, HostError};
@@ -174,19 +179,31 @@ fn elapsed_ms(since: Instant) -> u64 {
 
 /// Loads modules and runs their calls against one render-core.
 ///
-/// Run `render`, `validate` and `describe_package` on a
-/// [`crate::pool::CallPool`] worker: a call nests one wasm stack per chain
-/// module plus render-core's on one thread, and only pool workers are
-/// sized for a full chain (`WORKER_STACK_BYTES`). Elsewhere, a deep chain
-/// of stack-heavy modules can overflow the native stack and abort the
-/// editor instead of trapping (04 M9).
+/// Every top-level call (`render`, `validate`, `describe` and
+/// `describe_package`) runs on the [`CallPool`] the host was given: a
+/// call nests one wasm stack per chain module plus render-core's on one
+/// thread, and only pool workers are sized for a full chain
+/// (`WORKER_STACK_BYTES`). Elsewhere, a deep chain of stack-heavy modules
+/// could overflow the native stack and abort the editor instead of
+/// trapping (04 M9, DEC-22 "Process model"). The caller's thread waits;
+/// a call made on a pool worker runs there. A full queue refuses the call
+/// with [`HostError::PoolBusy`].
 pub struct ModuleHost {
     /// Keeps the epoch ticker running for as long as this host lives.
     host: HostEngine,
     rc: Arc<Mutex<RenderCoreHost>>,
     /// One top-level call or direct render-core use at a time: they share
     /// render-core's Store, deadline and frame stack (01 §3.5, DEC-20 D2).
+    /// A top-level call holds it on the caller's thread while a worker
+    /// runs the call, so a call waiting for it holds no worker.
     gate: Mutex<()>,
+    /// A top-level call panicked on a worker while its caller held the
+    /// gate: the host fails closed, as a panic under the gate would poison
+    /// it (01 §4.3 "Crash").
+    panicked: AtomicBool,
+    /// Runs every top-level call (DEC-22); usually shared by every host
+    /// of the editor, so its bounds hold for all of them.
+    pool: Arc<CallPool>,
     return_limit: u64,
 }
 
@@ -223,14 +240,44 @@ fn poisoned() -> HostError {
 }
 
 impl ModuleHost {
-    /// A host whose modules forward to `rc`.
-    pub fn new(engine: &HostEngine, rc: RenderCoreHost) -> Self {
+    /// A host whose modules forward to `rc` and whose top-level calls run
+    /// on `pool` (04 M9, DEC-22). Give every host of the editor the same
+    /// pool, so at most [`crate::pool::MAX_WORKERS`] calls run at once.
+    pub fn new(engine: &HostEngine, rc: RenderCoreHost, pool: Arc<CallPool>) -> Self {
         Self {
             host: engine.clone(),
             rc: Arc::new(Mutex::new(rc)),
             gate: Mutex::new(()),
+            panicked: AtomicBool::new(false),
+            pool,
             return_limit: MAX_RETURN_BYTES,
         }
+    }
+
+    /// The gate, unless an earlier call panicked under it (fail closed).
+    fn gate(&self) -> Result<MutexGuard<'_, ()>, HostError> {
+        let gate = self.gate.lock().map_err(|_| poisoned())?;
+        if self.panicked.load(Ordering::Acquire) {
+            return Err(poisoned());
+        }
+        Ok(gate)
+    }
+
+    /// Runs `job` on a pool worker and waits for it; on a worker already,
+    /// runs it here (04 M9, DEC-22). A full queue is
+    /// [`HostError::PoolBusy`], at once.
+    fn on_pool<T: Send + 'static>(
+        &self,
+        job: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, HostError> {
+        if pool::on_worker() {
+            return Ok(job());
+        }
+        let r = self.pool.submit(job)?.join();
+        if matches!(r, Err(HostError::CallPanicked)) {
+            self.panicked.store(true, Ordering::Release);
+        }
+        r
     }
 
     /// The same with another cap on bytes returned per call. Only tests
@@ -245,10 +292,11 @@ impl ModuleHost {
 
     /// render-core, for the host's own calls (snapshot, deltas, build).
     /// Waits for a running module call to finish, and holds off the next.
-    /// Drop it before calling `render`, `validate` or `describe_package`
-    /// on the same thread: they wait for it, so holding it deadlocks.
+    /// Drop it before calling `render`, `validate`, `describe` or
+    /// `describe_package` on the same thread: they wait for it, so holding
+    /// it deadlocks.
     pub fn render_core(&self) -> Result<RcAccess<'_>, HostError> {
-        let gate = self.gate.lock().map_err(|_| poisoned())?;
+        let gate = self.gate()?;
         let rc = self.rc.lock().map_err(|_| poisoned())?;
         Ok(RcAccess { _gate: gate, rc })
     }
@@ -362,8 +410,10 @@ impl ModuleHost {
         inst: &imp::types::Instance,
         build: &BuildBudget,
     ) -> Result<CallOutcome<imp::types::Output>, HostError> {
-        let mut out =
-            self.top_level(module, Some(&inst.id), build, |g, s| g.call_render(s, inst))?;
+        let owned = inst.clone();
+        let mut out = self.top_level(module, Some(&inst.id), build, move |g, s| {
+            g.call_render(s, &owned)
+        })?;
         let value = out.value.take().and_then(|r| match r {
             Ok(o) => Some(o),
             Err(ds) => {
@@ -405,8 +455,9 @@ impl ModuleHost {
         inst: &imp::types::Instance,
         build: &BuildBudget,
     ) -> Result<CallOutcome<()>, HostError> {
-        let mut out = self.top_level(module, Some(&inst.id), build, |g, s| {
-            g.call_validate(s, inst)
+        let owned = inst.clone();
+        let mut out = self.top_level(module, Some(&inst.id), build, move |g, s| {
+            g.call_validate(s, &owned)
         })?;
         let value = out.value.take().map(|ds| {
             merge_module_diags(&mut out.diagnostics, ds, &module.id);
@@ -454,64 +505,87 @@ impl ModuleHost {
         self.top_level(module, None, build, |g, s| g.call_describe(s))
     }
 
-    /// One top-level call: a fresh deadline on render-core and on every
-    /// module Store the call creates (DEC-16), a fresh call stack and
-    /// return budget, and the module's frame.
-    fn top_level<T>(
+    /// One top-level call, run on the pool (04 M9, DEC-22): see
+    /// [`run_top_level`].
+    fn top_level<T, F>(
         &self,
         module: &Arc<LoadedModule>,
         instance: Option<&str>,
         build: &BuildBudget,
-        f: impl FnOnce(&Renderer, &mut Store<ModState>) -> wasmtime::Result<T>,
-    ) -> Result<CallOutcome<T>, HostError> {
+        f: F,
+    ) -> Result<CallOutcome<T>, HostError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Renderer, &mut Store<ModState>) -> wasmtime::Result<T> + Send + 'static,
+    {
         // Calls on one host are serialized: concurrent ones would share
         // render-core's frames and deadline. Parallel workers each need
-        // their own ModuleHost and render-core. The budget is read after
-        // the wait, so waiting counts against the build (decision C).
-        let _gate = self.gate.lock().map_err(|_| poisoned())?;
-        let remaining = build.remaining_ms();
-        if remaining == 0 {
-            return Ok(CallOutcome {
-                value: None,
-                diagnostics: vec![build_over(&module.id, instance)],
-            });
-        }
-        let by_build = remaining < module.deadline_ms;
-        let deadline_ms = module.deadline_ms.min(remaining);
-        let call = Arc::new(CallCtx {
-            rc: Arc::clone(&self.rc),
-            instance: instance.map(str::to_owned),
-            stack: Mutex::new(Vec::new()),
-            returned: AtomicU64::new(0),
-            return_limit: self.return_limit,
-            diagnostics: Mutex::new(Vec::new()),
-            start: Instant::now(),
-            deadline_ms,
-        });
-        self.rc
-            .lock()
-            .map_err(|_| poisoned())?
-            .start_top_level(deadline_ms);
-        let r = run_frame(&call, module, f);
-        let mut diagnostics =
-            std::mem::take(&mut *call.diagnostics.lock().map_err(|_| poisoned())?);
-        let value = match r {
-            Ok(Ok(v)) => Some(v),
-            Ok(Err(refused)) => {
-                diagnostics.push(*refused);
-                None
-            }
-            Err(failure) => {
-                let mut d = failure.diagnostic;
-                if by_build && failure.kind == Some(TrapKind::Deadline) {
-                    *d = build_over(&module.id, instance);
-                }
-                diagnostics.push(*d);
-                None
-            }
-        };
-        Ok(CallOutcome { value, diagnostics })
+        // their own ModuleHost and render-core. The gate is taken first,
+        // here; the worker reads the budget after the wait, so waiting for
+        // the gate or for a worker counts against the build (decision C).
+        let _gate = self.gate()?;
+        let rc = Arc::clone(&self.rc);
+        let module = Arc::clone(module);
+        let instance = instance.map(str::to_owned);
+        let (build, return_limit) = (*build, self.return_limit);
+        self.on_pool(move || {
+            run_top_level(&rc, &module, instance.as_deref(), &build, return_limit, f)
+        })?
     }
+}
+
+/// The body of one top-level call, on a pool worker under the caller's
+/// gate: a fresh deadline on render-core and on every module Store the
+/// call creates (DEC-16), a fresh call stack and return budget, and the
+/// module's frame.
+fn run_top_level<T>(
+    rc: &Arc<Mutex<RenderCoreHost>>,
+    module: &Arc<LoadedModule>,
+    instance: Option<&str>,
+    build: &BuildBudget,
+    return_limit: u64,
+    f: impl FnOnce(&Renderer, &mut Store<ModState>) -> wasmtime::Result<T>,
+) -> Result<CallOutcome<T>, HostError> {
+    let remaining = build.remaining_ms();
+    if remaining == 0 {
+        return Ok(CallOutcome {
+            value: None,
+            diagnostics: vec![build_over(&module.id, instance)],
+        });
+    }
+    let by_build = remaining < module.deadline_ms;
+    let deadline_ms = module.deadline_ms.min(remaining);
+    let call = Arc::new(CallCtx {
+        rc: Arc::clone(rc),
+        instance: instance.map(str::to_owned),
+        stack: Mutex::new(Vec::new()),
+        returned: AtomicU64::new(0),
+        return_limit,
+        diagnostics: Mutex::new(Vec::new()),
+        start: Instant::now(),
+        deadline_ms,
+    });
+    rc.lock()
+        .map_err(|_| poisoned())?
+        .start_top_level(deadline_ms);
+    let r = run_frame(&call, module, f);
+    let mut diagnostics = std::mem::take(&mut *call.diagnostics.lock().map_err(|_| poisoned())?);
+    let value = match r {
+        Ok(Ok(v)) => Some(v),
+        Ok(Err(refused)) => {
+            diagnostics.push(*refused);
+            None
+        }
+        Err(failure) => {
+            let mut d = failure.diagnostic;
+            if by_build && failure.kind == Some(TrapKind::Deadline) {
+                *d = build_over(&module.id, instance);
+            }
+            diagnostics.push(*d);
+            None
+        }
+    };
+    Ok(CallOutcome { value, diagnostics })
 }
 
 fn build_over(module: &ModuleId, instance: Option<&str>) -> Diagnostic {
@@ -1352,24 +1426,67 @@ mod tests {
         }
     }
 
+    /// A file under `target/`, built by xtask; missing is a failure with
+    /// the build instruction, never a skip (phase 07 decision G).
+    fn built(path: &str, build: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(path);
+        std::fs::read(&path).unwrap_or_else(|e| {
+            panic!(
+                "{} is missing ({e}). Build it first with `{build}` \
+                 (phase 07 decision G: this test never skips).",
+                path.display()
+            )
+        })
+    }
+
+    fn render_core(h: &HostEngine) -> RenderCoreHost {
+        let wasm = built("render-core.wasm", "cargo xtask build-wasm");
+        RenderCoreHost::new(h, &Component::new(h.engine(), wasm).unwrap()).unwrap()
+    }
+
+    /// 04 M9, DEC-22 "Process model": a top-level call runs on a pool
+    /// worker, whose native stack fits a full chain, not on the caller's
+    /// thread.
+    #[test]
+    fn m9_top_level_call_runs_on_a_pool_worker() {
+        let h = HostEngine::new().unwrap();
+        let pool = Arc::new(CallPool::with_workers(1).unwrap());
+        let host = ModuleHost::new(&h, render_core(&h), pool);
+        let build = "cargo xtask test-modules --build-only";
+        let toml = built("test-modules/t.echo/module.toml", build);
+        let manifest = Manifest::parse(std::str::from_utf8(&toml).unwrap()).unwrap();
+        let wasm = built("test-modules/t.echo/renderer.wasm", build);
+        let component = Component::new(h.engine(), wasm).unwrap();
+        let echo = host
+            .load(ModuleSpec {
+                id: manifest.module.id.clone(),
+                deadline_ms: manifest.limits.deadline_ms(),
+                capabilities: &manifest.capabilities.imports,
+                component: &component,
+                parent: None,
+            })
+            .unwrap();
+        let out = host
+            .top_level(&echo, Some("e1"), &BuildBudget::start(), |g, s| {
+                let thread = std::thread::current().name().map(str::to_owned);
+                g.call_describe(s).map(|_| thread)
+            })
+            .unwrap();
+        assert!(!out.failed(), "{:?}", out.diagnostics);
+        assert_eq!(out.value.flatten().as_deref(), Some("wasm-call-0"));
+        assert!(!pool::on_worker());
+    }
+
     /// DEC-20 D2, through the real render-core: its refusal of a report
     /// whose code doesn't match its severity (inside the frame) and its
     /// cap notice (after 100 reports) are render-core's; the module's own
     /// reports are the module's (phase 07 security review 2, low 2).
     #[test]
     fn dec20_d2_frame_attribution_through_render_core() {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/render-core.wasm");
-        let wasm = std::fs::read(&path).unwrap_or_else(|e| {
-            panic!(
-                "{} is missing ({e}). Build it first with `cargo xtask build-wasm` \
-                 (phase 07 decision G: this test never skips).",
-                path.display()
-            )
-        });
         let h = HostEngine::new().unwrap();
-        let component = Component::new(h.engine(), wasm).unwrap();
-        let mut rc = RenderCoreHost::new(&h, &component).unwrap();
+        let mut rc = render_core(&h);
         let id = ModuleId::parse("t.echo").unwrap();
         let caller = rcx::snapshot::Caller {
             module_id: id.as_str().to_owned(),

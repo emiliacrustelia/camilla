@@ -10,18 +10,19 @@
 mod common;
 
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 use model::effective::fold;
 use model::{Diagnostic, Manifest, ModuleId, Origin};
-use module_host::HostEngine;
 use module_host::codes::{
     E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_MEMORY, E_BUDGET_RETURN,
     E_MODULE_DEPTH, E_MODULE_IMPORTS,
 };
 use module_host::linker::bindings::site::module::types::Instance;
 use module_host::linker::{BuildBudget, LoadedModule, ModuleHost, ModuleSpec};
+use module_host::pool::{CallPool, QUEUE_CAPACITY};
+use module_host::{HostEngine, HostError};
 use wasmtime::component::Component;
 
 fn module_dir(id: &str) -> PathBuf {
@@ -55,9 +56,14 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::on(common::call_pool())
+    }
+
+    /// The fixture site on a host whose calls run on `pool`.
+    fn on(pool: Arc<CallPool>) -> Self {
         let h = HostEngine::new().unwrap();
         let rc = common::render_core(&h);
-        let host = ModuleHost::new(&h, rc);
+        let host = ModuleHost::new(&h, rc, pool);
         host.render_core()
             .unwrap()
             .load_snapshot(&common::small_site())
@@ -199,7 +205,7 @@ fn m5_root_parent_call_gets_the_stub() {
 fn m9_returned_bytes_are_capped() {
     for (limit, ok) in [(16, false), (4096, true)] {
         let h = HostEngine::new().unwrap();
-        let host = ModuleHost::new(&h, common::render_core(&h)).with_return_limit(limit);
+        let host = common::module_host(&h).with_return_limit(limit);
         host.render_core()
             .unwrap()
             .load_snapshot(&common::small_site())
@@ -385,7 +391,7 @@ fn m5_deep_chain_is_an_error_not_a_trap() {
 #[test]
 fn m9_ticker_outlives_the_host_engine() {
     let h = HostEngine::new().unwrap();
-    let host = ModuleHost::new(&h, common::render_core(&h));
+    let host = common::module_host(&h);
     let m = manifest("t.loop");
     let c = component(&h, "t.loop");
     let looping = host
@@ -400,13 +406,13 @@ fn m9_ticker_outlives_the_host_engine() {
     drop(h);
     // On its own thread, so a missing ticker fails here, not at the job's
     // timeout.
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let out = host.render(&looping, &inst("e1"), &BuildBudget::start());
         tx.send(out).ok();
     });
     let out = rx
-        .recv_timeout(std::time::Duration::from_secs(30))
+        .recv_timeout(Duration::from_secs(30))
         .expect("t.loop ran on for 30 s: no epoch ticker")
         .unwrap();
     assert_eq!(codes(&out.diagnostics), [E_BUDGET_DEADLINE]);
@@ -424,7 +430,7 @@ fn m9_waiting_for_the_gate_counts_against_the_build() {
         let host = &f.host;
         let (echo, budget) = (&echo, &budget);
         let waiting = s.spawn(move || host.render(echo, &inst("e1"), budget).unwrap());
-        std::thread::sleep(std::time::Duration::from_millis(600));
+        std::thread::sleep(Duration::from_millis(600));
         drop(held);
         waiting.join().unwrap()
     });
@@ -497,25 +503,102 @@ fn m9_module_deadline_leaves_render_core_alone() {
 }
 
 /// 04 M9 (security review): a full chain of 8 nested Stores runs on a
-/// call-pool worker without overflowing its native stack.
+/// call-pool worker without overflowing its native stack. A call made on
+/// a worker runs there: with the host's one worker busy running the
+/// caller, waiting for another would never end (DEC-22).
 #[test]
 fn m9_full_chain_on_a_pool_worker() {
-    let f = Arc::new(Fixture::new());
+    let pool = Arc::new(CallPool::with_workers(1).unwrap());
+    let f = Arc::new(Fixture::on(Arc::clone(&pool)));
     let eight = f.load("t.deep-8", true).unwrap();
-    let pool = module_host::pool::CallPool::with_workers(1).unwrap();
     let f2 = Arc::clone(&f);
-    let out = pool
-        .submit(move || {
-            f2.host
-                .render(&eight, &inst("e1"), &BuildBudget::start())
-                .unwrap()
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    pool.submit(move || {
+        let out = f2
+            .host
+            .render(&eight, &inst("e1"), &BuildBudget::start())
+            .unwrap();
+        tx.send(out).unwrap();
+    })
+    .unwrap();
+    let out = rx
+        .recv_timeout(Duration::from_secs(60))
+        .expect("a call made on the pool's only worker never finished");
     assert!(!out.failed(), "{:?}", out.diagnostics);
     let main = out.value.unwrap().page.unwrap().main;
     assert_eq!(main.matches("<div class=\"deep\">").count(), 7, "{main}");
+}
+
+/// 04 M9, DEC-22 "Process model": the public API runs every top-level
+/// call on the pool, so the deepest allowed chain completes, and a forced
+/// deeper one is refused as data, even when the caller's thread has a
+/// stack far too small for a chain of nested Stores.
+#[test]
+fn m9_deepest_chain_from_a_small_stack() {
+    const SMALL_STACK: usize = 64 << 10;
+    let f = Fixture::new();
+    let eight = f.load("t.deep-8", true).unwrap();
+    let nine = f.load("t.deep-9", false).unwrap();
+    let (eight_out, nine_out) = std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .name("small-stack".into())
+            .stack_size(SMALL_STACK)
+            .spawn_scoped(s, || {
+                let budget = BuildBudget::start();
+                let eight_out = f.host.render(&eight, &inst("e1"), &budget).unwrap();
+                let nine_out = f.host.render(&nine, &inst("e1"), &budget).unwrap();
+                (eight_out, nine_out)
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    });
+    assert!(!eight_out.failed(), "{:?}", eight_out.diagnostics);
+    let main = eight_out.value.unwrap().page.unwrap().main;
+    assert_eq!(main.matches("<div class=\"deep\">").count(), 7, "{main}");
+    assert!(nine_out.value.is_none());
+    assert_eq!(codes(&nine_out.diagnostics), [E_MODULE_DEPTH]);
+}
+
+/// 01 §1.1, DEC-22: a top-level call goes through the pool's bounded
+/// queue; when it is full the call is refused at once with the pool's
+/// own `PoolBusy`, and the host works again once the queue drains.
+#[test]
+fn m9_full_pool_refuses_a_top_level_call() {
+    let pool = Arc::new(CallPool::with_workers(1).unwrap());
+    let f = Fixture::on(Arc::clone(&pool));
+    let echo = f.load("t.echo", true).unwrap();
+    let (release, wait) = mpsc::channel::<()>();
+    let (started, is_running) = mpsc::channel::<()>();
+    let blocker = pool
+        .submit(move || {
+            started.send(()).unwrap();
+            wait.recv().unwrap();
+        })
+        .unwrap();
+    is_running.recv_timeout(Duration::from_secs(5)).unwrap();
+    let queued: Vec<_> = (0..QUEUE_CAPACITY)
+        .map(|_| pool.submit(|| ()).unwrap())
+        .collect();
+    let t = Instant::now();
+    let refused = f.host.render(&echo, &inst("e1"), &BuildBudget::start());
+    assert!(matches!(refused, Err(HostError::PoolBusy)), "{refused:?}");
+    let described = f.host.describe(&echo, &BuildBudget::start());
+    assert!(
+        matches!(described, Err(HostError::PoolBusy)),
+        "{described:?}"
+    );
+    assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+    release.send(()).unwrap();
+    blocker.join().unwrap();
+    for h in queued {
+        h.join().unwrap();
+    }
+    let out = f
+        .host
+        .render(&echo, &inst("e1"), &BuildBudget::start())
+        .unwrap();
+    assert!(!out.failed(), "{:?}", out.diagnostics);
 }
 
 /// 01 §4.3 "Crash" (security review): if a rebuild can't replay the

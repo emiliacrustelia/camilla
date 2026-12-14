@@ -3,8 +3,11 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use module_host::HostEngine;
+use module_host::linker::ModuleHost;
+use module_host::pool::CallPool;
 use module_host::rc::RenderCoreHost;
 use wasmtime::component::Component;
 
@@ -34,6 +37,17 @@ pub fn render_core_component(engine: &HostEngine) -> Component {
 /// A render-core host with nothing loaded.
 pub fn render_core(engine: &HostEngine) -> RenderCoreHost {
     RenderCoreHost::new(engine, &render_core_component(engine)).unwrap()
+}
+
+/// A call pool of its own for one module host (DEC-22), so one test's
+/// calls never wait behind another's.
+pub fn call_pool() -> Arc<CallPool> {
+    Arc::new(CallPool::new().unwrap())
+}
+
+/// A module host with nothing loaded, on a pool of its own.
+pub fn module_host(engine: &HostEngine) -> ModuleHost {
+    ModuleHost::new(engine, render_core(engine), call_pool())
 }
 
 pub const CONFIG: &str = "url = \"https://example.org/\"\ntitle = \"Example\"\nlang = \"en\"\ncitation-style = \"apa\"\n";

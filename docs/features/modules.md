@@ -80,7 +80,7 @@ A trap fails the call with a diagnostic that names the module and the entry. The
 
 When a module uses up its time, render-core is not affected: the host's own bookkeeping after the call has a short deadline of its own. If render-core itself traps, the host starts it again and restores the site data. If that restore fails, every later call fails with `E-MODULE-TRAP` until the site data is loaded again. A build never runs against an empty site.
 
-Calls on one site run one at a time, so their limits and diagnostics never mix. Time a call spends waiting for another counts against the build's 300 s.
+Calls on one site run one at a time, so their limits and diagnostics never mix. Time a call spends waiting for another counts against the build's 300 s. Every module call runs on one of at most 4 worker threads whose stack fits a full chain of 8 modules, so a deep chain stops with a diagnostic instead of crashing the editor; when 64 calls already wait for a worker, a new one is refused at once with "the call pool is busy; try again" (04 M9, DEC-22).
 
 ### Inheritance
 
