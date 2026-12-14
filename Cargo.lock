@@ -837,7 +837,9 @@ dependencies = [
 name = "module-host"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "model",
+ "semver",
  "serde_json",
  "sha2 0.11.3",
  "store",

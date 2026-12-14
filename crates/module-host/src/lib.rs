@@ -21,6 +21,7 @@ pub mod ticker;
 
 // Packages, registry and site lock (phase 07 tasks 5, 8).
 pub mod package;
+pub mod registry;
 
 pub use engine::HostEngine;
 

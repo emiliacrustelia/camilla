@@ -28,7 +28,12 @@ todo = "warn"
 unimplemented = "warn"
 
 [dependencies]
+# Already in the tree through `store`, `model` and `render-core` (no new
+# crates, 04 M21): package bytes, versions and `schema.json` comparison.
+bytes = "1.12.2"
 model = { version = "0.0.0", path = "../model" }
+semver = "1.0.28"
+serde_json = "1.0.157"
 sha2 = "0.11.3"
 store = { version = "0.0.0", path = "../store" }
 thiserror = "2.0.21"
