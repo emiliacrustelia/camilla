@@ -25,6 +25,10 @@ allow = [
     "Zlib",
     "Unicode-3.0",
     "MPL-2.0",
+    # Phase 07 (wasmtime 48 LTS, approved 2026-12-14): wasmtime, Cranelift,
+    # regalloc2, pulley and wasm-tools crates. Apache-2.0 plus the LLVM
+    # exception, which only waives attribution for compiled object code.
+    "Apache-2.0 WITH LLVM-exception",
 ]
 confidence-threshold = 0.93
 # Workspace crates are publish = false; check them as MIT like everything else.

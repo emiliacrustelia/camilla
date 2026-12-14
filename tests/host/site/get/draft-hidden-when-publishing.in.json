@@ -1,0 +1,11 @@
+{
+  "snapshot": "small-site-publish",
+  "calls": [
+    {
+      "call": "site.get",
+      "args": [
+        "e3"
+      ]
+    }
+  ]
+}

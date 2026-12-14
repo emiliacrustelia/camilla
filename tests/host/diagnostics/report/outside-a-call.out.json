@@ -1,0 +1,20 @@
+[
+  {
+    "call": "diagnostics.report",
+    "result": []
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": [
+      {
+        "code": "E-MODULE-DIAGNOSTIC",
+        "entry": null,
+        "field": null,
+        "message": "exit-call without a matching enter-call",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    ]
+  }
+]

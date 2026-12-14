@@ -1,0 +1,16 @@
+# Test module t.deep-1 (phase 07 task 10): the root of the chain (no parent). All nine t.deep
+# manifests share the t-deep renderer; the chain t.deep-1 to t.deep-9 is
+# deeper than 8 (01 §2.4, §4.4). `cargo xtask test-modules` writes the
+# built component's sha256 into [renderer].
+[module]
+id = "t.deep-1"
+version = "0.1.0"
+host-api = "^0.1"
+format = "deep/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[capabilities]
+imports = ["parent"]

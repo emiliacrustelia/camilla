@@ -12,6 +12,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# The workspace's own manifest parser, for the test module manifests
+# (`test-modules`, phase 07).
+model = { version = "0.0.0", path = "../crates/model" }
 sha2 = "0.11.3"
 wasmparser = "0.264.0"
 wit-component = "0.264.0"

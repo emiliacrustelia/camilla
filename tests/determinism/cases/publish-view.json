@@ -1,0 +1,52 @@
+{
+  "about": "build.publish-view: carried and local-only files, media of published and draft entries, refused media references, and fail-closed on E-ENV and E-HEADER-TYPE (D9, DEC-15, DEC-20 D10; 01 §3.4; 04 M8, M12(a), T4.7, T6.9).",
+  "steps": [
+    {"call": "snapshot.load", "snapshot": {
+      "version": 1, "profile": "editor",
+      "entries": [
+        {"path": "_source/index.md", "source": ["+++", "id = 'home'", "image = 'cover.png'", "+++", "::: title", "Home", ":::", "::: body", "Welcome.", ":::"]},
+        {"path": "_source/blog/post.md", "source": ["+++", "id = 'post'", "+++",
+          "::: title", "Post ![t](title.png)", ":::",
+          "::: subtitle", "Sub ![s](subtitle.png?v=2)", ":::",
+          "::: body",
+          "![a](pic.png) ![b](./sub/a.png#frag) ![c](my%20pic.png) ![d](sub/../pic2.png)",
+          "",
+          "![e](../escape.png) ![f](https://example.org/x.png) ![g](data:image/png;base64,AA)",
+          "",
+          "![h](secret.md) ![i](missing.png) ![j](%2Fabs.png) ![k](/abs.png) ![l](C:/x.png) ![m](..%2Fx.png)",
+          "",
+          "[not an image](linked.png) `![code](code.png)`",
+          ":::",
+          "::: notes", "![n](note.png)", ":::"]},
+        {"path": "_source/blog/secret.md", "source": ["+++", "id = 'secret'", "draft = true", "image = 'secret-cover.png'", "+++",
+          "::: title", "Secret", ":::", "::: body", "![s](secret.png) ![p](pic.png)", ":::"]}
+      ],
+      "config": ["url = \"https://example.org/\"", "title = \"Example\"", "lang = \"en\"", "citation-style = \"apa\"", "default-image = \"media/cover.png\""],
+      "files": [
+        "_source/cover.png", "_source/blog/title.png", "_source/blog/subtitle.png", "_source/blog/pic.png",
+        "_source/blog/sub/a.png", "_source/blog/my pic.png", "_source/blog/pic2.png", "_source/escape.png",
+        "_source/blog/secret.md", "_source/blog/readme.md", "_source/blog/note.png", "_source/blog/linked.png",
+        "_source/blog/code.png", "_source/blog/secret.png", "_source/blog/secret-cover.png", "_source/media/cover.png",
+        "_source/media/unused.png", "_source/_site/config.toml", "_source/_site/templates/base.html",
+        "_source/abs.png", "_source/index.md"]}},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.apply-delta", "note": "the draft is published: its media are carried now", "delta": {"version": 1, "ops": [
+      {"op": "put-entry", "path": "_source/blog/secret.md", "source": ["+++", "id = 'secret'", "draft = false", "image = 'secret-cover.png'", "+++",
+        "::: title", "Secret", ":::", "::: body", "![s](secret.png) ![p](pic.png)", ":::"]}]}},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.apply-delta", "note": "an E-ENV entry: the view fails closed", "delta": {"version": 1, "ops": [
+      {"op": "put-entry", "path": "_source/broken/env.md", "source": ["+++", "id = 'env'", "+++", "::: title", "No body", ":::"]}]}},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.apply-delta", "note": "and an E-HEADER-TYPE entry", "delta": {"version": 1, "ops": [
+      {"op": "put-entry", "path": "_source/broken/type.md", "source": ["+++", "id = 'type'", "draft = 'yes'", "+++", "::: title", "T", ":::", "::: body", "B.", ":::"]}]}},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.apply-delta", "note": "a title that is two paragraphs is E-ENV too", "delta": {"version": 1, "ops": [
+      {"op": "put-entry", "path": "_source/broken/para.md", "source": ["+++", "id = 'para'", "+++", "::: title", "a", "", "b", ":::", "::: body", "B.", ":::"]}]}},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": [
+      {"op": "remove-entry", "path": "_source/broken/env.md"},
+      {"op": "remove-entry", "path": "_source/broken/type.md"},
+      {"op": "remove-entry", "path": "_source/broken/para.md"}]}},
+    {"call": "build.publish-view", "note": "lists again"}
+  ]
+}

@@ -1,0 +1,16 @@
+# Test module t.child (phase 07 task 10): parent t.echo; render delegates
+# through parent.render (M5, M6, DEC-9). `cargo xtask test-modules` writes
+# the built component's sha256 into [renderer].
+[module]
+id = "t.child"
+version = "0.1.0"
+parent = { id = "t.echo", version = "^0.1" }
+host-api = "^0.1"
+format = "child/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[capabilities]
+imports = ["parent"]

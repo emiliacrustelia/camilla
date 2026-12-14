@@ -1,0 +1,11 @@
+{
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "site.get",
+      "args": [
+        "e1"
+      ]
+    }
+  ]
+}

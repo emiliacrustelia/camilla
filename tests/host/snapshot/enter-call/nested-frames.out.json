@@ -1,0 +1,46 @@
+[
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "diagnostics.report",
+    "result": []
+  },
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "diagnostics.report",
+    "result": []
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": [
+      {
+        "code": "W-PARENT",
+        "entry": "n1",
+        "field": null,
+        "message": "from the parent",
+        "part": null,
+        "range": null,
+        "severity": "warning"
+      }
+    ]
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": [
+      {
+        "code": "W-CHILD",
+        "entry": "n1",
+        "field": null,
+        "message": "from the child",
+        "part": null,
+        "range": null,
+        "severity": "warning"
+      }
+    ]
+  }
+]

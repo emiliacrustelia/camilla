@@ -1,0 +1,37 @@
+[
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "diagnostics.report",
+    "result": []
+  },
+  {
+    "call": "diagnostics.report",
+    "result": []
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": [
+      {
+        "code": "W-ECHO",
+        "entry": "e1",
+        "field": null,
+        "message": "checked",
+        "part": null,
+        "range": null,
+        "severity": "warning"
+      },
+      {
+        "code": "E-ECHO",
+        "entry": "e1",
+        "field": null,
+        "message": "failed",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    ]
+  }
+]

@@ -38,6 +38,13 @@ jobs:
       # The component glue in render-core-wasm only compiles for wasm32.
       - name: clippy (render-core-wasm, wasm32)
         run: cargo clippy -p render-core-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+      # So do module-sdk's import calls and the test modules' export glue
+      # (phase 07).
+      - name: clippy (module-sdk and test modules, wasm32)
+        run: >-
+          cargo clippy -p module-sdk -p t-alloc -p t-badaux -p t-badimport -p t-child
+          -p t-deep -p t-echo -p t-loop -p t-rcimport
+          --target wasm32-unknown-unknown --locked -- -D warnings
 
   test:
     name: test
@@ -57,6 +64,13 @@ jobs:
       # ships only as render-core.wasm (01 §1.2, DEC-14 D1; phases 05, 06).
       - name: build model and render-core for wasm32
         run: cargo build -p model -p render-core --target wasm32-unknown-unknown --locked
+      # Tests that need target/render-core.wasm or target/test-modules/ fail
+      # when they are missing, so both are built before the tests (phase 07
+      # decision G).
+      - name: build render-core.wasm
+        run: cargo xtask build-wasm
+      - name: build the test modules
+        run: cargo xtask test-modules --build-only
       - name: test
         run: cargo test --workspace --locked
       # render-core.wasm: built twice in fresh target folders, which must give
@@ -65,6 +79,46 @@ jobs:
         run: cargo xtask build-wasm --verify-reproducible
       - name: check render-core.wasm imports nothing
         run: cargo xtask check-imports
+
+  # Determinism (01 §3.6 item 4a-4b; phase 07 task 12, decision H). Each OS
+  # builds its own render-core.wasm, which must import nothing and hold no
+  # relaxed-SIMD instruction (DEC-16, S05), then runs the corpus in
+  # tests/determinism/: two fresh instances must agree, and every case's
+  # output hash must equal tests/determinism/expected.json. The wasm bytes
+  # may differ between OSes; the outputs must not.
+  determinism:
+    name: determinism (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux x86-64, macOS aarch64, Windows x86-64.
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: build render-core.wasm
+        run: cargo xtask build-wasm
+      - name: check render-core.wasm imports nothing and has no relaxed SIMD
+        run: cargo xtask check-imports
+      - name: sha256 of this OS's render-core.wasm
+        shell: bash
+        run: |
+          if command -v sha256sum >/dev/null 2>&1; then
+            line="$(sha256sum target/render-core.wasm)"
+          else
+            line="$(shasum -a 256 target/render-core.wasm)"
+          fi
+          echo "$line"
+          echo "render-core.wasm on ${RUNNER_OS} ${RUNNER_ARCH}: \`${line%% *}\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: determinism corpus (fresh instances agree; hashes match expected.json)
+        run: cargo test -p module-host --test determinism --locked
 
   annotation-oracle:
     name: annotation-oracle

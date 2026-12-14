@@ -1,0 +1,74 @@
+[
+  {
+    "call": "site.find",
+    "result": [
+      {
+        "date": null,
+        "id": "home",
+        "module": "t.echo@0",
+        "part": null,
+        "path": "",
+        "series": null,
+        "subtitle": null,
+        "tags": [],
+        "title": "Home",
+        "url": ""
+      },
+      {
+        "date": null,
+        "id": "e3",
+        "module": "t.echo@0",
+        "part": null,
+        "path": "blog/draft",
+        "series": null,
+        "subtitle": null,
+        "tags": [],
+        "title": "Draft",
+        "url": "blog/draft/"
+      },
+      {
+        "date": "2026-12-10",
+        "id": "e1",
+        "module": "t.echo@0",
+        "part": 1.0,
+        "path": "blog/one",
+        "series": "s",
+        "subtitle": null,
+        "tags": [
+          "a",
+          "b"
+        ],
+        "title": "One",
+        "url": "blog/one/"
+      },
+      {
+        "date": "2026-12-11",
+        "id": "e2",
+        "module": "t.echo@0",
+        "part": 2.0,
+        "path": "blog/two",
+        "series": "s",
+        "subtitle": null,
+        "tags": [
+          "a"
+        ],
+        "title": "Two",
+        "url": "blog/two/"
+      },
+      {
+        "date": null,
+        "id": "n1",
+        "module": "t.child@0",
+        "part": null,
+        "path": "notes/n1",
+        "series": null,
+        "subtitle": null,
+        "tags": [
+          "b"
+        ],
+        "title": "Note",
+        "url": "notes/n1/"
+      }
+    ]
+  }
+]

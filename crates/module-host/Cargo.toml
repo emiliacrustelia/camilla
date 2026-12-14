@@ -1,0 +1,56 @@
+[package]
+name = "module-host"
+description = "Runs render-core.wasm and module components in wasmtime: containment, limits, imports as capabilities, one-way inheritance (01 §2, §3.5, §4.2-§4.4; 04 M8, M9, M11, M14)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# A copy of the workspace lint table: Cargo can't override one workspace
+# lint, and `Component::deserialize` (the `.cwasm` cache, 01 §2.2, S15) is
+# `unsafe`. Only `unsafe_code` differs, and only to `deny`; xtask tests keep
+# the copy in sync and allow exactly one `#[allow(unsafe_code)]`
+# (.claude/rules/rust.md).
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+[features]
+# Test-only escape hatches: another Config, lower caps, a link without the
+# import check (phase 07 security review). Only this crate's own tests turn
+# it on, through the dev-dependency on itself below; an xtask test checks
+# that no other manifest does (04 M9, M14).
+test-support = []
+
+[dependencies]
+# Already in the tree through `store`, `model` and `render-core` (no new
+# crates, 04 M21): package bytes, versions and `schema.json` comparison.
+bytes = "1.12.2"
+model = { version = "0.0.0", path = "../model" }
+semver = "1.0.28"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+store = { version = "0.0.0", path = "../store" }
+thiserror = "2.0.21"
+# 04 M14: the LTS line, Cranelift only, sync API (no `async`), no WASI, no
+# cache or profiling features. Approved 2026-12-14 (phase 07, decision A/B).
+wasmtime = { version = "=48.0.11", default-features = false, features = ["cranelift", "runtime", "std", "component-model", "parallel-compilation"] }
+# `.sitemod` packages: pure-Rust deflate only (decision A).
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+module-host = { path = ".", features = ["test-support"] }
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["macros", "rt"] }

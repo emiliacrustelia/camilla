@@ -1,0 +1,14 @@
+{
+  "about": "Exports later phases build: content.plain-text returns an empty string and the editor functions E-UNIMPLEMENTED until phase 08 (phase 06 task 2). This case's hash changes when they are built.",
+  "steps": [
+    {"call": "content.plain-text", "src": "# Title with *emphasis*", "profile": "inline"},
+    {"call": "content.plain-text", "src": "Café 東京 😀 שלום", "profile": "block"},
+    {"call": "content.plain-text", "src": "", "profile": "note"},
+    {"call": "content.plain-text", "src": "$x^2$", "profile": "fragment"},
+    {"call": "editor.parse-entry", "source": ["+++", "id = 'e1'", "+++", "::: title", "T", ":::", "::: body", "B.", ":::"]},
+    {"call": "editor.serialize-entry", "model": "{}"},
+    {"call": "snapshot.load", "snapshot": {"version": 1, "profile": "editor", "entries": [
+      {"path": "_source/e1.md", "source": ["+++", "id = 'e1'", "+++", "::: title", "T", ":::", "::: body", "B.", ":::"]}]}},
+    {"call": "editor.render-preview", "id": "e1"}
+  ]
+}

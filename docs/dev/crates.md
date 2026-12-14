@@ -8,14 +8,15 @@ The Rust workspace, from 01 §1.2. Each phase that adds or changes a crate updat
 | `store` | The `Store` trait (E4) and `LocalFs`: path confinement (04 M8), atomic writes, sha256 ETags, preconditions, `watch`, the per-user data folder. | native | phase 05 |
 | `render-core` | Parsing, the annotation spec, sanitizing, page assembly. No I/O, clock or randomness. Built so far: the envelope (spec L1), Markdown and math atoms (L3), the site index loaded from a snapshot (queries, headers, deltas), module diagnostic attribution, and the publish view. | wasm32 (shipped), native for tests | phase 06 (base); 08, 10–13 |
 | `render-core-wasm` | Wraps `render-core` as the component `render-core.wasm` (WIT world `site:module/render-core`), which imports nothing. Functions later phases build return `E-UNIMPLEMENTED` naming the phase. | wasm32 component, native for tests | phase 06 |
-| `module-sdk` | Guest crate for content modules: bindings, typed fields, a native mock host. | wasm32, native | phase 07 |
+| `module-sdk` | Guest crate for content modules: bindings for the WIT world `content-module`, the `Renderer` trait and `export_module!`, host-call wrappers, typed fields, and a native `MockHost` for `cargo test`. | wasm32, native (tests) | phase 07 |
+| `tests/modules/*` | The test modules `t.echo`, `t.child`, `t.loop`, `t.alloc`, `t.badimport`, `t.rcimport`, `t.badaux` and `t.deep-1` to `t.deep-9`, one `cdylib` crate each (`t-echo` …; `t-deep` serves all nine `t.deep` manifests). Built by `cargo xtask test-modules`. | wasm32 component, native for tests | phase 07 |
 | `module-host` | Packages, install, manifests, inheritance, the wasmtime linker, limits, the precompile cache. | native | phase 07 |
 | `engine` | Snapshot export, the publish view, full builds, the copy plan, the check plan. | native | phase 13 |
 | `api` | HTTP routes, session, change feed, preview bundle, embedded UI. | native | phase 14 |
 | `github` | App manifest flow, OAuth, keyring, REST and GraphQL, git through git2. | native | phase 23 |
 | `publish` | Publish view to commit, push, PR and auto-merge; discard and recovery. | native | phase 24 |
 | `site-editor` | The binary: `open`, `serve`, `build`, `module …`, `doctor`. | native | phase 13 |
-| `xtask` | Build and check tasks: `ci`, `build-wasm`, `check-imports`. | native | phase 00, 06 |
+| `xtask` | Build and check tasks: `ci`, `build-wasm`, `check-imports`, `test-modules`. | native | phase 00, 06, 07 |
 
 `excerpts` (01 §1.2) is iteration 2 and isn't built in iteration 1.
 
@@ -67,6 +68,83 @@ cargo xtask check-imports
 - `build-wasm --verify-reproducible` builds twice in fresh folders under `target/wasm-repro/` and fails unless the bytes are identical. CI runs it in the `test` job.
 - `check-imports` prints `imports: <n>` and fails unless it is 0. It counts the component's own imports, those of every core module inside it, and any top-level export of an uninstantiated module or component (a host could instantiate one with imports of its choosing). Imports of the small nested components wit-component makes for each export are met from inside the component, so they don't count.
 - The `export!` glue wit-bindgen generates needs `unsafe`. `render-core-wasm` therefore sets `unsafe_code = "deny"` instead of the workspace `forbid`, and allows it only on the wasm32-only module holding that glue. xtask tests check the crate's copy of the lint table against the workspace's, and that the crate has exactly one `#[allow(unsafe_code)]`, on that module.
+
+## module-sdk and the test modules
+
+A content module is a Rust `cdylib` on `module-sdk` (01 §2.8, requirement M4):
+
+```rust
+use module_sdk::{prelude::*, parent};
+
+struct Child;
+impl Renderer for Child {
+    fn describe() -> Json {
+        include_str!("../schema.json").into()
+    }
+    fn render(inst: Instance) -> Result<Output, Vec<Diagnostic>> {
+        let mut out = parent::render(&inst)?;
+        let page = out.page.get_or_insert_with(Page::default);
+        page.main = format!("<div class=\"child\">{}</div>", page.main);
+        Ok(out)
+    }
+}
+export_module!(Child);
+```
+
+| Item | What it does |
+|---|---|
+| `prelude` | The WIT types (`Instance`, `Output`, `Page`, `HeadMeta`, `Diagnostic`, `Severity`, `Query`, `Profile`, `EntrySummary`, `Asset`, `AnnotatedEntry`, `Json`, `Html`, `EntryId`), `Renderer` and `export_module!`. |
+| `Renderer` | `describe() -> Json`, `validate(&Instance) -> Vec<Diagnostic>` (default: none) and `render(Instance) -> Result<Output, Vec<Diagnostic>>`, all static as in 01 §2.8. |
+| `export_module!(T)` | On wasm32, wit-bindgen's export glue for `renderer`, inside a generated module that allows `unsafe_code`. On native targets it only checks that `T` implements `Renderer`. |
+| `content`, `site`, `assets`, `transclusion`, `diagnostics`, `parent` | One wrapper per WIT import. On wasm32 they call the host; on native targets, the thread's `MockHost`. |
+| `Instance::fields::<T>()`, `Instance::section(part)` | The header JSON as any `serde` type (one `E-FIELDS` error if it doesn't fit), and a part's source. |
+| `MockHost` (native only) | Canned answers per function, by closure (`on_markdown`, `on_parent_render`, …) or map (`entry`, `header`, `asset`); `without_parent()` answers `E-MODULE-NO-PARENT` like the host does for a root module. `install()` or `with_mock(…)` scope it to the current thread; `Recorded` holds every call and every `diagnostics.report`. With no mock installed, wrappers return an `E-MOCK-HOST` error or an empty result, and never panic. |
+
+`MockHost` gives fast feedback only: it runs no render-core, no budget and no capability check. `module test`, which runs the component in wasmtime against the real `render-core.wasm` with the manifest's budget, is the authoritative test.
+
+`module-sdk` and every module crate copy the workspace lint table with `unsafe_code = "deny"`. module-sdk allows it in two generated places: its `bindings` module and the module `export_module!` emits. A module crate allows nothing itself. xtask tests check the lint tables and pin each allowed place.
+
+Build the test modules:
+
+```bash
+cargo xtask test-modules --build-only
+```
+
+- It builds every `tests/modules/*` crate for `wasm32-unknown-unknown` with the `wasm` profile and the same path remapping as `build-wasm`, and wraps each core module as a component with `wit-component`.
+- For each manifest it writes `target/test-modules/<module id>/` with `renderer.wasm`, `module.toml` and `schema.json`. Source manifests hold a placeholder `sha256` of 64 zeros; the task writes the component's hash into the copy.
+- It prints each component's sha256, imports and exports, and fails if a component has no `renderer` export or contains a local path.
+- Without `--build-only` it also builds `target/render-core.wasm` and runs `cargo test -p module-host --test modules --locked`.
+
+`cargo xtask ci` and the CI `test` job build `render-core.wasm` and the test modules before `cargo test`, because tests that need them fail when they are missing (phase 07 decision G).
+
+| Module | Crate | Capabilities | Imports of the component | What it tests |
+|---|---|---|---|---|
+| `t.echo` | `t-echo` | `site`, `diagnostics` | `types`, `site`, `diagnostics` | `site.get` and a `W-ECHO` report; `main` holds the path, the title and `data-renders`, which is 1 under fresh instances (01 §4.4 rule 5) |
+| `t.child` | `t-child` | `parent` | `types`, `parent` | parent `t.echo`; wraps the parent's `main` in `<div class="child">` (requirements M5, M6) |
+| `t.loop` | `t-loop` | none | `types` | never returns; `deadline-ms = 500` (04 M9) |
+| `t.alloc` | `t-alloc` | none | `types` | holds 320 MiB, past the 256 MiB limit (04 M9) |
+| `t.badimport` | `t-badimport` | `diagnostics` | `types`, `site` | imports outside its capabilities (01 §4.2) |
+| `t.rcimport` | `t-rcimport` | `diagnostics` | `types`, `snapshot` | imports render-core's `snapshot` (04 T4.7); written with wit-bindgen directly |
+| `t.badaux` | `t-badaux` | none | `types` | returns the aux file `../../.github/x.yml` (04 M8) |
+| `t.deep-1` … `t.deep-9` | `t-deep` | `parent` | `types`, `parent` | a chain of nine (01 §2.4, §4.4); `t.deep-1` answers `E-MODULE-NO-PARENT` with a base page |
+
+All imports are `site:module/<interface>@0.1.0`. `types` carries only types; the component imports it because the exported `renderer` uses them.
+
+module-host's test-only constructors (another wasmtime `Config`, a lower memory or return cap, a link without the import check, a spoiled snapshot) exist only with its `test-support` feature. Only module-host's own tests turn it on, through a dev-dependency on itself; an xtask test fails if any other manifest names the feature.
+
+### Determinism corpus
+
+`crates/module-host/tests/determinism.rs` runs the cases in `tests/determinism/cases/*.json` against `target/render-core.wasm` (01 §3.6 items 4a and 4b; phase 07 decision H). The file's header documents the case and output formats.
+
+```bash
+cargo xtask build-wasm
+cargo test -p module-host --test determinism --locked
+```
+
+- Each case runs twice in fresh engines and instances; the outputs must be identical.
+- Each case's output sha256 must equal its entry in `tests/determinism/expected.json`. On a mismatch, the outputs go to `target/determinism/<case>.json`.
+- `UPDATE_GOLDEN=1` rewrites `expected.json`. Review the diff: a changed hash means render-core's output changed.
+- The CI `determinism` job runs it on ubuntu-24.04, macos-15 and windows-2025, each with its own build of `render-core.wasm`, and logs that build's sha256.
 
 ## Data folder
 

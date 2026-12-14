@@ -1,0 +1,38 @@
+{
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "snapshot.apply-delta",
+      "args": [
+        {
+          "json": {
+            "version": 1,
+            "ops": [
+              {
+                "op": "put-entry",
+                "path": "_source/blog/three.md",
+                "source": "+++\nid = \"e4\"\nmodule = \"t.echo@0\"\n+++\n::: title\nThree\n:::\n::: body\nMore.\n:::\n"
+              },
+              {
+                "op": "remove-entry",
+                "path": "_source/blog/two.md"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "call": "site.get",
+      "args": [
+        "e4"
+      ]
+    },
+    {
+      "call": "site.get",
+      "args": [
+        "e2"
+      ]
+    }
+  ]
+}

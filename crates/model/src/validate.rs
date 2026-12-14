@@ -288,7 +288,7 @@ fn check_module_tables(m: &Manifest, ctx: &ValidationContext, out: &mut Out) {
             );
         }
     }
-    let deadline = m.limits.deadline_ms;
+    let deadline = m.limits.deadline_ms();
     if !(1..=MAX_DEADLINE_MS).contains(&deadline) {
         out.error(
             E_MANIFEST_DEADLINE,

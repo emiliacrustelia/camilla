@@ -1,0 +1,33 @@
+{
+  "about": "A generated site of 500 entries (seed 20261214, built by the test): queries, headers and the publish view at scale, in both profiles (A2, A7, D9; 04 M9).",
+  "steps": [
+    {"call": "snapshot.load", "generate": {"seed": 20261214, "entries": 500, "profile": "editor"}},
+    {"call": "site.find"},
+    {"call": "site.find", "query": {"order-by": ["-date"], "limit": 50}},
+    {"call": "site.find", "query": {"order-by": ["series", "part"]}},
+    {"call": "site.find", "query": {"order-by": ["-rating", "date"], "limit": 100}},
+    {"call": "site.find", "query": {"order-by": ["-recipe.serves", "recipe.time"]}},
+    {"call": "site.find", "query": {"modules": ["core.blog"], "order-by": ["date"]}},
+    {"call": "site.find", "query": {"path-prefix": "blog"}},
+    {"call": "site.find", "query": {"path-prefix": "日記/2026"}},
+    {"call": "site.find", "query": {"tags-all": ["rust", "wasm"]}},
+    {"call": "site.find", "query": {"tags-all": ["日本語"], "order-by": ["-date"]}},
+    {"call": "site.find", "query": {"series": "s3", "order-by": ["part"]}},
+    {"call": "site.find", "query": {"where-eq": [["recipe.serves", "4"]]}},
+    {"call": "site.find", "query": {"where-eq": [["draft", "true"]]}},
+    {"call": "site.find", "query": {"where-eq": [["rating", "5"], ["module", "\"core.page@1\""]]}},
+    {"call": "site.get", "id": "g000"},
+    {"call": "site.get", "id": "g033"},
+    {"call": "site.get", "id": "g052"},
+    {"call": "site.get", "id": "g250"},
+    {"call": "site.get", "id": "g499"},
+    {"call": "site.header", "id": "g001"},
+    {"call": "site.header", "id": "g123"},
+    {"call": "site.header", "id": "g456"},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.load", "generate": {"seed": 20261214, "entries": 500, "profile": "publish"}},
+    {"call": "site.find"},
+    {"call": "site.find", "query": {"where-eq": [["draft", "true"]]}},
+    {"call": "build.publish-view"}
+  ]
+}

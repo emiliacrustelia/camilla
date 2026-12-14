@@ -1,0 +1,23 @@
+[
+  {
+    "call": "snapshot.load",
+    "result": {
+      "ok": null
+    }
+  },
+  {
+    "call": "site.get",
+    "result": {
+      "date": null,
+      "id": "home",
+      "module": "t.echo@0",
+      "part": null,
+      "path": "",
+      "series": null,
+      "subtitle": null,
+      "tags": [],
+      "title": "Home",
+      "url": ""
+    }
+  }
+]

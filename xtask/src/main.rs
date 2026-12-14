@@ -6,13 +6,19 @@
 //! - `cargo xtask build-wasm [--verify-reproducible]` builds
 //!   `target/render-core.wasm` ([`build_wasm`]).
 //! - `cargo xtask check-imports [path]` fails unless the component imports
-//!   nothing ([`check_imports`]).
+//!   nothing and holds no relaxed-SIMD instruction ([`check_imports`];
+//!   DEC-16, S05).
+//! - `cargo xtask test-modules [--build-only]` builds the test modules into
+//!   `target/test-modules/` and runs the module host's tests against them
+//!   ([`test_modules`], phase 07).
 //!
-//! Later phases add `conformance`, `dist` and `test-modules`. Dependencies
-//! (04 M21, approved for phase 06): `sha2`, `wasmparser`, `wit-component`.
+//! Later phases add `conformance` and `dist`. Dependencies (04 M21,
+//! approved for phase 06): `sha2`, `wasmparser`, `wit-component`; and the
+//! workspace's own `model`, to read test module manifests (phase 07).
 
 mod build_wasm;
 mod check_imports;
+mod test_modules;
 
 use std::env;
 use std::ffi::OsString;
@@ -30,7 +36,9 @@ struct Step {
 
 /// The `ci` steps, in the order CLAUDE.md "Testing and verification" lists them
 /// (M21: `--locked` everywhere). `xtask` is this program: the wasm steps
-/// run it again, so each one is a separate, named step.
+/// run it again, so each one is a separate, named step. The wasm artifacts
+/// are built before `test`, because tests that need `target/render-core.wasm`
+/// or `target/test-modules/` fail when they are missing (phase 07 decision G).
 fn ci_steps(cargo: &OsString, xtask: &OsString) -> Vec<Step> {
     vec![
         Step {
@@ -52,11 +60,6 @@ fn ci_steps(cargo: &OsString, xtask: &OsString) -> Vec<Step> {
             ],
         },
         Step {
-            name: "test",
-            program: cargo.clone(),
-            args: vec!["test", "--workspace", "--locked"],
-        },
-        Step {
             name: "build-wasm",
             program: xtask.clone(),
             args: vec!["build-wasm"],
@@ -65,6 +68,16 @@ fn ci_steps(cargo: &OsString, xtask: &OsString) -> Vec<Step> {
             name: "check-imports",
             program: xtask.clone(),
             args: vec!["check-imports"],
+        },
+        Step {
+            name: "test-modules",
+            program: xtask.clone(),
+            args: vec!["test-modules", "--build-only"],
+        },
+        Step {
+            name: "test",
+            program: cargo.clone(),
+            args: vec!["test", "--workspace", "--locked"],
         },
         Step {
             name: "annotation-oracle",
@@ -83,6 +96,8 @@ enum Task {
     BuildWasm { verify_reproducible: bool },
     /// `check-imports [path]`; `None` is `target/render-core.wasm`.
     CheckImports { path: Option<PathBuf> },
+    /// `test-modules [--build-only]`.
+    TestModules { build_only: bool },
 }
 
 /// Parses the arguments after `cargo xtask`.
@@ -108,6 +123,11 @@ fn parse_args(args: &[String]) -> Result<Task, String> {
                 path: Some(PathBuf::from(path)),
             }),
             [extra, ..] => Err(format!("check-imports: unexpected argument {extra:?}")),
+        },
+        "test-modules" => match rest {
+            [] => Ok(Task::TestModules { build_only: false }),
+            [flag] if flag == "--build-only" => Ok(Task::TestModules { build_only: true }),
+            [extra, ..] => Err(format!("test-modules: unexpected argument {extra:?}")),
         },
         other => Err(format!("unknown task {other:?}")),
     }
@@ -177,26 +197,43 @@ fn run_process(root: &Path, step: &Step) -> Result<(bool, Option<i32>), io::Erro
 fn usage() -> &'static str {
     "usage: cargo xtask <task>\n\n\
      tasks:\n  \
-     ci                                    fmt, clippy, test, build-wasm, check-imports and the\n                                        \
-     annotation oracle; stops at the first failure\n  \
+     ci                                    fmt, clippy, build-wasm, check-imports, test-modules\n                                        \
+     --build-only, test and the annotation oracle; stops at\n                                        \
+     the first failure\n  \
      build-wasm [--verify-reproducible]    build target/render-core.wasm; with the flag, build\n                                        \
      twice from scratch and require identical bytes\n  \
      check-imports [path]                  fail unless the component (default\n                                        \
-     target/render-core.wasm) imports nothing"
+     target/render-core.wasm) imports nothing and holds no\n                                        \
+     relaxed-SIMD instruction\n  \
+     test-modules [--build-only]           build tests/modules/* into target/test-modules/;\n                                        \
+     without the flag, also build render-core.wasm and run\n                                        \
+     cargo test -p module-host --test modules"
 }
 
 /// This machine's paths for `build-wasm`. The sysroot comes from the
 /// toolchain `rust-toolchain.toml` pins; without it, the build still runs
 /// and the path scan still guards the artifact.
 fn machine(root: PathBuf, cargo: OsString) -> build_wasm::Machine {
-    let home = env::var_os("HOME")
-        .or_else(|| env::var_os("USERPROFILE"))
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from);
-    let cargo_home = env::var_os("CARGO_HOME")
-        .filter(|h| !h.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| home.as_ref().map(|h| h.join(".cargo")));
+    let var = |name: &str| {
+        env::var_os(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let (home, profile) = (var("HOME"), var("USERPROFILE"));
+    // Cargo's own default home: `USERPROFILE` on Windows, where `HOME` may
+    // be a POSIX-style path from Git Bash; `HOME` elsewhere.
+    let default_home = if cfg!(windows) {
+        profile.clone().or_else(|| home.clone())
+    } else {
+        home.clone().or_else(|| profile.clone())
+    };
+    let cargo_home = var("CARGO_HOME").or_else(|| default_home.map(|h| h.join(".cargo")));
+    let mut homes: Vec<PathBuf> = Vec::new();
+    for h in [home, profile].into_iter().flatten() {
+        if !homes.contains(&h) {
+            homes.push(h);
+        }
+    }
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
     let sysroot = Command::new(rustc)
         .args(["--print", "sysroot"])
@@ -211,7 +248,7 @@ fn machine(root: PathBuf, cargo: OsString) -> build_wasm::Machine {
         root,
         cargo,
         cargo_home,
-        home,
+        homes,
         sysroot,
     }
 }
@@ -240,6 +277,7 @@ fn run_task(task: Task) -> Result<(), String> {
                 &format!("target/{}", build_wasm::COMPONENT_FILE),
             ),
         },
+        Task::TestModules { build_only } => test_modules::run(&machine(root, cargo), build_only),
     }
 }
 
@@ -257,6 +295,7 @@ fn main() -> ExitCode {
         Task::Ci => "ci",
         Task::BuildWasm { .. } => "build-wasm",
         Task::CheckImports { .. } => "check-imports",
+        Task::TestModules { .. } => "test-modules",
     };
     match run_task(task) {
         Ok(()) => {
@@ -283,9 +322,10 @@ mod tests {
             [
                 "fmt",
                 "clippy",
-                "test",
                 "build-wasm",
                 "check-imports",
+                "test-modules",
+                "test",
                 "annotation-oracle"
             ]
         );
@@ -360,6 +400,22 @@ mod tests {
             assert_eq!(step.program, OsString::from("xtask"));
             assert_eq!(step.args, [name]);
         }
+        let step = steps
+            .iter()
+            .find(|s| s.name == "test-modules")
+            .expect("test-modules step");
+        assert_eq!(step.program, OsString::from("xtask"));
+        assert_eq!(step.args, ["test-modules", "--build-only"]);
+    }
+
+    /// Phase 07 decision G: tests that need the wasm artifacts fail when
+    /// they are missing, so `ci` builds them first.
+    #[test]
+    fn wasm_artifacts_are_built_before_test() {
+        let steps = ci_steps(&OsString::from("cargo"), &OsString::from("xtask"));
+        let at = |name: &str| steps.iter().position(|s| s.name == name).expect("step");
+        assert!(at("build-wasm") < at("test"));
+        assert!(at("test-modules") < at("test"));
     }
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -391,6 +447,14 @@ mod tests {
                 path: Some(PathBuf::from("x/y.wasm"))
             })
         );
+        assert_eq!(
+            parse_args(&args(&["test-modules"])),
+            Ok(Task::TestModules { build_only: false })
+        );
+        assert_eq!(
+            parse_args(&args(&["test-modules", "--build-only"])),
+            Ok(Task::TestModules { build_only: true })
+        );
     }
 
     #[test]
@@ -403,6 +467,8 @@ mod tests {
             &["build-wasm", "--verify-reproducible", "again"],
             &["check-imports", "--help"],
             &["check-imports", "a.wasm", "b.wasm"],
+            &["test-modules", "--build"],
+            &["test-modules", "--build-only", "extra"],
         ] {
             assert!(parse_args(&args(bad)).is_err(), "{bad:?}");
         }

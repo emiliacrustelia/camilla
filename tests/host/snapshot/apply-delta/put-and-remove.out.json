@@ -1,0 +1,27 @@
+[
+  {
+    "call": "snapshot.apply-delta",
+    "result": {
+      "ok": null
+    }
+  },
+  {
+    "call": "site.get",
+    "result": {
+      "date": null,
+      "id": "e4",
+      "module": "t.echo@0",
+      "part": null,
+      "path": "blog/three",
+      "series": null,
+      "subtitle": null,
+      "tags": [],
+      "title": "Three",
+      "url": "blog/three/"
+    }
+  },
+  {
+    "call": "site.get",
+    "result": null
+  }
+]

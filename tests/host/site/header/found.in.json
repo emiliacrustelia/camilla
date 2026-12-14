@@ -1,0 +1,17 @@
+{
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "site.header",
+      "args": [
+        "e1"
+      ]
+    },
+    {
+      "call": "site.header",
+      "args": [
+        "nope"
+      ]
+    }
+  ]
+}

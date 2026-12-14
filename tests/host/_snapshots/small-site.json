@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "profile": "editor",
+  "entries": [
+    {
+      "path": "_source/index.md",
+      "source": "+++\nid = \"home\"\nmodule = \"t.echo@0\"\n+++\n::: title\nHome\n:::\n::: body\nWelcome.\n:::\n"
+    },
+    {
+      "path": "_source/blog/one.md",
+      "source": "+++\nid = \"e1\"\nmodule = \"t.echo@0\"\ndate = 2026-12-10\ntags = [\"a\", \"b\"]\nseries = \"s\"\npart = 1\n+++\n::: title\nOne\n:::\n::: body\nText.\n:::\n"
+    },
+    {
+      "path": "_source/blog/two.md",
+      "source": "+++\nid = \"e2\"\nmodule = \"t.echo@0\"\ndate = 2026-12-11\ntags = [\"a\"]\nseries = \"s\"\npart = 2\n+++\n::: title\nTwo\n:::\n::: body\nText.\n:::\n"
+    },
+    {
+      "path": "_source/blog/draft.md",
+      "source": "+++\nid = \"e3\"\nmodule = \"t.echo@0\"\ndraft = true\n+++\n::: title\nDraft\n:::\n::: body\nSecret.\n:::\n"
+    },
+    {
+      "path": "_source/notes/n1.md",
+      "source": "+++\nid = \"n1\"\nmodule = \"t.child@0\"\ntags = [\"b\"]\n+++\n::: title\nNote\n:::\n::: body\nText.\n:::\n"
+    }
+  ],
+  "config": "url = \"https://example.org/\"\ntitle = \"Example\"\nlang = \"en\"\ncitation-style = \"apa\"\n",
+  "lock": null,
+  "manifests": [],
+  "files": []
+}

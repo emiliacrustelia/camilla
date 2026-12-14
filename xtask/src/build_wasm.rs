@@ -9,6 +9,14 @@
 //! machine keeps things. After each build the component is scanned for the
 //! workspace root and the home directory, and the build fails if either is
 //! there. Messages never print those paths.
+//!
+//! Windows (the determinism CI job builds there too, 01 §3.6 item 4b):
+//! `canonicalize` returns verbatim paths (`\\?\D:\a\x`), so each path is
+//! also remapped in its plain form (`D:\a\x`); rustc compares remap
+//! prefixes component by component, so `\` and `/` and the drive letter's
+//! case already match there. The scan can't rely on that: for a path with a
+//! drive letter or a UNC prefix it treats `\` and `/` as equal and ignores
+//! ASCII case, so `d:/a/x` in the component is found too.
 
 use std::ffi::OsString;
 use std::fs;
@@ -22,8 +30,10 @@ use wit_component::ComponentEncoder;
 /// The component's file name in the target directory.
 pub const COMPONENT_FILE: &str = "render-core.wasm";
 const PACKAGE: &str = "render-core-wasm";
-const TARGET: &str = "wasm32-unknown-unknown";
-const PROFILE: &str = "wasm";
+/// The target every component is built for.
+pub const TARGET: &str = "wasm32-unknown-unknown";
+/// The cargo profile for components (root `Cargo.toml`, `[profile.wasm]`).
+pub const PROFILE: &str = "wasm";
 const CORE_MODULE_FILE: &str = "render_core_wasm.wasm";
 /// Where `--verify-reproducible` builds, under the target directory.
 const REPRO_DIR: &str = "wasm-repro";
@@ -37,8 +47,9 @@ pub struct Machine {
     pub cargo: OsString,
     /// `$CARGO_HOME`, else `~/.cargo`.
     pub cargo_home: Option<PathBuf>,
-    /// The home directory.
-    pub home: Option<PathBuf>,
+    /// The home directory, from `HOME` and `USERPROFILE` (on Windows both
+    /// may be set, in different forms), without repeats.
+    pub homes: Vec<PathBuf>,
     /// The Rust sysroot, from `rustc --print sysroot`.
     pub sysroot: Option<PathBuf>,
 }
@@ -100,15 +111,64 @@ pub fn remaps(machine: &Machine, target_dir: &Path) -> Vec<(PathBuf, &'static st
     out
 }
 
-/// `path` as given and, if different, canonicalized.
+/// `path` as given and, if different, canonicalized, both also without a
+/// Windows verbatim prefix. No form repeats.
 fn path_forms(path: &Path) -> Vec<PathBuf> {
     let mut forms = vec![path.to_path_buf()];
-    if let Ok(canonical) = path.canonicalize()
-        && canonical != path
-    {
+    if let Ok(canonical) = path.canonicalize() {
         forms.push(canonical);
     }
-    forms
+    let plain: Vec<PathBuf> = forms.iter().filter_map(|p| strip_verbatim(p)).collect();
+    forms.extend(plain);
+    let mut unique: Vec<PathBuf> = Vec::with_capacity(forms.len());
+    for form in forms {
+        if !unique.contains(&form) {
+            unique.push(form);
+        }
+    }
+    unique
+}
+
+/// A Windows verbatim path in its plain form: `\\?\D:\a` is `D:\a`, and
+/// `\\?\UNC\server\share` is `\\server\share`. `None` for any other path.
+/// Plain string handling, so it behaves the same on every host.
+pub fn strip_verbatim(path: &Path) -> Option<PathBuf> {
+    let s = path.to_str()?;
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return Some(PathBuf::from(format!(r"\\{rest}")));
+    }
+    let rest = s.strip_prefix(r"\\?\")?;
+    has_drive(rest.as_bytes()).then(|| PathBuf::from(rest))
+}
+
+/// Whether `s` starts with a drive letter and a colon (`D:`).
+fn has_drive(s: &[u8]) -> bool {
+    matches!(s, [letter, b':', ..] if letter.is_ascii_alphabetic())
+}
+
+/// Whether `s` is a Windows path: a drive letter, or a `\\` (UNC or
+/// verbatim) prefix.
+fn is_windows_path(s: &[u8]) -> bool {
+    has_drive(s) || s.starts_with(br"\\")
+}
+
+/// Whether `path` names a filesystem root (`/`, `C:\`, `C:`) or nothing:
+/// such a needle would match any path at all.
+fn is_root(path: &[u8]) -> bool {
+    let trimmed = match path.iter().rposition(|&b| b != b'/' && b != b'\\') {
+        Some(last) => &path[..=last],
+        None => return true,
+    };
+    matches!(trimmed, [letter, b':'] if letter.is_ascii_alphabetic())
+}
+
+/// One byte for comparing Windows paths: `\` is `/`, ASCII case ignored.
+fn windows_fold(b: u8) -> u8 {
+    if b == b'\\' {
+        b'/'
+    } else {
+        b.to_ascii_lowercase()
+    }
 }
 
 /// `CARGO_ENCODED_RUSTFLAGS` for `remaps`: one `--remap-path-prefix` per
@@ -145,18 +205,34 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Whether `haystack` contains any of `paths` (in any of their forms) as
-/// bytes. The filesystem root and empty paths are skipped: they would match
-/// any path at all.
+/// bytes. A Windows path (drive letter or `\\` prefix) matches with `\` and
+/// `/` equal and ASCII case ignored; any other path matches exactly. The
+/// filesystem root and empty paths are skipped: they would match any path
+/// at all.
 pub fn contains_local_path(haystack: &[u8], paths: &[&Path]) -> bool {
-    paths
-        .iter()
-        .flat_map(|p| path_forms(p))
-        .filter(|p| p.parent().is_some())
-        .any(|p| contains_bytes(haystack, p.as_os_str().as_encoded_bytes()))
+    paths.iter().flat_map(|p| path_forms(p)).any(|p| {
+        let needle = p.as_os_str().as_encoded_bytes();
+        if is_root(needle) {
+            false
+        } else if is_windows_path(needle) {
+            contains_folded(haystack, needle)
+        } else {
+            contains_bytes(haystack, needle)
+        }
+    })
 }
 
 fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
     !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+fn contains_folded(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty()
+        && haystack.windows(needle.len()).any(|w| {
+            w.iter()
+                .zip(needle)
+                .all(|(&a, &b)| windows_fold(a) == windows_fold(b))
+        })
 }
 
 /// One build into `target_dir`: cargo, then the component, then the path
@@ -185,7 +261,7 @@ fn build_once(machine: &Machine, target_dir: &Path) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("cannot read the core module {CORE_MODULE_FILE}: {e}"))?;
     let component = componentize(&core)?;
     let mut local: Vec<&Path> = vec![machine.root.as_path()];
-    local.extend(machine.home.as_deref());
+    local.extend(machine.homes.iter().map(PathBuf::as_path));
     if contains_local_path(&component, &local) {
         return Err(
             "the component contains an absolute path from this machine; check the \
@@ -197,7 +273,7 @@ fn build_once(machine: &Machine, target_dir: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Removes `dir` and everything in it, if it exists.
-fn remove_dir(dir: &Path) -> Result<(), String> {
+pub fn remove_dir(dir: &Path) -> Result<(), String> {
     match fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -259,15 +335,25 @@ mod tests {
         out
     }
 
-    /// render-core-wasm copies the workspace lint table because Cargo can't
-    /// override one workspace lint; only `unsafe_code` may differ, and only
-    /// to `deny` (.claude/rules/rust.md).
+    /// render-core-wasm, module-host and module-sdk copy the workspace lint
+    /// table because Cargo can't override one workspace lint; only
+    /// `unsafe_code` may differ, and only to `deny` (.claude/rules/rust.md).
     #[test]
     fn rust_md_render_core_wasm_lints_match_the_workspace() {
+        for krate in [
+            "crates/render-core-wasm",
+            "crates/module-host",
+            "crates/module-sdk",
+        ] {
+            lints_match_the_workspace(krate);
+        }
+    }
+
+    /// `dir` is the crate's folder, relative to the workspace root.
+    pub(crate) fn lints_match_the_workspace(dir: &str) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let workspace = fs::read_to_string(root.join("Cargo.toml")).unwrap();
-        let crate_toml =
-            fs::read_to_string(root.join("crates/render-core-wasm/Cargo.toml")).unwrap();
+        let crate_toml = fs::read_to_string(root.join(dir).join("Cargo.toml")).unwrap();
         for (ws, own) in [
             ("[workspace.lints.rust]", "[lints.rust]"),
             ("[workspace.lints.clippy]", "[lints.clippy]"),
@@ -286,7 +372,7 @@ mod tests {
             assert_eq!(
                 table_lines(&crate_toml, own),
                 expected,
-                "{own} drifted from {ws}"
+                "{dir}: {own} drifted from {ws}"
             );
         }
     }
@@ -297,29 +383,7 @@ mod tests {
     /// review finding 9, .claude/rules/rust.md).
     #[test]
     fn rust_md_render_core_wasm_allows_unsafe_only_on_the_export_glue() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/render-core-wasm/src");
-        let mut files = Vec::new();
-        let mut dirs = vec![src];
-        while let Some(dir) = dirs.pop() {
-            for entry in fs::read_dir(&dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    dirs.push(path);
-                } else if path.extension().is_some_and(|e| e == "rs") {
-                    files.push(path);
-                }
-            }
-        }
-        let mut found = Vec::new();
-        for path in files {
-            let text = fs::read_to_string(&path).unwrap();
-            let lines: Vec<String> = text.lines().map(|l| l.trim().to_owned()).collect();
-            for (i, line) in lines.iter().enumerate() {
-                if line.contains("allow(unsafe_code)") {
-                    found.push((path.clone(), i, lines.clone()));
-                }
-            }
-        }
+        let found = unsafe_allows("crates/render-core-wasm");
         assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
         let (path, i, lines) = &found[0];
         assert!(path.ends_with("src/lib.rs"), "{}", path.display());
@@ -342,13 +406,304 @@ mod tests {
         );
     }
 
+    /// Every `allow(unsafe_code)` in the `.rs` files anywhere in the crate
+    /// folder `dir` (relative to the workspace root; `src`, `tests`,
+    /// examples and build scripts alike, `target` skipped): (file, line
+    /// index, trimmed lines), in file and line order.
+    ///
+    /// It also fails if a file overrides the lint in any other form than
+    /// those exact lines: `expect`, `warn`, `cfg_attr`, a list with other
+    /// lints, or other spacing (phase 07 security review, low 7). Each
+    /// caller then pins where the exact lines sit.
+    pub(crate) fn unsafe_allows(dir: &str) -> Vec<(PathBuf, usize, Vec<String>)> {
+        let mut files = Vec::new();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(dir);
+        // Only the crate's own build folder is skipped; a source folder
+        // named `target` deeper down is scanned.
+        let own_target = root.join("target");
+        let mut dirs = vec![root];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if path != own_target {
+                        dirs.push(path);
+                    }
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        files.sort();
+        let mut found = Vec::new();
+        for path in files {
+            let text = fs::read_to_string(&path).unwrap();
+            let lines: Vec<String> = text.lines().map(|l| l.trim().to_owned()).collect();
+            let before = found.len();
+            for (i, line) in lines.iter().enumerate() {
+                if line.contains("allow(unsafe_code)") {
+                    found.push((path.clone(), i, lines.clone()));
+                }
+            }
+            assert_eq!(
+                unsafe_overrides(&text),
+                found.len() - before,
+                "{}: unsafe_code is overridden other than by an exact \
+                 `#[allow(unsafe_code)]` line",
+                path.display()
+            );
+        }
+        found
+    }
+
+    /// How many `allow(..)`, `expect(..)` or `warn(..)` lists in `text`
+    /// name `unsafe_code`, whitespace ignored, so line breaks, other lints
+    /// in the list and `cfg_attr` wrappers are all counted.
+    pub(crate) fn unsafe_overrides(text: &str) -> usize {
+        let flat: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        let mut n = 0;
+        for level in ["allow(", "expect(", "warn("] {
+            for (at, _) in flat.match_indices(level) {
+                let args = &flat[at + level.len()..];
+                let mut depth = 1usize;
+                let end = args
+                    .char_indices()
+                    .find(|&(_, c)| {
+                        match c {
+                            '(' => depth += 1,
+                            ')' => depth -= 1,
+                            _ => {}
+                        }
+                        depth == 0
+                    })
+                    .map_or(args.len(), |(k, _)| k);
+                if args[..end].split(',').any(|l| l == "unsafe_code") {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    /// Low 7: the forms the exact-line scan alone would miss.
+    #[test]
+    fn rust_md_unsafe_overrides_counts_every_form() {
+        for (text, n) in [
+            ("#[allow(unsafe_code)]", 1),
+            ("#![allow(unsafe_code)]", 1),
+            ("#[expect(unsafe_code)]", 1),
+            ("#[warn(unsafe_code)]", 1),
+            ("#[allow(dead_code, unsafe_code)]", 1),
+            ("#[allow(\n    unsafe_code,\n)]", 1),
+            ("#[allow( unsafe_code )]", 1),
+            ("#[cfg_attr(test, allow(unsafe_code))]", 1),
+            ("#[deny(unsafe_code)]", 0),
+            ("#[allow(unsafe_op_in_unsafe_fn)]", 0),
+            ("/// `unsafe_code = \"deny\"`; it allows `unsafe_code`", 0),
+        ] {
+            assert_eq!(unsafe_overrides(text), n, "{text}");
+        }
+    }
+
+    /// 04 M9, M14 (security review, low 6): module-host's test-only hatches
+    /// (another `Config`, lower caps, a link without the import check) sit
+    /// behind its `test-support` feature, which only its own tests turn on,
+    /// through a dev-dependency on itself. No other manifest names it.
+    #[test]
+    fn m9_test_support_only_in_module_host_tests() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut manifests = Vec::new();
+        let mut dirs = vec![root.clone()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    if !(name.starts_with('.') || name == "target" || name == "node_modules") {
+                        dirs.push(path);
+                    }
+                } else if name == "Cargo.toml" {
+                    manifests.push(path);
+                }
+            }
+        }
+        assert!(manifests.len() > 10, "{manifests:?}");
+        let host = root.join("crates/module-host/Cargo.toml");
+        for path in &manifests {
+            let text = fs::read_to_string(path).unwrap();
+            if path != &host {
+                assert!(!text.contains("test-support"), "{}", path.display());
+                continue;
+            }
+            let mut table = "";
+            let mut uses = Vec::new();
+            for line in text.lines().map(str::trim) {
+                if line.starts_with('[') {
+                    table = line;
+                } else if !line.starts_with('#') && line.contains("test-support") {
+                    uses.push((table, line));
+                }
+            }
+            assert_eq!(
+                uses,
+                [
+                    ("[features]", "test-support = []"),
+                    (
+                        "[dev-dependencies]",
+                        "module-host = { path = \".\", features = [\"test-support\"] }"
+                    ),
+                ]
+            );
+        }
+    }
+
+    /// module-host's one `unsafe` is `Component::deserialize` of the
+    /// editor's own `.cwasm` cache (01 §2.2, DEC-16, S15; 04 T4.9).
+    #[test]
+    fn rust_md_module_host_allows_unsafe_only_on_cache_deserialize() {
+        let found = unsafe_allows("crates/module-host");
+        assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
+        let (path, i, lines) = &found[0];
+        assert!(path.ends_with("src/cache.rs"), "{}", path.display());
+        let at = |k: usize| lines.get(k).map(String::as_str).unwrap_or_default();
+        assert_eq!(at(*i), "#[allow(unsafe_code)]");
+        assert!(
+            at(i + 1).starts_with("pub(crate) fn deserialize_own_cache("),
+            "{}",
+            at(i + 1)
+        );
+        let body: Vec<&str> = lines[i + 2..]
+            .iter()
+            .map(String::as_str)
+            .take_while(|l| *l != "}")
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .collect();
+        assert_eq!(body, ["unsafe { Component::deserialize(engine, bytes) }"]);
+    }
+
+    /// The code lines of the block that opens on line `open`, up to its
+    /// first line that is exactly `}`; blank lines and comments skipped.
+    pub(crate) fn block_body(lines: &[String], open: usize) -> Vec<&str> {
+        lines[open + 1..]
+            .iter()
+            .map(String::as_str)
+            .take_while(|l| *l != "}")
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .collect()
+    }
+
+    /// module-sdk allows `unsafe_code` in two generated places only
+    /// (01 §2.8, .claude/rules/rust.md): its own `bindings` module, which
+    /// holds wit-bindgen's output, and the module `export_module!` emits in
+    /// a module crate around wit-bindgen's `export!` glue (wasm32 only).
+    #[test]
+    fn rust_md_module_sdk_allows_unsafe_only_on_generated_code() {
+        let found = unsafe_allows("crates/module-sdk");
+        assert_eq!(found.len(), 2, "expected exactly two allow(unsafe_code)");
+        for (path, _, _) in &found {
+            assert!(path.ends_with("src/lib.rs"), "{}", path.display());
+        }
+        let at = |lines: &[String], k: usize| lines.get(k).cloned().unwrap_or_default();
+
+        let (_, i, lines) = &found[0];
+        assert_eq!(at(lines, i - 1), "#[doc(hidden)]");
+        assert_eq!(at(lines, *i), "#[allow(unsafe_code)]");
+        assert_eq!(at(lines, i + 1), "pub mod bindings {");
+        assert_eq!(
+            block_body(lines, i + 1),
+            [
+                "wit_bindgen::generate!({",
+                "path: \"../../wit\",",
+                "world: \"content-module\",",
+                "pub_export_macro: true,",
+                "additional_derives: [PartialEq],",
+                "});"
+            ]
+        );
+
+        let (_, i, lines) = &found[1];
+        assert!(
+            lines[..*i]
+                .iter()
+                .any(|l| l == "macro_rules! export_module {"),
+            "the second allow must be in export_module!"
+        );
+        assert_eq!(at(lines, i - 2), "#[cfg(target_arch = \"wasm32\")]");
+        assert_eq!(at(lines, i - 1), "#[doc(hidden)]");
+        assert_eq!(at(lines, *i), "#[allow(unsafe_code)]");
+        assert_eq!(at(lines, i + 1), "mod __module_sdk_export {");
+        assert_eq!(
+            block_body(lines, i + 1),
+            [
+                "use super::__ModuleSdkExport;",
+                "$crate::bindings::export!(__ModuleSdkExport with_types_in $crate::bindings);"
+            ]
+        );
+    }
+
+    /// The test modules (phase 07 task 10) copy the same lint table. They
+    /// allow nothing themselves, since `export_module!` does it for them,
+    /// except `t-rcimport`: it uses wit-bindgen directly to import
+    /// `snapshot`, and allows `unsafe_code` only on its wasm32-only
+    /// `export!` glue, like render-core-wasm.
+    #[test]
+    fn rust_md_test_modules_lints_match_and_allow_only_rcimport_glue() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/modules");
+        let mut crates: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.join("Cargo.toml").is_file())
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        crates.sort();
+        assert!(crates.iter().any(|c| c == "t-rcimport"), "{crates:?}");
+        assert!(crates.len() >= 8, "{crates:?}");
+        for krate in &crates {
+            lints_match_the_workspace(&format!("tests/modules/{krate}"));
+            let found = unsafe_allows(&format!("tests/modules/{krate}"));
+            if krate != "t-rcimport" {
+                assert_eq!(found.len(), 0, "{krate} must not allow unsafe_code");
+                continue;
+            }
+            assert_eq!(found.len(), 1, "{krate}: expected exactly one allow");
+            let (path, i, lines) = &found[0];
+            assert!(path.ends_with("src/lib.rs"), "{}", path.display());
+            let at = |k: usize| lines.get(k).map(String::as_str).unwrap_or_default();
+            assert_eq!(at(i - 1), "#[cfg(target_arch = \"wasm32\")]");
+            assert_eq!(at(*i), "#[allow(unsafe_code)]");
+            assert_eq!(at(i + 1), "mod component_exports {");
+            assert_eq!(
+                block_body(lines, i + 1),
+                [
+                    "use super::RcImport;",
+                    "crate::export!(RcImport with_types_in crate);"
+                ]
+            );
+        }
+    }
+
     fn machine() -> Machine {
         Machine {
             root: PathBuf::from("/nonexistent/ws"),
             cargo: OsString::from("cargo"),
             cargo_home: Some(PathBuf::from("/nonexistent/home/.cargo")),
-            home: Some(PathBuf::from("/nonexistent/home")),
+            homes: vec![PathBuf::from("/nonexistent/home")],
             sysroot: Some(PathBuf::from("/nonexistent/home/.rustup/toolchains/x")),
+        }
+    }
+
+    /// The paths of a GitHub Windows runner, under names that don't exist
+    /// (so `canonicalize` adds no form on any host). Built as strings:
+    /// `Path::join` would add `/` on Unix.
+    fn windows_machine() -> Machine {
+        Machine {
+            root: PathBuf::from(r"D:\nonexistent\camilla"),
+            cargo: OsString::from("cargo"),
+            cargo_home: Some(PathBuf::from(r"C:\Users\nonexistent\.cargo")),
+            homes: vec![PathBuf::from(r"C:\Users\nonexistent")],
+            sysroot: Some(PathBuf::from(
+                r"C:\Users\nonexistent\.rustup\toolchains\1.100.1-x86_64-pc-windows-msvc",
+            )),
         }
     }
 
@@ -385,19 +740,132 @@ mod tests {
     fn remaps_cover_every_local_prefix_longest_last() {
         let m = machine();
         let r = remaps(&m, &m.target_dir());
-        let pairs: Vec<(&str, &str)> = r
-            .iter()
-            .map(|(from, to)| (from.to_str().unwrap(), *to))
-            .collect();
         assert_eq!(
-            pairs,
+            r,
             [
-                ("/nonexistent/ws", "/camilla"),
-                ("/nonexistent/ws/target", "/target"),
-                ("/nonexistent/home/.cargo", "/cargo"),
-                ("/nonexistent/home/.rustup/toolchains/x", "/rust"),
+                (PathBuf::from("/nonexistent/ws"), "/camilla"),
+                (m.target_dir(), "/target"),
+                (PathBuf::from("/nonexistent/home/.cargo"), "/cargo"),
+                (
+                    PathBuf::from("/nonexistent/home/.rustup/toolchains/x"),
+                    "/rust"
+                ),
             ]
         );
+    }
+
+    /// 01 §3.6 item 4b: on Windows the remaps carry the drive letter and
+    /// backslashes as given; rustc matches them component by component.
+    #[test]
+    fn s3_6_4b_windows_remaps_keep_drive_letters_longest_last() {
+        let m = windows_machine();
+        let target = PathBuf::from(r"D:\nonexistent\camilla\target");
+        let flags = encoded_rustflags(&remaps(&m, &target)).unwrap();
+        assert_eq!(
+            flags.split('\x1f').collect::<Vec<_>>(),
+            [
+                r"--remap-path-prefix=D:\nonexistent\camilla=/camilla",
+                r"--remap-path-prefix=C:\Users\nonexistent\.cargo=/cargo",
+                r"--remap-path-prefix=D:\nonexistent\camilla\target=/target",
+                r"--remap-path-prefix=C:\Users\nonexistent\.rustup\toolchains\1.100.1-x86_64-pc-windows-msvc=/rust",
+            ]
+        );
+    }
+
+    /// `canonicalize` on Windows gives `\\?\` paths; their plain form is
+    /// remapped and scanned too.
+    #[test]
+    fn s3_6_4b_strip_verbatim() {
+        let s = |p: &str| strip_verbatim(Path::new(p)).map(|p| p.to_str().unwrap().to_owned());
+        assert_eq!(s(r"\\?\D:\a\camilla").as_deref(), Some(r"D:\a\camilla"));
+        assert_eq!(s(r"\\?\c:\x").as_deref(), Some(r"c:\x"));
+        assert_eq!(
+            s(r"\\?\UNC\server\share\x").as_deref(),
+            Some(r"\\server\share\x")
+        );
+        for other in [
+            r"D:\a",
+            r"\\server\share",
+            r"\\?\Volume{0}\x",
+            "/home/x",
+            "",
+        ] {
+            assert_eq!(s(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn s3_6_4b_path_forms_add_the_plain_form_once() {
+        let forms = path_forms(Path::new(r"\\?\D:\nonexistent\x"));
+        assert_eq!(
+            forms,
+            [
+                PathBuf::from(r"\\?\D:\nonexistent\x"),
+                PathBuf::from(r"D:\nonexistent\x")
+            ]
+        );
+        assert_eq!(
+            path_forms(Path::new("/nonexistent/x")),
+            [PathBuf::from("/nonexistent/x")]
+        );
+    }
+
+    /// The scan finds a Windows path whatever its separators and ASCII
+    /// case, and in the plain form of a verbatim path.
+    #[test]
+    fn s3_6_4b_path_scan_finds_windows_paths_in_any_form() {
+        let root = Path::new(r"D:\nonexistent\camilla");
+        for bytes in [
+            &br"panicked at D:\nonexistent\camilla\crates\x.rs"[..],
+            br"panicked at D:/nonexistent/camilla/crates/x.rs",
+            br"panicked at d:\NONEXISTENT\Camilla\crates/x.rs",
+            br"panicked at D:\nonexistent/camilla",
+        ] {
+            assert!(
+                contains_local_path(bytes, &[root]),
+                "{}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+        let home = Path::new(r"C:\Users\nonexistent");
+        assert!(contains_local_path(
+            br"C:\Users\nonexistent\.cargo\registry\src\x\lib.rs",
+            &[home]
+        ));
+        assert!(contains_local_path(
+            br"x D:\nonexistent\camilla\y",
+            &[Path::new(r"\\?\D:\nonexistent\camilla")]
+        ));
+        assert!(contains_local_path(
+            br"//server/share/home/x",
+            &[Path::new(r"\\server\share\home")]
+        ));
+    }
+
+    #[test]
+    fn s3_6_4b_path_scan_passes_remapped_windows_bytes() {
+        let m = windows_machine();
+        let mut local: Vec<&Path> = vec![m.root.as_path()];
+        local.extend(m.homes.iter().map(PathBuf::as_path));
+        let bytes = br"/camilla\crates\x.rs /cargo\registry\src\x\lib.rs /rust\lib\rustlib";
+        assert!(!contains_local_path(bytes, &local));
+        assert!(!contains_local_path(br"D:\other\camilla", &local));
+    }
+
+    /// POSIX paths stay exact: case and separators count.
+    #[test]
+    fn path_scan_is_exact_for_posix_paths() {
+        let home = Path::new("/nonexistent/home");
+        assert!(!contains_local_path(b"/NONEXISTENT/home/x", &[home]));
+        assert!(!contains_local_path(br"\nonexistent\home\x", &[home]));
+    }
+
+    #[test]
+    fn s3_6_4b_path_scan_ignores_windows_roots() {
+        let bytes = br"C:\ C:/x c: \\";
+        for root in [r"C:\", "C:", "c:/", r"\\", "/", ""] {
+            assert!(!contains_local_path(bytes, &[Path::new(root)]), "{root}");
+        }
     }
 
     #[test]

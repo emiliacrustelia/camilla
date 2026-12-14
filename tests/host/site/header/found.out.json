@@ -1,0 +1,10 @@
+[
+  {
+    "call": "site.header",
+    "result": "{\"date\":\"2026-12-10\",\"id\":\"e1\",\"module\":\"t.echo@0\",\"part\":1,\"series\":\"s\",\"tags\":[\"a\",\"b\"]}"
+  },
+  {
+    "call": "site.header",
+    "result": null
+  }
+]

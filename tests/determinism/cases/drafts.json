@@ -1,0 +1,39 @@
+{
+  "about": "The publish profile: drafts, a draft holding a duplicate ID, and entries whose header can't be trusted are absent from get, find and header; the editor profile shows them (DEC-14 D9; 04 M12(a), T4.7; DEC-20 D7).",
+  "steps": [
+    {"call": "snapshot.load", "snapshot": {
+      "version": 1, "profile": "publish",
+      "entries": [
+        {"path": "_source/index.md", "source": ["+++", "id = 'home'", "+++", "::: title", "Home", ":::", "::: body", "Hi.", ":::"]},
+        {"path": "_source/blog/live.md", "source": ["+++", "id = 'live'", "tags = ['t']", "draft = false", "+++", "::: title", "Live", ":::", "::: body", "B.", ":::"]},
+        {"path": "_source/blog/draft.md", "source": ["+++", "id = 'draft'", "tags = ['t']", "draft = true", "+++", "::: title", "Secret title", ":::", "::: body", "![s](s.png)", ":::"]},
+        {"path": "_source/a/twin.md", "source": ["+++", "id = 'twin'", "draft = true", "+++", "::: title", "Secret twin", ":::", "::: body", "B.", ":::"]},
+        {"path": "_source/b/twin.md", "source": ["+++", "id = 'twin'", "+++", "::: title", "Live twin", ":::", "::: body", "B.", ":::"]},
+        {"path": "_source/bad/type.md", "source": ["+++", "id = 'bad'", "draft = 1", "+++", "::: title", "Untrusted", ":::", "::: body", "B.", ":::"]}
+      ],
+      "files": ["_source/blog/s.png", "_source/_site/config.toml"]}},
+    {"call": "site.find"},
+    {"call": "site.find", "query": {"tags-all": ["t"]}},
+    {"call": "site.find", "query": {"where-eq": [["draft", "true"]]}},
+    {"call": "site.find", "query": {"where-eq": [["id", "\"twin\""]]}},
+    {"call": "site.get", "id": "draft"},
+    {"call": "site.get", "id": "twin"},
+    {"call": "site.get", "id": "bad"},
+    {"call": "site.header", "id": "draft"},
+    {"call": "site.header", "id": "twin"},
+    {"call": "site.header", "id": "bad"},
+    {"call": "build.publish-view", "note": "fails closed on the E-HEADER-TYPE entry"},
+    {"call": "snapshot.apply-delta", "delta": {"version": 1, "ops": [{"op": "remove-entry", "path": "_source/bad/type.md"}]}},
+    {"call": "build.publish-view"},
+    {"call": "snapshot.load", "snapshot": {
+      "version": 1, "profile": "editor",
+      "entries": [
+        {"path": "_source/blog/draft.md", "source": ["+++", "id = 'draft'", "tags = ['t']", "draft = true", "+++", "::: title", "Secret title", ":::", "::: body", "![s](s.png)", ":::"]},
+        {"path": "_source/bad/type.md", "source": ["+++", "id = 'bad'", "draft = 1", "+++", "::: title", "Untrusted", ":::", "::: body", "B.", ":::"]}
+      ],
+      "files": ["_source/blog/s.png"]}},
+    {"call": "site.find", "note": "the editor profile shows drafts"},
+    {"call": "site.get", "id": "bad"},
+    {"call": "site.header", "id": "draft"}
+  ]
+}

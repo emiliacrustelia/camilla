@@ -1,0 +1,19 @@
+# Test module t.loop (phase 07 task 10): render never returns; the host
+# must stop it within deadline-ms + 10% (01 §4.3, 04 M9). A short deadline
+# keeps the test fast. `cargo xtask test-modules` writes the built
+# component's sha256 into [renderer].
+[module]
+id = "t.loop"
+version = "0.1.0"
+host-api = "^0.1"
+format = "loop/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[limits]
+deadline-ms = 500
+
+[capabilities]
+imports = []
