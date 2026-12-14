@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Claude Code project setup: `CLAUDE.md`, rules, skills, agents, phase prompts, Figma handover folder and feature documentation index.
 - Module host with per-call limits, capability-checked imports and one-way inheritance (requirements M2, M5, M6; SEC5).
+- Annotation parsing, validation, numbering and canonical serialization in render-core (AN1–AN17, spec draft 3).
 
 ### Changed
 
@@ -17,3 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: data model and storage layer with path confinement (M8).
 - Internal: render-core base (envelope, Markdown, site index) and the WIT host API v0.1.
 - Internal: a determinism check of render-core's output on Linux, macOS and Windows (01 §3.6).
+- Internal: render-core budgets for large entries (04 M9).
+- Internal: a cap on the changes kept between snapshot loads, 256 deltas or 32 MiB, after which a change is refused with E-SNAPSHOT (DEC-22).
+- Internal: every top-level module call runs on the host's call pool, and a full pool refuses at once (DEC-22).
+- Internal: a render-core property test and fuzz target (04 T4.6).
+- Internal: Markdown golden tests beyond the reference checker's subset (spec §5.7).
+- Internal: the annotation oracle runs on a pinned Python 3.11 whose Unicode version must match render-core's tables (04 M15).
