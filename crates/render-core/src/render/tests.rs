@@ -214,3 +214,50 @@ fn html_escaping_matches_the_checker() {
         "&lt;a href=&#x27;x&#x27;&gt;&amp;&quot;&lt;/a&gt;"
     );
 }
+
+/// The excerpt as spec §3.2 defines it, from the span's whole plain text.
+fn excerpt_whole(doc: &Doc, id: &str) -> String {
+    let span = &doc.ann[id];
+    let p = doc.part(span.part).expect("part");
+    let text = plain_text(&p.md, p.clean(), span.gs..span.ge);
+    let words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
+    if words.len() <= 12 {
+        return words.join(" ");
+    }
+    format!(
+        "{} \u{2026} {}",
+        words[..5].join(" "),
+        words[words.len() - 5..].join(" ")
+    )
+}
+
+#[test]
+fn m9_windowed_excerpt_equals_the_whole_text_excerpt() {
+    // Long spans of mixed content, and words longer than the first window.
+    let long_word = "x".repeat(700);
+    let para = "Some *em* text with `code` and $x^2$ over [a link](https://example.org) here.";
+    let bodies = [
+        format!(
+            "[]{{ann-start=a}}{}[]{{ann-end=a}}",
+            vec![para; 40].join("\n\n")
+        ),
+        format!(
+            "[]{{ann-start=a}}{long_word} {long_word} one two three four five six seven \
+             eight nine ten eleven {long_word}[]{{ann-end=a}}"
+        ),
+        format!(
+            "[]{{ann-start=a}}- {}\n- tail words here[]{{ann-end=a}}",
+            vec!["w"; 600].join(" ")
+        ),
+        format!("[]{{ann-start=a}}{long_word}{long_word}[]{{ann-end=a}}"),
+        format!(
+            "[]{{ann-start=a}}{}[]{{ann-end=a}}",
+            vec!["ab"; 130].join(" ")
+        ),
+    ];
+    for body in bodies {
+        let doc = analyse(&entry(&format!("{body}\n"), "[^a]: A.\n"));
+        assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+        assert_eq!(excerpt(&doc, "a"), excerpt_whole(&doc, "a"));
+    }
+}

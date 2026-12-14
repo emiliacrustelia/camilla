@@ -9,13 +9,13 @@
 //! plain HTML: no segment wrappers, no `data-ann-in`, no notes list (spec
 //! §3.1). Citations and excerpts come with phase 10.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use model::Diagnostic;
 
 use crate::annotate::segments::{self, Leaf, Segment};
-use crate::annotate::{BlockRef, Doc, PartDoc, ex_dest, tx_dest};
+use crate::annotate::{BlockRef, Covers, Doc, PartDoc, ex_dest, tx_dest};
 use crate::editor::HeadMeta;
 use crate::envelope::PartName;
 use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
@@ -56,7 +56,7 @@ fn anchor_span(id: &str) -> String {
 }
 
 /// `class="ann-seg"` plus `data-ann` when covered (spec §3.2).
-fn seg_attrs(cover: &[String]) -> String {
+fn seg_attrs(cover: &[&str]) -> String {
     if cover.is_empty() {
         " class=\"ann-seg\"".to_owned()
     } else {
@@ -177,11 +177,12 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
         })
         .collect();
     let empty = BTreeMap::new();
+    let no_cover = Covers::default();
     let r = Inline {
         md,
         clean: text,
         segs: &segs,
-        cover: &[],
+        cover: &no_cover,
         anchor_starts: &empty,
         ends_after: &empty,
         numbers: &BTreeMap::new(),
@@ -192,8 +193,8 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
 
 /// Plain HTML of one Markdown profile, without annotations (WIT
 /// `content.markdown`).
-pub fn plain_html(md: &Markdown, text: &str, inline: bool) -> String {
-    let part = PartDoc::plain(PartName::Body, text, md.clone());
+pub fn plain_html(md: Markdown, text: &str, inline: bool) -> String {
+    let part = PartDoc::plain(PartName::Body, text, md);
     let doc_numbers = BTreeMap::new();
     let v = View::bare(&part, &doc_numbers);
     if inline {
@@ -326,10 +327,19 @@ impl<'a> View<'a> {
         if !self.annotated {
             return String::new();
         }
+        // Atoms share cover sets (`Covers`): look at each run's set once.
+        let cover = &self.part.cover;
         let mut seen: Vec<&str> = Vec::new();
+        let mut known: BTreeSet<&str> = BTreeSet::new();
+        let mut last = None;
         for a in atoms {
-            for x in self.part.cover.get(a).into_iter().flatten() {
-                if !seen.contains(&x.as_str()) {
+            let k = cover.set_of(a);
+            if last == Some(k) {
+                continue;
+            }
+            last = Some(k);
+            for x in cover.set(k) {
+                if known.insert(x) {
                     seen.push(x);
                 }
             }
@@ -509,12 +519,12 @@ impl<'a> View<'a> {
         };
         let clean = self.part.clean();
         let slice = clean.get(atom.start..atom.end).unwrap_or_default();
-        let cover: &[String] = self.part.cover.get(a).map_or(&[], Vec::as_slice);
+        let cover: Vec<&str> = self.part.cover.of(a).collect();
         let id = b.map(|b| self.id_attr(b)).unwrap_or_default();
         // The segment's own attributes: annotated, `class="ann-seg"` and
         // `data-ann`; plain, the block anchor's `id`.
         let head = if self.annotated {
-            seg_attrs(cover)
+            seg_attrs(&cover)
         } else {
             id.clone()
         };
@@ -656,7 +666,7 @@ struct Inline<'a> {
     md: &'a Markdown,
     clean: &'a str,
     segs: &'a [Segment],
-    cover: &'a [Vec<String>],
+    cover: &'a Covers,
     anchor_starts: &'a BTreeMap<usize, Vec<String>>,
     ends_after: &'a BTreeMap<usize, Vec<String>>,
     numbers: &'a BTreeMap<String, usize>,
@@ -687,8 +697,8 @@ impl Inline<'_> {
             }
             let inner: String = sg.atoms.clone().map(|a| self.atom(a)).collect();
             if self.annotated {
-                let cover: &[String] = self.cover.get(sg.atoms.start).map_or(&[], Vec::as_slice);
-                out.push_str(&format!("<span{}>{inner}</span>", seg_attrs(cover)));
+                let cover: Vec<&str> = self.cover.of(sg.atoms.start).collect();
+                out.push_str(&format!("<span{}>{inner}</span>", seg_attrs(&cover)));
             } else {
                 out.push_str(&inner);
             }
@@ -841,8 +851,29 @@ pub fn excerpt(doc: &Doc, id: &str) -> String {
     let Some(p) = doc.part(span.part) else {
         return String::new();
     };
-    let text = plain_text(&p.md, p.clean(), span.gs..span.ge);
-    let words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
+    let words_of = |r: Range<usize>| -> Vec<String> {
+        plain_text(&p.md, p.clean(), r)
+            .split(' ')
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let (gs, ge) = (span.gs, span.ge);
+    // Read windows at both ends, doubling, rather than the whole span for
+    // every note (04 M9). A window's word at the cut may be partial, so a
+    // window counts only when it holds a whole word beyond those it gives.
+    let mut w = 256;
+    while w < ge - gs {
+        let head = words_of(gs..gs + w);
+        let tail = words_of(ge - w..ge);
+        if head.len() >= 14 && tail.len() >= 6 {
+            let first = head.get(..5).unwrap_or_default().join(" ");
+            let last = tail.get(tail.len() - 5..).unwrap_or_default().join(" ");
+            return format!("{first} \u{2026} {last}");
+        }
+        w *= 2;
+    }
+    let words = words_of(gs..ge);
     if words.len() <= 12 {
         return words.join(" ");
     }

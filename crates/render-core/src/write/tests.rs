@@ -106,7 +106,7 @@ fn rt1_model_round_trip_through_json() {
     let json = serde_json::to_string(&m).expect("json");
     let back: Model = serde_json::from_str(&json).expect("parses");
     assert_eq!(back, m);
-    assert_eq!(serialize(&back).expect("writes"), EX1);
+    assert_eq!(serialize(back).expect("writes"), EX1);
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn an15_discontiguous_coverage_is_refused() {
             ..Default::default()
         },
     }));
-    let codes: Vec<String> = serialize(&m)
+    let codes: Vec<String> = serialize(m)
         .expect_err("refused")
         .into_iter()
         .map(|d| d.code)
@@ -148,7 +148,7 @@ fn a1_cross_part_coverage_is_refused() {
         panic!("text")
     };
     t.common.ann = vec!["a".to_owned()];
-    let codes: Vec<String> = serialize(&m)
+    let codes: Vec<String> = serialize(m)
         .expect_err("refused")
         .into_iter()
         .map(|d| d.code)
@@ -164,7 +164,7 @@ fn e_model_for_json_that_cannot_read_back() {
         level: 9,
         content: vec![],
     };
-    let codes: Vec<String> = serialize(&m)
+    let codes: Vec<String> = serialize(m)
         .expect_err("refused")
         .into_iter()
         .map(|d| d.code)

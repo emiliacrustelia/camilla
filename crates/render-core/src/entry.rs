@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::annotate::segments::{self, Leaf};
-use crate::annotate::{BlockRef, Doc, PartDoc, ex_dest, is_block_atom, tx_dest};
+use crate::annotate::{BlockRef, Covers, Doc, PartDoc, ex_dest, is_block_atom, tx_dest};
 use crate::envelope::PartName;
 use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
 
@@ -55,9 +55,10 @@ pub struct Common {
     /// Inline elements around the item, outermost first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub marks: Vec<Mark>,
-    /// The enclosing link, when `marks` holds `link`.
+    /// The enclosing link, when `marks` holds `link` (boxed: most items
+    /// have none, and every item pays for the field's size, 04 M9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub link: Option<Link>,
+    pub link: Option<Box<Link>>,
     /// Annotation IDs covering the item, in number order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ann: Vec<String>,
@@ -150,8 +151,9 @@ pub enum Atom {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Inline {
-    /// Any atom but text (tried first: it has a `type`).
-    Atom(Atom),
+    /// Any atom but text (tried first: it has a `type`). Boxed, so that a
+    /// text item is not as large as the largest atom (04 M9).
+    Atom(Box<Atom>),
     /// Text.
     Text(Text),
 }
@@ -161,15 +163,15 @@ impl Inline {
     pub fn common(&self) -> &Common {
         match self {
             Inline::Text(t) => &t.common,
-            Inline::Atom(
+            Inline::Atom(a) => match a.as_ref() {
                 Atom::Math { common, .. }
                 | Atom::Code { common, .. }
                 | Atom::Image { common, .. }
                 | Atom::Citation { common, .. }
                 | Atom::HardBreak { common }
                 | Atom::Html { common, .. }
-                | Atom::Autolink { common, .. },
-            ) => common,
+                | Atom::Autolink { common, .. } => common,
+            },
         }
     }
 }
@@ -361,17 +363,6 @@ pub struct Model {
     pub excerpts: Option<String>,
 }
 
-impl Model {
-    /// The model without its derived fields, for comparing two models.
-    pub fn content(&self) -> Model {
-        Model {
-            numbers: BTreeMap::new(),
-            anchors: BTreeMap::new(),
-            ..self.clone()
-        }
-    }
-}
-
 /// The model of a valid analysed entry.
 pub fn from_doc(doc: &Doc) -> Model {
     let empty = Vec::new;
@@ -414,11 +405,15 @@ pub fn from_doc(doc: &Doc) -> Model {
     }
 }
 
+/// What an atom's [`Common`] depends on: its innermost inline node, its
+/// annotation cover set and its range anchor set.
+type CommonKey = (Option<usize>, u32, u32);
+
 /// Builds model items from one part.
 struct Builder<'a> {
     part: &'a PartDoc,
-    /// Range anchors over each atom, by ID.
-    anchors_over: Vec<Vec<String>>,
+    /// Range anchors over each atom, by ID (shared sets, as cover sets).
+    anchors_over: Covers,
     block_ids: BTreeMap<BlockRef, String>,
 }
 
@@ -426,13 +421,15 @@ impl<'a> Builder<'a> {
     fn bare(part: &'a PartDoc) -> Self {
         Self {
             part,
-            anchors_over: vec![Vec::new(); part.md.atoms.len()],
+            anchors_over: Covers::default(),
             block_ids: BTreeMap::new(),
         }
     }
 
     fn new(part: &'a PartDoc, doc: &Doc) -> Self {
         let mut b = Self::bare(part);
+        let mut names = Vec::new();
+        let mut spans = Vec::new();
         for (id, x) in &doc.anchors {
             if x.part != part.name {
                 continue;
@@ -442,12 +439,12 @@ impl<'a> Builder<'a> {
                     b.block_ids.insert(r, id.clone());
                 }
                 None => {
-                    for a in b.anchors_over.get_mut(x.gs..x.ge).into_iter().flatten() {
-                        a.push(id.clone());
-                    }
+                    names.push(id.clone());
+                    spans.push((x.gs, x.ge));
                 }
             }
         }
+        b.anchors_over = Covers::build(part.md.atoms.len(), names, &spans);
         b
     }
 
@@ -457,9 +454,19 @@ impl<'a> Builder<'a> {
 
     fn cover(&self, a: usize) -> Cover {
         Cover {
-            ann: self.part.cover.get(a).cloned().unwrap_or_default(),
-            anchors: self.anchors_over.get(a).cloned().unwrap_or_default(),
+            ann: self.part.cover.owned(a),
+            anchors: self.anchors_over.owned(a),
         }
+    }
+
+    /// What an atom's [`Common`] depends on: its innermost inline node (so
+    /// its marks and link) and its two cover sets.
+    fn common_key(&self, a: usize) -> CommonKey {
+        (
+            self.md().atom_node.get(a).copied().flatten(),
+            self.part.cover.set_of(a),
+            self.anchors_over.set_of(a),
+        )
     }
 
     fn common(&self, a: usize) -> Common {
@@ -473,10 +480,10 @@ impl<'a> Builder<'a> {
                 Some(NodeKind::Strikethrough) => marks.push(Mark::Strike),
                 Some(NodeKind::Link { dest, title, .. }) => {
                     marks.push(Mark::Link);
-                    link = Some(Link {
+                    link = Some(Box::new(Link {
                         href: dest.clone(),
                         title: title.clone(),
-                    });
+                    }));
                 }
                 _ => {}
             }
@@ -501,6 +508,12 @@ impl<'a> Builder<'a> {
         let md = self.md();
         let clean = self.part.clean();
         let mut out: Vec<Inline> = Vec::new();
+        // Atoms in a run share their key: build `Common` once per run
+        // (04 M9: a long text under many spans costs one item, not one per
+        // character).
+        let mut cached: Option<(CommonKey, Common)> = None;
+        // The key of the text item `out` ends with, if it does.
+        let mut open_text: Option<CommonKey> = None;
         for i in range {
             let Some(a) = md.atoms.get(i) else { break };
             let slice = clean.get(a.start..a.end).unwrap_or_default();
@@ -515,7 +528,22 @@ impl<'a> Builder<'a> {
                 AtomKind::SoftBreak => Some("\n".to_owned()),
                 _ => None,
             };
-            let common = self.common(i);
+            let key = self.common_key(i);
+            if let Some(t) = &text
+                && open_text == Some(key)
+                && let Some(Inline::Text(prev)) = out.last_mut()
+            {
+                prev.text.push_str(t);
+                continue;
+            }
+            let common = match &cached {
+                Some((k, c)) if *k == key => c.clone(),
+                _ => {
+                    let c = self.common(i);
+                    cached = Some((key, c.clone()));
+                    c
+                }
+            };
             if let Some(t) = text {
                 if let Some(Inline::Text(prev)) = out.last_mut()
                     && prev.common == common
@@ -524,8 +552,10 @@ impl<'a> Builder<'a> {
                 } else {
                     out.push(Inline::Text(Text { text: t, common }));
                 }
+                open_text = Some(key);
                 continue;
             }
+            open_text = None;
             let atom = match a.kind {
                 AtomKind::SoftBreak => Atom::HardBreak { common },
                 AtomKind::InlineMath | AtomKind::DisplayMath => {
@@ -577,8 +607,9 @@ impl<'a> Builder<'a> {
                 },
                 _ => continue,
             };
-            out.push(Inline::Atom(atom));
+            out.push(Inline::Atom(Box::new(atom)));
         }
+        out.shrink_to_fit();
         out
     }
 

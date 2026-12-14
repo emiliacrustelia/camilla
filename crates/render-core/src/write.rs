@@ -41,30 +41,39 @@ enum Esc {
     Entity,
 }
 
+/// One written piece. Syntax and atom text live in [`PartW::strings`]; a
+/// text character's text follows from the character and its escape, so a
+/// long text costs a few bytes per character and no allocation (04 M9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum What {
-    /// Delimiters, prefixes, fences: no atom.
-    Syntax,
+    /// Delimiters, prefixes, fences: no atom. Text `strings[s]`.
+    Syntax { s: usize },
     /// One text character.
     Char { atom: usize, c: char, esc: Esc },
-    /// Any other atom, written whole.
-    Atom { atom: usize, kind: AtomKind },
+    /// Any other atom, written whole. Text `strings[s]`.
+    Atom {
+        atom: usize,
+        kind: AtomKind,
+        s: usize,
+    },
     /// Where block anchor `n` goes (empty).
     BlockStart(usize),
 }
 
-#[derive(Debug, Clone)]
-struct Piece {
-    s: String,
-    what: What,
-}
+type Piece = What;
 
-impl Piece {
-    fn char_text(c: char, esc: Esc) -> String {
-        match esc {
-            Esc::None => c.to_string(),
-            Esc::Backslash => format!("\\{c}"),
-            Esc::Entity => format!("&#{};", u32::from(c)),
+/// Appends a text character as written.
+fn push_char(out: &mut String, c: char, esc: Esc) {
+    match esc {
+        Esc::None => out.push(c),
+        Esc::Backslash => {
+            out.push('\\');
+            out.push(c);
+        }
+        Esc::Entity => {
+            out.push_str("&#");
+            out.push_str(&u32::from(c).to_string());
+            out.push(';');
         }
     }
 }
@@ -87,7 +96,14 @@ struct Covered {
 #[derive(Debug, Default)]
 struct PartW {
     pieces: Vec<Piece>,
-    atoms: Vec<Covered>,
+    /// Syntax and atom text.
+    strings: Vec<String>,
+    /// Syntax text already in `strings` (each spelling is stored once).
+    interned: BTreeMap<String, usize>,
+    /// Each atom's entry in `covers`.
+    atoms: Vec<u32>,
+    /// Distinct consecutive cover lists (one per inline item at most).
+    covers: Vec<Covered>,
     block_anchors: Vec<String>,
     italics: Vec<Pair>,
     /// Piece ranges checked on their own (top-level blocks, or the whole
@@ -104,50 +120,123 @@ fn err(code: &str, msg: String) -> Diagnostic {
 }
 
 impl PartW {
+    fn string(&mut self, s: String) -> usize {
+        self.strings.push(s);
+        self.strings.len() - 1
+    }
+
+    fn intern(&mut self, s: &str) -> usize {
+        if let Some(&i) = self.interned.get(s) {
+            return i;
+        }
+        let i = self.string(s.to_owned());
+        self.interned.insert(s.to_owned(), i);
+        i
+    }
+
     fn syn(&mut self, s: &str) {
         if !s.is_empty() {
-            self.pieces.push(Piece {
-                s: s.to_owned(),
-                what: What::Syntax,
-            });
+            let s = self.intern(s);
+            self.pieces.push(What::Syntax { s });
         }
     }
 
-    fn new_atom(&mut self, ann: &[String], anchors: &[String]) -> usize {
-        self.atoms.push(Covered {
-            ann: ann.to_vec(),
-            anchors: anchors.to_vec(),
-        });
+    /// The cover entry for an item: the last one again when it is equal.
+    fn cover(&mut self, ann: &[String], anchors: &[String]) -> u32 {
+        let same = self
+            .covers
+            .last()
+            .is_some_and(|c| c.ann == ann && c.anchors == anchors);
+        if !same {
+            self.covers.push(Covered {
+                ann: ann.to_vec(),
+                anchors: anchors.to_vec(),
+            });
+        }
+        u32::try_from(self.covers.len().saturating_sub(1)).unwrap_or(u32::MAX)
+    }
+
+    fn new_atom(&mut self, cover: u32) -> usize {
+        self.atoms.push(cover);
         self.atoms.len() - 1
     }
 
     fn atom(&mut self, kind: AtomKind, s: String, ann: &[String], anchors: &[String]) {
-        let atom = self.new_atom(ann, anchors);
-        self.pieces.push(Piece {
-            s,
-            what: What::Atom { atom, kind },
-        });
+        let cover = self.cover(ann, anchors);
+        self.atom_in(kind, s, cover);
     }
 
-    fn text_char(&mut self, c: char, common: &Common) {
-        let atom = self.new_atom(&common.ann, &common.anchors);
-        self.pieces.push(Piece {
-            s: c.to_string(),
-            what: What::Char {
-                atom,
-                c,
-                esc: Esc::None,
-            },
+    fn atom_in(&mut self, kind: AtomKind, s: String, cover: u32) {
+        let atom = self.new_atom(cover);
+        // Short atom texts (`\n`, the `\` of a hard break, `$x$`) repeat:
+        // store each once.
+        let s = if s.len() <= 16 {
+            self.intern(&s)
+        } else {
+            self.string(s)
+        };
+        self.pieces.push(What::Atom { atom, kind, s });
+    }
+
+    fn text_char(&mut self, c: char, cover: u32) {
+        let atom = self.new_atom(cover);
+        self.pieces.push(What::Char {
+            atom,
+            c,
+            esc: Esc::None,
         });
     }
 
     fn block_start(&mut self, anchor: Option<&String>) {
         if let Some(id) = anchor {
             self.block_anchors.push(id.clone());
-            self.pieces.push(Piece {
-                s: String::new(),
-                what: What::BlockStart(self.block_anchors.len() - 1),
-            });
+            self.pieces
+                .push(What::BlockStart(self.block_anchors.len() - 1));
+        }
+    }
+
+    /// Appends a piece's text.
+    fn push_piece(&self, out: &mut String, p: &Piece) {
+        match *p {
+            What::Syntax { s } | What::Atom { s, .. } => {
+                out.push_str(self.strings.get(s).map_or("", String::as_str));
+            }
+            What::Char { c, esc, .. } => push_char(out, c, esc),
+            What::BlockStart(_) => {}
+        }
+    }
+
+    /// A piece's length in bytes.
+    fn piece_len(&self, p: &Piece) -> usize {
+        match *p {
+            What::Syntax { s } | What::Atom { s, .. } => self.strings.get(s).map_or(0, String::len),
+            What::Char { c, esc, .. } => match esc {
+                Esc::None => c.len_utf8(),
+                Esc::Backslash => 1 + c.len_utf8(),
+                Esc::Entity => 3 + u32::from(c).to_string().len(),
+            },
+            What::BlockStart(_) => 0,
+        }
+    }
+
+    /// A piece's first or last character.
+    fn edge_char(&self, p: &Piece, last: bool) -> Option<char> {
+        match *p {
+            What::Syntax { s } | What::Atom { s, .. } => {
+                let t = self.strings.get(s)?;
+                if last {
+                    t.chars().next_back()
+                } else {
+                    t.chars().next()
+                }
+            }
+            What::Char { c, esc, .. } => Some(match (esc, last) {
+                (Esc::None, _) | (Esc::Backslash, true) => c,
+                (Esc::Backslash, false) => '\\',
+                (Esc::Entity, false) => '&',
+                (Esc::Entity, true) => ';',
+            }),
+            What::BlockStart(_) => None,
         }
     }
 
@@ -214,23 +303,19 @@ impl PartW {
     fn item(&mut self, item: &Inline, rest: &str) {
         match item {
             Inline::Text(t) => {
+                let cover = self.cover(&t.common.ann, &t.common.anchors);
                 for ch in t.text.chars() {
                     if ch == '\n' {
-                        self.atom(
-                            AtomKind::SoftBreak,
-                            "\n".to_owned(),
-                            &t.common.ann,
-                            &t.common.anchors,
-                        );
+                        self.atom_in(AtomKind::SoftBreak, "\n".to_owned(), cover);
                         self.syn(rest);
                     } else {
-                        self.text_char(ch, &t.common);
+                        self.text_char(ch, cover);
                     }
                 }
             }
             Inline::Atom(a) => {
                 let c = item.common();
-                let (kind, s) = match a {
+                let (kind, s) = match a.as_ref() {
                     Atom::Math { tex, display, .. } => {
                         let d = if *display { "$$" } else { "$" };
                         let kind = if *display {
@@ -446,51 +531,75 @@ impl PartW {
     /// `**_a_**` doesn't read as `***a***`).
     fn respell_italics(&mut self) {
         for p in self.italics.clone() {
-            let touches = |i: usize| {
-                char_before(&self.pieces, i) == Some('*')
-                    || char_after(&self.pieces, i) == Some('*')
-            };
+            let touches =
+                |i: usize| self.char_before(i) == Some('*') || self.char_after(i) == Some('*');
             if touches(p.open) || touches(p.close) {
+                let underscore = self.intern("_");
                 for i in [p.open, p.close] {
-                    if let Some(x) = self.pieces.get_mut(i) {
-                        x.s = "_".to_owned();
+                    if let Some(x @ What::Syntax { .. }) = self.pieces.get_mut(i) {
+                        *x = What::Syntax { s: underscore };
                     }
                 }
             }
         }
     }
 
-    /// The text of pieces `range` and the atoms they hold:
-    /// (start, end, kind, piece index), offsets relative to the range.
-    fn layout(&self, range: Range<usize>) -> (String, Vec<(usize, usize, AtomKind, usize)>) {
+    /// The text of pieces `range`.
+    fn layout(&self, range: Range<usize>) -> String {
         let mut text = String::new();
-        let mut atoms = Vec::new();
+        for p in self.pieces.get(range).into_iter().flatten() {
+            self.push_piece(&mut text, p);
+        }
+        text
+    }
+
+    /// The atom kind a piece stands for, if it is an atom.
+    fn atom_kind(p: &Piece) -> Option<AtomKind> {
+        match *p {
+            What::Char { esc: Esc::None, .. } => Some(AtomKind::Char),
+            What::Char {
+                esc: Esc::Backslash,
+                ..
+            } => Some(AtomKind::Escape),
+            What::Char {
+                esc: Esc::Entity, ..
+            } => Some(AtomKind::Entity),
+            What::Atom { kind, .. } => Some(kind),
+            _ => None,
+        }
+    }
+
+    /// The first place where `got` differs from the unit's atoms: the piece
+    /// of the atom that reads differently (`None` when the text reads as
+    /// more atoms than written) and its byte offset. `None` when they agree.
+    /// Compares as it walks, keeping no list of the expected atoms (04 M9).
+    fn divergence(
+        &self,
+        unit: &Range<usize>,
+        got: &[markdown::Atom],
+    ) -> Option<(Option<usize>, usize)> {
+        let mut off = 0;
+        let mut k = 0;
         for (i, p) in self
             .pieces
             .iter()
             .enumerate()
-            .skip(range.start)
-            .take(range.len())
+            .skip(unit.start)
+            .take(unit.len())
         {
-            let start = text.len();
-            text.push_str(&p.s);
-            let kind = match p.what {
-                What::Char { esc: Esc::None, .. } => Some(AtomKind::Char),
-                What::Char {
-                    esc: Esc::Backslash,
-                    ..
-                } => Some(AtomKind::Escape),
-                What::Char {
-                    esc: Esc::Entity, ..
-                } => Some(AtomKind::Entity),
-                What::Atom { kind, .. } => Some(kind),
-                _ => None,
-            };
-            if let Some(kind) = kind {
-                atoms.push((start, text.len(), kind, i));
+            let len = self.piece_len(p);
+            if let Some(kind) = Self::atom_kind(p) {
+                let same = got
+                    .get(k)
+                    .is_some_and(|g| (g.start, g.end, g.kind) == (off, off + len, kind));
+                if !same {
+                    return Some((Some(i), off));
+                }
+                k += 1;
             }
+            off += len;
         }
-        (text, atoms)
+        (k != got.len()).then_some((None, off))
     }
 
     /// Step 2: escapes text characters of each unit until it parses back to
@@ -500,14 +609,13 @@ impl PartW {
             let mut rounds = 0;
             let mut escalated = false;
             loop {
-                let (text, want) = self.layout(unit.clone());
+                let text = self.layout(unit.clone());
                 let got = markdown::parse(&text, profile).atoms;
-                let k = want
-                    .iter()
-                    .zip(&got)
-                    .position(|(w, g)| (w.0, w.1, w.2) != (g.start, g.end, g.kind))
-                    .or_else(|| (want.len() != got.len()).then(|| want.len().min(got.len())));
-                let Some(k) = k else { break };
+                drop(text);
+                let Some((at, near)) = self.divergence(&unit, &got) else {
+                    break;
+                };
+                drop(got);
                 rounds += 1;
                 if rounds > MAX_REPAIRS && !escalated {
                     self.escape_all(unit.clone());
@@ -515,14 +623,11 @@ impl PartW {
                     rounds = 0;
                     continue;
                 }
-                let target = self
-                    .target(&unit, &want, k)
-                    .filter(|_| rounds <= MAX_REPAIRS);
+                let target = self.target(&unit, at).filter(|_| rounds <= MAX_REPAIRS);
                 let Some(t) = target else {
                     return Err(Box::new(model_error(format!(
                         "the content can't be written as Markdown that reads back the same \
-                         (near byte {} of a block)",
-                        want.get(k).map_or(text.len(), |w| w.0)
+                         (near byte {near} of a block)"
                     ))));
                 };
                 self.escape(t);
@@ -537,22 +642,21 @@ impl PartW {
                 atom,
                 c,
                 esc: Esc::None,
-            } = p.what
+            } = *p
         {
             let esc = if c.is_ascii_punctuation() {
                 Esc::Backslash
             } else {
                 Esc::Entity
             };
-            p.what = What::Char { atom, c, esc };
-            p.s = Piece::char_text(c, esc);
+            *p = What::Char { atom, c, esc };
         }
     }
 
     fn escape_all(&mut self, unit: Range<usize>) {
         for i in unit {
             if matches!(
-                self.pieces.get(i).map(|p| p.what),
+                self.pieces.get(i).copied(),
                 Some(What::Char { c, esc: Esc::None, .. }) if c.is_ascii_punctuation()
             ) {
                 self.escape(i);
@@ -561,7 +665,7 @@ impl PartW {
     }
 
     fn unescaped_char(&self, i: usize) -> Option<char> {
-        match self.pieces.get(i).map(|p| p.what) {
+        match self.pieces.get(i).copied() {
             Some(What::Char {
                 c, esc: Esc::None, ..
             }) => Some(c),
@@ -569,15 +673,9 @@ impl PartW {
         }
     }
 
-    /// The text character to escape for the first difference, at atom `k`
-    /// of the expected list.
-    fn target(
-        &self,
-        unit: &Range<usize>,
-        want: &[(usize, usize, AtomKind, usize)],
-        k: usize,
-    ) -> Option<usize> {
-        let at = want.get(k).map(|w| w.3);
+    /// The text character to escape for the first difference, at piece `at`
+    /// (`None`: past the unit's last atom).
+    fn target(&self, unit: &Range<usize>, at: Option<usize>) -> Option<usize> {
         if let Some(i) = at
             && let Some(c) = self.unescaped_char(i)
         {
@@ -606,7 +704,7 @@ impl PartW {
 
     fn is_break(&self, i: usize) -> bool {
         matches!(
-            self.pieces.get(i).map(|p| p.what),
+            self.pieces.get(i).copied(),
             Some(What::Atom {
                 kind: AtomKind::SoftBreak,
                 ..
@@ -615,16 +713,21 @@ impl PartW {
     }
 }
 
-fn char_before(pieces: &[Piece], i: usize) -> Option<char> {
-    pieces
-        .get(..i)?
-        .iter()
-        .rev()
-        .find_map(|p| p.s.chars().next_back())
-}
+impl PartW {
+    fn char_before(&self, i: usize) -> Option<char> {
+        self.pieces
+            .get(..i)?
+            .iter()
+            .rev()
+            .find_map(|p| self.edge_char(p, true))
+    }
 
-fn char_after(pieces: &[Piece], i: usize) -> Option<char> {
-    pieces.get(i + 1..)?.iter().find_map(|p| p.s.chars().next())
+    fn char_after(&self, i: usize) -> Option<char> {
+        self.pieces
+            .get(i + 1..)?
+            .iter()
+            .find_map(|p| self.edge_char(p, false))
+    }
 }
 
 /// An item's elements, outermost first, with the link's destination.
@@ -632,7 +735,9 @@ fn marks_of(c: &Common) -> Vec<(Mark, Option<Link>)> {
     c.marks
         .iter()
         .map(|m| {
-            let link = (*m == Mark::Link).then(|| c.link.clone()).flatten();
+            let link = (*m == Mark::Link)
+                .then(|| c.link.as_deref().cloned())
+                .flatten();
             (*m, link)
         })
         .collect()
@@ -770,19 +875,41 @@ struct Written {
     name: PartName,
     clean: String,
     atoms: Vec<(usize, usize)>,
+    /// Each atom's entry in `covers`.
+    atom_cover: Vec<u32>,
     covers: Vec<Covered>,
     block_anchors: Vec<(String, usize)>,
+}
+
+impl Written {
+    /// Runs of atoms with the same cover entry: (first, end, entry).
+    fn runs(&self) -> Vec<(usize, usize, &Covered)> {
+        let mut out: Vec<(usize, usize, u32)> = Vec::new();
+        for (i, &c) in self.atom_cover.iter().enumerate() {
+            match out.last_mut() {
+                Some(r) if r.2 == c && r.1 == i => r.1 = i + 1,
+                _ => out.push((i, i + 1, c)),
+            }
+        }
+        out.into_iter()
+            .filter_map(|(a, b, c)| {
+                let c = self.covers.get(usize::try_from(c).ok()?)?;
+                Some((a, b, c))
+            })
+            .collect()
+    }
 }
 
 fn finish_part(mut w: PartW, name: PartName, profile: Profile) -> Result<Written, Box<Diagnostic>> {
     w.respell_italics();
     w.repair(profile)?;
-    let (clean, laid) = w.layout(0..w.pieces.len());
+    let clean = w.layout(0..w.pieces.len());
     let mut atoms = vec![(0, 0); w.atoms.len()];
     let mut block_anchors = Vec::new();
     let mut off = 0;
     for p in &w.pieces {
-        match p.what {
+        let len = w.piece_len(p);
+        match *p {
             What::BlockStart(n) => {
                 if let Some(id) = w.block_anchors.get(n) {
                     block_anchors.push((id.clone(), off));
@@ -790,19 +917,19 @@ fn finish_part(mut w: PartW, name: PartName, profile: Profile) -> Result<Written
             }
             What::Char { atom, .. } | What::Atom { atom, .. } => {
                 if let Some(a) = atoms.get_mut(atom) {
-                    *a = (off, off + p.s.len());
+                    *a = (off, off + len);
                 }
             }
-            What::Syntax => {}
+            What::Syntax { .. } => {}
         }
-        off += p.s.len();
+        off += len;
     }
-    debug_assert_eq!(laid.len(), w.atoms.len());
     Ok(Written {
         name,
         clean,
         atoms,
-        covers: w.atoms,
+        atom_cover: w.atoms,
+        covers: w.covers,
         block_anchors,
     })
 }
@@ -842,11 +969,13 @@ fn extents(
     what: &str,
     diags: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, Extent> {
-    let mut seen: BTreeMap<String, Vec<(PartName, usize)>> = BTreeMap::new();
+    // Each ID's runs, in order: the work is runs times IDs per run, not
+    // atoms times IDs (04 M9).
+    let mut seen: BTreeMap<String, Vec<(PartName, usize, usize)>> = BTreeMap::new();
     for p in parts {
-        for (i, c) in p.covers.iter().enumerate() {
+        for (a, b, c) in p.runs() {
             for id in pick(c) {
-                seen.entry(id.clone()).or_default().push((p.name, i));
+                seen.entry(id.clone()).or_default().push((p.name, a, b));
             }
         }
     }
@@ -859,7 +988,7 @@ fn extents(
             )));
             continue;
         }
-        let parts: BTreeSet<PartName> = at.iter().map(|(p, _)| *p).collect();
+        let parts: BTreeSet<PartName> = at.iter().map(|(p, _, _)| *p).collect();
         if parts.len() > 1 {
             diags.push(err(
                 E_CROSS_PART,
@@ -867,21 +996,22 @@ fn extents(
             ));
             continue;
         }
-        let mut idx: Vec<usize> = at.iter().map(|(_, i)| *i).collect();
-        idx.sort_unstable();
-        idx.dedup();
-        let (Some(&first), Some(&last), Some((part, _))) = (idx.first(), idx.last(), at.first())
-        else {
+        // Runs come in atom order; together they must be one range.
+        let joined = at.windows(2).all(|w| match (w.first(), w.get(1)) {
+            (Some(x), Some(y)) => x.2 == y.1,
+            _ => true,
+        });
+        let (Some(&(part, first, _)), Some(&(_, _, end))) = (at.first(), at.last()) else {
             continue;
         };
-        if last + 1 - first != idx.len() {
+        if !joined {
             diags.push(err(
                 E_DISCONTIGUOUS,
                 format!("{what} '{id}' covers separate ranges (AN15)"),
             ));
             continue;
         }
-        out.insert(id, (*part, first, last + 1));
+        out.insert(id, (part, first, end));
     }
     out
 }
@@ -895,37 +1025,24 @@ fn trunc(s: &str) -> &str {
 }
 
 /// Writes a model as its canonical source (WIT `editor.serialize-entry`).
-/// The source is checked by reading it back.
-pub fn serialize(model: &Model) -> Result<String, Vec<Diagnostic>> {
-    let src = write(model)?;
+/// The source is checked by reading it back. Takes the model, so that it is
+/// freed before the check reads the source again.
+pub fn serialize(model: Model) -> Result<String, Vec<Diagnostic>> {
+    let src = write(&model)?;
+    // Keep what the check needs, then free the model before the file is
+    // read again: two models of a long entry don't fit the memory budget
+    // together (04 M9).
+    let want = content_json(&model);
+    let want_blocks = block_anchors(&model);
+    drop(model);
     let doc = annotate::analyse(&src);
     if doc.has_errors() {
         return Err(doc.diagnostics);
     }
-    let back = entry::from_doc(&doc).content();
-    let want = model.content();
-    if back != want {
-        let blocks = |m: &Model| -> Vec<Option<String>> {
-            fn walk(bs: &[Block], out: &mut Vec<Option<String>>) {
-                for b in bs {
-                    out.push(b.anchor_block.clone());
-                    match &b.kind {
-                        BlockKindJson::Blockquote { content } => walk(content, out),
-                        BlockKindJson::BulletList { items, .. }
-                        | BlockKindJson::OrderedList { items, .. } => {
-                            for i in items {
-                                walk(i, out);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            let mut out = Vec::new();
-            walk(&m.body, &mut out);
-            out
-        };
-        if blocks(&back) != blocks(&want) {
+    let back = entry::from_doc(&doc);
+    drop(doc);
+    if content_json(&back) != want {
+        if block_anchors(&back) != want_blocks {
             return Err(vec![err(
                 annotate::E_ANCHOR_BLOCK,
                 "a block anchor must name the outermost block that starts where it does \
@@ -938,6 +1055,53 @@ pub fn serialize(model: &Model) -> Result<String, Vec<Diagnostic>> {
         )]);
     }
     Ok(src)
+}
+
+/// A model's content (all but the derived `numbers` and `anchors`) as
+/// compact JSON, for the read-back check.
+fn content_json(m: &Model) -> String {
+    #[derive(serde::Serialize)]
+    struct Content<'a> {
+        front_matter: &'a Option<String>,
+        title: &'a [Inline],
+        subtitle: &'a [Inline],
+        body: &'a [Block],
+        notes: &'a BTreeMap<String, Vec<Inline>>,
+        references: &'a Option<String>,
+        excerpts: &'a Option<String>,
+    }
+    serde_json::to_string(&Content {
+        front_matter: &m.front_matter,
+        title: &m.title,
+        subtitle: &m.subtitle,
+        body: &m.body,
+        notes: &m.notes,
+        references: &m.references,
+        excerpts: &m.excerpts,
+    })
+    .unwrap_or_default()
+}
+
+/// Every body block's `anchor_block`, in document order.
+fn block_anchors(m: &Model) -> Vec<Option<String>> {
+    fn walk(bs: &[Block], out: &mut Vec<Option<String>>) {
+        for b in bs {
+            out.push(b.anchor_block.clone());
+            match &b.kind {
+                BlockKindJson::Blockquote { content } => walk(content, out),
+                BlockKindJson::BulletList { items, .. }
+                | BlockKindJson::OrderedList { items, .. } => {
+                    for i in items {
+                        walk(i, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&m.body, &mut out);
+    out
 }
 
 /// The canonical source of a model, without the read-back check.
@@ -1118,7 +1282,7 @@ pub fn write(model: &Model) -> Result<String, Vec<Diagnostic>> {
 /// The canonical source of a valid analysed entry (for W-NONCANON and
 /// `parse-entry`'s write-back check).
 pub fn canonical(doc: &annotate::Doc) -> Result<String, Vec<Diagnostic>> {
-    serialize(&entry::from_doc(doc))
+    serialize(entry::from_doc(doc))
 }
 
 #[cfg(test)]

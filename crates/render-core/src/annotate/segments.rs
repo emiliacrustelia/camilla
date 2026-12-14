@@ -6,6 +6,7 @@
 //! of its own, and a range anchor's first atom starts a new segment (draft 3).
 //! Adjacent-citation groups (N-CITE-GROUP) come with phase 10.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use super::{PartDoc, is_block_atom};
@@ -92,7 +93,7 @@ pub fn build(part: &PartDoc) -> Vec<Segment> {
                 && !cut
                 && s.leaf == leaf
                 && s.path == path
-                && part.cover.get(s.atoms.start) == part.cover.get(i)
+                && part.cover.set_of(s.atoms.start) == part.cover.set_of(i)
         });
         match segs.last_mut() {
             Some(s) if joins => s.atoms.end = i + 1,
@@ -115,19 +116,23 @@ pub fn self_check(
     segs: &[Segment],
     spans: &[(String, Range<usize>)],
 ) -> Vec<String> {
+    // Each ID's lit segments, in order: one pass over the segments.
+    let mut lit: BTreeMap<&str, Vec<Range<usize>>> = BTreeMap::new();
+    for sg in segs {
+        for id in part.cover.of(sg.atoms.start) {
+            lit.entry(id).or_default().push(sg.atoms.clone());
+        }
+    }
     let mut bad = Vec::new();
     for (id, atoms) in spans {
-        let lit: Vec<usize> = segs
-            .iter()
-            .filter(|s| {
-                part.cover
-                    .get(s.atoms.start)
-                    .is_some_and(|c| c.iter().any(|x| x == id))
-            })
-            .flat_map(|s| s.atoms.clone())
-            .collect();
-        let want: Vec<usize> = atoms.clone().collect();
-        if lit != want {
+        let runs = lit.get(id.as_str()).map_or(&[][..], Vec::as_slice);
+        let mut at = atoms.start;
+        let exact = runs.iter().all(|r| {
+            let ok = r.start == at;
+            at = r.end;
+            ok
+        }) && at == atoms.end;
+        if !exact {
             bad.push(id.clone());
         }
     }

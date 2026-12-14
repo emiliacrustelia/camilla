@@ -2,7 +2,7 @@
   {
     "call": "editor.parse-entry",
     "result": {
-      "ok": "{\"diagnostics\":[],\"model\":{\"anchors\":{\"fig\":{\"kind\":\"block\"}},\"body\":[{\"content\":[{\"text\":\"Wide margins \"},{\"ann\":[\"m\"],\"text\":\"leave room\"},{\"text\":\" for notes.\"}],\"type\":\"paragraph\"},{\"alt\":\"A page\",\"anchor_block\":\"fig\",\"ann\":[],\"src\":\"page.png\",\"title\":\"Page\",\"type\":\"picture\"}],\"excerpts\":null,\"front_matter\":\"id = \\\"a1\\\"\\nmodule = \\\"t.echo@0\\\"\\ndate = 2026-12-12\\ndescription = \\\"A short entry.\\\"\",\"notes\":{\"m\":[{\"text\":\"As in \"},{\"marks\":[\"bold\"],\"text\":\"this\"},{\"text\":\" one.\"}]},\"numbers\":{\"m\":1},\"references\":null,\"subtitle\":[],\"title\":[{\"text\":\"On \"},{\"marks\":[\"italic\"],\"text\":\"margins\"}]}}"
+      "ok": "{\"diagnostics\":[],\"model\":{\"front_matter\":\"id = \\\"a1\\\"\\nmodule = \\\"t.echo@0\\\"\\ndate = 2026-12-12\\ndescription = \\\"A short entry.\\\"\",\"title\":[{\"text\":\"On \"},{\"text\":\"margins\",\"marks\":[\"italic\"]}],\"subtitle\":[],\"body\":[{\"type\":\"paragraph\",\"content\":[{\"text\":\"Wide margins \"},{\"text\":\"leave room\",\"ann\":[\"m\"]},{\"text\":\" for notes.\"}]},{\"type\":\"picture\",\"src\":\"page.png\",\"alt\":\"A page\",\"title\":\"Page\",\"ann\":[],\"anchor_block\":\"fig\"}],\"notes\":{\"m\":[{\"text\":\"As in \"},{\"text\":\"this\",\"marks\":[\"bold\"]},{\"text\":\" one.\"}]},\"numbers\":{\"m\":1},\"anchors\":{\"fig\":{\"kind\":\"block\"}},\"references\":null,\"excerpts\":null}}"
     }
   }
 ]

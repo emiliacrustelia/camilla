@@ -110,15 +110,19 @@ fn token(s: &str) -> Result<Token<'_>, ()> {
     if rest.starts_with("ann-esc}") {
         return Ok((None, ESC_TOKEN.len()));
     }
-    let (key, after) = rest.split_once('=').ok_or(())?;
-    let (family, kind) = match key {
-        "ann-start" => (Family::Ann, MarkerKind::Start),
-        "ann-end" => (Family::Ann, MarkerKind::End),
-        "anchor-start" => (Family::Anchor, MarkerKind::Start),
-        "anchor-end" => (Family::Anchor, MarkerKind::End),
-        "anchor-block" => (Family::Anchor, MarkerKind::Block),
-        _ => return Err(()),
-    };
+    // Match the key in place: a scan for `=` would run to the end of the
+    // text on every sigil (quadratic, 04 M9).
+    let (key, family, kind) = [
+        ("ann-start", Family::Ann, MarkerKind::Start),
+        ("ann-end", Family::Ann, MarkerKind::End),
+        ("anchor-start", Family::Anchor, MarkerKind::Start),
+        ("anchor-end", Family::Anchor, MarkerKind::End),
+        ("anchor-block", Family::Anchor, MarkerKind::Block),
+    ]
+    .into_iter()
+    .find(|(k, _, _)| rest.strip_prefix(k).is_some_and(|r| r.starts_with('=')))
+    .ok_or(())?;
+    let after = rest.get(key.len() + 1..).ok_or(())?;
     // The ID runs to the first byte that can't be in one; then `}`.
     let id_len = after
         .bytes()
@@ -160,10 +164,14 @@ pub fn lex(text: &str) -> Lexed {
                 i = k + len;
             }
             Err(()) => {
-                let line_end = at.find('\n').unwrap_or(at.len());
-                let mut end = line_end.min(24);
+                // At most 24 bytes, and not past the line's end: look no
+                // further than that (04 M9).
+                let mut end = at.len().min(24);
                 while !at.is_char_boundary(end) {
                     end -= 1;
+                }
+                if let Some(nl) = at.get(..end).and_then(|h| h.find('\n')) {
+                    end = nl;
                 }
                 out.bad.push(k..k + end.max(SIGIL.len()));
                 out.clean.push_str(SIGIL);

@@ -142,12 +142,106 @@ pub struct PartDoc {
     /// The envelope part, to map ranges to the stored file (DEC-20 D2).
     stored: Option<Part>,
     /// For each atom, the annotation IDs covering it, in number order.
-    pub cover: Vec<Vec<String>>,
+    pub cover: Covers,
     /// For each atom, the range anchors that start at it, by ID.
     pub anchor_starts: BTreeMap<usize, Vec<String>>,
     /// For each atom, the annotations whose last atom it is, in number order
     /// (N-MARKER: their numbers go right after it).
     pub ends_after: BTreeMap<usize, Vec<String>>,
+}
+
+/// The cover sets of a part's atoms (spec §3.1): which annotations cover
+/// each atom, in number order. Atoms share their set: a set changes only at
+/// a span's first or last atom, so an entry has at most twice as many sets
+/// as spans, whatever its length (04 M9).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Covers {
+    /// Annotation IDs in number order.
+    names: Vec<String>,
+    /// Distinct sets as indices into `names`, ascending; set 0 is empty.
+    sets: Vec<Vec<u32>>,
+    /// Each atom's set.
+    of_atom: Vec<u32>,
+}
+
+impl Covers {
+    /// Cover sets for `atoms` atoms from the spans `(first, end)` in number
+    /// order (`names[i]` covers atoms `spans[i]`).
+    pub fn build(atoms: usize, names: Vec<String>, spans: &[(usize, usize)]) -> Self {
+        let mut cuts: BTreeSet<usize> = BTreeSet::from([0, atoms]);
+        for &(a, b) in spans {
+            cuts.insert(a.min(atoms));
+            cuts.insert(b.min(atoms));
+        }
+        let mut index: BTreeMap<Vec<u32>, u32> = BTreeMap::from([(Vec::new(), 0)]);
+        let mut sets = vec![Vec::new()];
+        let mut of_atom = vec![0; atoms];
+        let cuts: Vec<usize> = cuts.into_iter().collect();
+        for w in cuts.windows(2) {
+            let (Some(&lo), Some(&hi)) = (w.first(), w.get(1)) else {
+                continue;
+            };
+            let set: Vec<u32> = spans
+                .iter()
+                .enumerate()
+                .filter(|(_, (a, b))| *a <= lo && lo < *b)
+                .filter_map(|(i, _)| u32::try_from(i).ok())
+                .collect();
+            let next = u32::try_from(sets.len()).unwrap_or(u32::MAX);
+            let k = *index.entry(set.clone()).or_insert_with(|| {
+                sets.push(set);
+                next
+            });
+            for x in of_atom.get_mut(lo..hi).into_iter().flatten() {
+                *x = k;
+            }
+        }
+        Self {
+            names,
+            sets,
+            of_atom,
+        }
+    }
+
+    /// The set an atom has (`0`, the empty set, out of range). Two atoms
+    /// have the same cover set exactly when these are equal.
+    pub fn set_of(&self, atom: usize) -> u32 {
+        self.of_atom.get(atom).copied().unwrap_or(0)
+    }
+
+    /// The IDs of set `k`, in number order.
+    pub fn set(&self, k: u32) -> impl Iterator<Item = &str> {
+        let ids = usize::try_from(k)
+            .ok()
+            .and_then(|k| self.sets.get(k))
+            .map_or(&[][..], Vec::as_slice);
+        ids.iter().filter_map(|&i| {
+            usize::try_from(i)
+                .ok()
+                .and_then(|i| self.names.get(i))
+                .map(String::as_str)
+        })
+    }
+
+    /// The IDs covering an atom, in number order.
+    pub fn of(&self, atom: usize) -> impl Iterator<Item = &str> {
+        self.set(self.set_of(atom))
+    }
+
+    /// The IDs covering an atom, owned.
+    pub fn owned(&self, atom: usize) -> Vec<String> {
+        self.of(atom).map(str::to_owned).collect()
+    }
+
+    /// Whether no annotation covers the atom.
+    pub fn is_empty(&self, atom: usize) -> bool {
+        self.set_of(atom) == 0
+    }
+
+    /// Whether `id` covers set `k`.
+    pub fn set_has(&self, k: u32, id: &str) -> bool {
+        self.set(k).any(|x| x == id)
+    }
 }
 
 /// What a block anchor names: a block node or a block atom.
@@ -251,7 +345,7 @@ impl PartDoc {
             lexed: Lexed::verbatim(text),
             md,
             stored: None,
-            cover: Vec::new(),
+            cover: Covers::default(),
             anchor_starts: BTreeMap::new(),
             ends_after: BTreeMap::new(),
         }
@@ -637,7 +731,7 @@ fn lex_and_parse(doc: &mut Doc, name: PartName, input: Input<'_>) -> PartDoc {
         lexed,
         md,
         stored: input.stored,
-        cover: Vec::new(),
+        cover: Covers::default(),
         anchor_starts: BTreeMap::new(),
         ends_after: BTreeMap::new(),
     };
@@ -1069,39 +1163,46 @@ fn check_budget(doc: &mut Doc) {
             format!("the entry has {anchors} anchors; at most {MAX_ANCHORS} are allowed"),
         ));
     }
-    let mut deepest = (0, 0);
-    let mut check = |md: &Markdown| {
-        for i in 0..md.nodes.len() {
-            let mut block = 0;
-            let mut inline = 0;
-            let mut cur = Some(i);
-            while let Some(c) = cur {
-                let Some(x) = md.nodes.get(c) else { break };
-                if x.kind.is_inline() {
-                    inline += 1;
-                } else if matches!(x.kind, NodeKind::BlockQuote | NodeKind::List(_)) {
-                    block += 1;
-                }
-                cur = x.parent;
-                if block > MAX_NESTING || inline > MAX_NESTING {
-                    break;
-                }
+    let too_deep = doc
+        .parts
+        .iter()
+        .map(|p| &p.md)
+        .chain(doc.notes.iter().map(|n| &n.md))
+        .any(nests_too_deep);
+    if too_deep {
+        doc.diagnostics.push(nesting_error());
+    }
+}
+
+/// Whether block quotes and lists, or inline elements, nest deeper than
+/// [`MAX_NESTING`] (04 M9). Walks at most `MAX_NESTING + 1` parents per node.
+pub fn nests_too_deep(md: &Markdown) -> bool {
+    (0..md.nodes.len()).any(|i| {
+        let mut block = 0;
+        let mut inline = 0;
+        let mut cur = Some(i);
+        while let Some(c) = cur {
+            let Some(x) = md.nodes.get(c) else { break };
+            if x.kind.is_inline() {
+                inline += 1;
+            } else if matches!(x.kind, NodeKind::BlockQuote | NodeKind::List(_)) {
+                block += 1;
             }
-            deepest = (deepest.0.max(block), deepest.1.max(inline));
+            if block > MAX_NESTING || inline > MAX_NESTING {
+                return true;
+            }
+            cur = x.parent;
         }
-    };
-    for p in &doc.parts {
-        check(&p.md);
-    }
-    for n in &doc.notes {
-        check(&n.md);
-    }
-    if deepest.0 > MAX_NESTING || deepest.1 > MAX_NESTING {
-        doc.diagnostics.push(rc_error(
-            E_BUDGET,
-            format!("the entry nests deeper than {MAX_NESTING} levels"),
-        ));
-    }
+        false
+    })
+}
+
+/// The `E-BUDGET` error for [`nests_too_deep`].
+pub fn nesting_error() -> Diagnostic {
+    rc_error(
+        E_BUDGET,
+        format!("the entry nests deeper than {MAX_NESTING} levels"),
+    )
 }
 
 /// N-ORDER and N-TIE (AN3, AN17): numbers by (part rank, gs, ge, ID); then
@@ -1118,16 +1219,17 @@ fn number(doc: &mut Doc) {
         doc.numbers.insert(id.clone(), n + 1);
     }
     for p in &mut doc.parts {
-        p.cover = vec![Vec::new(); p.md.atoms.len()];
+        let mut names = Vec::new();
+        let mut spans = Vec::new();
         for id in &ids {
             let Some(s) = doc.ann.get(id).filter(|s| s.part == p.name) else {
                 continue;
             };
-            for c in p.cover.get_mut(s.gs..s.ge).into_iter().flatten() {
-                c.push(id.clone());
-            }
+            names.push(id.clone());
+            spans.push((s.gs, s.ge));
             p.ends_after.entry(s.ge - 1).or_default().push(id.clone());
         }
+        p.cover = Covers::build(p.md.atoms.len(), names, &spans);
         for (xid, x) in &doc.anchors {
             if x.part == p.name && x.block.is_none() {
                 p.anchor_starts.entry(x.gs).or_default().push(xid.clone());

@@ -92,12 +92,23 @@ fn normalized(source: &str) -> String {
 /// E-MODEL; one whose canonical form differs from its source carries
 /// W-NONCANON (AN5).
 pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
-    let doc = annotate::analyse(source);
+    let mut doc = annotate::analyse(source);
     if doc.has_errors() {
         return Err(doc.diagnostics);
     }
+    let mut diagnostics = std::mem::take(&mut doc.diagnostics);
     let model = entry::from_doc(&doc);
-    let canonical = write::serialize(&model).map_err(|errs| {
+    // The analysis is no longer needed: free it before the writer reads
+    // the entry again (04 M9, one memory budget per call). The model's JSON
+    // is written now, so the writer can take the model and free it too.
+    drop(doc);
+    let model_json = serde_json::to_string(&model).map_err(|e| {
+        vec![rc_error(
+            E_MODEL,
+            format!("the model can't be written as JSON: {e}"),
+        )]
+    })?;
+    let canonical = write::serialize(model).map_err(|errs| {
         let detail: Vec<String> = errs
             .iter()
             .map(|d| format!("{}: {}", d.code, d.message))
@@ -110,7 +121,6 @@ pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
             ),
         )]
     })?;
-    let mut diagnostics = doc.diagnostics;
     if canonical != normalized(source) {
         diagnostics.push(
             Diagnostic::warning(
@@ -120,8 +130,15 @@ pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
             .with_origin(Origin::RenderCore),
         );
     }
-    let out = serde_json::json!({ "model": model, "diagnostics": diagnostics });
-    Ok(out.to_string())
+    let diagnostics_json = serde_json::to_string(&diagnostics).map_err(|e| {
+        vec![rc_error(
+            E_MODEL,
+            format!("the diagnostics can't be written: {e}"),
+        )]
+    })?;
+    Ok(format!(
+        "{{\"diagnostics\":{diagnostics_json},\"model\":{model_json}}}"
+    ))
 }
 
 /// `editor.serialize-entry` (spec §1.9, §4.6): a model's canonical source.
@@ -139,7 +156,7 @@ pub fn serialize_entry(model: &str) -> Result<String, Vec<Diagnostic>> {
     }
     let model: Model = serde_json::from_str(model)
         .map_err(|e| vec![rc_error(E_MODEL, format!("the model JSON is invalid: {e}"))])?;
-    write::serialize(&model)
+    write::serialize(model)
 }
 
 /// An entry's article and head values (`editor.render-preview` and the
@@ -189,6 +206,9 @@ pub fn markdown_html(src: &str, profile: Profile) -> Result<String, Vec<Diagnost
         return Err(vec![d]);
     }
     let md = parse_profile(src, profile);
+    if annotate::nests_too_deep(&md) {
+        return Err(vec![annotate::nesting_error()]);
+    }
     if let Some(d) = render::unimplemented_atoms(&md) {
         return Err(vec![d]);
     }
@@ -202,8 +222,8 @@ pub fn markdown_html(src: &str, profile: Profile) -> Result<String, Vec<Diagnost
     }
     Ok(match profile {
         Profile::Note => render::note_html(&md, src),
-        Profile::Inline => render::plain_html(&md, src, true),
-        Profile::Block | Profile::Fragment => render::plain_html(&md, src, false),
+        Profile::Inline => render::plain_html(md, src, true),
+        Profile::Block | Profile::Fragment => render::plain_html(md, src, false),
     })
 }
 
