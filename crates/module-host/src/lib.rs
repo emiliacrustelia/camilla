@@ -4,10 +4,13 @@
 //! - [`engine`]: the one `Engine` and its M14 `Config`;
 //! - [`ticker`]: the epoch ticker that drives every deadline;
 //! - [`pool`]: the bounded pool that runs calls;
-//! - [`cache`]: precompiled components, read only from the editor's cache.
+//! - [`cache`]: precompiled components, read only from the editor's cache;
+//! - [`codes`] and [`limits`]: the diagnostic codes and the one budget.
 
 pub mod cache;
+pub mod codes;
 pub mod engine;
+pub mod limits;
 pub mod pool;
 pub mod ticker;
 
