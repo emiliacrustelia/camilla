@@ -52,5 +52,9 @@ zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate
 
 [dev-dependencies]
 module-host = { path = ".", features = ["test-support"] }
+# The conformance suite runs native render-core next to render-core.wasm and
+# compares the two (AN6, spec §5.8; tests/conformance_wasm.rs). A path
+# dependency on a workspace crate: nothing new in Cargo.lock (04 M21).
+render-core = { path = "../render-core" }
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["macros", "rt"] }
