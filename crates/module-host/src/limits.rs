@@ -20,6 +20,14 @@ pub const MAX_RETURN_BYTES: u64 = 64 << 20;
 pub const RC_BOOKKEEPING_MS: u64 = 100;
 /// Wall-clock limit for one site build (decision C).
 pub const BUILD_TIME_LIMIT_MS: u64 = 300_000;
+/// Deltas [`crate::rc::RenderCoreHost`] keeps since the last successful
+/// full load, to replay after a trap. One more is refused with
+/// `E-SNAPSHOT` before render-core sees it, so a replay stays bounded in
+/// memory and time (04 M9, DEC-22; phase 08 decision H).
+pub const MAX_KEPT_DELTAS: usize = 256;
+/// Bytes of those kept deltas; a delta that would pass it is refused the
+/// same way (04 M9, DEC-22; phase 08 decision H).
+pub const MAX_KEPT_DELTA_BYTES: usize = 32 << 20;
 /// The longest parent chain, the module itself included (01 §2.4, §4.4).
 pub const MAX_CHAIN_DEPTH: usize = 8;
 /// wasmtime's `max_wasm_stack`, set explicitly: the native stack one wasm

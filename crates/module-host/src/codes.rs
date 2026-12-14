@@ -14,6 +14,10 @@ pub const E_BUDGET_BUILD: &str = "E-BUDGET-BUILD";
 /// [`crate::limits::MAX_MODULE_DIAGNOSTICS`] diagnostics (DEC-20 D2,
 /// decision C); the host uses it too for diagnostics a module returns.
 pub const E_MODULE_DIAGNOSTIC: &str = "E-MODULE-DIAGNOSTIC";
+/// render-core's code for a snapshot or delta it refuses; the host uses it
+/// too for a delta past the kept-delta cap
+/// ([`crate::limits::MAX_KEPT_DELTAS`], 04 M9; phase 08 decision H).
+pub const E_SNAPSHOT: &str = "E-SNAPSHOT";
 /// A module or render-core trapped (01 §4.3 "Crash").
 pub const E_MODULE_TRAP: &str = "E-MODULE-TRAP";
 /// A call would make the chain deeper than 8 (01 §4.4 rule 4).

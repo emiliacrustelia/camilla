@@ -126,7 +126,7 @@ A module can return extra files for its own output folder, such as `feed.xml`. A
 - Built-in modules (`core.*`) are not shipped yet; the host can register them.
 - Module HTML is not sanitized yet. The sanitizer comes in phase 09, before any output is written.
 - The 16 MiB cap on `main` and on each aux file isn't enforced yet. render-core enforces it when it assembles pages (phase 12), before anything is written to `site/`.
-- The number of pending site changes kept between two full loads is not capped yet; the editor starts sending them in phase 08.
+- The host keeps at most 256 site changes (deltas), and 32 MiB of them, since the last full load of the site data, so it can restore them after a crash. One more is refused with `E-SNAPSHOT` and changes nothing; the editor must load the site data again (04 M9, DEC-22).
 
 ## Requirement IDs
 
