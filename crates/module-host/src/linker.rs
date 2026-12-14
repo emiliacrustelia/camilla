@@ -155,6 +155,7 @@ fn elapsed_ms(since: Instant) -> u64 {
 pub struct ModuleHost {
     engine: Engine,
     rc: Arc<Mutex<RenderCoreHost>>,
+    return_limit: u64,
 }
 
 impl std::fmt::Debug for ModuleHost {
@@ -174,7 +175,17 @@ impl ModuleHost {
         Self {
             engine: engine.engine().clone(),
             rc: Arc::new(Mutex::new(rc)),
+            return_limit: MAX_RETURN_BYTES,
         }
+    }
+
+    /// The same with another cap on bytes returned per call. Only tests
+    /// use this.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_return_limit(mut self, bytes: u64) -> Self {
+        self.return_limit = bytes;
+        self
     }
 
     /// render-core, for the host's own calls (snapshot, deltas, build).
@@ -273,8 +284,7 @@ impl ModuleHost {
         let value = out.value.take().and_then(|r| match r {
             Ok(o) => Some(o),
             Err(ds) => {
-                out.diagnostics
-                    .extend(ds.into_iter().map(|d| module_diag(d, &module.id)));
+                merge_module_diags(&mut out.diagnostics, ds, &module.id);
                 None
             }
         });
@@ -316,8 +326,7 @@ impl ModuleHost {
             g.call_validate(s, inst)
         })?;
         let value = out.value.take().map(|ds| {
-            out.diagnostics
-                .extend(ds.into_iter().map(|d| module_diag(d, &module.id)));
+            merge_module_diags(&mut out.diagnostics, ds, &module.id);
         });
         Ok(CallOutcome {
             value,
@@ -390,6 +399,7 @@ impl ModuleHost {
             instance: instance.map(str::to_owned),
             stack: Mutex::new(Vec::new()),
             returned: AtomicU64::new(0),
+            return_limit: self.return_limit,
             diagnostics: Mutex::new(Vec::new()),
             start: Instant::now(),
             deadline_ms,
@@ -466,8 +476,9 @@ struct CallCtx {
     instance: Option<String>,
     /// The modules whose calls are running, outermost first (01 §4.4).
     stack: Mutex<Vec<ModuleId>>,
-    /// Bytes returned to guests so far (decision C).
+    /// Bytes returned to guests so far, and the cap (decision C).
     returned: AtomicU64,
+    return_limit: u64,
     /// Diagnostics collected from frames and the host.
     diagnostics: Mutex<Vec<Diagnostic>>,
     start: Instant,
@@ -498,7 +509,7 @@ impl CallCtx {
 enum HostStop {
     #[error("render-core stopped")]
     RenderCore(Trapped),
-    #[error("more than {MAX_RETURN_BYTES} bytes were returned to the module in one call")]
+    #[error("more than the allowed bytes were returned to the module in one call")]
     Return,
     #[error("a parent module stopped")]
     Parent(Failure),
@@ -549,6 +560,9 @@ fn run_frame<T>(
             .stack
             .lock()
             .map_err(|_| host_failure(Diagnostic::error(E_BUDGET_DEADLINE, "call stack lost")))?;
+        // Unreachable through the public API today (a parent is loaded
+        // before its child, so a chain can't loop), kept as the guard 01
+        // §4.4 rule 4 names.
         if stack.contains(&module.id) {
             return Ok(Err(Box::new(
                 Diagnostic::error(
@@ -664,9 +678,11 @@ fn frame_body<T>(
                 Diagnostic::error(
                     E_BUDGET_RETURN,
                     format!(
-                        "module {} received more than {} MiB from the host in one call",
+                        "module {} received more than {} bytes from the host while rendering \
+                         {}",
                         module.id,
-                        MAX_RETURN_BYTES >> 20
+                        call.return_limit,
+                        instance.as_deref().unwrap_or("(no instance)")
                     ),
                 )
                 .with_origin(Origin::Host),
@@ -678,6 +694,20 @@ fn frame_body<T>(
             stopped(kind, trap_summary(&e))
         }
     })
+}
+
+/// Adds a module's returned diagnostics, except copies of a refusal the
+/// host already recorded (same code and message), which a guest passing
+/// its parent's error up would otherwise duplicate.
+fn merge_module_diags(all: &mut Vec<Diagnostic>, ds: Vec<imp::types::Diagnostic>, id: &ModuleId) {
+    for d in ds {
+        let dup = all
+            .iter()
+            .any(|h| h.origin == Origin::Host && h.code == d.code && h.message == d.message);
+        if !dup {
+            all.push(module_diag(d, id));
+        }
+    }
 }
 
 /// A module's WIT diagnostic as a host diagnostic, origin `module:<id>`.
@@ -707,15 +737,18 @@ impl ModState {
 
     fn charge(&self, bytes: u64) -> wasmtime::Result<()> {
         let before = self.call.returned.fetch_add(bytes, Ordering::Relaxed);
-        if before.saturating_add(bytes) > MAX_RETURN_BYTES {
+        if before.saturating_add(bytes) > self.call.return_limit {
             return Err(wasmtime::Error::new(HostStop::Return));
         }
         Ok(())
     }
 
-    /// A refusal returned to the guest as data and recorded by the host,
-    /// so a guest that drops it still fails the call (01 §4.4 rule 4).
-    fn refusal(&self, code: &str, message: String) -> imp::types::Diagnostic {
+    /// A refusal returned to the guest as data. With `record`, the host
+    /// also keeps it, so a guest that drops it still fails the call (over-
+    /// depth and re-entry, 01 §4.4 rule 4). A root's `parent.*` stub isn't
+    /// recorded: falling back when there is no parent is legitimate
+    /// (01 §4.2).
+    fn refusal(&self, code: &str, message: String, record: bool) -> imp::types::Diagnostic {
         let host = Diagnostic::error(code, message).with_origin(Origin::Host);
         let d = imp::types::Diagnostic {
             severity: imp::types::Severity::Error,
@@ -730,7 +763,9 @@ impl ModState {
             Some(Ok(e)) => host.with_entry(e),
             _ => host,
         };
-        self.call.push_diagnostics([host]);
+        if record {
+            self.call.push_diagnostics([host]);
+        }
         d
     }
 
@@ -745,6 +780,7 @@ impl ModState {
             let d = self.refusal(
                 E_MODULE_NO_PARENT,
                 format!("{} called parent.* but has no parent", self.module.id),
+                false,
             );
             return Ok(refused(d));
         };
@@ -754,7 +790,7 @@ impl ModState {
                 Ok(v)
             }
             Ok(Err(d)) => {
-                let d = self.refusal(&d.code, d.message);
+                let d = self.refusal(&d.code, d.message, true);
                 Ok(refused(d))
             }
             Err(failure) => Err(wasmtime::Error::new(HostStop::Parent(failure))),
