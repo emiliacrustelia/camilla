@@ -259,21 +259,25 @@ mod tests {
         out
     }
 
-    /// render-core-wasm and module-host copy the workspace lint table
-    /// because Cargo can't override one workspace lint; only `unsafe_code`
-    /// may differ, and only to `deny` (.claude/rules/rust.md).
+    /// render-core-wasm, module-host and module-sdk copy the workspace lint
+    /// table because Cargo can't override one workspace lint; only
+    /// `unsafe_code` may differ, and only to `deny` (.claude/rules/rust.md).
     #[test]
     fn rust_md_render_core_wasm_lints_match_the_workspace() {
-        for krate in ["render-core-wasm", "module-host"] {
+        for krate in [
+            "crates/render-core-wasm",
+            "crates/module-host",
+            "crates/module-sdk",
+        ] {
             lints_match_the_workspace(krate);
         }
     }
 
-    fn lints_match_the_workspace(krate: &str) {
+    /// `dir` is the crate's folder, relative to the workspace root.
+    pub(crate) fn lints_match_the_workspace(dir: &str) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let workspace = fs::read_to_string(root.join("Cargo.toml")).unwrap();
-        let crate_toml =
-            fs::read_to_string(root.join(format!("crates/{krate}/Cargo.toml"))).unwrap();
+        let crate_toml = fs::read_to_string(root.join(dir).join("Cargo.toml")).unwrap();
         for (ws, own) in [
             ("[workspace.lints.rust]", "[lints.rust]"),
             ("[workspace.lints.clippy]", "[lints.clippy]"),
@@ -292,7 +296,7 @@ mod tests {
             assert_eq!(
                 table_lines(&crate_toml, own),
                 expected,
-                "{krate}: {own} drifted from {ws}"
+                "{dir}: {own} drifted from {ws}"
             );
         }
     }
@@ -303,7 +307,7 @@ mod tests {
     /// review finding 9, .claude/rules/rust.md).
     #[test]
     fn rust_md_render_core_wasm_allows_unsafe_only_on_the_export_glue() {
-        let found = unsafe_allows("render-core-wasm");
+        let found = unsafe_allows("crates/render-core-wasm/src");
         assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
         let (path, i, lines) = &found[0];
         assert!(path.ends_with("src/lib.rs"), "{}", path.display());
@@ -326,10 +330,11 @@ mod tests {
         );
     }
 
-    /// Every `allow(unsafe_code)` in a crate's sources: (file, line index,
-    /// trimmed lines).
-    fn unsafe_allows(krate: &str) -> Vec<(PathBuf, usize, Vec<String>)> {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../crates/{krate}/src"));
+    /// Every `allow(unsafe_code)` in the `.rs` files under `src` (relative
+    /// to the workspace root): (file, line index, trimmed lines), in file
+    /// and line order.
+    pub(crate) fn unsafe_allows(src: &str) -> Vec<(PathBuf, usize, Vec<String>)> {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(src);
         let mut files = Vec::new();
         let mut dirs = vec![src];
         while let Some(dir) = dirs.pop() {
@@ -342,6 +347,7 @@ mod tests {
                 }
             }
         }
+        files.sort();
         let mut found = Vec::new();
         for path in files {
             let text = fs::read_to_string(&path).unwrap();
@@ -359,7 +365,7 @@ mod tests {
     /// editor's own `.cwasm` cache (01 §2.2, DEC-16, S15; 04 T4.9).
     #[test]
     fn rust_md_module_host_allows_unsafe_only_on_cache_deserialize() {
-        let found = unsafe_allows("module-host");
+        let found = unsafe_allows("crates/module-host/src");
         assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
         let (path, i, lines) = &found[0];
         assert!(path.ends_with("src/cache.rs"), "{}", path.display());
@@ -377,6 +383,66 @@ mod tests {
             .filter(|l| !l.is_empty() && !l.starts_with("//"))
             .collect();
         assert_eq!(body, ["unsafe { Component::deserialize(engine, bytes) }"]);
+    }
+
+    /// The code lines of the block that opens on line `open`, up to its
+    /// first line that is exactly `}`; blank lines and comments skipped.
+    pub(crate) fn block_body(lines: &[String], open: usize) -> Vec<&str> {
+        lines[open + 1..]
+            .iter()
+            .map(String::as_str)
+            .take_while(|l| *l != "}")
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .collect()
+    }
+
+    /// module-sdk allows `unsafe_code` in two generated places only
+    /// (01 §2.8, .claude/rules/rust.md): its own `bindings` module, which
+    /// holds wit-bindgen's output, and the module `export_module!` emits in
+    /// a module crate around wit-bindgen's `export!` glue (wasm32 only).
+    #[test]
+    fn rust_md_module_sdk_allows_unsafe_only_on_generated_code() {
+        let found = unsafe_allows("crates/module-sdk/src");
+        assert_eq!(found.len(), 2, "expected exactly two allow(unsafe_code)");
+        for (path, _, _) in &found {
+            assert!(path.ends_with("src/lib.rs"), "{}", path.display());
+        }
+        let at = |lines: &[String], k: usize| lines.get(k).cloned().unwrap_or_default();
+
+        let (_, i, lines) = &found[0];
+        assert_eq!(at(lines, i - 1), "#[doc(hidden)]");
+        assert_eq!(at(lines, *i), "#[allow(unsafe_code)]");
+        assert_eq!(at(lines, i + 1), "pub mod bindings {");
+        assert_eq!(
+            block_body(lines, i + 1),
+            [
+                "wit_bindgen::generate!({",
+                "path: \"../../wit\",",
+                "world: \"content-module\",",
+                "pub_export_macro: true,",
+                "additional_derives: [PartialEq],",
+                "});"
+            ]
+        );
+
+        let (_, i, lines) = &found[1];
+        assert!(
+            lines[..*i]
+                .iter()
+                .any(|l| l == "macro_rules! export_module {"),
+            "the second allow must be in export_module!"
+        );
+        assert_eq!(at(lines, i - 2), "#[cfg(target_arch = \"wasm32\")]");
+        assert_eq!(at(lines, i - 1), "#[doc(hidden)]");
+        assert_eq!(at(lines, *i), "#[allow(unsafe_code)]");
+        assert_eq!(at(lines, i + 1), "mod __module_sdk_export {");
+        assert_eq!(
+            block_body(lines, i + 1),
+            [
+                "use super::__ModuleSdkExport;",
+                "$crate::bindings::export!(__ModuleSdkExport with_types_in $crate::bindings);"
+            ]
+        );
     }
 
     fn machine() -> Machine {

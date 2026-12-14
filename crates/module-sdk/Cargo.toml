@@ -1,0 +1,37 @@
+[package]
+name = "module-sdk"
+description = "Guest crate for content modules: bindings for the WIT world site:module/content-module, typed fields, host-call wrappers and a native MockHost (01 §2.8, requirement M4)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The workspace lints, except `unsafe_code`: `deny` instead of `forbid`, so
+# that the one module holding wit-bindgen's generated bindings can allow it,
+# and so that `export_module!` can emit its export glue inside a module that
+# allows it. This crate has no hand-written `unsafe` (.claude/rules/rust.md).
+# Keep the rest identical to the root Cargo.toml `[workspace.lints]` (Cargo
+# can't override one workspace lint); xtask's lint-guard tests check it.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+[dependencies]
+serde = "1.0.230"
+serde_json = "1.0.157"
+wit-bindgen = { version = "=0.64.1", default-features = false, features = ["macros", "realloc", "std"] }
+
+[dev-dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
