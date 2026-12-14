@@ -4,7 +4,16 @@
 //! The functions themselves are methods of [`crate::RenderCore`], so the
 //! wasm glue and the native tests call the same code.
 
-use crate::Query;
+use std::collections::BTreeMap;
+
+use model::{Diagnostic, Origin};
+
+use crate::annotate::{self, lex};
+use crate::diag::rc_error;
+use crate::entry::{self, E_MODEL, Model};
+use crate::envelope::PartName;
+use crate::markdown::{self, Markdown};
+use crate::{Profile, Query, render, write};
 
 /// Page-head values derived from an entry (WIT `types.head-meta`; spec §3.9
 /// N-META, AN20).
@@ -66,4 +75,171 @@ pub struct AnnotatedEntry {
     pub plain_title: String,
     /// The page description (spec §3.9 N-META).
     pub plain_summary: String,
+}
+
+/// The source as the spec reads it (spec §1.1): one leading BOM dropped,
+/// CRLF as LF. W-NONCANON compares the canonical form with this.
+fn normalized(source: &str) -> String {
+    source
+        .strip_prefix('\u{feff}')
+        .unwrap_or(source)
+        .replace("\r\n", "\n")
+}
+
+/// `editor.parse-entry` (spec §4.6, DEC-8, RT4; phase 08 decision B):
+/// `{"model": …, "diagnostics": […]}` for a valid entry, every error
+/// otherwise. A valid entry that the canonical writer can't write back gives
+/// E-MODEL; one whose canonical form differs from its source carries
+/// W-NONCANON (AN5).
+pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
+    let doc = annotate::analyse(source);
+    if doc.has_errors() {
+        return Err(doc.diagnostics);
+    }
+    let model = entry::from_doc(&doc);
+    let canonical = write::serialize(&model).map_err(|errs| {
+        let detail: Vec<String> = errs
+            .iter()
+            .map(|d| format!("{}: {}", d.code, d.message))
+            .collect();
+        vec![rc_error(
+            E_MODEL,
+            format!(
+                "the entry is valid but can't be written back unchanged ({})",
+                detail.join("; ")
+            ),
+        )]
+    })?;
+    let mut diagnostics = doc.diagnostics;
+    if canonical != normalized(source) {
+        diagnostics.push(
+            Diagnostic::warning(
+                annotate::W_NONCANON,
+                "the entry isn't in canonical form; saving rewrites it (spec §1.9)",
+            )
+            .with_origin(Origin::RenderCore),
+        );
+    }
+    let out = serde_json::json!({ "model": model, "diagnostics": diagnostics });
+    Ok(out.to_string())
+}
+
+/// `editor.serialize-entry` (spec §1.9, §4.6): a model's canonical source.
+/// JSON that isn't a model gives E-MODEL.
+pub fn serialize_entry(model: &str) -> Result<String, Vec<Diagnostic>> {
+    if model.len() > annotate::MAX_SOURCE_BYTES * 4 {
+        return Err(vec![rc_error(
+            annotate::E_BUDGET,
+            format!(
+                "the model is {} bytes; at most {} are allowed",
+                model.len(),
+                annotate::MAX_SOURCE_BYTES * 4
+            ),
+        )]);
+    }
+    let model: Model = serde_json::from_str(model)
+        .map_err(|e| vec![rc_error(E_MODEL, format!("the model JSON is invalid: {e}"))])?;
+    write::serialize(&model)
+}
+
+/// An entry's article and head values (`editor.render-preview` and the
+/// conformance runner; phase 08 decision C). Calls no module.
+pub fn preview(source: &str) -> Result<Output, Vec<Diagnostic>> {
+    let doc = annotate::analyse(source);
+    if doc.has_errors() {
+        return Err(doc.diagnostics);
+    }
+    let article = render::render(&doc)?;
+    Ok(Output {
+        page: Some(Page {
+            main: article.html,
+            head: render::page_meta(&doc),
+            libraries: Vec::new(),
+            search_index: None,
+        }),
+        aux_files: Vec::new(),
+    })
+}
+
+fn too_big(len: usize) -> Option<Diagnostic> {
+    (len > annotate::MAX_SOURCE_BYTES).then(|| {
+        rc_error(
+            annotate::E_BUDGET,
+            format!(
+                "the source is {len} bytes; at most {} are allowed",
+                annotate::MAX_SOURCE_BYTES
+            ),
+        )
+    })
+}
+
+fn parse_profile(src: &str, profile: Profile) -> Markdown {
+    let p = match profile {
+        Profile::Fragment => Profile::Block,
+        p => p,
+    };
+    markdown::parse(src, p)
+}
+
+/// `content.markdown` (01 §4.1): Markdown in a profile as HTML, without
+/// annotation markup. A fragment parses as a body. Citations are
+/// E-UNIMPLEMENTED until phase 10; formulas over budget are E-MATH-BUDGET.
+pub fn markdown_html(src: &str, profile: Profile) -> Result<String, Vec<Diagnostic>> {
+    if let Some(d) = too_big(src.len()) {
+        return Err(vec![d]);
+    }
+    let md = parse_profile(src, profile);
+    if let Some(d) = render::unimplemented_atoms(&md) {
+        return Err(vec![d]);
+    }
+    let over: Vec<Diagnostic> = md
+        .over_budget(src)
+        .into_iter()
+        .map(|(_, why)| rc_error(crate::math::E_MATH_BUDGET, why.message()))
+        .collect();
+    if !over.is_empty() {
+        return Err(over);
+    }
+    Ok(match profile {
+        Profile::Note => render::note_html(&md, src),
+        Profile::Inline => render::plain_html(&md, src, true),
+        Profile::Block | Profile::Fragment => render::plain_html(&md, src, false),
+    })
+}
+
+/// `content.annotated` (01 §4.1; spec §3.2): an entry's parts, as name and
+/// source pairs, rendered with its notes.
+pub fn annotated(parts: &[(String, String)]) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
+    let doc = annotate::analyse_parts(parts);
+    if doc.has_errors() {
+        return Err(doc.diagnostics);
+    }
+    let article = render::render(&doc)?;
+    let numbers: BTreeMap<&String, usize> = doc.numbers.iter().map(|(k, v)| (k, *v)).collect();
+    Ok(AnnotatedEntry {
+        header: article.header,
+        body: article.body,
+        notes: article.notes,
+        citations: None,
+        bibliography: None,
+        numbers: serde_json::to_string(&numbers).unwrap_or_else(|_| "{}".to_owned()),
+        plain_title: doc
+            .part(PartName::Title)
+            .map(render::part_text)
+            .unwrap_or_default(),
+        plain_summary: render::summary(&doc),
+    })
+}
+
+/// `content.plain-text` (01 §4.1): the text of Markdown in a profile,
+/// markers removed; formulas as TeX, code as its text, pictures as alt
+/// text. A source over the size budget gives `""` (this function has no
+/// error result; 04 M9).
+pub fn plain_text(src: &str, profile: Profile) -> String {
+    if too_big(src.len()).is_some() {
+        return String::new();
+    }
+    let lexed = lex::lex(src);
+    let md = parse_profile(&lexed.clean, profile);
+    render::plain_text(&md, &lexed.clean, 0..md.atoms.len())
 }

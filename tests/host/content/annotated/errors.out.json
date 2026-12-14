@@ -1,0 +1,49 @@
+[
+  {
+    "call": "content.annotated",
+    "result": {
+      "err": [
+        {
+          "code": "E-UNMATCHED-START",
+          "entry": null,
+          "field": null,
+          "message": "span start 'x' has no end",
+          "part": "body",
+          "range": [
+            3,
+            18
+          ],
+          "severity": "error"
+        },
+        {
+          "code": "E-NOTE-MISSING",
+          "entry": null,
+          "field": null,
+          "message": "span 'x' has no note definition",
+          "part": "body",
+          "range": [
+            3,
+            18
+          ],
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "content.annotated",
+    "result": {
+      "err": [
+        {
+          "code": "E-ENV",
+          "entry": null,
+          "field": null,
+          "message": "unknown or repeated part 'sidebar'",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

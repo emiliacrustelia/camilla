@@ -743,7 +743,9 @@ impl Inline<'_> {
             AtomKind::Char => esc(slice),
             AtomKind::Escape => esc(slice.get(1..).unwrap_or_default()),
             AtomKind::Entity => esc(self.md.entity_text(a.start).unwrap_or(slice)),
-            AtomKind::SoftBreak if self.md.hard_breaks.contains(&a.start) => "<br>\n".to_owned(),
+            // `<br>` alone: the line feed is the break (the runner reads
+            // `<br>` as the checker's `\` and line feed).
+            AtomKind::SoftBreak if self.md.hard_breaks.contains(&a.start) => "<br>".to_owned(),
             AtomKind::SoftBreak => "\n".to_owned(),
             AtomKind::InlineMath => format!(
                 "<span class=\"math math-inline\">{}</span>",

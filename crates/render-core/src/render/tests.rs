@@ -148,7 +148,9 @@ fn hard_breaks_and_strikethrough_and_autolinks() {
         "",
     ));
     assert!(
-        body.contains("one<br>\ntwo<br>\nthree <del>gone</del> "),
+        // `<br>` alone: the conformance runner reads it as `\` and a line
+        // feed, so a line feed after it would be an extra character.
+        body.contains("one<br>two<br>three <del>gone</del> "),
         "{body}"
     );
     assert!(

@@ -1,5 +1,5 @@
 {
-  "about": "Exports later phases build: content.plain-text returns an empty string and the editor functions E-UNIMPLEMENTED until phase 08 (phase 06 task 2). This case's hash changes when they are built.",
+  "about": "Exports built in phase 08 (content.plain-text and the editor functions) and those later phases build. This case's hash changes when a later function is built (phase 06 task 2, phase 08).",
   "steps": [
     {"call": "content.plain-text", "src": "# Title with *emphasis*", "profile": "inline"},
     {"call": "content.plain-text", "src": "Café 東京 😀 שלום", "profile": "block"},

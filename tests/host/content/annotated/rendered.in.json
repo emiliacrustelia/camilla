@@ -1,0 +1,45 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "content.annotated",
+      "args": [
+        [
+          [
+            "title",
+            "On *margins*"
+          ],
+          [
+            "subtitle",
+            "A []{ann-start=s}subtitle[]{ann-end=s}"
+          ],
+          [
+            "body",
+            "Wide []{ann-start=m}margins[]{ann-end=m}.\n\nPlain."
+          ],
+          [
+            "notes",
+            "[^m]: Body note.\n[^s]: Subtitle note."
+          ]
+        ],
+        null
+      ]
+    },
+    {
+      "call": "content.annotated",
+      "args": [
+        [
+          [
+            "title",
+            "Plain"
+          ],
+          [
+            "body",
+            "No annotations."
+          ]
+        ],
+        null
+      ]
+    }
+  ]
+}

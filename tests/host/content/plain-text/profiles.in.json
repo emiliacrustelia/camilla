@@ -1,0 +1,26 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "content.plain-text",
+      "args": [
+        "On *margins* []{ann-start=a}with $x^2$[]{ann-end=a} and `code`",
+        "inline"
+      ]
+    },
+    {
+      "call": "content.plain-text",
+      "args": [
+        "# Head\n\nPara one.\n\n![Alt text](p.png)\n\n- item",
+        "block"
+      ]
+    },
+    {
+      "call": "content.plain-text",
+      "args": [
+        "A **note**.",
+        "note"
+      ]
+    }
+  ]
+}

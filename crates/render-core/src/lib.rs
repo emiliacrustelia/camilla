@@ -134,6 +134,15 @@ pub struct RenderCore {
     calls: diag::CallStack,
 }
 
+/// At most 64 bytes of an ID for a message.
+fn truncate_id(id: &str) -> &str {
+    let mut end = id.len().min(64);
+    while !id.is_char_boundary(end) {
+        end -= 1;
+    }
+    id.get(..end).unwrap_or_default()
+}
+
 fn no_snapshot() -> Vec<Diagnostic> {
     vec![diag::rc_error(diag::E_SNAPSHOT, "no snapshot is loaded")]
 }
@@ -244,47 +253,68 @@ impl RenderCore {
         }
     }
 
-    /// `editor.parse-entry` (spec §4.6, DEC-8): the model JSON and the
-    /// warnings of a valid entry, or every error (RT4).
-    pub fn parse_entry(&self, _source: &str) -> Result<String, Vec<Diagnostic>> {
-        Err(vec![unimplemented_in("editor.parse-entry", 8)])
+    /// `editor.parse-entry` (spec §4.6, DEC-8; [`editor::parse_entry`]):
+    /// the model JSON and the warnings of a valid entry, or every error
+    /// (RT4).
+    pub fn parse_entry(&self, source: &str) -> Result<String, Vec<Diagnostic>> {
+        editor::parse_entry(source)
     }
 
     /// `editor.serialize-entry` (spec §1.9, §4.6): the canonical source of a
     /// model, or the reasons it is refused.
-    pub fn serialize_entry(&self, _model: &str) -> Result<String, Vec<Diagnostic>> {
-        Err(vec![unimplemented_in("editor.serialize-entry", 8)])
+    pub fn serialize_entry(&self, model: &str) -> Result<String, Vec<Diagnostic>> {
+        editor::serialize_entry(model)
     }
 
-    /// `editor.render-preview` (spec §4.6; phase 08 decision C): the entry's
-    /// article markup and head values, from the loaded snapshot.
-    pub fn render_preview(&self, _id: &str) -> Result<Output, Vec<Diagnostic>> {
-        Err(vec![unimplemented_in("editor.render-preview", 8)])
+    /// `editor.render-preview` (spec §4.6; phase 08 decision C): the entry
+    /// with this ID in the loaded snapshot, as article markup with its head
+    /// values. Calls no module; the module's page arrives with phase 12.
+    pub fn render_preview(&self, id: &str) -> Result<Output, Vec<Diagnostic>> {
+        let index = self.index.as_ref().ok_or_else(no_snapshot)?;
+        let entry = index.by_id(id).ok_or_else(|| {
+            vec![diag::rc_error(
+                diag::E_SNAPSHOT,
+                format!("no entry with ID '{}' is loaded", truncate_id(id)),
+            )]
+        })?;
+        let eid = entry.header.as_ref().and_then(|h| h.id.clone());
+        editor::preview(&entry.source).map_err(|ds| {
+            ds.into_iter()
+                .map(|mut d| {
+                    if d.entry.is_none() {
+                        d.entry.clone_from(&eid);
+                    }
+                    d
+                })
+                .collect()
+        })
     }
 
-    /// `content.markdown` (01 §4.1): Markdown in a profile, as HTML.
+    /// `content.markdown` (01 §4.1; [`editor::markdown_html`]): Markdown in a
+    /// profile, as HTML. `refs` joins with citations in phase 10.
     pub fn markdown(
         &self,
-        _src: &str,
-        _profile: Profile,
+        src: &str,
+        profile: Profile,
         _refs: Option<&str>,
     ) -> Result<String, Vec<Diagnostic>> {
-        Err(vec![unimplemented_in("content.markdown", 8)])
+        editor::markdown_html(src, profile)
     }
 
     /// `content.annotated` (01 §4.1; spec §3): an annotated entry's parts,
-    /// as name and source pairs, rendered.
+    /// as name and source pairs, rendered. `refs` joins in phase 10.
     pub fn annotated(
         &self,
-        _parts: &[(String, String)],
+        parts: &[(String, String)],
         _refs: Option<&str>,
     ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
-        Err(vec![unimplemented_in("content.annotated", 8)])
+        editor::annotated(parts)
     }
 
-    /// `content.plain-text` (01 §4.1): plain text, markers removed; formulas
-    /// as TeX, code as its text, pictures as alt text.
-    pub fn plain_text(&self, _src: &str, _profile: Profile) -> String {
-        String::new()
+    /// `content.plain-text` (01 §4.1; [`editor::plain_text`]): plain text,
+    /// markers removed; formulas as TeX, code as its text, pictures as alt
+    /// text.
+    pub fn plain_text(&self, src: &str, profile: Profile) -> String {
+        editor::plain_text(src, profile)
     }
 }

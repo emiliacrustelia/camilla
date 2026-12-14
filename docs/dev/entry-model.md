@@ -5,8 +5,9 @@ The JSON that render-core and the editor exchange (spec §4.6, §7.7; DEC-8, DEC
 ## The calls
 
 - `parse-entry(source)`:
-  - On success it returns `Ok(json)` with `{"model": Model, "diagnostics": [Diagnostic]}`. The diagnostics are warnings and info only.
+  - On success it returns `Ok(json)` with `{"model": Model, "diagnostics": [Diagnostic]}`. The diagnostics are warnings and info only. `W-NONCANON` is among them when the canonical form differs from the source (after dropping a leading BOM and turning CRLF into LF).
   - If the entry has any error, it returns `Err(diagnostics)`, and the editor shows the raw source (RT4).
+  - A valid entry that the canonical writer can't write back to the same model gives `Err([E-MODEL])`, so the editor never opens what it couldn't save.
 - `serialize-entry(model)`:
   - On success it returns `Ok(source)` in canonical form (spec §1.9 plus the Markdown spellings below).
   - Otherwise it returns `Err(diagnostics)`: `E-DISCONTIGUOUS`, `E-EMPTY`, `E-CROSS-PART`, `E-DUP-ID`, `E-NOTE-…`, `E-ANCHOR-BLOCK`, or `E-MODEL`. `E-MODEL` covers JSON that doesn't fit the shapes below, and a model that can't be written so that it parses back to itself.
@@ -51,8 +52,11 @@ Every item may carry `"ann": [IDs]` (annotation IDs in number order) and `"ancho
 | Raw HTML tag | `{"type": "html", "raw": "<b>"}` | one |
 | Autolink | `{"type": "autolink", "raw": "https://example.org"}` (the text between `<` and `>`) | one |
 
-- `marks` lists the inline elements around the item, **outermost first**: `"bold"` (`strong`), `"italic"` (`em`) and `"strike"` (`del`). The serializer nests them in that order.
-- `link` is the enclosing inline link. Atoms inside a link carry it too.
+- Every text item and every inline atom may carry `marks` and `link`.
+- `marks` lists the inline elements around the item, **outermost first**: `"bold"` (`strong`), `"italic"` (`em`), `"strike"` (`del`) and `"link"` (`a`). The serializer nests them in that order. Adjacent items with the same marks and link are one element.
+- `link` is the enclosing inline link, present when `marks` has `"link"`. Atoms inside a link carry it too.
+- `tex` is the formula's TeX exactly as written between the dollar signs.
+- In a heading, a line break inside the text reads as one space.
 - `alt` is the alt text as written. `locator` is normalized: escapes resolved, spaces collapsed (§7.3).
 
 ### Blocks
@@ -98,3 +102,10 @@ Then the annotation layer's rules apply (§1.9): marker placement and order, blo
 ## Rendering
 
 `content.annotated` and `editor.render-preview` emit the markup of spec §3.2–§3.4 and §7.1. Their structure is that of the reference checker's `render()`, extended to lists, block quotes and tables, whose block elements carry `data-ann-in` like paragraphs.
+
+- An entry without annotations renders plain HTML: no segment wrappers, no `data-ann-in`, no notes list (spec §3.1). The reference checker wraps segments in every entry; its HTML is outside the conformance checks' exact scope (§5.7), so the runner accepts both.
+- A hard break is `<br>` with no line feed after it.
+- Raw HTML in an entry is written through unchanged. render-core's output is not re-sanitized; the page's final policy check (01 §3.2 step 7, `E-POLICY`, phase 12) rejects HTML outside the policy, and the editor preview runs in a sandboxed frame with an opaque origin (D3). This is a PROPOSAL in the phase 08 PR.
+- Citations and excerpts give `E-UNIMPLEMENTED` until phase 10.
+
+`editor.render-preview(id)` renders the entry with that ID in the loaded snapshot as an `<article>`, with the N-META values in `page.head` (phase 08 decision C). It calls no module and returns no libraries. An unknown ID gives `E-SNAPSHOT`.

@@ -1,0 +1,23 @@
+{
+  "snapshot": "annotated-site",
+  "calls": [
+    {
+      "call": "editor.render-preview",
+      "args": [
+        "b1"
+      ]
+    },
+    {
+      "call": "editor.render-preview",
+      "args": [
+        "c1"
+      ]
+    },
+    {
+      "call": "editor.render-preview",
+      "args": [
+        "missing"
+      ]
+    }
+  ]
+}

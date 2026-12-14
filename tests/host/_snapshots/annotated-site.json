@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "profile": "editor",
+  "entries": [
+    {
+      "path": "_source/blog/annotated.md",
+      "source": "+++\nid = \"a1\"\nmodule = \"t.echo@0\"\ndate = 2026-12-12\ndescription = \"A short entry.\"\n+++\n::: title\nOn *margins*\n:::\n::: body\nWide margins []{ann-start=m}leave room[]{ann-end=m} for notes.\n\n[]{anchor-block=fig}![A page](page.png \"Page\")\n:::\n::: notes\n[^m]: As in **this** one.\n:::\n"
+    },
+    {
+      "path": "_source/blog/broken.md",
+      "source": "+++\nid = \"b1\"\nmodule = \"t.echo@0\"\n+++\n::: title\nBroken\n:::\n::: body\nAn []{ann-start=x}open span.\n:::\n"
+    },
+    {
+      "path": "_source/blog/cited.md",
+      "source": "+++\nid = \"c1\"\nmodule = \"t.echo@0\"\n+++\n::: title\nCited\n:::\n::: body\nAs shown ![p. 3](cite:smith2020).\n:::\n"
+    }
+  ],
+  "config": "url = \"https://example.org/\"\ntitle = \"Example\"\nlang = \"en\"\ncitation-style = \"apa\"\n",
+  "lock": null,
+  "manifests": [],
+  "files": []
+}

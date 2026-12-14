@@ -590,38 +590,12 @@ mod tests {
 
     #[test]
     fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
-        let p = content::Profile::Block;
         let s = String::new;
         let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
-            (
-                "content.markdown",
-                8,
-                <Component as content::Guest>::markdown(s(), p, None).unwrap_err(),
-            ),
-            (
-                "content.annotated",
-                8,
-                <Component as content::Guest>::annotated(Vec::new(), None).unwrap_err(),
-            ),
             (
                 "content.bibliography",
                 10,
                 <Component as content::Guest>::bibliography(s()).unwrap_err(),
-            ),
-            (
-                "editor.parse-entry",
-                8,
-                <Component as editor::Guest>::parse_entry(s()).unwrap_err(),
-            ),
-            (
-                "editor.serialize-entry",
-                8,
-                <Component as editor::Guest>::serialize_entry(s()).unwrap_err(),
-            ),
-            (
-                "editor.render-preview",
-                8,
-                <Component as editor::Guest>::render_preview(s()).unwrap_err(),
             ),
             (
                 "transclusion.embed",
@@ -649,13 +623,96 @@ mod tests {
         }
     }
 
+    const ENTRY: &str = "+++\nformat = \"blog-entry/1\"\nid = \"e1\"\n+++\n::: title\nT\n:::\n\
+                         ::: body\nSome *[]{ann-start=a}text[]{ann-end=a}*.\n:::\n\
+                         ::: notes\n[^a]: A note.\n:::\n";
+
     #[test]
-    fn phase06_plain_text_is_empty_until_phase_08() {
-        let out = <Component as content::Guest>::plain_text(
-            "# Title".to_owned(),
-            content::Profile::Inline,
+    fn dec10_content_functions_delegate_to_render_core() {
+        reset_core();
+        let core = RenderCore::new();
+        for (src, p, rp) in [
+            ("# Title $x$", content::Profile::Inline, Profile::Inline),
+            ("- a\n- b", content::Profile::Block, Profile::Block),
+            ("*n*", content::Profile::Note, Profile::Note),
+            (
+                "![x](cite:k)",
+                content::Profile::Fragment,
+                Profile::Fragment,
+            ),
+        ] {
+            assert_eq!(
+                <Component as content::Guest>::markdown(src.to_owned(), p, None),
+                core.markdown(src, rp, None).map_err(diagnostics_to_wit),
+            );
+            assert_eq!(
+                <Component as content::Guest>::plain_text(src.to_owned(), p),
+                core.plain_text(src, rp),
+            );
+        }
+        let parts = vec![
+            ("title".to_owned(), "T".to_owned()),
+            (
+                "body".to_owned(),
+                "[]{ann-start=a}x[]{ann-end=a}".to_owned(),
+            ),
+            ("notes".to_owned(), "[^a]: A.".to_owned()),
+        ];
+        assert_eq!(
+            <Component as content::Guest>::annotated(parts.clone(), None),
+            core.annotated(&parts, None)
+                .map(annotated_to_wit)
+                .map_err(diagnostics_to_wit),
         );
-        assert_eq!(out, "");
+    }
+
+    #[test]
+    fn dec10_editor_functions_delegate_to_render_core() {
+        reset_core();
+        let mut core = RenderCore::new();
+        let parsed = <Component as editor::Guest>::parse_entry(ENTRY.to_owned());
+        assert_eq!(parsed, core.parse_entry(ENTRY).map_err(diagnostics_to_wit));
+        // `{"diagnostics":[…],"model":{…}}`: keys in order, model last.
+        let json = parsed.as_deref().expect("valid");
+        let model = json
+            .split_once(",\"model\":")
+            .and_then(|(_, m)| m.strip_suffix('}'))
+            .expect("a model")
+            .to_owned();
+        assert_eq!(
+            <Component as editor::Guest>::serialize_entry(model.clone()),
+            core.serialize_entry(&model).map_err(diagnostics_to_wit),
+        );
+        assert_eq!(
+            <Component as editor::Guest>::serialize_entry(model),
+            Ok(ENTRY.to_owned())
+        );
+        let source: String = ENTRY
+            .chars()
+            .flat_map(|c| match c {
+                '\n' => vec!['\\', 'n'],
+                '"' => vec!['\\', '"'],
+                c => vec![c],
+            })
+            .collect();
+        let snap = format!(
+            "{{\"version\":1,\"profile\":\"editor\",\"entries\":[{{\"path\":\
+             \"_source/blog/x.md\",\"source\":\"{source}\"}}],\"config\":null,\
+             \"lock\":null,\"manifests\":[],\"files\":[]}}"
+        );
+        assert_eq!(
+            <Component as snapshot::Guest>::load(snap.clone().into_bytes()),
+            Ok(())
+        );
+        core.load(snap.as_bytes()).expect("loads");
+        for id in ["e1", "missing"] {
+            assert_eq!(
+                <Component as editor::Guest>::render_preview(id.to_owned()),
+                core.render_preview(id)
+                    .map(output_to_wit)
+                    .map_err(diagnostics_to_wit),
+            );
+        }
     }
 
     // The wiring tests run the same calls on a separate `RenderCore` and

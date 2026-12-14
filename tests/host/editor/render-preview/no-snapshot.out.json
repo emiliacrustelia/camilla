@@ -1,0 +1,18 @@
+[
+  {
+    "call": "editor.render-preview",
+    "result": {
+      "err": [
+        {
+          "code": "E-SNAPSHOT",
+          "entry": null,
+          "field": null,
+          "message": "no snapshot is loaded",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

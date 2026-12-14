@@ -1,0 +1,65 @@
+[
+  {
+    "call": "editor.render-preview",
+    "result": {
+      "err": [
+        {
+          "code": "E-UNMATCHED-START",
+          "entry": "b1",
+          "field": null,
+          "message": "span start 'x' has no end",
+          "part": "body",
+          "range": [
+            3,
+            18
+          ],
+          "severity": "error"
+        },
+        {
+          "code": "E-NOTE-MISSING",
+          "entry": "b1",
+          "field": null,
+          "message": "span 'x' has no note definition",
+          "part": "body",
+          "range": [
+            3,
+            18
+          ],
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "editor.render-preview",
+    "result": {
+      "err": [
+        {
+          "code": "E-UNIMPLEMENTED",
+          "entry": "c1",
+          "field": null,
+          "message": "`rendering citations and excerpts` is not built yet; phase 10 implements it",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "editor.render-preview",
+    "result": {
+      "err": [
+        {
+          "code": "E-SNAPSHOT",
+          "entry": null,
+          "field": null,
+          "message": "no entry with ID 'missing' is loaded",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

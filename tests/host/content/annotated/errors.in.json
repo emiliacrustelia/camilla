@@ -1,0 +1,37 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "content.annotated",
+      "args": [
+        [
+          [
+            "title",
+            "T"
+          ],
+          [
+            "body",
+            "An []{ann-start=x}open span."
+          ]
+        ],
+        null
+      ]
+    },
+    {
+      "call": "content.annotated",
+      "args": [
+        [
+          [
+            "title",
+            "T"
+          ],
+          [
+            "sidebar",
+            "x"
+          ]
+        ],
+        null
+      ]
+    }
+  ]
+}

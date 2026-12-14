@@ -1,0 +1,11 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "editor.parse-entry",
+      "args": [
+        "+++\nid = \"a1\"\nmodule = \"t.echo@0\"\ndate = 2026-12-12\ndescription = \"A short entry.\"\n+++\n::: title\nOn *margins*\n:::\n::: body\nWide margins []{ann-start=m}leave room[]{ann-end=m} for notes.\n\n[]{anchor-block=fig}![A page](page.png \"Page\")\n:::\n::: notes\n[^m]: As in **this** one.\n:::\n"
+      ]
+    }
+  ]
+}
