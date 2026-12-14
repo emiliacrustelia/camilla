@@ -1,0 +1,16 @@
+{
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "snapshot.apply-delta",
+      "args": [
+        {
+          "json": {
+            "version": 99,
+            "ops": []
+          }
+        }
+      ]
+    }
+  ]
+}

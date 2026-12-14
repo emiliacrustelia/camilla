@@ -1,0 +1,9 @@
+{
+  "snapshot": "small-site-publish",
+  "calls": [
+    {
+      "call": "build.publish-view",
+      "args": []
+    }
+  ]
+}

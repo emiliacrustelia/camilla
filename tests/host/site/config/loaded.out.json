@@ -1,0 +1,6 @@
+[
+  {
+    "call": "site.config",
+    "result": "{\"citation-style\":\"apa\",\"lang\":\"en\",\"slots\":{},\"title\":\"Example\",\"url\":\"https://example.org/\"}"
+  }
+]

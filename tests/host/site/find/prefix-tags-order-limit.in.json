@@ -1,0 +1,74 @@
+{
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "site.find",
+      "args": [
+        {
+          "modules": [],
+          "path-prefix": "blog/",
+          "tags-all": [
+            "a"
+          ],
+          "series": null,
+          "where-eq": [],
+          "order-by": [
+            "-date"
+          ],
+          "limit": 1
+        }
+      ]
+    },
+    {
+      "call": "site.find",
+      "args": [
+        {
+          "modules": [],
+          "path-prefix": null,
+          "tags-all": [],
+          "series": "s",
+          "where-eq": [],
+          "order-by": [
+            "part"
+          ],
+          "limit": null
+        }
+      ]
+    },
+    {
+      "call": "site.find",
+      "args": [
+        {
+          "modules": [
+            "t.child"
+          ],
+          "path-prefix": null,
+          "tags-all": [],
+          "series": null,
+          "where-eq": [],
+          "order-by": [],
+          "limit": null
+        }
+      ]
+    },
+    {
+      "call": "site.find",
+      "args": [
+        {
+          "modules": [],
+          "path-prefix": null,
+          "tags-all": [],
+          "series": null,
+          "where-eq": [
+            [
+              "part",
+              "2"
+            ]
+          ],
+          "order-by": [],
+          "limit": null
+        }
+      ]
+    }
+  ]
+}

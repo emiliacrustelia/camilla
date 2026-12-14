@@ -1,0 +1,13 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "snapshot.load",
+      "args": [
+        {
+          "utf8": "not json"
+        }
+      ]
+    }
+  ]
+}

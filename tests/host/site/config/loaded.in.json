@@ -1,0 +1,9 @@
+{
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "site.config",
+      "args": []
+    }
+  ]
+}

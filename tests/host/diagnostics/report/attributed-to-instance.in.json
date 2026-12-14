@@ -1,0 +1,46 @@
+{
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.echo",
+          "instance": "e1"
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "checked",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "error",
+          "code": "E-ECHO",
+          "message": "failed",
+          "entry": "e1",
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    }
+  ]
+}

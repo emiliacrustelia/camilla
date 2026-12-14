@@ -1,0 +1,1446 @@
+{
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.echo",
+          "instance": "e1"
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 0",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 1",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 2",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 3",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 4",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 5",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 6",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 7",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 8",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 9",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 10",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 11",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 12",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 13",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 14",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 15",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 16",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 17",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 18",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 19",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 20",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 21",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 22",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 23",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 24",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 25",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 26",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 27",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 28",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 29",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 30",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 31",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 32",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 33",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 34",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 35",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 36",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 37",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 38",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 39",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 40",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 41",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 42",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 43",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 44",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 45",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 46",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 47",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 48",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 49",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 50",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 51",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 52",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 53",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 54",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 55",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 56",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 57",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 58",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 59",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 60",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 61",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 62",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 63",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 64",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 65",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 66",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 67",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 68",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 69",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 70",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 71",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 72",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 73",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 74",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 75",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 76",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 77",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 78",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 79",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 80",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 81",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 82",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 83",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 84",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 85",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 86",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 87",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 88",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 89",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 90",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 91",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 92",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 93",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 94",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 95",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 96",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 97",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 98",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 99",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 100",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "diagnostics.report",
+      "args": [
+        {
+          "severity": "warning",
+          "code": "W-ECHO",
+          "message": "report 101",
+          "entry": null,
+          "part": null,
+          "field": null,
+          "range": null
+        }
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    }
+  ]
+}

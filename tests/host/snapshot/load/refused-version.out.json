@@ -1,0 +1,18 @@
+[
+  {
+    "call": "snapshot.load",
+    "result": {
+      "err": [
+        {
+          "code": "E-SNAPSHOT",
+          "entry": null,
+          "field": null,
+          "message": "snapshot version 99 is not supported (expected 1)",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]
