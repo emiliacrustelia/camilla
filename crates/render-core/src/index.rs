@@ -76,16 +76,17 @@ pub(crate) struct IndexedEntry {
 impl IndexedEntry {
     /// Parses one entry file (spec §1.2 steps 1–4): the envelope, then L2
     /// and L3 of each part through [`annotate::analyse`], so titles hold no
-    /// marker text.
-    pub(crate) fn parse(file: &str, path: EntryPath, source: &str) -> IndexedEntry {
-        let doc = annotate::analyse(source);
+    /// marker text. The source is moved in, not copied, so a snapshot's
+    /// sources are held once (04 M9).
+    pub(crate) fn parse(file: &str, path: EntryPath, source: String) -> IndexedEntry {
+        let doc = annotate::analyse(&source);
         let mut diagnostics: Vec<Diagnostic> = doc
             .diagnostics
             .iter()
             .filter(|d| INDEX_CODES.contains(&d.code.as_str()) || !annotate::is_rule_code(&d.code))
             .cloned()
             .collect();
-        let env = envelope::parse(source);
+        let env = envelope::parse(&source);
         let mut media = Vec::new();
         if env.header.is_some() {
             // The notes part is read whole, as before phase 08, so an image
@@ -135,7 +136,7 @@ impl IndexedEntry {
             subtitle,
             media,
             diagnostics,
-            source: source.to_owned(),
+            source,
         }
     }
 
@@ -277,7 +278,7 @@ fn parse_manifest(id: &str, version: &str, source: &str) -> ManifestEntry {
 impl SiteIndex {
     /// `snapshot.load` (01 §3.5).
     pub(crate) fn load(data: &[u8]) -> Result<SiteIndex, Vec<Diagnostic>> {
-        let snap: Snapshot = serde_json::from_slice(data)
+        let mut snap: Snapshot = serde_json::from_slice(data)
             .map_err(|e| snapshot_error(format!("the snapshot is not valid: {e}")))?;
         if snap.version != VERSION {
             return Err(snapshot_error(format!(
@@ -287,7 +288,7 @@ impl SiteIndex {
         }
         let mut entries = BTreeMap::new();
         let mut folded: BTreeMap<String, String> = BTreeMap::new();
-        for e in &snap.entries {
+        for e in std::mem::take(&mut snap.entries) {
             let path = entry_path(&e.path)?;
             let key = path.as_str().to_owned();
             if let Some(other) = folded.insert(path.folded(), key.clone()) {
@@ -295,7 +296,7 @@ impl SiteIndex {
                     "entry paths {other:?} and {key:?} are the same path (D3)"
                 )));
             }
-            entries.insert(key, IndexedEntry::parse(&e.path, path, &e.source));
+            entries.insert(key, IndexedEntry::parse(&e.path, path, e.source));
         }
         let mut files = BTreeSet::new();
         for f in &snap.files {
@@ -419,7 +420,7 @@ impl SiteIndex {
         for (key, op) in entry_ops {
             match op {
                 Some((file, ep, source)) => {
-                    let entry = IndexedEntry::parse(&file, ep, &source);
+                    let entry = IndexedEntry::parse(&file, ep, source);
                     self.entries.insert(key, entry);
                 }
                 None => {
