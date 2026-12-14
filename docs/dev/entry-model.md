@@ -57,6 +57,8 @@ Every item may carry `"ann": [IDs]` (annotation IDs in number order) and `"ancho
 - `link` is the enclosing inline link, present when `marks` has `"link"`. Atoms inside a link carry it too.
 - `tex` is the formula's TeX exactly as written between the dollar signs.
 - In a heading, a line break inside the text reads as one space.
+- An inline formula whose closing `$` starts a line inside a block quote is written with `>` and no space before that `$`, the only way it closes there.
+- An empty link (`[](…)`) has no atoms, so the model has no item for it. A paragraph left with no content is not in the model, and `serialize-entry` leaves out a paragraph with no content and no block anchor (the editor's empty line).
 - `alt` is the alt text as written. `locator` is normalized: escapes resolved, spaces collapsed (§7.3).
 
 ### Blocks
@@ -87,15 +89,15 @@ Every block may carry `"anchor_block": "ID"`. A block anchor names the outermost
 
 - **Inline formatting.** `*em*`, `**strong**` and `~~strike~~`.
 - **Code spans.** Code spans use the shortest backtick run that the text doesn't contain. A space is added on each side when the text starts or ends with a backtick, or starts and ends with a space.
-- **Code blocks.** Code blocks are fenced with ```` ``` ```` plus the info string. The fence is one longer than the longest backtick run at a line start in the text.
+- **Code blocks.** Code blocks are fenced with ```` ``` ```` plus the info string. The fence is one longer than the longest backtick run in the text. An info string that holds a backtick takes a `~~~` fence instead, one longer than the longest tilde run in the text.
 - **Headings.** ATX headings: `#`–`######`, one space, no closing `#`s.
-- **Lists.** Lists use `-`, or `N.` counting up from the list's start, then one space. Continuation lines are indented by the marker's width. A loose list has a blank line between items.
-- **Block quotes and rules.** Block quotes use `> `, and thematic breaks `---`.
+- **Lists.** Lists use `-`, or `N.` counting up from the list's start, then one space. Continuation lines are indented by the marker's width. A loose list has a blank line between items. In a tight item, a blank line still follows a block quote before another block quote, a table before another table, and an HTML block that only a blank line ends, or they would read as one. Lists of one kind in a row alternate `-` and `*`, or `.` and `)`, or they would read as one list. A run of bullet lists that starts a `-` item's content starts with `*`, as `- - -` would be a thematic break.
+- **Block quotes and rules.** Block quotes use `> `, and thematic breaks `---`. A thematic break is `___` as the first block of a bullet list item, where `- ---` would read as one thematic break, and right after a paragraph in a tight list item, where `---` would make the paragraph a setext heading.
 - **Tables.** GFM tables: `| a | b |`, then an alignment row (`---`, `:--`, `:-:`, `--:`).
 - **Links and images.** Inline links `[text](dest "title")` and images `![alt](src "title")`. The destination is written in `<…>` when it contains spaces or parentheses.
 - **Raw HTML and autolinks** are written verbatim.
 - **Block separation.** Exactly one blank line between blocks.
-- **Escaping.** A backslash escape is used only where the character would otherwise be syntax. An entity is used where no escape works (for example a leading space).
+- **Escaping.** A backslash escape is used only where the character would otherwise be syntax. An entity is used where no escape works: a leading space, for example, or a backtick, which a backslash doesn't stop from closing a code span opened before it. When escapes can't help, code spans get longer fences, and a formula over several lines in a container may be written with lazy lines.
 
 Then the annotation layer's rules apply (§1.9): marker placement and order, block anchors at block starts, notes in number order, the `[]{ann-esc}` and `\:::` escapes, and data parts verbatim.
 

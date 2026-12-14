@@ -531,17 +531,13 @@ impl<'a> View<'a> {
         let inner = match atom.kind {
             AtomKind::Image => {
                 let img = md.image(a);
-                let (src, alt, title) = img.map_or((String::new(), "", ""), |i| {
-                    (
-                        i.dest.clone(),
-                        clean.get(i.alt.clone()).unwrap_or_default(),
-                        i.title.as_str(),
-                    )
-                });
-                format!("<figure{head}>{}</figure>", img_html(&src, alt, title))
+                let (src, title) =
+                    img.map_or((String::new(), ""), |i| (i.dest.clone(), i.title.as_str()));
+                let alt = md.image_alt(clean, a);
+                format!("<figure{head}>{}</figure>", img_html(&src, &alt, title))
             }
             AtomKind::DisplayMath => {
-                let tex = math_tex(atom.kind, slice);
+                let tex = &*math_tex(md, clean, a);
                 if self.annotated {
                     format!(
                         "<div{head}><div class=\"math math-display\">{}</div></div>",
@@ -645,18 +641,22 @@ fn img_html(src: &str, alt: &str, title: &str) -> String {
     format!("<img src=\"{}\" alt=\"{}\"{title}>", esc(src), esc(alt))
 }
 
-/// A formula's TeX: inline without its `$`, display without its `$$` and
-/// stripped (the checker's `tex`).
-fn math_tex(kind: AtomKind, slice: &str) -> &str {
-    match kind {
-        AtomKind::DisplayMath => py_strip(
-            slice
-                .get(2..slice.len().saturating_sub(2))
-                .unwrap_or_default(),
-        ),
-        _ => slice
-            .get(1..slice.len().saturating_sub(1))
-            .unwrap_or_default(),
+/// Formula atom `i`'s TeX: inline without its `$`, display without its
+/// `$$` and stripped (the checker's `tex`), container prefixes removed
+/// ([`Markdown::formula_tex`]).
+fn math_tex<'a>(md: &Markdown, clean: &'a str, i: usize) -> std::borrow::Cow<'a, str> {
+    let tex = md.formula_tex(clean, i);
+    if md
+        .atoms
+        .get(i)
+        .is_some_and(|a| a.kind == AtomKind::DisplayMath)
+    {
+        match tex {
+            std::borrow::Cow::Borrowed(t) => std::borrow::Cow::Borrowed(py_strip(t)),
+            std::borrow::Cow::Owned(t) => std::borrow::Cow::Owned(py_strip(&t).to_owned()),
+        }
+    } else {
+        tex
     }
 }
 
@@ -756,29 +756,29 @@ impl Inline<'_> {
             // `<br>` alone: the line feed is the break (the runner reads
             // `<br>` as the checker's `\` and line feed).
             AtomKind::SoftBreak if self.md.hard_breaks.contains(&a.start) => "<br>".to_owned(),
+            // A heading's soft break is a space, as in the model, so a
+            // setext heading over two lines renders as its ATX form.
+            AtomKind::SoftBreak if self.md.in_heading(i) => " ".to_owned(),
             AtomKind::SoftBreak => "\n".to_owned(),
             AtomKind::InlineMath => format!(
                 "<span class=\"math math-inline\">{}</span>",
-                esc(math_tex(a.kind, slice))
+                esc(&math_tex(self.md, self.clean, i))
             ),
             AtomKind::DisplayMath => format!(
                 "<span class=\"math math-display\">{}</span>",
-                esc(math_tex(a.kind, slice))
+                esc(&math_tex(self.md, self.clean, i))
             ),
             AtomKind::CodeSpan => format!(
                 "<code>{}</code>",
-                esc(&markdown::code_span_text(slice).replace('\n', " "))
+                esc(
+                    &markdown::code_span_text(&self.md.unprefixed(self.clean, i, slice))
+                        .replace('\n', " ")
+                )
             ),
             AtomKind::Image => {
                 let img = self.md.image(i);
-                let (src, alt, title) = img.map_or(("", "", ""), |x| {
-                    (
-                        x.dest.as_str(),
-                        self.clean.get(x.alt.clone()).unwrap_or_default(),
-                        x.title.as_str(),
-                    )
-                });
-                img_html(src, alt, title)
+                let (src, title) = img.map_or(("", ""), |x| (x.dest.as_str(), x.title.as_str()));
+                img_html(src, &self.md.image_alt(self.clean, i), title)
             }
             AtomKind::Autolink => {
                 let url = slice
@@ -792,7 +792,7 @@ impl Inline<'_> {
                 format!("<a href=\"{}\">{}</a>", esc(&href), esc(url))
             }
             // Raw HTML passes through (01 §3.2 steps 1 and 7 check it).
-            AtomKind::InlineHtml => slice.to_owned(),
+            AtomKind::InlineHtml => self.md.unprefixed(self.clean, i, slice).into_owned(),
             _ => String::new(),
         }
     }
@@ -819,15 +819,13 @@ pub fn plain_text(md: &Markdown, clean: &str, range: Range<usize>) -> String {
             AtomKind::Escape => s.push_str(slice.get(1..).unwrap_or_default()),
             AtomKind::Entity => s.push_str(md.entity_text(a.start).unwrap_or(slice)),
             AtomKind::SoftBreak => s.push('\n'),
-            AtomKind::InlineMath | AtomKind::DisplayMath => s.push_str(math_tex(a.kind, slice)),
+            AtomKind::InlineMath | AtomKind::DisplayMath => s.push_str(&math_tex(md, clean, i)),
             AtomKind::CodeSpan => {
-                s.push_str(&markdown::code_span_text(slice).replace('\n', " "));
+                let code = md.unprefixed(clean, i, slice);
+                s.push_str(&markdown::code_span_text(&code).replace('\n', " "));
             }
             AtomKind::CodeBlock => s.push_str(md.code_block(i).map_or("", |c| c.text.as_str())),
-            AtomKind::Image => {
-                let alt = md.image(i).and_then(|x| clean.get(x.alt.clone()));
-                s.push_str(alt.unwrap_or_default());
-            }
+            AtomKind::Image => s.push_str(&md.image_alt(clean, i)),
             _ => {}
         }
     }
@@ -952,12 +950,7 @@ pub fn page_meta(doc: &Doc) -> HeadMeta {
             .and_then(|b| body.md.image(b.atom));
         if let Some(pic) = pic {
             meta.image = Some(pic.dest.clone());
-            meta.image_alt = Some(
-                body.clean()
-                    .get(pic.alt.clone())
-                    .unwrap_or_default()
-                    .to_owned(),
-            );
+            meta.image_alt = Some(body.md.image_alt(body.clean(), pic.atom).into_owned());
         }
     }
     meta

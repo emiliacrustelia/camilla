@@ -34,6 +34,10 @@ use crate::markdown::{self, AtomKind};
 /// the block is escaped (bounds the work, 04 M9).
 const MAX_REPAIRS: usize = 64;
 
+/// How many times a unit's code span fences may grow (see
+/// [`PartW::lengthen_code_spans`]).
+const MAX_FENCE_GROWTH: usize = 3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Esc {
     None,
@@ -102,6 +106,10 @@ struct PartW {
     interned: BTreeMap<String, usize>,
     /// Each atom's entry in `covers`.
     atoms: Vec<u32>,
+    /// How many inline elements enclose each atom, as written.
+    atom_depth: Vec<u8>,
+    /// How many inline elements are open where the next atom goes.
+    depth_now: u8,
     /// Distinct consecutive cover lists (one per inline item at most).
     covers: Vec<Covered>,
     block_anchors: Vec<String>,
@@ -109,6 +117,10 @@ struct PartW {
     /// Piece ranges checked on their own (top-level blocks, or the whole
     /// part), each with its profile.
     units: Vec<Range<usize>>,
+    /// Multi-line atoms of a paragraph inside a container, by piece: their
+    /// text with lazy continuation lines (no container prefix), tried when
+    /// the prefixed text doesn't read back.
+    lazy: BTreeMap<usize, usize>,
 }
 
 fn model_error(msg: impl Into<String>) -> Diagnostic {
@@ -158,12 +170,35 @@ impl PartW {
 
     fn new_atom(&mut self, cover: u32) -> usize {
         self.atoms.push(cover);
+        self.atom_depth.push(self.depth_now);
         self.atoms.len() - 1
     }
 
     fn atom(&mut self, kind: AtomKind, s: String, ann: &[String], anchors: &[String]) {
         let cover = self.cover(ann, anchors);
         self.atom_in(kind, s, cover);
+    }
+
+    /// A paragraph's atom whose text `s` went through [`prefixed`] with
+    /// `rest`. Its lines may also be written lazily, without the prefix,
+    /// as CommonMark allows for paragraph continuation lines: the only way
+    /// to keep a line such as `===` inside a formula in a block quote, where
+    /// `> ===` would end the paragraph as a setext underline.
+    fn paragraph_atom(
+        &mut self,
+        kind: AtomKind,
+        s: String,
+        rest: &str,
+        ann: &[String],
+        anchors: &[String],
+    ) {
+        let lazy =
+            (!rest.is_empty() && s.contains('\n')).then(|| s.replace(&format!("\n{rest}"), "\n"));
+        self.atom(kind, s, ann, anchors);
+        if let Some(lazy) = lazy {
+            let i = self.string(lazy);
+            self.lazy.insert(self.pieces.len().saturating_sub(1), i);
+        }
     }
 
     fn atom_in(&mut self, kind: AtomKind, s: String, cover: u32) {
@@ -258,8 +293,10 @@ impl PartW {
                 self.open_mark(m, &mut italic_open);
                 open.push(m.clone());
             }
+            self.depth_now = u8::try_from(open.len()).unwrap_or(u8::MAX);
             self.item(item, rest);
         }
+        self.depth_now = 0;
         while let Some(m) = open.pop() {
             self.close_mark(&m, &mut italic_open);
         }
@@ -323,7 +360,15 @@ impl PartW {
                         } else {
                             AtomKind::InlineMath
                         };
-                        (kind, format!("{d}{}{d}", prefixed(tex, rest)))
+                        let mut body = prefixed(tex, rest);
+                        // A closing `$` at a line start closes only after a
+                        // character that isn't a space: the `>` of a block
+                        // quote's `>` with no space after it (spec §1.8).
+                        if !*display && tex.ends_with('\n') && !rest.is_empty() {
+                            body.truncate(body.len().saturating_sub(rest.len()));
+                            body.push_str(rest.trim_end());
+                        }
+                        (kind, format!("{d}{body}{d}"))
                     }
                     Atom::Code { text, .. } => (AtomKind::CodeSpan, code_span(text)),
                     Atom::Image {
@@ -342,7 +387,7 @@ impl PartW {
                     Atom::Html { raw, .. } => (AtomKind::InlineHtml, prefixed(raw, rest)),
                     Atom::Autolink { raw, .. } => (AtomKind::Autolink, format!("<{raw}>")),
                 };
-                self.atom(kind, s, &c.ann, &c.anchors);
+                self.paragraph_atom(kind, s, rest, &c.ann, &c.anchors);
             }
         }
     }
@@ -351,17 +396,42 @@ impl PartW {
     /// Between blocks: a line break, a blank line if `loose`, then `rest`.
     fn blocks(&mut self, blocks: &[Block], rest: &str, loose: bool, top: bool) {
         let mut prev: Option<&Block> = None;
+        // Lists of one kind in a row alternate their bullet or delimiter,
+        // or they would read as one list.
+        let mut alternate = false;
+        // A run of bullet lists right after a `- ` marker starts with `*`:
+        // `- - -` would be a thematic break.
+        let mut flip = false;
         for b in blocks {
-            if prev.is_some() {
+            let run = matches!(
+                (prev.map(|p| &p.kind), &b.kind),
+                (
+                    Some(BlockKindJson::BulletList { .. }),
+                    BlockKindJson::BulletList { .. }
+                ) | (
+                    Some(BlockKindJson::OrderedList { .. }),
+                    BlockKindJson::OrderedList { .. }
+                )
+            );
+            alternate = run && !alternate;
+            if !run {
+                flip = matches!(b.kind, BlockKindJson::BulletList { .. })
+                    && self.bullet_before() == Some('-');
+            }
+            if let Some(p) = prev {
                 self.syn("\n");
-                if loose {
+                if loose || runs_on(&p.kind, &b.kind) {
                     self.syn(rest.trim_end());
                     self.syn("\n");
                 }
                 self.syn(rest);
             }
             let start = self.pieces.len();
-            self.block(b, rest, prev);
+            // In a tight item, a rule's `---` right under a paragraph line
+            // would make that line a setext heading.
+            let under_paragraph =
+                !loose && matches!(prev.map(|p| &p.kind), Some(BlockKindJson::Paragraph { .. }));
+            self.block(b, rest, alternate != flip, under_paragraph);
             if top {
                 self.units.push(start..self.pieces.len());
             }
@@ -369,10 +439,21 @@ impl PartW {
         }
     }
 
-    fn block(&mut self, b: &Block, rest: &str, prev: Option<&Block>) {
+    fn block(&mut self, b: &Block, rest: &str, alternate: bool, under_paragraph: bool) {
         self.block_start(b.anchor_block.as_ref());
         match &b.kind {
             BlockKindJson::Paragraph { content } => self.inlines(content, rest),
+            BlockKindJson::Heading { level, content }
+                if *level <= 2 && keeps_line_feed(content) =>
+            {
+                // A formula over several lines, or a hard break, needs a
+                // line feed, which only a setext heading can hold.
+                self.inlines(content, rest);
+                self.syn(&format!(
+                    "\n{rest}{}",
+                    if *level == 1 { "===" } else { "---" }
+                ));
+            }
             BlockKindJson::Heading { level, content } => {
                 self.syn(&"#".repeat(usize::from(*level)));
                 if !content.is_empty() {
@@ -381,13 +462,19 @@ impl PartW {
                 self.inlines(content, rest);
             }
             BlockKindJson::CodeBlock { info, text, cover } => {
-                let fence = "`".repeat(longest_run(text, '`').max(2) + 1);
-                let s = format!("{fence}{info}\n{rest}{}{fence}", prefixed(text, rest));
+                // A backtick fence's info string can't hold a backtick.
+                let c = if info.contains('`') { '~' } else { '`' };
+                let fence = c.to_string().repeat(longest_run(text, c).max(2) + 1);
+                let s = format!(
+                    "{fence}{}\n{rest}{}{fence}",
+                    info_escaped(info),
+                    prefixed(text, rest)
+                );
                 self.atom(AtomKind::CodeBlock, s, &cover.ann, &cover.anchors);
             }
             BlockKindJson::DisplayMath { tex, cover } => {
                 let s = format!("$${}$$", prefixed(tex, rest));
-                self.atom(AtomKind::DisplayMath, s, &cover.ann, &cover.anchors);
+                self.paragraph_atom(AtomKind::DisplayMath, s, rest, &cover.ann, &cover.anchors);
             }
             BlockKindJson::Picture {
                 src,
@@ -399,9 +486,17 @@ impl PartW {
                 self.atom(image_kind(src), s, &cover.ann, &cover.anchors);
             }
             BlockKindJson::Rule { cover } => {
+                // Right after a bullet marker, `---` (or `***`) would make
+                // the whole line one thematic break; right under a
+                // paragraph line, a setext underline.
+                let s = if under_paragraph || self.after_bullet() {
+                    "___"
+                } else {
+                    "---"
+                };
                 self.atom(
                     AtomKind::ThematicBreak,
-                    "---".to_owned(),
+                    s.to_owned(),
                     &cover.ann,
                     &cover.anchors,
                 );
@@ -440,11 +535,7 @@ impl PartW {
                 items,
                 checked,
             } => {
-                // Two lists in a row would read as one: alternate the bullet.
-                let bullet = match prev.map(|p| &p.kind) {
-                    Some(BlockKindJson::BulletList { .. }) => "*",
-                    _ => "-",
-                };
+                let bullet = if alternate { "*" } else { "-" };
                 let markers: Vec<String> = items.iter().map(|_| bullet.to_owned()).collect();
                 self.list(items, &markers, checked.as_deref(), *tight, rest);
             }
@@ -454,16 +545,37 @@ impl PartW {
                 items,
                 checked,
             } => {
-                let delim = match prev.map(|p| &p.kind) {
-                    Some(BlockKindJson::OrderedList { .. }) => ")",
-                    _ => ".",
-                };
+                let delim = if alternate { ")" } else { "." };
                 let markers: Vec<String> = (0..items.len() as u64)
                     .map(|i| format!("{}{delim}", start.saturating_add(i)))
                     .collect();
                 self.list(items, &markers, checked.as_deref(), *tight, rest);
             }
             BlockKindJson::Table { align, rows } => self.table(align, rows, rest),
+        }
+    }
+
+    /// Whether the last syntax written, past block anchors, is a bullet
+    /// list item's marker.
+    fn after_bullet(&self) -> bool {
+        self.bullet_before().is_some()
+    }
+
+    /// The bullet of the list marker the next block follows on its line.
+    fn bullet_before(&self) -> Option<char> {
+        let last = self
+            .pieces
+            .iter()
+            .rev()
+            .find(|p| !matches!(p, What::BlockStart(_)))?;
+        match *last {
+            What::Syntax { s } => match self.strings.get(s).map(String::as_str) {
+                Some("- ") => Some('-'),
+                Some("* ") => Some('*'),
+                Some("+ ") => Some('+'),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -532,8 +644,12 @@ impl PartW {
     fn respell_italics(&mut self) {
         for p in self.italics.clone() {
             let touches =
-                |i: usize| self.char_before(i) == Some('*') || self.char_after(i) == Some('*');
-            if touches(p.open) || touches(p.close) {
+                |i: usize, c: char| self.char_before(i) == Some(c) || self.char_after(i) == Some(c);
+            let star = touches(p.open, '*') || touches(p.close, '*');
+            // Nor where `_` would join an underscore next to it, a
+            // delimiter or a literal one, into `__`.
+            let underscore = touches(p.open, '_') || touches(p.close, '_');
+            if star && !underscore {
                 let underscore = self.intern("_");
                 for i in [p.open, p.close] {
                     if let Some(x @ What::Syntax { .. }) = self.pieces.get_mut(i) {
@@ -577,9 +693,13 @@ impl PartW {
         &self,
         unit: &Range<usize>,
         got: &[markdown::Atom],
+        hard: &BTreeSet<usize>,
+        depth: &[u8],
     ) -> Option<(Option<usize>, usize)> {
         let mut off = 0;
         let mut k = 0;
+        // Whether the last atom written was a hard break's `\`.
+        let mut after_break = false;
         for (i, p) in self
             .pieces
             .iter()
@@ -589,9 +709,30 @@ impl PartW {
         {
             let len = self.piece_len(p);
             if let Some(kind) = Self::atom_kind(p) {
-                let same = got
-                    .get(k)
-                    .is_some_and(|g| (g.start, g.end, g.kind) == (off, off + len, kind));
+                // A hard break is written as a `\` atom and a line feed;
+                // any other `\` before a line feed must not read as one.
+                let backslash = matches!(
+                    p,
+                    What::Atom {
+                        kind: AtomKind::Char,
+                        ..
+                    }
+                );
+                let want_hard = backslash || (kind == AtomKind::SoftBreak && after_break);
+                after_break = backslash;
+                // And inside as many elements as written: emphasis that
+                // pairs differently can still read as the same atoms.
+                let want_depth = match *p {
+                    What::Char { atom, .. } | What::Atom { atom, .. } => {
+                        self.atom_depth.get(atom).copied()
+                    }
+                    _ => None,
+                };
+                let same = got.get(k).is_some_and(|g| {
+                    (g.start, g.end, g.kind) == (off, off + len, kind)
+                        && hard.contains(&g.start) == want_hard
+                        && depth.get(k).copied() == want_depth
+                });
                 if !same {
                     return Some((Some(i), off));
                 }
@@ -608,14 +749,27 @@ impl PartW {
         for unit in self.units.clone() {
             let mut rounds = 0;
             let mut escalated = false;
+            let mut grown = 0;
+            let mut lazied = false;
             loop {
                 let text = self.layout(unit.clone());
-                let got = markdown::parse(&text, profile).atoms;
+                let md = markdown::parse(&text, profile);
                 drop(text);
-                let Some((at, near)) = self.divergence(&unit, &got) else {
+                let depth: Vec<u8> = (0..md.atoms.len())
+                    .map(|k| u8::try_from(md.inline_depth(k)).unwrap_or(u8::MAX))
+                    .collect();
+                let (got, hard) = (md.atoms, md.hard_breaks);
+                let Some((at, near)) = self.divergence(&unit, &got, &hard, &depth) else {
                     break;
                 };
                 drop(got);
+                if let Some(i) = at
+                    && let Some(lazy) = self.lazy.remove(&i)
+                    && let Some(What::Atom { s, .. }) = self.pieces.get_mut(i)
+                {
+                    *s = lazy;
+                    continue;
+                }
                 rounds += 1;
                 if rounds > MAX_REPAIRS && !escalated {
                     self.escape_all(unit.clone());
@@ -625,6 +779,23 @@ impl PartW {
                 }
                 let target = self.target(&unit, at).filter(|_| rounds <= MAX_REPAIRS);
                 let Some(t) = target else {
+                    if !escalated {
+                        self.escape_all(unit.clone());
+                        escalated = true;
+                        rounds = 0;
+                        continue;
+                    }
+                    if !lazied && self.all_lazy(&unit) {
+                        lazied = true;
+                        escalated = false;
+                        rounds = 0;
+                        continue;
+                    }
+                    if grown < MAX_FENCE_GROWTH && self.lengthen_code_spans(&unit) {
+                        grown += 1;
+                        rounds = 0;
+                        continue;
+                    }
                     return Err(Box::new(model_error(format!(
                         "the content can't be written as Markdown that reads back the same \
                          (near byte {near} of a block)"
@@ -644,7 +815,9 @@ impl PartW {
                 esc: Esc::None,
             } = *p
         {
-            let esc = if c.is_ascii_punctuation() {
+            // A backslash doesn't stop a backtick from closing a code span
+            // opened before it (`` `a\` `` is the code `a\`): an entity does.
+            let esc = if c.is_ascii_punctuation() && c != '`' {
                 Esc::Backslash
             } else {
                 Esc::Entity
@@ -682,15 +855,24 @@ impl PartW {
             if c.is_ascii_punctuation() || c.is_whitespace() {
                 return Some(i);
             }
-            // `1. x`: escape the `.` rather than the digit.
+            // `1. x`: escape the `.` rather than the digit; failing that,
+            // the delimiter before the letter (`**x` read as strong).
+            let punct = |j: &usize| {
+                self.unescaped_char(*j)
+                    .is_some_and(|c| c.is_ascii_punctuation())
+            };
             let next_punct = (i + 1..unit.end)
                 .take(12)
                 .take_while(|&j| !self.is_break(j))
-                .find(|&j| {
-                    self.unescaped_char(j)
-                        .is_some_and(|c| c.is_ascii_punctuation())
-                });
-            return Some(next_punct.unwrap_or(i));
+                .find(punct);
+            let prev_punct = || {
+                (unit.start..i)
+                    .rev()
+                    .take(12)
+                    .take_while(|&j| !self.is_break(j))
+                    .find(punct)
+            };
+            return Some(next_punct.or_else(prev_punct).unwrap_or(i));
         }
         let here = at.unwrap_or(unit.end);
         (here.saturating_add(1).min(unit.end)..unit.end)
@@ -700,6 +882,67 @@ impl PartW {
                     .rev()
                     .find(|&j| self.unescaped_char(j).is_some())
             })
+    }
+
+    /// Writes every multi-line atom of the unit with lazy lines and starts
+    /// its escapes over: a table or other block that the container prefixes
+    /// let form can break the paragraph before its first such atom, where
+    /// the per-atom fallback isn't reached.
+    fn all_lazy(&mut self, unit: &Range<usize>) -> bool {
+        let lazy: Vec<(usize, usize)> = self
+            .lazy
+            .range(unit.clone())
+            .map(|(&i, &s)| (i, s))
+            .collect();
+        if lazy.is_empty() {
+            return false;
+        }
+        for (i, lazy) in lazy {
+            self.lazy.remove(&i);
+            if let Some(What::Atom { s, .. }) = self.pieces.get_mut(i) {
+                *s = lazy;
+            }
+        }
+        self.unescape(unit);
+        true
+    }
+
+    /// Drops the unit's escapes, for a repair to start over.
+    fn unescape(&mut self, unit: &Range<usize>) {
+        for i in unit.clone() {
+            if let Some(What::Char { esc, .. }) = self.pieces.get_mut(i) {
+                *esc = Esc::None;
+            }
+        }
+    }
+
+    /// Writes each code span in the unit with a fence one backtick longer.
+    /// A backtick that escapes can't reach, in an image's alt text or a
+    /// link title, can pair with a code span's fence (`![`](u)`x``).
+    fn lengthen_code_spans(&mut self, unit: &Range<usize>) -> bool {
+        let mut any = false;
+        for i in unit.clone() {
+            let Some(What::Atom {
+                kind: AtomKind::CodeSpan,
+                s,
+                ..
+            }) = self.pieces.get(i).copied()
+            else {
+                continue;
+            };
+            let Some(longer) = self.strings.get(s).and_then(|w| longer_code_span(w)) else {
+                continue;
+            };
+            let s = self.string(longer);
+            if let Some(What::Atom { s: at, .. }) = self.pieces.get_mut(i) {
+                *at = s;
+                any = true;
+            }
+        }
+        if any {
+            self.unescape(unit);
+        }
+        any
     }
 
     fn is_break(&self, i: usize) -> bool {
@@ -728,6 +971,93 @@ impl PartW {
             .iter()
             .find_map(|p| self.edge_char(p, false))
     }
+}
+
+/// An info string as written: it reads backslash escapes and entity
+/// references, so a `\\` before punctuation and a `&` that starts one are
+/// escaped.
+fn info_escaped(info: &str) -> String {
+    let mut out = String::with_capacity(info.len());
+    for (i, c) in info.char_indices() {
+        let after = info.get(i + c.len_utf8()..).unwrap_or_default();
+        let entity = || {
+            let name = after.split(';').next().unwrap_or_default();
+            after.contains(';')
+                && !name.is_empty()
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '#')
+        };
+        let escape = match c {
+            '\\' => after.starts_with(|n: char| n.is_ascii_punctuation()),
+            '&' => entity(),
+            _ => false,
+        };
+        if escape {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Whether block `next`, written on the line after `prev` with no blank
+/// line between (a tight list item), would read as part of it: a second
+/// block quote or table joins the first, and an HTML block that only a
+/// blank line ends (CommonMark types 6 and 7) takes in whatever follows.
+fn runs_on(prev: &BlockKindJson, next: &BlockKindJson) -> bool {
+    match (prev, next) {
+        (BlockKindJson::Blockquote { .. }, BlockKindJson::Blockquote { .. })
+        | (BlockKindJson::Table { .. }, BlockKindJson::Table { .. }) => true,
+        (BlockKindJson::HtmlBlock { raw, .. }, _) => !ends_by_itself(raw),
+        _ => false,
+    }
+}
+
+/// Whether an HTML block ends at its own end marker (CommonMark types 1 to
+/// 5) rather than at a blank line.
+fn ends_by_itself(raw: &str) -> bool {
+    let lower = raw
+        .get(..raw.len().min(12))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let tag = |name: &str| {
+        lower
+            .strip_prefix(name)
+            .is_some_and(|r| r.is_empty() || r.starts_with([' ', '\t', '>', '\n']))
+    };
+    tag("<pre")
+        || tag("<script")
+        || tag("<style")
+        || tag("<textarea")
+        || lower.starts_with("<!--")
+        || lower.starts_with("<?")
+        || lower.starts_with("<![cdata[")
+        || lower
+            .strip_prefix("<!")
+            .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
+/// Whether heading content holds a line feed that must stay: a hard
+/// break, or one inside a formula, an image's alt text or title, raw HTML
+/// or a link title.
+fn keeps_line_feed(content: &[Inline]) -> bool {
+    content.iter().any(|i| {
+        let in_atom = match i {
+            Inline::Atom(a) => match a.as_ref() {
+                Atom::Math { tex, .. } => tex.contains('\n'),
+                Atom::Image { alt, title, .. } => alt.contains('\n') || title.contains('\n'),
+                Atom::Html { raw, .. } => raw.contains('\n'),
+                Atom::HardBreak { .. } => true,
+                _ => false,
+            },
+            Inline::Text(_) => false,
+        };
+        let in_link = i
+            .common()
+            .link
+            .as_ref()
+            .is_some_and(|l| l.title.contains('\n'));
+        in_atom || in_link
+    })
 }
 
 /// An item's elements, outermost first, with the link's destination.
@@ -778,7 +1108,28 @@ fn longest_run(text: &str, c: char) -> usize {
 /// A code span with the shortest backtick run the text doesn't hold, padded
 /// with a space on each side when CommonMark would otherwise strip or join.
 fn code_span(text: &str) -> String {
-    let mut n = 1;
+    code_span_from(text, 1)
+}
+
+/// A written code span again, with a fence one backtick longer.
+fn longer_code_span(written: &str) -> Option<String> {
+    let k = written.chars().take_while(|&c| c == '`').count();
+    let inner = written.get(k..written.len().checked_sub(k)?)?;
+    let text = if inner.len() >= 2
+        && inner.starts_with(' ')
+        && inner.ends_with(' ')
+        && !inner.bytes().all(|b| b == b' ')
+    {
+        inner.get(1..inner.len() - 1)?
+    } else {
+        inner
+    };
+    Some(code_span_from(text, k + 1))
+}
+
+/// A code span whose fence is at least `min` backticks long.
+fn code_span_from(text: &str, min: usize) -> String {
+    let mut n = min;
     while has_run(text, '`', n) {
         n += 1;
     }
@@ -1027,7 +1378,8 @@ fn trunc(s: &str) -> &str {
 /// Writes a model as its canonical source (WIT `editor.serialize-entry`).
 /// The source is checked by reading it back. Takes the model, so that it is
 /// freed before the check reads the source again.
-pub fn serialize(model: Model) -> Result<String, Vec<Diagnostic>> {
+pub fn serialize(mut model: Model) -> Result<String, Vec<Diagnostic>> {
+    drop_empty_paragraphs(&mut model.body);
     let src = write(&model)?;
     // Keep what the check needs, then free the model before the file is
     // read again: two models of a long entry don't fit the memory budget
@@ -1042,7 +1394,7 @@ pub fn serialize(model: Model) -> Result<String, Vec<Diagnostic>> {
     let back = entry::from_doc(&doc);
     drop(doc);
     if content_json(&back) != want {
-        if block_anchors(&back) != want_blocks {
+        if want_blocks.iter().any(Option::is_some) && block_anchors(&back) != want_blocks {
             return Err(vec![err(
                 annotate::E_ANCHOR_BLOCK,
                 "a block anchor must name the outermost block that starts where it does \
@@ -1083,6 +1435,25 @@ fn content_json(m: &Model) -> String {
 }
 
 /// Every body block's `anchor_block`, in document order.
+/// Leaves out paragraphs with no content and no block anchor, as
+/// `parse-entry` does: Markdown can't write one, and the editor makes them
+/// (an empty line).
+fn drop_empty_paragraphs(blocks: &mut Vec<Block>) {
+    blocks.retain(|b| {
+        !matches!(&b.kind, BlockKindJson::Paragraph { content } if content.is_empty())
+            || b.anchor_block.is_some()
+    });
+    for b in blocks {
+        match &mut b.kind {
+            BlockKindJson::Blockquote { content } => drop_empty_paragraphs(content),
+            BlockKindJson::BulletList { items, .. } | BlockKindJson::OrderedList { items, .. } => {
+                items.iter_mut().for_each(drop_empty_paragraphs);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn block_anchors(m: &Model) -> Vec<Option<String>> {
     fn walk(bs: &[Block], out: &mut Vec<Option<String>>) {
         for b in bs {

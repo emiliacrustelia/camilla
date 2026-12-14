@@ -236,8 +236,12 @@ pub fn tokenize(s: &str, shape: &Shape) -> Vec<Formula> {
 
 /// The pass-2 input: a copy of `s` with each formula's interior masked
 /// (decision 1). Every masked byte becomes `x`; line breaks and, after a
-/// line break, the container prefix (spaces, tabs, `>`) stay. The copy has
-/// the same length as `s`, so offsets carry over unchanged.
+/// line break, the container prefix (spaces, tabs, `>`) stay. Backticks
+/// stay too, with a backslash right before one: a backtick in a fence's
+/// info string keeps the line from opening a code block, and pass 1 found
+/// the formula with its backticks pairing with none, so they pair with none
+/// in pass 2 either. The copy has the same length as `s`, so offsets carry
+/// over unchanged.
 pub fn mask(s: &str, formulas: &[Formula]) -> String {
     let mut out = String::with_capacity(s.len());
     let mut f = formulas.iter().peekable();
@@ -256,6 +260,9 @@ pub fn mask(s: &str, formulas: &[Formula]) -> String {
             at_line_start = true;
             out.push(ch);
         } else if at_line_start && matches!(ch, ' ' | '\t' | '>') {
+            out.push(ch);
+        } else if ch == '`' || (ch == '\\' && s.get(i + 1..).is_some_and(|r| r.starts_with('`'))) {
+            at_line_start = false;
             out.push(ch);
         } else {
             at_line_start = false;

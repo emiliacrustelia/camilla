@@ -473,13 +473,20 @@ impl<'a> Builder<'a> {
         let md = self.md();
         let mut marks = Vec::new();
         let mut link = None;
+        // Nested elements of one kind (`*_a_*`) count once, as in the
+        // editor, whose mark sets hold each mark once.
+        let add = |marks: &mut Vec<Mark>, m: Mark| {
+            if !marks.contains(&m) {
+                marks.push(m);
+            }
+        };
         for n in segments::path_of(md, a) {
             match md.nodes.get(n).map(|x| &x.kind) {
-                Some(NodeKind::Strong) => marks.push(Mark::Bold),
-                Some(NodeKind::Emphasis) => marks.push(Mark::Italic),
-                Some(NodeKind::Strikethrough) => marks.push(Mark::Strike),
-                Some(NodeKind::Link { dest, title, .. }) => {
-                    marks.push(Mark::Link);
+                Some(NodeKind::Strong) => add(&mut marks, Mark::Bold),
+                Some(NodeKind::Emphasis) => add(&mut marks, Mark::Italic),
+                Some(NodeKind::Strikethrough) => add(&mut marks, Mark::Strike),
+                Some(NodeKind::Link { dest, title, .. }) if link.is_none() => {
+                    add(&mut marks, Mark::Link);
                     link = Some(Box::new(Link {
                         href: dest.clone(),
                         title: title.clone(),
@@ -557,24 +564,29 @@ impl<'a> Builder<'a> {
             }
             open_text = None;
             let atom = match a.kind {
-                AtomKind::SoftBreak => Atom::HardBreak { common },
-                AtomKind::InlineMath | AtomKind::DisplayMath => {
-                    let d = if a.kind == AtomKind::DisplayMath {
-                        2
-                    } else {
-                        1
-                    };
-                    Atom::Math {
-                        tex: slice
-                            .get(d..slice.len().saturating_sub(d))
-                            .unwrap_or_default()
-                            .to_owned(),
-                        display: d == 2,
-                        common,
+                AtomKind::SoftBreak => {
+                    // One item for the break's two atoms (its `\` and its
+                    // line ending): it keeps whatever covers either.
+                    let mut common = common;
+                    let backslash = i.checked_sub(1).filter(|&b| {
+                        md.atoms.get(b).is_some_and(|x| {
+                            x.kind == AtomKind::Char && md.hard_breaks.contains(&x.start)
+                        })
+                    });
+                    if let Some(b) = backslash {
+                        common.ann = self.part.cover.owned_union(b, i);
+                        common.anchors = self.anchors_over.owned_union(b, i);
                     }
+                    Atom::HardBreak { common }
                 }
+                AtomKind::InlineMath | AtomKind::DisplayMath => Atom::Math {
+                    tex: md.formula_tex(clean, i).into_owned(),
+                    display: a.kind == AtomKind::DisplayMath,
+                    common,
+                },
                 AtomKind::CodeSpan => Atom::Code {
-                    text: markdown::code_span_text(slice).replace('\n', " "),
+                    text: markdown::code_span_text(&md.unprefixed(clean, i, slice))
+                        .replace('\n', " "),
                     common,
                 },
                 AtomKind::Image | AtomKind::Embed => {
@@ -595,7 +607,7 @@ impl<'a> Builder<'a> {
                     }
                 }
                 AtomKind::InlineHtml => Atom::Html {
-                    raw: slice.to_owned(),
+                    raw: md.unprefixed(clean, i, slice).into_owned(),
                     common,
                 },
                 AtomKind::Autolink => Atom::Autolink {
@@ -627,12 +639,7 @@ impl<'a> Builder<'a> {
             }
             _ => img.dest.clone(),
         };
-        let alt = self
-            .part
-            .clean()
-            .get(img.alt.clone())
-            .unwrap_or_default()
-            .to_owned();
+        let alt = md.image_alt(self.part.clean(), a).into_owned();
         (src, alt, img.title.clone())
     }
 
@@ -699,7 +706,9 @@ impl<'a> Builder<'a> {
                     }
                     AtomKind::ThematicBreak => BlockKindJson::Rule { cover },
                     _ => BlockKindJson::HtmlBlock {
-                        raw: clean.get(a.start..a.end).unwrap_or_default().to_owned(),
+                        raw: md
+                            .unprefixed(clean, i, clean.get(a.start..a.end).unwrap_or_default())
+                            .into_owned(),
                         cover,
                     },
                 };
@@ -718,6 +727,9 @@ impl<'a> Builder<'a> {
         let node = md.nodes.get(n)?;
         let atoms = self.part.block_atoms(BlockRef::Node(n));
         Some(match &node.kind {
+            // A paragraph with no atoms (only an empty link, `[](…)`) has
+            // nothing to write: the model leaves it out.
+            NodeKind::Paragraph if atoms.is_empty() => return None,
             NodeKind::Paragraph => {
                 if let Some(b) = self.derived(atoms.clone()) {
                     return Some(b);
@@ -735,11 +747,13 @@ impl<'a> Builder<'a> {
             },
             NodeKind::List(start) => {
                 let items: Vec<usize> = self.child_nodes(n);
+                // Loose when an item holds a paragraph the model keeps.
                 let tight = !items.iter().any(|&i| {
                     self.child_nodes(i).iter().any(|&c| {
                         md.nodes
                             .get(c)
                             .is_some_and(|x| x.kind == NodeKind::Paragraph)
+                            && !self.part.block_atoms(BlockRef::Node(c)).is_empty()
                     })
                 });
                 let checked: Vec<Option<bool>> = items
@@ -804,12 +818,6 @@ impl<'a> Builder<'a> {
             return None;
         }
         let cover = self.cover(a);
-        let atom = md.atoms.get(a)?;
-        let slice = self
-            .part
-            .clean()
-            .get(atom.start..atom.end)
-            .unwrap_or_default();
         Some(match b.kind {
             BlockKind::Picture => {
                 let (src, alt, title) = self.image(a);
@@ -821,10 +829,7 @@ impl<'a> Builder<'a> {
                 }
             }
             BlockKind::DisplayMath => BlockKindJson::DisplayMath {
-                tex: slice
-                    .get(2..slice.len().saturating_sub(2))
-                    .unwrap_or_default()
-                    .to_owned(),
+                tex: md.formula_tex(self.part.clean(), a).into_owned(),
                 cover,
             },
             BlockKind::Embed => {

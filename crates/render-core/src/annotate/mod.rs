@@ -233,6 +233,23 @@ impl Covers {
         self.of(atom).map(str::to_owned).collect()
     }
 
+    /// The IDs covering atom `a` or atom `b`, in number order (the model's
+    /// hard break stands for two atoms).
+    pub fn owned_union(&self, a: usize, b: usize) -> Vec<String> {
+        let set = |x: usize| {
+            self.of_atom
+                .get(x)
+                .and_then(|&k| self.sets.get(k as usize))
+                .map_or(&[][..], Vec::as_slice)
+        };
+        let mut ids: Vec<u32> = set(a).iter().chain(set(b)).copied().collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.into_iter()
+            .filter_map(|i| self.names.get(i as usize).cloned())
+            .collect()
+    }
+
     /// Whether no annotation covers the atom.
     pub fn is_empty(&self, atom: usize) -> bool {
         self.set_of(atom) == 0
@@ -367,7 +384,7 @@ impl PartDoc {
     pub fn blocks_at(&self, at: usize) -> Vec<BlockRef> {
         let mut out: Vec<(usize, BlockRef)> = Vec::new();
         for (i, n) in self.md.nodes.iter().enumerate() {
-            if !n.kind.is_inline() && n.start == at && !is_row_like(&n.kind) {
+            if !n.kind.is_inline() && n.start == at && !is_block_part(&n.kind) {
                 out.push((depth(&self.md, i), BlockRef::Node(i)));
             }
         }
@@ -412,10 +429,16 @@ pub fn is_block_atom(kind: AtomKind) -> bool {
     )
 }
 
-/// Table heads and rows start where their first cell starts; an anchor
-/// there names the table or the cell, never the row.
-fn is_row_like(kind: &NodeKind) -> bool {
-    matches!(kind, NodeKind::TableHead | NodeKind::TableRow)
+/// List items and a table's heads, rows and cells are parts of a list or a
+/// table, not blocks that carry an anchor (spec §7.1, and §7.7's block
+/// nodes): a block anchor at their offset is E-ANCHOR-BLOCK unless the list
+/// or table itself starts there. A block anchor names an item's first
+/// block instead, and a range anchor a cell's content.
+fn is_block_part(kind: &NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Item { .. } | NodeKind::TableHead | NodeKind::TableRow | NodeKind::TableCell
+    )
 }
 
 fn depth(md: &Markdown, mut n: usize) -> usize {

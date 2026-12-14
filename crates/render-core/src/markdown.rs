@@ -39,6 +39,7 @@
 //!
 //! Atoms are sorted, non-overlapping and on character boundaries.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
@@ -262,6 +263,40 @@ pub struct Markdown {
     entities: BTreeMap<usize, String>,
 }
 
+/// A container whose prefix starts each continuation line inside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Prefix {
+    /// A block quote: up to three spaces, `>` and an optional space.
+    Quote,
+    /// A list item: its content indent, in spaces, past the outer prefixes.
+    Item(usize),
+}
+
+/// `line` without the prefixes of its containers, outermost first. A line
+/// that lacks one (a lazy continuation line) keeps the rest as written.
+fn strip_prefixes<'a>(line: &'a str, prefixes: &[Prefix]) -> &'a str {
+    let mut rest = line;
+    for p in prefixes {
+        match *p {
+            Prefix::Quote => {
+                let lead = rest.bytes().take(3).take_while(|&b| b == b' ').count();
+                match rest.get(lead..).and_then(|r| r.strip_prefix('>')) {
+                    Some(r) => rest = r.strip_prefix(' ').unwrap_or(r),
+                    None => break,
+                }
+            }
+            Prefix::Item(n) => {
+                let k = rest.bytes().take(n).take_while(|&b| b == b' ').count();
+                rest = rest.get(k..).unwrap_or(rest);
+                if k < n {
+                    break;
+                }
+            }
+        }
+    }
+    rest
+}
+
 /// The gap a marker at clean offset `offset` maps to (spec §1.7): the
 /// number of atoms that end at or before it. `Err(k)` when atom `k` has
 /// `start < offset < end` (E-MATH, E-CODE or E-ATOM by its kind).
@@ -302,15 +337,143 @@ impl Markdown {
             .iter()
             .enumerate()
             .filter_map(|(i, a)| {
-                let d = match a.kind {
-                    AtomKind::InlineMath => 1,
-                    AtomKind::DisplayMath => 2,
-                    _ => return None,
-                };
-                let tex = text.get(a.start + d..a.end.saturating_sub(d))?;
-                math::check_budget(tex).map(|why| (i, why))
+                if !a.kind.is_formula() {
+                    return None;
+                }
+                math::check_budget(&self.formula_tex(text, i)).map(|why| (i, why))
             })
             .collect()
+    }
+
+    /// A formula atom's TeX: its text without the `$` or `$$` delimiters
+    /// and without the container prefix (a block quote's `>`, a list item's
+    /// indent) that starts each of its continuation lines. Math is found in
+    /// a paragraph's content after block parsing (Pandoc's
+    /// `tex_math_dollars`, spec §1.8), so those prefixes are not part of it.
+    /// Outside block quotes and list items this is the text as written, as
+    /// in the checker.
+    pub fn formula_tex<'a>(&self, text: &'a str, index: usize) -> Cow<'a, str> {
+        let Some(a) = self.atoms.get(index) else {
+            return Cow::Borrowed("");
+        };
+        let d = match a.kind {
+            AtomKind::DisplayMath => 2,
+            AtomKind::InlineMath => 1,
+            _ => 0,
+        };
+        let interior = text
+            .get(a.start + d..a.end.saturating_sub(d))
+            .unwrap_or_default();
+        self.unprefixed(text, index, interior)
+    }
+
+    /// `raw`, a slice of `text` inside atom `index` (a formula, a code
+    /// span, an image's alt text, raw HTML), without the container prefix
+    /// that starts each of its continuation lines inside block quotes and
+    /// list items. CommonMark reads those prefixes as block structure, not
+    /// as the atom's content.
+    pub fn unprefixed<'a>(&self, text: &str, index: usize, raw: &'a str) -> Cow<'a, str> {
+        if !raw.contains('\n') {
+            return Cow::Borrowed(raw);
+        }
+        let prefixes = self.container_prefixes(text, index);
+        if prefixes.is_empty() {
+            return Cow::Borrowed(raw);
+        }
+        let mut out = String::with_capacity(raw.len());
+        for (k, line) in raw.split('\n').enumerate() {
+            if k == 0 {
+                out.push_str(line);
+            } else {
+                out.push('\n');
+                out.push_str(strip_prefixes(line, &prefixes));
+            }
+        }
+        Cow::Owned(out)
+    }
+
+    /// Image atom `index`'s alt text as written, container prefixes
+    /// removed ([`Markdown::unprefixed`]).
+    pub fn image_alt<'a>(&self, text: &'a str, index: usize) -> Cow<'a, str> {
+        let alt = self
+            .image(index)
+            .and_then(|i| text.get(i.alt.clone()))
+            .unwrap_or_default();
+        self.unprefixed(text, index, alt)
+    }
+
+    /// How many inline elements (emphasis, strong, strikethrough, links)
+    /// enclose atom `index`.
+    pub fn inline_depth(&self, index: usize) -> usize {
+        let mut depth = 0;
+        let mut at = self.atom_node.get(index).copied().flatten();
+        while let Some(k) = at {
+            let Some(node) = self.nodes.get(k) else { break };
+            depth += usize::from(node.kind.is_inline());
+            at = node.parent;
+        }
+        depth
+    }
+
+    /// Whether atom `index` is inside a heading.
+    pub fn in_heading(&self, index: usize) -> bool {
+        let mut at = self.atom_node.get(index).copied().flatten();
+        while let Some(k) = at {
+            let Some(node) = self.nodes.get(k) else { break };
+            if matches!(node.kind, NodeKind::Heading(_)) {
+                return true;
+            }
+            at = node.parent;
+        }
+        false
+    }
+
+    /// The prefixes of the block quotes and list items around atom
+    /// `index`, outermost first.
+    fn container_prefixes(&self, text: &str, index: usize) -> Vec<Prefix> {
+        let mut chain = Vec::new();
+        let mut at = self.atom_node.get(index).copied().flatten();
+        while let Some(k) = at {
+            let Some(node) = self.nodes.get(k) else { break };
+            if matches!(node.kind, NodeKind::BlockQuote | NodeKind::Item { .. }) {
+                chain.push(node);
+            }
+            at = node.parent;
+        }
+        chain.reverse();
+        let mut out = Vec::with_capacity(chain.len());
+        let mut outer_col = 0;
+        for node in chain {
+            let line_start = text
+                .get(..node.start)
+                .and_then(|t| t.rfind('\n'))
+                .map_or(0, |p| p + 1);
+            let col = node.start.saturating_sub(line_start);
+            let rest = text.get(node.start..).unwrap_or_default();
+            if node.kind == NodeKind::BlockQuote {
+                out.push(Prefix::Quote);
+                outer_col =
+                    col + 1 + usize::from(rest.get(1..).is_some_and(|r| r.starts_with(' ')));
+            } else {
+                // CommonMark §5.2: the marker, then one to four spaces; one
+                // when the content starts on a later line or after more.
+                let marker = rest.find([' ', '\t', '\n']).unwrap_or(rest.len());
+                let after = rest.get(marker..).unwrap_or_default();
+                let spaces = after.bytes().take_while(|&b| b == b' ').count();
+                let gap = if spaces == 0
+                    || spaces > 4
+                    || after.get(spaces..).is_none_or(|r| r.starts_with('\n'))
+                {
+                    1
+                } else {
+                    spaces
+                };
+                let content_col = col + marker + gap;
+                out.push(Prefix::Item(content_col.saturating_sub(outer_col)));
+                outer_col = content_col;
+            }
+        }
+        out
     }
 
     /// The text an atom stands for: a character, an escape's character, an
@@ -318,28 +481,27 @@ impl Markdown {
     /// span's content; an image's alt text as written; nothing for raw HTML,
     /// autolinks, citations, embeds, breaks between blocks and code blocks'
     /// fences.
-    fn atom_text<'a>(&'a self, text: &'a str, index: usize, atom: &Atom) -> &'a str {
+    fn atom_text<'a>(&'a self, text: &'a str, index: usize, atom: &Atom) -> Cow<'a, str> {
         let slice = text.get(atom.start..atom.end).unwrap_or_default();
-        match atom.kind {
+        Cow::Borrowed(match atom.kind {
             AtomKind::Char => slice,
             AtomKind::Escape => slice.get(1..).unwrap_or_default(),
             AtomKind::Entity => self.entities.get(&atom.start).map_or(slice, String::as_str),
             AtomKind::SoftBreak => " ",
-            AtomKind::InlineMath => slice
-                .get(1..slice.len().saturating_sub(1))
-                .unwrap_or_default(),
-            AtomKind::DisplayMath => py_strip(
-                slice
-                    .get(2..slice.len().saturating_sub(2))
-                    .unwrap_or_default(),
-            ),
-            AtomKind::CodeSpan => code_span_content(slice),
-            AtomKind::Image => self
-                .images
-                .iter()
-                .find(|i| i.atom == index)
-                .and_then(|i| text.get(i.alt.clone()))
-                .unwrap_or_default(),
+            AtomKind::InlineMath => return self.formula_tex(text, index),
+            AtomKind::DisplayMath => {
+                return match self.formula_tex(text, index) {
+                    Cow::Borrowed(t) => Cow::Borrowed(py_strip(t)),
+                    Cow::Owned(t) => Cow::Owned(py_strip(&t).to_owned()),
+                };
+            }
+            AtomKind::CodeSpan => {
+                return match self.unprefixed(text, index, slice) {
+                    Cow::Borrowed(s) => Cow::Borrowed(code_span_content(s)),
+                    Cow::Owned(s) => Cow::Owned(code_span_content(&s).to_owned()),
+                };
+            }
+            AtomKind::Image => return self.image_alt(text, index),
             AtomKind::CodeBlock
             | AtomKind::Cite
             | AtomKind::Embed
@@ -347,7 +509,7 @@ impl Markdown {
             | AtomKind::Autolink
             | AtomKind::ThematicBreak
             | AtomKind::HtmlBlock => "",
-        }
+        })
     }
 
     /// The atoms as plain text, whitespace collapsed (as the checker's
@@ -366,7 +528,7 @@ impl Markdown {
             if a.kind == AtomKind::CodeSpan {
                 out.push_str(&piece.replace('\n', " "));
             } else {
-                out.push_str(piece);
+                out.push_str(&piece);
             }
             prev_end = Some(a.end);
         }
@@ -1212,7 +1374,27 @@ fn text_atoms(input: &str, r: Range<usize>, decoded: &str, last_end: usize, w: &
         let Some(ch) = input.get(i..).and_then(|s| s.chars().next()) else {
             break;
         };
-        push(&mut w.atoms, i, i + ch.len_utf8(), AtomKind::Char);
+        // A line ending inside text, which pulldown-cmark leaves there when
+        // link text ends in a line break after a delimiter (`[*\\` then a
+        // line feed, then `](u)`), is a line break like any other: a hard
+        // one after an unescaped `\\`, as CommonMark reads it.
+        let kind = if ch == '\n' {
+            let backslashes = input
+                .get(..i)
+                .unwrap_or_default()
+                .bytes()
+                .rev()
+                .take_while(|&b| b == b'\\')
+                .count();
+            if backslashes % 2 == 1 && i > r.start {
+                w.hard_breaks.push(i - 1);
+                w.hard_breaks.push(i);
+            }
+            AtomKind::SoftBreak
+        } else {
+            AtomKind::Char
+        };
+        push(&mut w.atoms, i, i + ch.len_utf8(), kind);
         i += ch.len_utf8();
     }
 }
