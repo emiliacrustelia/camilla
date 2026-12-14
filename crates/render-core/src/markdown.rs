@@ -39,7 +39,7 @@
 //!
 //! Atoms are sorted, non-overlapping and on character boundaries.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
@@ -255,6 +255,9 @@ pub struct Markdown {
     pub atom_node: Vec<Option<usize>>,
     /// Code blocks, in document order.
     pub code_blocks: Vec<CodeBlockInfo>,
+    /// Start offsets of the atoms that spell a hard line break: the `\\` of
+    /// a backslash break and the line ending of any hard break.
+    pub hard_breaks: BTreeSet<usize>,
     /// Decoded text of entity atoms, by atom start.
     entities: BTreeMap<usize, String>,
 }
@@ -449,6 +452,7 @@ fn parse_block(text: &str) -> Markdown {
     }
     md.nodes = walked.nodes;
     md.atom_node = assign_nodes(&md.atoms, &md.nodes);
+    md.hard_breaks = walked.hard_breaks.into_iter().collect();
     for p in &walked.paragraphs {
         let first = md.atoms.partition_point(|a| a.start < p.start);
         let Some(a) = md.atoms.get(first) else {
@@ -729,6 +733,11 @@ fn parse_inline(text: &str, report_blank_lines: bool) -> Markdown {
         }
     }
     md.atom_node = assign_nodes(&md.atoms, &md.nodes);
+    md.hard_breaks = walked
+        .hard_breaks
+        .iter()
+        .filter_map(|&p| map(p, true))
+        .collect();
     md
 }
 
@@ -791,6 +800,7 @@ struct Walk {
     images: Vec<RawImage>,
     nodes: Vec<Node>,
     code_blocks: Vec<RawCode>,
+    hard_breaks: Vec<usize>,
 }
 
 /// The node a start tag opens, if it opens one (images, code blocks, HTML
@@ -1126,9 +1136,11 @@ fn walk(input: &str) -> Walk {
                 // trailing spaces are syntax.
                 if bytes.get(r.start) == Some(&b'\\') {
                     push(&mut w.atoms, r.start, r.start + 1, AtomKind::Char);
+                    w.hard_breaks.push(r.start);
                 }
                 let nl = newline_in(input, &r);
                 push(&mut w.atoms, nl, nl + 1, AtomKind::SoftBreak);
+                w.hard_breaks.push(nl);
             }
             Event::Rule => {
                 let slice = input.get(r.clone()).unwrap_or_default();

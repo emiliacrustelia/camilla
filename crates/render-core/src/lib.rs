@@ -23,6 +23,7 @@ pub mod markdown;
 pub mod math;
 mod publish;
 pub mod query;
+pub mod render;
 pub mod snapshot;
 pub mod unicode;
 mod unicode_tables;

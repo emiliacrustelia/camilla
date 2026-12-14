@@ -209,6 +209,19 @@ impl Doc {
 }
 
 impl PartDoc {
+    /// A part without annotations or anchors (WIT `content.markdown`).
+    pub fn plain(name: PartName, text: &str, md: Markdown) -> Self {
+        Self {
+            name,
+            lexed: Lexed::verbatim(text),
+            md,
+            stored: None,
+            cover: Vec::new(),
+            anchor_starts: BTreeMap::new(),
+            ends_after: BTreeMap::new(),
+        }
+    }
+
     /// The clean text.
     pub fn clean(&self) -> &str {
         &self.lexed.clean

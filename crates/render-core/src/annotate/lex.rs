@@ -69,6 +69,19 @@ pub struct Lexed {
     shifts: Vec<(usize, usize)>,
 }
 
+impl Lexed {
+    /// Text that isn't lexed (WIT `content.markdown`): clean as given, no
+    /// markers.
+    pub fn verbatim(text: &str) -> Self {
+        Self {
+            clean: text.to_owned(),
+            markers: Vec::new(),
+            bad: Vec::new(),
+            shifts: Vec::new(),
+        }
+    }
+}
+
 /// `[]{`, the token sigil (spec §1.6).
 pub const SIGIL: &str = "[]{";
 /// The escape token for a literal `[]{` (spec §1.6).

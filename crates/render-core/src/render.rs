@@ -1,0 +1,934 @@
+//! Entry markup (spec §3.1–§3.4, §3.9, §7.1, §7.2; AN1–AN20, TR6) and the
+//! page metadata (N-META, AN20).
+//!
+//! The structure follows the reference checker's `render()`, extended to the
+//! Markdown it doesn't model (lists, block quotes, tables, rules, HTML blocks,
+//! hard breaks, strikethrough, autolinks): every block element carries
+//! `data-ann-in`, text runs become `span.ann-seg`, block atoms sit in
+//! `div.ann-blk` with their numbers. An entry without annotations renders
+//! plain HTML: no segment wrappers, no `data-ann-in`, no notes list (spec
+//! §3.1). Citations and excerpts come with phase 10.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use model::Diagnostic;
+
+use crate::annotate::segments::{self, Leaf, Segment};
+use crate::annotate::{BlockRef, Doc, PartDoc, ex_dest, tx_dest};
+use crate::editor::HeadMeta;
+use crate::envelope::PartName;
+use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
+use crate::unicode::{is_py_space, py_strip};
+
+/// The phase that renders citations and excerpts (phase 08 decision A).
+const CITATIONS_PHASE: u8 = 10;
+
+/// HTML-escapes text and attribute values: `& < > " '`, as the checker's
+/// `html.escape(t, quote=True)`.
+pub fn esc(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    for c in t.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A note number (spec §3.2).
+fn marker_html(id: &str, n: usize) -> String {
+    format!(
+        "<sup class=\"ann-mark\"><a class=\"ann-ref\" id=\"ann-ref-{id}\" href=\"#ann-note-{id}\" \
+         data-ann-ref=\"{id}\" role=\"doc-noteref\" aria-label=\"Note {n}\" \
+         aria-describedby=\"ann-note-{id}-body\">{n}</a></sup>"
+    )
+}
+
+/// A range anchor's start (spec §7.1).
+fn anchor_span(id: &str) -> String {
+    format!("<span class=\"anchor\" id=\"anchor-{id}\"></span>")
+}
+
+/// `class="ann-seg"` plus `data-ann` when covered (spec §3.2).
+fn seg_attrs(cover: &[String]) -> String {
+    if cover.is_empty() {
+        " class=\"ann-seg\"".to_owned()
+    } else {
+        format!(" class=\"ann-seg\" data-ann=\"{}\"", cover.join(" "))
+    }
+}
+
+/// The rendered entry: the parts `content.annotated` returns and the whole
+/// article `render-preview` returns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Article {
+    /// `<header>` with the title and subtitle.
+    pub header: String,
+    /// `<div class="entry-body">`.
+    pub body: String,
+    /// `<aside class="ann-notes">`, empty without annotations.
+    pub notes: String,
+    /// The whole `<article>`.
+    pub html: String,
+}
+
+/// The atoms of an entry that phase 10 renders (citations, excerpts).
+pub fn unimplemented_atoms(md: &Markdown) -> Option<Diagnostic> {
+    let pending = md.images.iter().any(|img| {
+        md.atoms.get(img.atom).is_some_and(|a| match a.kind {
+            AtomKind::Cite => true,
+            AtomKind::Embed => ex_dest(img.raw_dest.as_deref().unwrap_or(&img.dest)).is_some(),
+            _ => false,
+        })
+    });
+    pending.then(|| crate::unimplemented_in("rendering citations and excerpts", CITATIONS_PHASE))
+}
+
+/// Renders a valid entry (spec §3.2). Citations and excerpts are
+/// E-UNIMPLEMENTED until phase 10.
+pub fn render(doc: &Doc) -> Result<Article, Vec<Diagnostic>> {
+    if let Some(d) = doc.parts.iter().find_map(|p| unimplemented_atoms(&p.md)) {
+        return Err(vec![d]);
+    }
+    let annotated = !doc.ann.is_empty();
+    let views: Vec<View<'_>> = doc
+        .parts
+        .iter()
+        .map(|p| View::new(p, doc, annotated))
+        .collect();
+    let view = |name: PartName| views.iter().find(|v| v.part.name == name);
+
+    let mut header = vec!["  <header>".to_owned()];
+    if let Some(v) = view(PartName::Title) {
+        header.push(v.heading("h1", "entry-title"));
+    }
+    if let Some(v) = view(PartName::Subtitle).filter(|v| !v.part.md.atoms.is_empty()) {
+        header.push(v.heading("p", "entry-subtitle"));
+    }
+    header.push("  </header>".to_owned());
+
+    let mut body = vec!["  <div class=\"entry-body\">".to_owned()];
+    if let Some(v) = view(PartName::Body) {
+        v.children(&mut body, None, 4);
+    }
+    body.push("  </div>".to_owned());
+
+    let mut notes = Vec::new();
+    if annotated {
+        notes.push("  <aside class=\"ann-notes\" aria-label=\"Notes\">".to_owned());
+        notes.push("    <ol>".to_owned());
+        for id in doc.ann_order() {
+            let n = doc.numbers.get(&id).copied().unwrap_or_default();
+            let note = doc
+                .note(&id)
+                .map(|x| note_html(&x.md, &x.content))
+                .unwrap_or_default();
+            notes.extend([
+                format!("      <li class=\"ann-note\" id=\"ann-note-{id}\" data-ann-note=\"{id}\">"),
+                format!(
+                    "        <button type=\"button\" class=\"ann-note-toggle\" aria-pressed=\"false\" \
+                     aria-label=\"Note {n}: highlight annotated text\">{n}</button>"
+                ),
+                format!(
+                    "        <span class=\"ann-note-body\" id=\"ann-note-{id}-body\">{note}</span>"
+                ),
+                format!(
+                    "        <span class=\"ann-sr-only\">Annotates: \u{201c}{}\u{201d}</span>",
+                    esc(&excerpt(doc, &id))
+                ),
+                format!(
+                    "        <a class=\"ann-backref\" href=\"#ann-ref-{id}\" \
+                     aria-label=\"Back to note {n} in the text\">\u{21a9}</a>"
+                ),
+                "      </li>".to_owned(),
+            ]);
+        }
+        notes.push("    </ol>".to_owned());
+        notes.push("  </aside>".to_owned());
+    }
+
+    let mut all = vec!["<article class=\"ann-entry\" data-ann-entry data-requires-js>".to_owned()];
+    all.extend(header.iter().cloned());
+    all.extend(body.iter().cloned());
+    all.extend(notes.iter().cloned());
+    all.push("</article>".to_owned());
+    Ok(Article {
+        header: header.join("\n"),
+        body: body.join("\n"),
+        notes: notes.join("\n"),
+        html: all.join("\n"),
+    })
+}
+
+/// A note's rich text (spec §1.5, §3.2): inline elements, no segments.
+pub fn note_html(md: &Markdown, text: &str) -> String {
+    let segs: Vec<Segment> = (0..md.atoms.len())
+        .map(|i| Segment {
+            atoms: i..i + 1,
+            leaf: segments::leaf_of(md, i),
+            path: segments::path_of(md, i),
+            solo: true,
+        })
+        .collect();
+    let empty = BTreeMap::new();
+    let r = Inline {
+        md,
+        clean: text,
+        segs: &segs,
+        cover: &[],
+        anchor_starts: &empty,
+        ends_after: &empty,
+        numbers: &BTreeMap::new(),
+        annotated: false,
+    };
+    r.run(0..segs.len())
+}
+
+/// Plain HTML of one Markdown profile, without annotations (WIT
+/// `content.markdown`).
+pub fn plain_html(md: &Markdown, text: &str, inline: bool) -> String {
+    let part = PartDoc::plain(PartName::Body, text, md.clone());
+    let doc_numbers = BTreeMap::new();
+    let v = View::bare(&part, &doc_numbers);
+    if inline {
+        return v.inline_all();
+    }
+    let mut out = Vec::new();
+    v.children(&mut out, None, 0);
+    out.join("\n")
+}
+
+/// A child of a block container, in document order.
+#[derive(Debug, Clone)]
+enum Child {
+    /// A block node.
+    Node(usize),
+    /// A block atom.
+    Atom(usize),
+    /// A run of inline segments (indices in [`View::segs`]).
+    Inline(Range<usize>),
+}
+
+/// One part, ready to render.
+struct View<'a> {
+    part: &'a PartDoc,
+    segs: Vec<Segment>,
+    seg_of: Vec<usize>,
+    numbers: &'a BTreeMap<String, usize>,
+    annotated: bool,
+    block_ids: BTreeMap<BlockRef, &'a str>,
+    derived: BTreeMap<usize, BlockKind>,
+    kids: BTreeMap<Option<usize>, Vec<(usize, Child)>>,
+}
+
+impl<'a> View<'a> {
+    fn new(part: &'a PartDoc, doc: &'a Doc, annotated: bool) -> Self {
+        let mut v = Self::bare(part, &doc.numbers);
+        v.annotated = annotated;
+        for (id, x) in &doc.anchors {
+            if x.part == part.name
+                && let Some(b) = x.block
+            {
+                v.block_ids.insert(b, id.as_str());
+            }
+        }
+        v
+    }
+
+    fn bare(part: &'a PartDoc, numbers: &'a BTreeMap<String, usize>) -> Self {
+        let md = &part.md;
+        let segs = segments::build(part);
+        let mut seg_of = vec![0; md.atoms.len()];
+        for (s, sg) in segs.iter().enumerate() {
+            for a in sg.atoms.clone() {
+                if let Some(x) = seg_of.get_mut(a) {
+                    *x = s;
+                }
+            }
+        }
+        let derived = md.blocks.iter().map(|b| (b.atom, b.kind)).collect();
+        let mut kids: BTreeMap<Option<usize>, Vec<(usize, Child)>> = BTreeMap::new();
+        for (n, node) in md.nodes.iter().enumerate() {
+            if !node.kind.is_inline() {
+                kids.entry(node.parent)
+                    .or_default()
+                    .push((node.start, Child::Node(n)));
+            }
+        }
+        for (i, a) in md.atoms.iter().enumerate() {
+            if crate::annotate::is_block_atom(a.kind) {
+                kids.entry(container(md, i))
+                    .or_default()
+                    .push((a.start, Child::Atom(i)));
+            }
+        }
+        for (s, sg) in segs.iter().enumerate() {
+            let Leaf::Node(c) = sg.leaf else { continue };
+            let start = md.atoms.get(sg.atoms.start).map_or(0, |a| a.start);
+            let list = kids.entry(Some(c)).or_default();
+            match list.last_mut() {
+                Some((_, Child::Inline(r))) if r.end == s => r.end = s + 1,
+                _ => list.push((start, Child::Inline(s..s + 1))),
+            }
+        }
+        for list in kids.values_mut() {
+            list.sort_by_key(|(start, _)| *start);
+        }
+        Self {
+            part,
+            segs,
+            seg_of,
+            numbers,
+            annotated: false,
+            block_ids: BTreeMap::new(),
+            derived,
+            kids,
+        }
+    }
+
+    fn md(&self) -> &Markdown {
+        &self.part.md
+    }
+
+    fn inline(&self) -> Inline<'_> {
+        Inline {
+            md: &self.part.md,
+            clean: self.part.clean(),
+            segs: &self.segs,
+            cover: &self.part.cover,
+            anchor_starts: &self.part.anchor_starts,
+            ends_after: &self.part.ends_after,
+            numbers: self.numbers,
+            annotated: self.annotated,
+        }
+    }
+
+    fn inline_all(&self) -> String {
+        self.inline().run(0..self.segs.len())
+    }
+
+    fn id_attr(&self, b: BlockRef) -> String {
+        self.block_ids
+            .get(&b)
+            .map(|id| format!(" id=\"anchor-{id}\""))
+            .unwrap_or_default()
+    }
+
+    /// `data-ann-in`: the union of the cover sets inside, in first-seen
+    /// order (the checker's `union`); nothing in plain mode.
+    fn ann_in(&self, atoms: Range<usize>) -> String {
+        if !self.annotated {
+            return String::new();
+        }
+        let mut seen: Vec<&str> = Vec::new();
+        for a in atoms {
+            for x in self.part.cover.get(a).into_iter().flatten() {
+                if !seen.contains(&x.as_str()) {
+                    seen.push(x);
+                }
+            }
+        }
+        format!(" data-ann-in=\"{}\"", seen.join(" "))
+    }
+
+    fn node_atoms(&self, n: usize) -> Range<usize> {
+        self.part.block_atoms(BlockRef::Node(n))
+    }
+
+    /// The title (`h1.entry-title`) or subtitle (`p.entry-subtitle`).
+    fn heading(&self, tag: &str, class: &str) -> String {
+        let id = self.id_attr(BlockRef::Node(0));
+        let ann_in = self.ann_in(0..self.md().atoms.len());
+        format!(
+            "    <{tag} class=\"{class}\"{id}{ann_in}>{}</{tag}>",
+            self.inline_all()
+        )
+    }
+
+    fn children(&self, out: &mut Vec<String>, of: Option<usize>, indent: usize) {
+        let pad = " ".repeat(indent);
+        for (_, kid) in self.kids.get(&of).into_iter().flatten() {
+            match kid {
+                Child::Node(n) => self.node(out, *n, indent),
+                Child::Atom(a) => self.atom_block(out, *a, Some(BlockRef::Atom(*a)), indent),
+                Child::Inline(r) => out.push(format!("{pad}{}", self.inline().run(r.clone()))),
+            }
+        }
+    }
+
+    /// Whether a container holds only inline content (one line).
+    fn all_inline(&self, n: usize) -> bool {
+        self.kids
+            .get(&Some(n))
+            .is_none_or(|k| k.iter().all(|(_, c)| matches!(c, Child::Inline(_))))
+    }
+
+    fn node(&self, out: &mut Vec<String>, n: usize, indent: usize) {
+        let Some(node) = self.md().nodes.get(n) else {
+            return;
+        };
+        let attrs = format!(
+            "{}{}",
+            self.id_attr(BlockRef::Node(n)),
+            self.ann_in(self.node_atoms(n))
+        );
+        match &node.kind {
+            NodeKind::Paragraph => {
+                let atoms = self.node_atoms(n);
+                if atoms.len() == 1 && self.derived.contains_key(&atoms.start) {
+                    self.atom_block(out, atoms.start, Some(BlockRef::Node(n)), indent);
+                } else {
+                    self.container(out, "p", &attrs, n, indent, "");
+                }
+            }
+            NodeKind::Heading(level) => {
+                let tag = format!("h{}", (level + 1).min(6));
+                self.container(out, &tag, &attrs, n, indent, "");
+            }
+            NodeKind::BlockQuote => self.container(out, "blockquote", &attrs, n, indent, ""),
+            NodeKind::List(None) => self.container(out, "ul", &attrs, n, indent, ""),
+            NodeKind::List(Some(start)) => {
+                let attrs = if *start == 1 {
+                    attrs
+                } else {
+                    format!(" start=\"{start}\"{attrs}")
+                };
+                self.container(out, "ol", &attrs, n, indent, "");
+            }
+            NodeKind::Item { task } => {
+                let prefix = match task {
+                    Some(true) => "<input type=\"checkbox\" disabled checked>",
+                    Some(false) => "<input type=\"checkbox\" disabled>",
+                    None => "",
+                };
+                self.container(out, "li", &attrs, n, indent, prefix);
+            }
+            NodeKind::Table(align) => self.table(out, n, align, &attrs, indent),
+            _ => {}
+        }
+    }
+
+    fn container(
+        &self,
+        out: &mut Vec<String>,
+        tag: &str,
+        attrs: &str,
+        n: usize,
+        indent: usize,
+        prefix: &str,
+    ) {
+        let pad = " ".repeat(indent);
+        if self.all_inline(n) {
+            let inner: String = self
+                .kids
+                .get(&Some(n))
+                .into_iter()
+                .flatten()
+                .map(|(_, c)| match c {
+                    Child::Inline(r) => self.inline().run(r.clone()),
+                    _ => String::new(),
+                })
+                .collect();
+            out.push(format!("{pad}<{tag}{attrs}>{prefix}{inner}</{tag}>"));
+            return;
+        }
+        out.push(format!("{pad}<{tag}{attrs}>{prefix}"));
+        self.children(out, Some(n), indent + 2);
+        out.push(format!("{pad}</{tag}>"));
+    }
+
+    fn table(&self, out: &mut Vec<String>, n: usize, align: &[Align], attrs: &str, indent: usize) {
+        let pad = " ".repeat(indent);
+        out.push(format!("{pad}<table{attrs}>"));
+        let rows: Vec<usize> = self
+            .kids
+            .get(&Some(n))
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, c)| match c {
+                Child::Node(r) => Some(*r),
+                _ => None,
+            })
+            .collect();
+        let mut body_open = false;
+        for r in rows {
+            let Some(row) = self.md().nodes.get(r) else {
+                continue;
+            };
+            let head = row.kind == NodeKind::TableHead;
+            if head {
+                out.push(format!("{pad}  <thead>"));
+            } else if !body_open {
+                out.push(format!("{pad}  <tbody>"));
+                body_open = true;
+            }
+            let tr_attrs = self.ann_in(self.node_atoms(r));
+            out.push(format!("{pad}    <tr{tr_attrs}>"));
+            let cells = self.kids.get(&Some(r)).into_iter().flatten();
+            for (col, (_, c)) in cells.enumerate() {
+                let Child::Node(cell) = c else { continue };
+                let style = match align.get(col) {
+                    Some(Align::Left) => " style=\"text-align: left\"",
+                    Some(Align::Center) => " style=\"text-align: center\"",
+                    Some(Align::Right) => " style=\"text-align: right\"",
+                    _ => "",
+                };
+                let cell_attrs = format!(
+                    "{style}{}{}",
+                    self.id_attr(BlockRef::Node(*cell)),
+                    self.ann_in(self.node_atoms(*cell))
+                );
+                let tag = if head { "th" } else { "td" };
+                self.container(out, tag, &cell_attrs, *cell, indent + 6, "");
+            }
+            out.push(format!("{pad}    </tr>"));
+            if head {
+                out.push(format!("{pad}  </thead>"));
+            }
+        }
+        if body_open {
+            out.push(format!("{pad}  </tbody>"));
+        }
+        out.push(format!("{pad}</table>"));
+    }
+
+    /// A block atom, or a paragraph that is only a picture, a display
+    /// formula or an embed (spec §3.4, §7.2): `div.ann-blk` holding one
+    /// segment and the numbers that end there.
+    fn atom_block(&self, out: &mut Vec<String>, a: usize, b: Option<BlockRef>, indent: usize) {
+        let pad = " ".repeat(indent);
+        let md = self.md();
+        let Some(atom) = md.atoms.get(a) else {
+            return;
+        };
+        let clean = self.part.clean();
+        let slice = clean.get(atom.start..atom.end).unwrap_or_default();
+        let cover: &[String] = self.part.cover.get(a).map_or(&[], Vec::as_slice);
+        let id = b.map(|b| self.id_attr(b)).unwrap_or_default();
+        // The segment's own attributes: annotated, `class="ann-seg"` and
+        // `data-ann`; plain, the block anchor's `id`.
+        let head = if self.annotated {
+            seg_attrs(cover)
+        } else {
+            id.clone()
+        };
+        let inner = match atom.kind {
+            AtomKind::Image => {
+                let img = md.image(a);
+                let (src, alt, title) = img.map_or((String::new(), "", ""), |i| {
+                    (
+                        i.dest.clone(),
+                        clean.get(i.alt.clone()).unwrap_or_default(),
+                        i.title.as_str(),
+                    )
+                });
+                format!("<figure{head}>{}</figure>", img_html(&src, alt, title))
+            }
+            AtomKind::DisplayMath => {
+                let tex = math_tex(atom.kind, slice);
+                if self.annotated {
+                    format!(
+                        "<div{head}><div class=\"math math-display\">{}</div></div>",
+                        esc(tex)
+                    )
+                } else {
+                    format!("<div class=\"math math-display\"{head}>{}</div>", esc(tex))
+                }
+            }
+            AtomKind::Embed => {
+                let src = md
+                    .image(a)
+                    .map(|i| i.raw_dest.clone().unwrap_or_else(|| i.dest.clone()))
+                    .unwrap_or_default();
+                let (entry, anchor) = tx_dest(&src).unwrap_or_default();
+                let attrs = if self.annotated {
+                    let dann = if cover.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" data-ann=\"{}\"", cover.join(" "))
+                    };
+                    format!(" class=\"ann-seg tx\"{dann}")
+                } else {
+                    format!(" class=\"tx\"{head}")
+                };
+                format!(
+                    "<div{attrs} data-tx-entry=\"{}\" data-tx-anchor=\"{}\"><!-- build adds \
+                     data-tx-src, data-tx-hash and the fallback copy (TR5) --></div>",
+                    esc(entry),
+                    esc(anchor)
+                )
+            }
+            AtomKind::CodeBlock => {
+                let text = md.code_block(a).map_or("", |c| c.text.as_str());
+                format!("<pre{head}><code>{}</code></pre>", esc(text))
+            }
+            AtomKind::ThematicBreak => format!("<hr{head}>"),
+            // Raw HTML passes through; the host's sanitizer and the final
+            // policy pass check it (01 §3.2 steps 1 and 7).
+            _ => {
+                if self.annotated || !head.is_empty() {
+                    format!("<div{head}>{slice}</div>")
+                } else {
+                    slice.to_owned()
+                }
+            }
+        };
+        let spans: String = self
+            .part
+            .anchor_starts
+            .get(&a)
+            .into_iter()
+            .flatten()
+            .map(|x| anchor_span(x))
+            .collect();
+        if !self.annotated {
+            out.push(format!("{pad}{spans}{inner}"));
+            return;
+        }
+        let marks: String = self
+            .part
+            .ends_after
+            .get(&a)
+            .into_iter()
+            .flatten()
+            .map(|x| marker_html(x, self.numbers.get(x).copied().unwrap_or_default()))
+            .collect();
+        let ann_in = self.ann_in(self.seg_atoms(a));
+        out.push(format!(
+            "{pad}<div class=\"ann-blk\"{id}{ann_in}>{spans}{inner}{marks}</div>"
+        ));
+    }
+
+    fn seg_atoms(&self, a: usize) -> Range<usize> {
+        self.seg_of
+            .get(a)
+            .and_then(|&s| self.segs.get(s))
+            .map_or(a..a + 1, |s| s.atoms.clone())
+    }
+}
+
+/// The nearest block node containing an atom.
+fn container(md: &Markdown, atom: usize) -> Option<usize> {
+    let mut cur = md.atom_node.get(atom).copied().flatten();
+    while let Some(n) = cur {
+        let node = md.nodes.get(n)?;
+        if !node.kind.is_inline() {
+            return Some(n);
+        }
+        cur = node.parent;
+    }
+    None
+}
+
+fn img_html(src: &str, alt: &str, title: &str) -> String {
+    let title = if title.is_empty() {
+        String::new()
+    } else {
+        format!(" title=\"{}\"", esc(title))
+    };
+    format!("<img src=\"{}\" alt=\"{}\"{title}>", esc(src), esc(alt))
+}
+
+/// A formula's TeX: inline without its `$`, display without its `$$` and
+/// stripped (the checker's `tex`).
+fn math_tex(kind: AtomKind, slice: &str) -> &str {
+    match kind {
+        AtomKind::DisplayMath => py_strip(
+            slice
+                .get(2..slice.len().saturating_sub(2))
+                .unwrap_or_default(),
+        ),
+        _ => slice
+            .get(1..slice.len().saturating_sub(1))
+            .unwrap_or_default(),
+    }
+}
+
+/// Inline rendering (the checker's `inline_html`): elements opened and
+/// closed around segments, anchor spans before a segment, numbers after it.
+struct Inline<'a> {
+    md: &'a Markdown,
+    clean: &'a str,
+    segs: &'a [Segment],
+    cover: &'a [Vec<String>],
+    anchor_starts: &'a BTreeMap<usize, Vec<String>>,
+    ends_after: &'a BTreeMap<usize, Vec<String>>,
+    numbers: &'a BTreeMap<String, usize>,
+    annotated: bool,
+}
+
+impl Inline<'_> {
+    fn run(&self, segs: Range<usize>) -> String {
+        let mut out = String::new();
+        let mut cur: &[usize] = &[];
+        for sg in self.segs.get(segs).into_iter().flatten() {
+            let path = sg.path.as_slice();
+            let common = cur.iter().zip(path).take_while(|(a, b)| a == b).count();
+            for &el in cur.get(common..).unwrap_or_default().iter().rev() {
+                out.push_str(&self.close_tag(el));
+            }
+            for &el in path.get(common..).unwrap_or_default() {
+                out.push_str(&self.open_tag(el));
+            }
+            cur = path;
+            for x in self
+                .anchor_starts
+                .get(&sg.atoms.start)
+                .into_iter()
+                .flatten()
+            {
+                out.push_str(&anchor_span(x));
+            }
+            let inner: String = sg.atoms.clone().map(|a| self.atom(a)).collect();
+            if self.annotated {
+                let cover: &[String] = self.cover.get(sg.atoms.start).map_or(&[], Vec::as_slice);
+                out.push_str(&format!("<span{}>{inner}</span>", seg_attrs(cover)));
+            } else {
+                out.push_str(&inner);
+            }
+            let last = sg.atoms.end.saturating_sub(1);
+            for x in self.ends_after.get(&last).into_iter().flatten() {
+                out.push_str(&marker_html(
+                    x,
+                    self.numbers.get(x).copied().unwrap_or_default(),
+                ));
+            }
+        }
+        for &el in cur.iter().rev() {
+            out.push_str(&self.close_tag(el));
+        }
+        out
+    }
+
+    fn open_tag(&self, n: usize) -> String {
+        match self.md.nodes.get(n).map(|x| &x.kind) {
+            Some(NodeKind::Strong) => "<strong>".to_owned(),
+            Some(NodeKind::Emphasis) => "<em>".to_owned(),
+            Some(NodeKind::Strikethrough) => "<del>".to_owned(),
+            Some(NodeKind::Link { dest, title, .. }) => {
+                let title = if title.is_empty() {
+                    String::new()
+                } else {
+                    format!(" title=\"{}\"", esc(title))
+                };
+                format!("<a href=\"{}\"{title}>", esc(dest))
+            }
+            _ => String::new(),
+        }
+    }
+
+    fn close_tag(&self, n: usize) -> String {
+        match self.md.nodes.get(n).map(|x| &x.kind) {
+            Some(NodeKind::Strong) => "</strong>".to_owned(),
+            Some(NodeKind::Emphasis) => "</em>".to_owned(),
+            Some(NodeKind::Strikethrough) => "</del>".to_owned(),
+            Some(NodeKind::Link { .. }) => "</a>".to_owned(),
+            _ => String::new(),
+        }
+    }
+
+    fn atom(&self, i: usize) -> String {
+        let Some(a) = self.md.atoms.get(i) else {
+            return String::new();
+        };
+        let slice = self.clean.get(a.start..a.end).unwrap_or_default();
+        match a.kind {
+            AtomKind::Char if self.md.hard_breaks.contains(&a.start) => String::new(),
+            AtomKind::Char => esc(slice),
+            AtomKind::Escape => esc(slice.get(1..).unwrap_or_default()),
+            AtomKind::Entity => esc(self.md.entity_text(a.start).unwrap_or(slice)),
+            AtomKind::SoftBreak if self.md.hard_breaks.contains(&a.start) => "<br>\n".to_owned(),
+            AtomKind::SoftBreak => "\n".to_owned(),
+            AtomKind::InlineMath => format!(
+                "<span class=\"math math-inline\">{}</span>",
+                esc(math_tex(a.kind, slice))
+            ),
+            AtomKind::DisplayMath => format!(
+                "<span class=\"math math-display\">{}</span>",
+                esc(math_tex(a.kind, slice))
+            ),
+            AtomKind::CodeSpan => format!(
+                "<code>{}</code>",
+                esc(&markdown::code_span_text(slice).replace('\n', " "))
+            ),
+            AtomKind::Image => {
+                let img = self.md.image(i);
+                let (src, alt, title) = img.map_or(("", "", ""), |x| {
+                    (
+                        x.dest.as_str(),
+                        self.clean.get(x.alt.clone()).unwrap_or_default(),
+                        x.title.as_str(),
+                    )
+                });
+                img_html(src, alt, title)
+            }
+            AtomKind::Autolink => {
+                let url = slice
+                    .get(1..slice.len().saturating_sub(1))
+                    .unwrap_or_default();
+                let href = if url.contains(':') {
+                    url.to_owned()
+                } else {
+                    format!("mailto:{url}")
+                };
+                format!("<a href=\"{}\">{}</a>", esc(&href), esc(url))
+            }
+            // Raw HTML passes through (01 §3.2 steps 1 and 7 check it).
+            AtomKind::InlineHtml => slice.to_owned(),
+            _ => String::new(),
+        }
+    }
+}
+
+/// The plain text of atoms `range` of a part (the checker's `plain_text`):
+/// formulas as TeX, code as its text, pictures as their alt text; raw HTML,
+/// autolinks, citations and embeds dropped; a space between blocks;
+/// whitespace collapsed.
+pub fn plain_text(md: &Markdown, clean: &str, range: Range<usize>) -> String {
+    let mut s = String::new();
+    let mut prev: Option<Leaf> = None;
+    for i in range {
+        let Some(a) = md.atoms.get(i) else { break };
+        let leaf = segments::leaf_of(md, i);
+        if prev.is_some_and(|p| p != leaf) {
+            s.push(' ');
+        }
+        prev = Some(leaf);
+        let slice = clean.get(a.start..a.end).unwrap_or_default();
+        match a.kind {
+            AtomKind::Char if md.hard_breaks.contains(&a.start) => {}
+            AtomKind::Char => s.push_str(slice),
+            AtomKind::Escape => s.push_str(slice.get(1..).unwrap_or_default()),
+            AtomKind::Entity => s.push_str(md.entity_text(a.start).unwrap_or(slice)),
+            AtomKind::SoftBreak => s.push('\n'),
+            AtomKind::InlineMath | AtomKind::DisplayMath => s.push_str(math_tex(a.kind, slice)),
+            AtomKind::CodeSpan => {
+                s.push_str(&markdown::code_span_text(slice).replace('\n', " "));
+            }
+            AtomKind::CodeBlock => s.push_str(md.code_block(i).map_or("", |c| c.text.as_str())),
+            AtomKind::Image => {
+                let alt = md.image(i).and_then(|x| clean.get(x.alt.clone()));
+                s.push_str(alt.unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
+    s.split(is_py_space)
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A part's whole plain text.
+pub fn part_text(p: &PartDoc) -> String {
+    plain_text(&p.md, p.clean(), 0..p.md.atoms.len())
+}
+
+/// The screen-reader excerpt of an annotation (spec §3.2): its plain text,
+/// cut to the first and last five words when longer than twelve.
+pub fn excerpt(doc: &Doc, id: &str) -> String {
+    let Some(span) = doc.ann.get(id) else {
+        return String::new();
+    };
+    let Some(p) = doc.part(span.part) else {
+        return String::new();
+    };
+    let text = plain_text(&p.md, p.clean(), span.gs..span.ge);
+    let words: Vec<&str> = text.split(' ').filter(|w| !w.is_empty()).collect();
+    if words.len() <= 12 {
+        return words.join(" ");
+    }
+    let head = words.get(..5).unwrap_or_default().join(" ");
+    let tail = words.get(words.len() - 5..).unwrap_or_default().join(" ");
+    format!("{head} \u{2026} {tail}")
+}
+
+/// Cuts plain text to at most `limit` characters at a word boundary, ending
+/// in "…" (N-META description).
+pub fn clip(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+    let cut: String = text.chars().take(limit.saturating_sub(1)).collect();
+    let kept = match cut.rfind(' ') {
+        Some(k) => cut.get(..k).unwrap_or_default(),
+        None => cut.as_str(),
+    };
+    format!("{kept}\u{2026}")
+}
+
+/// The description length for link previews (N-META).
+pub const DESCRIPTION_CHARS: usize = 160;
+
+/// The summary that stands in for a missing front-matter description: the
+/// subtitle's plain text, else the body's, clipped (N-META).
+pub fn summary(doc: &Doc) -> String {
+    let sub = doc
+        .part(PartName::Subtitle)
+        .map(part_text)
+        .unwrap_or_default();
+    if !sub.is_empty() {
+        return sub;
+    }
+    clip(
+        &doc.part(PartName::Body).map(part_text).unwrap_or_default(),
+        DESCRIPTION_CHARS,
+    )
+}
+
+/// Head metadata derived from the entry (N-META, AN20; the checker's
+/// `page_meta`). Site-level values come from site configuration.
+pub fn page_meta(doc: &Doc) -> HeadMeta {
+    let header = doc.header.as_ref();
+    let title = doc.part(PartName::Title).map(part_text).unwrap_or_default();
+    let description = header
+        .and_then(|h| h.description.as_deref())
+        .map(py_strip)
+        .filter(|d| !d.is_empty())
+        .map_or_else(|| summary(doc), str::to_owned);
+    let mut meta = HeadMeta {
+        title,
+        description: Some(description),
+        image: None,
+        image_alt: None,
+        published: header
+            .and_then(|h| h.date)
+            .map(|d| d.to_datetime().to_string()),
+        modified: header
+            .and_then(|h| h.updated)
+            .map(|d| d.to_datetime().to_string()),
+    };
+    if let Some(img) = header
+        .and_then(|h| h.image.clone())
+        .filter(|i| !i.is_empty())
+    {
+        meta.image = Some(img);
+        meta.image_alt = Some(header.and_then(|h| h.image_alt.clone()).unwrap_or_default());
+    } else if let Some(body) = doc.part(PartName::Body) {
+        let pic = body
+            .md
+            .blocks
+            .iter()
+            .find(|b| b.kind == BlockKind::Picture)
+            .and_then(|b| body.md.image(b.atom));
+        if let Some(pic) = pic {
+            meta.image = Some(pic.dest.clone());
+            meta.image_alt = Some(
+                body.clean()
+                    .get(pic.alt.clone())
+                    .unwrap_or_default()
+                    .to_owned(),
+            );
+        }
+    }
+    meta
+}
+
+#[cfg(test)]
+mod tests;
