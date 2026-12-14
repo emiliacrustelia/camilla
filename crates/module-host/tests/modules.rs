@@ -398,10 +398,59 @@ fn m9_ticker_outlives_the_host_engine() {
         })
         .unwrap();
     drop(h);
-    let out = host
-        .render(&looping, &inst("e1"), &BuildBudget::start())
+    // On its own thread, so a missing ticker fails here, not at the job's
+    // timeout.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let out = host.render(&looping, &inst("e1"), &BuildBudget::start());
+        tx.send(out).ok();
+    });
+    let out = rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("t.loop ran on for 30 s: no epoch ticker")
         .unwrap();
     assert_eq!(codes(&out.diagnostics), [E_BUDGET_DEADLINE]);
+}
+
+/// Decision C (phase 07 security review 2, low 3): time spent waiting for
+/// another call on the same host counts against the build.
+#[test]
+fn m9_waiting_for_the_gate_counts_against_the_build() {
+    let f = Fixture::new();
+    let echo = f.load("t.echo", true).unwrap();
+    let budget = BuildBudget::with_limit_ms(300);
+    let out = std::thread::scope(|s| {
+        let held = f.host.render_core().unwrap();
+        let host = &f.host;
+        let (echo, budget) = (&echo, &budget);
+        let waiting = s.spawn(move || host.render(echo, &inst("e1"), budget).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        drop(held);
+        waiting.join().unwrap()
+    });
+    assert_eq!(codes(&out.diagnostics), [E_BUDGET_BUILD]);
+}
+
+/// 04 M9 (phase 07 security review 2): a component compiled on another
+/// engine is refused, since its Stores wouldn't get this host's ticker.
+#[test]
+fn m9_component_from_another_engine_refused() {
+    let f = Fixture::new();
+    let other = HostEngine::new().unwrap();
+    let m = manifest("t.echo");
+    let c = component(&other, "t.echo");
+    let refused = f
+        .host
+        .load(ModuleSpec {
+            id: m.module.id.clone(),
+            deadline_ms: 2000,
+            capabilities: &m.capabilities.imports,
+            component: &c,
+            parent: None,
+        })
+        .unwrap_err();
+    assert_eq!(refused.code, E_MODULE_IMPORTS);
+    assert!(refused.message.contains("another engine"), "{refused:?}");
 }
 
 /// 04 M9, DEC-20 D2 (security review): concurrent top-level calls on one

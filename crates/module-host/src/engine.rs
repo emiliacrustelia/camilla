@@ -62,7 +62,12 @@ pub const UNUSED_PROPOSALS: WasmFeatures = WasmFeatures::THREADS
     .union(WasmFeatures::CM_GC)
     .union(WasmFeatures::CM_MAP)
     .union(WasmFeatures::CM64)
-    .union(WasmFeatures::CM_IMPLEMENTS);
+    .union(WasmFeatures::CM_IMPLEMENTS)
+    // Off by default already; listed so the posture is explicit and a
+    // test can require every flag to be classified.
+    .union(WasmFeatures::GC_TYPES)
+    .union(WasmFeatures::CM_NESTED_NAMES)
+    .union(WasmFeatures::CM_CANON_NAMES);
 
 /// The M14 `Config`. Implements 04 M14 and 01 §4.3 "Determinism".
 pub fn posture_config() -> Result<Config, HostError> {

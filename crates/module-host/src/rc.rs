@@ -294,9 +294,17 @@ impl RenderCoreHost {
     /// `snapshot.load` (01 §3.5): `Ok(Err(..))` is render-core refusing the
     /// snapshot, `Err` a trap.
     pub fn load_snapshot(&mut self, data: &[u8]) -> Result<Result<(), Vec<Diagnostic>>, Trapped> {
-        // The one call allowed while lost; a refusal leaves it lost.
+        // The one call allowed while lost. Only a successful load clears
+        // it: a refusal or a trap leaves it as it was, or as the trap's
+        // rebuild set it (phase 07 security review 2, low 1).
         let was_lost = std::mem::replace(&mut self.lost, false);
-        let r = self.direct(|rc, s| rc.site_module_snapshot().call_load(s, data))?;
+        let r = match self.direct(|rc, s| rc.site_module_snapshot().call_load(s, data)) {
+            Ok(r) => r,
+            Err(trapped) => {
+                self.lost |= was_lost;
+                return Err(trapped);
+            }
+        };
         Ok(match r {
             Ok(()) => {
                 self.snapshot = Some(data.to_vec());
@@ -304,7 +312,7 @@ impl RenderCoreHost {
                 Ok(())
             }
             Err(ds) => {
-                self.lost = was_lost;
+                self.lost |= was_lost;
                 Err(from_wit_list(ds, &Origin::RenderCore))
             }
         })

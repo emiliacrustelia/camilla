@@ -30,10 +30,15 @@ pub struct Limiter {
 impl Limiter {
     /// The standard limiter: 256 MiB per linear memory.
     pub fn new() -> Self {
-        Self::with_memory_limit(MEMORY_LIMIT_BYTES)
+        Self {
+            memory_limit: MEMORY_LIMIT_BYTES,
+            hit: false,
+        }
     }
 
-    /// A limiter with another cap (tests).
+    /// A limiter with another cap. Only tests use this.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
     pub fn with_memory_limit(memory_limit: usize) -> Self {
         Self {
             memory_limit,

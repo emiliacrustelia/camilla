@@ -417,12 +417,16 @@ mod tests {
     /// caller then pins where the exact lines sit.
     pub(crate) fn unsafe_allows(dir: &str) -> Vec<(PathBuf, usize, Vec<String>)> {
         let mut files = Vec::new();
-        let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(dir)];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(dir);
+        // Only the crate's own build folder is skipped; a source folder
+        // named `target` deeper down is scanned.
+        let own_target = root.join("target");
+        let mut dirs = vec![root];
         while let Some(dir) = dirs.pop() {
             for entry in fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
-                    if path.file_name().is_some_and(|n| n != "target") {
+                    if path != own_target {
                         dirs.push(path);
                     }
                 } else if path.extension().is_some_and(|e| e == "rs") {

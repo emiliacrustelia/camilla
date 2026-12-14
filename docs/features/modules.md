@@ -80,7 +80,7 @@ A trap fails the call with a diagnostic that names the module and the entry. The
 
 When a module uses up its time, render-core is not affected: the host's own bookkeeping after the call has a short deadline of its own. If render-core itself traps, the host starts it again and restores the site data. If that restore fails, every later call fails with `E-MODULE-TRAP` until the site data is loaded again. A build never runs against an empty site.
 
-Calls on one site run one at a time, so their limits and diagnostics never mix.
+Calls on one site run one at a time, so their limits and diagnostics never mix. Time a call spends waiting for another counts against the build's 300 s.
 
 ### Inheritance
 
@@ -90,7 +90,11 @@ A module has at most one parent. A chain holds at most 8 modules, the module inc
 - A root module gets `E-MODULE-NO-PARENT` back as data and can fall back on its own output.
 - The effective manifest follows the rules in 01 §2.4: renderer and editor section from the nearest module that has one; libraries, slots and contributions as a union, ancestors first; `module:` assets looked up in the module and then its ancestors; checks inherited; header namespaces joined; limits own or inherited. Folding of field schemas waits for a schema format.
 
-Each diagnostic names who reported it: `module:<id>` for what a module reports or returns, `render-core` for the notice that a call went past 100 reports (the rest become one summary on the caller's entry), and `host` for refusals by the host, including the notice that a module returned more than 100 diagnostics.
+Each diagnostic names who reported it:
+
+- `module:<id>` for what a module reports or returns.
+- `render-core` for its notices about a module's reports: a call went past 100 reports (the rest become one summary on the caller's entry), or a report was dropped because its code's prefix doesn't match its severity. A module that reports the code `E-MODULE-DIAGNOSTIC` itself is shown as `render-core` too.
+- `host` for refusals by the host, including the notice that a module returned more than 100 diagnostics.
 
 ### Site lock
 
@@ -121,6 +125,7 @@ A module can return extra files for its own output folder, such as `feed.xml`. A
 - Package caps: 4,096 files, 32 MiB per file, 128 MiB in total.
 - Built-in modules (`core.*`) are not shipped yet; the host can register them.
 - Module HTML is not sanitized yet. The sanitizer comes in phase 09, before any output is written.
+- The 16 MiB cap on `main` and on each aux file isn't enforced yet. render-core enforces it when it assembles pages (phase 12), before anything is written to `site/`.
 - The number of pending site changes kept between two full loads is not capped yet; the editor starts sending them in phase 08.
 
 ## Requirement IDs

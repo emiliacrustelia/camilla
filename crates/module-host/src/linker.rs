@@ -173,6 +173,13 @@ fn elapsed_ms(since: Instant) -> u64 {
 }
 
 /// Loads modules and runs their calls against one render-core.
+///
+/// Run `render`, `validate` and `describe_package` on a
+/// [`crate::pool::CallPool`] worker: a call nests one wasm stack per chain
+/// module plus render-core's on one thread, and only pool workers are
+/// sized for a full chain (`WORKER_STACK_BYTES`). Elsewhere, a deep chain
+/// of stack-heavy modules can overflow the native stack and abort the
+/// editor instead of trapping (04 M9).
 pub struct ModuleHost {
     /// Keeps the epoch ticker running for as long as this host lives.
     host: HostEngine,
@@ -238,6 +245,8 @@ impl ModuleHost {
 
     /// render-core, for the host's own calls (snapshot, deltas, build).
     /// Waits for a running module call to finish, and holds off the next.
+    /// Drop it before calling `render`, `validate` or `describe_package`
+    /// on the same thread: they wait for it, so holding it deadlocks.
     pub fn render_core(&self) -> Result<RcAccess<'_>, HostError> {
         let gate = self.gate.lock().map_err(|_| poisoned())?;
         let rc = self.rc.lock().map_err(|_| poisoned())?;
@@ -292,6 +301,27 @@ impl ModuleHost {
         depth: usize,
         check: bool,
     ) -> Result<Arc<LoadedModule>, Box<Diagnostic>> {
+        // Every Store of a call runs on this host's engine, whose epoch
+        // ticker the host keeps alive; a component or parent from another
+        // engine would run without deadlines (04 M9).
+        let engine = self.host.engine();
+        let foreign = !Engine::same(spec.component.engine(), engine)
+            || spec
+                .parent
+                .as_ref()
+                .is_some_and(|p| !Engine::same(p.pre.engine(), engine));
+        if foreign {
+            return Err(Box::new(
+                Diagnostic::error(
+                    E_MODULE_IMPORTS,
+                    format!(
+                        "{} can't be linked: it was compiled for another engine",
+                        spec.id
+                    ),
+                )
+                .with_origin(Origin::Host),
+            ));
+        }
         if check {
             let refused = check_imports(self.host.engine(), spec.component, spec.capabilities);
             if let Some(first) = refused.into_iter().reduce(|mut a, b| {
@@ -434,6 +464,11 @@ impl ModuleHost {
         build: &BuildBudget,
         f: impl FnOnce(&Renderer, &mut Store<ModState>) -> wasmtime::Result<T>,
     ) -> Result<CallOutcome<T>, HostError> {
+        // Calls on one host are serialized: concurrent ones would share
+        // render-core's frames and deadline. Parallel workers each need
+        // their own ModuleHost and render-core. The budget is read after
+        // the wait, so waiting counts against the build (decision C).
+        let _gate = self.gate.lock().map_err(|_| poisoned())?;
         let remaining = build.remaining_ms();
         if remaining == 0 {
             return Ok(CallOutcome {
@@ -443,10 +478,6 @@ impl ModuleHost {
         }
         let by_build = remaining < module.deadline_ms;
         let deadline_ms = module.deadline_ms.min(remaining);
-        // Calls on one host are serialized: concurrent ones would share
-        // render-core's frames and deadline. Parallel workers each need
-        // their own ModuleHost and render-core.
-        let _gate = self.gate.lock().map_err(|_| poisoned())?;
         let call = Arc::new(CallCtx {
             rc: Arc::clone(&self.rc),
             instance: instance.map(str::to_owned),
@@ -750,15 +781,16 @@ fn frame_body<T>(
 }
 
 /// A frame's diagnostics from `exit-call`, attributed (DEC-20 D2): the
-/// module's, except render-core's cap notice. render-core keeps at most
-/// [`MAX_MODULE_DIAGNOSTICS`] reports and appends its notice after them,
-/// so the notice is the only diagnostic that can sit at that index; a
-/// module reporting the same code itself stays the module's.
+/// module's, except render-core's own `E-MODULE-DIAGNOSTIC`, which it
+/// writes for a report past its cap and for a report it refuses (a code
+/// whose prefix doesn't match the severity, a caller that isn't a module
+/// id), anywhere in the frame. A module that reports that code itself is
+/// shown as render-core's too; under SEC5 (bugs, not malice) that is
+/// accepted, and render-core reserving the code is a PROPOSAL.
 fn attribute_frame(ds: Vec<rcx::types::Diagnostic>, id: &ModuleId) -> Vec<Diagnostic> {
     ds.into_iter()
-        .enumerate()
-        .map(|(i, d)| {
-            let origin = if i == MAX_MODULE_DIAGNOSTICS && d.code == E_MODULE_DIAGNOSTIC {
+        .map(|d| {
+            let origin = if d.code == E_MODULE_DIAGNOSTIC {
                 Origin::RenderCore
             } else {
                 Origin::Module(id.clone())
@@ -1320,25 +1352,66 @@ mod tests {
         }
     }
 
-    /// DEC-20 D2: only render-core's notice, after the full quota of
-    /// reports, is render-core's; a module using the code is the module's.
+    /// DEC-20 D2, through the real render-core: its refusal of a report
+    /// whose code doesn't match its severity (inside the frame) and its
+    /// cap notice (after 100 reports) are render-core's; the module's own
+    /// reports are the module's (phase 07 security review 2, low 2).
     #[test]
-    fn dec20_d2_frame_attribution() {
+    fn dec20_d2_frame_attribution_through_render_core() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/render-core.wasm");
+        let wasm = std::fs::read(&path).unwrap_or_else(|e| {
+            panic!(
+                "{} is missing ({e}). Build it first with `cargo xtask build-wasm` \
+                 (phase 07 decision G: this test never skips).",
+                path.display()
+            )
+        });
+        let h = HostEngine::new().unwrap();
+        let component = Component::new(h.engine(), wasm).unwrap();
+        let mut rc = RenderCoreHost::new(&h, &component).unwrap();
         let id = ModuleId::parse("t.echo").unwrap();
-        let own = vec![diag_to_rc(wit_diag(E_MODULE_DIAGNOSTIC, "mine"))];
-        assert_eq!(
-            attribute_frame(own, &id)[0].origin,
-            Origin::Module(id.clone())
-        );
-        let mut full: Vec<_> = (0..MAX_MODULE_DIAGNOSTICS)
-            .map(|i| diag_to_rc(wit_diag("W-X", &i.to_string())))
+        let caller = rcx::snapshot::Caller {
+            module_id: id.as_str().to_owned(),
+            instance: Some("e1".to_owned()),
+        };
+        rc.start_top_level(MAX_DEADLINE_MS);
+        rc.invoke(|b, s| b.site_module_snapshot().call_enter_call(s, &caller))
+            .unwrap();
+        let mut mismatched = wit_diag("W-X", "error with a warning code");
+        mismatched.severity = imp::types::Severity::Error;
+        let reports = std::iter::once(mismatched)
+            .chain((0..150).map(|i| wit_diag("W-X", &i.to_string())))
+            .map(diag_to_rc);
+        for d in reports {
+            rc.invoke(|b, s| b.site_module_diagnostics().call_report(s, &d))
+                .unwrap();
+        }
+        let ds = rc
+            .invoke(|b, s| b.site_module_snapshot().call_exit_call(s))
+            .unwrap();
+        let got = attribute_frame(ds, &id);
+        assert_eq!(got.len(), MAX_MODULE_DIAGNOSTICS + 1, "{got:?}");
+        let rc_codes: Vec<usize> = (0..got.len())
+            .filter(|&i| got[i].origin == Origin::RenderCore)
             .collect();
-        let mut notice = wit_diag(E_MODULE_DIAGNOSTIC, "dropped");
-        notice.severity = imp::types::Severity::Error;
-        full.push(diag_to_rc(notice));
-        let got = attribute_frame(full, &id);
-        assert_eq!(got[MAX_MODULE_DIAGNOSTICS].origin, Origin::RenderCore);
-        assert_eq!(got[0].origin, Origin::Module(id));
+        assert_eq!(rc_codes, [0, MAX_MODULE_DIAGNOSTICS], "{got:?}");
+        assert!(rc_codes.iter().all(|&i| got[i].code == E_MODULE_DIAGNOSTIC));
+        assert!(
+            got[0].message.contains("must match the severity"),
+            "{:?}",
+            got[0]
+        );
+        assert!(
+            got[MAX_MODULE_DIAGNOSTICS].message.contains("51 more"),
+            "{:?}",
+            got.last()
+        );
+        assert!(
+            got[1..MAX_MODULE_DIAGNOSTICS]
+                .iter()
+                .all(|d| d.origin == Origin::Module(id.clone()) && d.code == "W-X")
+        );
     }
 
     /// Decision C: returned diagnostics are capped like reports.

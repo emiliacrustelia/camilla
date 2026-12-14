@@ -80,6 +80,43 @@ fn m9_rc_memory_cap_reports_budget_memory() {
     assert_eq!(title_of(&mut rc, "e1").as_deref(), Some("Hello"));
 }
 
+/// 01 §4.3 "Crash" (phase 07 security review 2, low 1): after a failed
+/// replay, a reload that traps leaves render-core refusing calls; only a
+/// successful load clears it.
+#[test]
+fn m9_trapping_reload_stays_lost() {
+    let h = HostEngine::new().unwrap();
+    let component = common::render_core_component(&h);
+    let mut rc =
+        RenderCoreHost::with_limiter(&h, &component, Limiter::with_memory_limit(8 << 20)).unwrap();
+    rc.load_snapshot(&common::small_site()).unwrap().unwrap();
+    rc.spoil_snapshot_for_test();
+    rc.start_top_level(0);
+    rc.invoke(|b, s| b.site_module_build().call_publish_view(s))
+        .unwrap_err();
+    assert!(rc.lost());
+    let big = common::snapshot(&[(
+        "_source/big.md",
+        common::entry("big", "t.echo@0", "Big", &"x".repeat(16 << 20)),
+    )]);
+    let trapped = rc.load_snapshot(&big).unwrap_err();
+    assert_eq!(trapped.kind, TrapKind::Memory);
+    assert!(rc.lost());
+    let e1 = "e1".to_owned();
+    let refused = rc
+        .call(|b, s| b.site_module_site().call_get(s, &e1))
+        .unwrap_err();
+    assert!(
+        refused
+            .diagnostic
+            .message
+            .contains("load the snapshot again")
+    );
+    rc.load_snapshot(&common::small_site()).unwrap().unwrap();
+    assert!(!rc.lost());
+    assert_eq!(title_of(&mut rc, "e1").as_deref(), Some("Hello"));
+}
+
 /// Deltas are replayed too after a rebuild.
 #[test]
 fn rc_rebuild_replays_deltas() {

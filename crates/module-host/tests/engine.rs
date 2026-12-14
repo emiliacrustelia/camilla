@@ -327,3 +327,135 @@ fn m9_store_counts_are_capped() {
     }
     assert!(Instance::new(&mut store, &empty, &[]).is_err());
 }
+
+/// One level of the nested-Store stack test: a fresh Store with the
+/// standard limiter runs `run(n)`, which recurses `n` times and then calls
+/// `h.next`; below `last`, `next` runs the next level in another Store,
+/// the way a module's `parent.*` call does (01 §4.4).
+fn stack_level(
+    engine: &wasmtime::Engine,
+    module: &Module,
+    level: usize,
+    last: usize,
+    n: i32,
+    deepest: i32,
+    reached: &std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) -> wasmtime::Result<()> {
+    use module_host::limiter::Limiter;
+    reached.fetch_max(level, std::sync::atomic::Ordering::SeqCst);
+    let mut store = Store::new(engine, Limiter::new());
+    store.limiter(|l| l);
+    store.set_epoch_deadline(600_000);
+    let mut linker = wasmtime::Linker::new(engine);
+    let (e, m, r) = (engine.clone(), module.clone(), reached.clone());
+    linker.func_wrap(
+        "h",
+        "next",
+        move |_: wasmtime::Caller<'_, Limiter>| -> wasmtime::Result<()> {
+            if level < last {
+                stack_level(&e, &m, level + 1, last, n, deepest, &r)
+            } else {
+                Ok(())
+            }
+        },
+    )?;
+    let instance = linker.instantiate(&mut store, module)?;
+    let run = instance.get_typed_func::<i32, ()>(&mut store, "run")?;
+    run.call(&mut store, if level == last { deepest } else { n })
+}
+
+/// 04 M9 (phase 07 security review 2, low 4): a full chain, 8 module
+/// Stores plus render-core's, each recursing to 90% of `max_wasm_stack`,
+/// with a stack overflow in the last, traps on a call-pool worker instead
+/// of overflowing the native stack. That needs about 4.2 MiB, more than a
+/// default 2 MiB thread holds, so without the worker's stack size the
+/// test process aborts.
+#[test]
+fn m9_full_chain_of_deep_stacks_traps_on_a_pool_worker() {
+    use module_host::limits::MAX_CHAIN_DEPTH;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    // (module
+    //   (import "h" "next" (func))
+    //   (func (export "run") (param i32)
+    //     (if (i32.eqz (local.get 0))
+    //       (then (call 0))
+    //       (else (call 1 (i32.sub (local.get 0) (i32.const 1)))))))
+    const RECURSE: &[u8] = &[
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // header
+        0x01, 0x08, 0x02, 0x60, 0x01, 0x7f, 0x00, 0x60, 0x00, 0x00, // types
+        0x02, 0x0a, 0x01, 0x01, 0x68, 0x04, 0x6e, 0x65, 0x78, 0x74, 0x00, 0x01, // import
+        0x03, 0x02, 0x01, 0x00, // functions
+        0x07, 0x07, 0x01, 0x03, 0x72, 0x75, 0x6e, 0x00, 0x01, // export
+        0x0a, 0x14, 0x01, 0x12, 0x00, 0x20, 0x00, 0x45, 0x04, 0x40, 0x10, 0x00, 0x05, 0x20, 0x00,
+        0x41, 0x01, 0x6b, 0x10, 0x01, 0x0b, 0x0b, // code
+    ];
+    let h = HostEngine::new().unwrap();
+    let module = Module::new(h.engine(), RECURSE).unwrap();
+    let none = Arc::new(AtomicUsize::new(0));
+    // The deepest recursion one Store allows, found by bisection.
+    let fits = |n: i32| stack_level(h.engine(), &module, 0, 0, 0, n, &none).is_ok();
+    let (mut lo, mut hi) = (0i32, 1 << 24);
+    assert!(fits(lo) && !fits(hi));
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if fits(mid) { lo = mid } else { hi = mid }
+    }
+    let n = lo / 10 * 9;
+    assert!(n > 1000, "{lo}");
+
+    let pool = CallPool::with_workers(1).unwrap();
+    let reached = Arc::new(AtomicUsize::new(0));
+    let (h2, m2, r2) = (h.clone(), module.clone(), reached.clone());
+    let out = pool
+        .submit(move || {
+            stack_level(h2.engine(), &m2, 0, MAX_CHAIN_DEPTH, n, i32::MAX, &r2)
+                .map_err(|e| e.downcast_ref::<Trap>().copied())
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(out, Err(Some(Trap::StackOverflow)));
+    // Every Store got its own stack budget: the overflow came from the last.
+    assert_eq!(reached.load(Ordering::SeqCst), MAX_CHAIN_DEPTH);
+}
+
+/// 04 M14: every wasm feature flag is either enabled on purpose, in
+/// `UNUSED_PROPOSALS`, or core Wasm that wasmtime always has; a flag a
+/// wasmtime upgrade adds fails here until someone classifies it.
+#[test]
+fn m14_every_feature_flag_is_classified() {
+    let dbg = format!("{:?}", posture_config().unwrap());
+    let on = [
+        "SIMD",
+        "RELAXED_SIMD",
+        "BULK_MEMORY",
+        "MULTI_VALUE",
+        "REFERENCE_TYPES",
+        "COMPONENT_MODEL",
+    ];
+    // Wasm 1.0 and 2.0 core features, always on.
+    let core = [
+        "MUTABLE_GLOBAL",
+        "SATURATING_FLOAT_TO_INT",
+        "SIGN_EXTENSION",
+        "FLOATS",
+    ];
+    let unused: Vec<&str> = UNUSED_PROPOSALS.iter_names().map(|(n, _)| n).collect();
+    let mut unclassified = Vec::new();
+    for (name, _) in wasmtime::WasmFeatures::all().iter_names() {
+        let state = if dbg.contains(&format!("wasm_{}: true", name.to_lowercase())) {
+            "on"
+        } else {
+            "off"
+        };
+        let ok = match state {
+            "on" => on.contains(&name) || core.contains(&name),
+            _ => unused.contains(&name),
+        };
+        if !ok {
+            unclassified.push(format!("{name} ({state})"));
+        }
+    }
+    assert!(unclassified.is_empty(), "unclassified: {unclassified:?}");
+}
