@@ -16,6 +16,7 @@
 pub mod annotate;
 pub mod diag;
 pub mod editor;
+pub mod entry;
 pub mod envelope;
 mod index;
 pub mod json;
@@ -27,6 +28,7 @@ pub mod render;
 pub mod snapshot;
 pub mod unicode;
 mod unicode_tables;
+pub mod write;
 
 pub use editor::{AnnotatedEntry, HeadMeta, Output, Page};
 pub use index::FileDiagnostic;

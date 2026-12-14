@@ -1,0 +1,850 @@
+//! The entry model JSON that `editor.parse-entry` returns and
+//! `editor.serialize-entry` takes (spec §4.6, §7.7; DEC-8, DEC-21; phase 08
+//! decision B). `docs/dev/entry-model.md` is the contract.
+//!
+//! The model holds content and annotation coverage, never syntax: render-core
+//! owns every spelling ([`crate::write`]).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::annotate::segments::{self, Leaf};
+use crate::annotate::{BlockRef, Doc, PartDoc, ex_dest, is_block_atom, tx_dest};
+use crate::envelope::PartName;
+use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
+
+/// `E-MODEL`: model JSON that doesn't fit the shapes of
+/// `docs/dev/entry-model.md`, or a model or entry that can't be written so
+/// that it reads back the same (phase 08 decision B).
+pub const E_MODEL: &str = "E-MODEL";
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// An inline element around an item (outermost first in [`Marks`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mark {
+    /// `**…**` (`strong`).
+    Bold,
+    /// `*…*` (`em`).
+    Italic,
+    /// `~~…~~` (`del`).
+    Strike,
+    /// An inline link; the item's `link` gives its destination.
+    Link,
+}
+
+/// An inline link's destination and title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    /// The destination, decoded.
+    pub href: String,
+    /// The title; empty when none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+}
+
+/// What every inline item may carry: its elements, its link, the
+/// annotations and range anchors that cover it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Common {
+    /// Inline elements around the item, outermost first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<Mark>,
+    /// The enclosing link, when `marks` holds `link`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
+    /// Annotation IDs covering the item, in number order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ann: Vec<String>,
+    /// Range anchors covering the item, by ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchors: Vec<String>,
+}
+
+/// A run of characters (one atom each, decoded; `"\n"` is a soft break).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Text {
+    /// The characters.
+    pub text: String,
+    /// Elements and coverage.
+    #[serde(flatten)]
+    pub common: Common,
+}
+
+/// An inline atom other than text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Atom {
+    /// `$…$` or `$$…$$`; `tex` is the text between the delimiters, verbatim.
+    Math {
+        /// The TeX.
+        tex: String,
+        /// `$$…$$`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        display: bool,
+        /// Elements and coverage.
+        #[serde(flatten)]
+        common: Common,
+    },
+    /// A code span (AN16); line endings read as spaces.
+    Code {
+        /// The code.
+        text: String,
+        /// Elements and coverage.
+        #[serde(flatten)]
+        common: Common,
+    },
+    /// An image that isn't alone in its paragraph.
+    Image {
+        /// The destination, decoded.
+        src: String,
+        /// The alt text as written.
+        alt: String,
+        /// The title; empty when none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        title: String,
+        /// Elements and coverage.
+        #[serde(flatten)]
+        common: Common,
+    },
+    /// A citation `![locator](cite:key)` (spec §7.3).
+    Citation {
+        /// The reference key.
+        key: String,
+        /// The locator as written.
+        locator: String,
+        /// Elements and coverage.
+        #[serde(flatten)]
+        common: Common,
+    },
+    /// A hard line break, written `\` and a line feed (two atoms).
+    HardBreak {
+        /// Elements and coverage.
+        #[serde(flatten)]
+        common: Common,
+    },
+    /// A raw HTML tag.
+    Html {
+        /// The tag as written.
+        raw: String,
+        /// Elements and coverage.
+        #[serde(flatten)]
+        common: Common,
+    },
+    /// An autolink; `raw` is the text between `<` and `>`.
+    Autolink {
+        /// The link text.
+        raw: String,
+        /// Elements and coverage.
+        #[serde(flatten)]
+        common: Common,
+    },
+}
+
+/// One inline item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Inline {
+    /// Any atom but text (tried first: it has a `type`).
+    Atom(Atom),
+    /// Text.
+    Text(Text),
+}
+
+impl Inline {
+    /// Its elements and coverage.
+    pub fn common(&self) -> &Common {
+        match self {
+            Inline::Text(t) => &t.common,
+            Inline::Atom(
+                Atom::Math { common, .. }
+                | Atom::Code { common, .. }
+                | Atom::Image { common, .. }
+                | Atom::Citation { common, .. }
+                | Atom::HardBreak { common }
+                | Atom::Html { common, .. }
+                | Atom::Autolink { common, .. },
+            ) => common,
+        }
+    }
+}
+
+/// A table column's alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColumnAlign {
+    /// `:--`.
+    Left,
+    /// `:-:`.
+    Center,
+    /// `--:`.
+    Right,
+}
+
+/// Coverage of a block atom: the annotations and range anchors over it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cover {
+    /// Annotation IDs, in number order (always present on block atoms).
+    #[serde(default)]
+    pub ann: Vec<String>,
+    /// Range anchors, by ID.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anchors: Vec<String>,
+}
+
+/// The kinds of block.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum BlockKindJson {
+    /// A paragraph.
+    Paragraph {
+        /// Its content.
+        content: Vec<Inline>,
+    },
+    /// A heading, levels 1–6 (`#` renders as `h2`, phase 08 decision E).
+    Heading {
+        /// 1–6.
+        level: u8,
+        /// Its content.
+        content: Vec<Inline>,
+    },
+    /// A bullet list.
+    BulletList {
+        /// No blank lines between items.
+        tight: bool,
+        /// Each item's blocks.
+        items: Vec<Vec<Block>>,
+        /// Each item's task state, when any item has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checked: Option<Vec<Option<bool>>>,
+    },
+    /// An ordered list.
+    OrderedList {
+        /// The first number.
+        start: u64,
+        /// No blank lines between items.
+        tight: bool,
+        /// Each item's blocks.
+        items: Vec<Vec<Block>>,
+        /// Each item's task state, when any item has one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checked: Option<Vec<Option<bool>>>,
+    },
+    /// A block quote.
+    Blockquote {
+        /// Its blocks.
+        content: Vec<Block>,
+    },
+    /// A GFM table; row 0 is the header.
+    Table {
+        /// Each column's alignment.
+        align: Vec<Option<ColumnAlign>>,
+        /// Rows of cells of inline content.
+        rows: Vec<Vec<Vec<Inline>>>,
+    },
+    /// A fenced code block (AN16).
+    CodeBlock {
+        /// The info string.
+        info: String,
+        /// The code, each line ending in a line feed.
+        text: String,
+        /// Coverage.
+        #[serde(flatten)]
+        cover: Cover,
+    },
+    /// A display formula alone in its paragraph; `tex` verbatim.
+    DisplayMath {
+        /// The TeX between the `$$`s.
+        tex: String,
+        /// Coverage.
+        #[serde(flatten)]
+        cover: Cover,
+    },
+    /// An image alone in its paragraph.
+    Picture {
+        /// The destination, decoded.
+        src: String,
+        /// The alt text as written.
+        alt: String,
+        /// The title; empty when none.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        title: String,
+        /// Coverage.
+        #[serde(flatten)]
+        cover: Cover,
+    },
+    /// A thematic break.
+    Rule {
+        /// Coverage.
+        #[serde(flatten)]
+        cover: Cover,
+    },
+    /// An HTML block, as written.
+    HtmlBlock {
+        /// The HTML.
+        raw: String,
+        /// Coverage.
+        #[serde(flatten)]
+        cover: Cover,
+    },
+    /// `![](tx:ENTRY#ANCHOR)` (spec §7.2).
+    Transclusion {
+        /// The source entry's ID.
+        entry: String,
+        /// The anchor in it.
+        anchor_ref: String,
+        /// Coverage.
+        #[serde(flatten)]
+        cover: Cover,
+    },
+    /// `![](ex:ID)` (spec §7.5).
+    Excerpt {
+        /// The capture ID.
+        capture: String,
+        /// Coverage.
+        #[serde(flatten)]
+        cover: Cover,
+    },
+}
+
+/// A block and its block anchor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Block {
+    /// The block.
+    #[serde(flatten)]
+    pub kind: BlockKindJson,
+    /// A block anchor naming this block (spec §7.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_block: Option<String>,
+}
+
+/// An anchor's kind (derived).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnchorInfo {
+    /// `range` or `block`.
+    pub kind: String,
+}
+
+/// The entry model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Model {
+    /// The TOML between the `+++` lines, without the final line feed.
+    pub front_matter: Option<String>,
+    /// The title.
+    pub title: Vec<Inline>,
+    /// The subtitle; empty when absent.
+    #[serde(default)]
+    pub subtitle: Vec<Inline>,
+    /// The body.
+    pub body: Vec<Block>,
+    /// Note ID to note content.
+    #[serde(default)]
+    pub notes: BTreeMap<String, Vec<Inline>>,
+    /// Derived: annotation numbers.
+    #[serde(default)]
+    pub numbers: BTreeMap<String, usize>,
+    /// Derived: anchors and their kinds.
+    #[serde(default)]
+    pub anchors: BTreeMap<String, AnchorInfo>,
+    /// The `references` part, verbatim.
+    #[serde(default)]
+    pub references: Option<String>,
+    /// The `excerpts` part, verbatim.
+    #[serde(default)]
+    pub excerpts: Option<String>,
+}
+
+impl Model {
+    /// The model without its derived fields, for comparing two models.
+    pub fn content(&self) -> Model {
+        Model {
+            numbers: BTreeMap::new(),
+            anchors: BTreeMap::new(),
+            ..self.clone()
+        }
+    }
+}
+
+/// The model of a valid analysed entry.
+pub fn from_doc(doc: &Doc) -> Model {
+    let empty = Vec::new;
+    let part = |name: PartName| doc.part(name);
+    let title = part(PartName::Title).map_or_else(empty, |p| Builder::new(p, doc).root_inline());
+    let subtitle =
+        part(PartName::Subtitle).map_or_else(empty, |p| Builder::new(p, doc).root_inline());
+    let body = part(PartName::Body).map_or_else(Vec::new, |p| Builder::new(p, doc).blocks(None));
+    let notes = doc
+        .notes
+        .iter()
+        .map(|n| {
+            let p = PartDoc::plain(PartName::Notes, &n.content, n.md.clone());
+            (n.id.clone(), Builder::bare(&p).root_inline())
+        })
+        .collect();
+    let anchors = doc
+        .anchors
+        .iter()
+        .map(|(id, x)| {
+            let kind = if x.block.is_some() { "block" } else { "range" };
+            (
+                id.clone(),
+                AnchorInfo {
+                    kind: kind.to_owned(),
+                },
+            )
+        })
+        .collect();
+    Model {
+        front_matter: doc.front_matter.clone(),
+        title,
+        subtitle,
+        body,
+        notes,
+        numbers: doc.numbers.clone(),
+        anchors,
+        references: doc.references.clone(),
+        excerpts: doc.excerpts.clone(),
+    }
+}
+
+/// Builds model items from one part.
+struct Builder<'a> {
+    part: &'a PartDoc,
+    /// Range anchors over each atom, by ID.
+    anchors_over: Vec<Vec<String>>,
+    block_ids: BTreeMap<BlockRef, String>,
+}
+
+impl<'a> Builder<'a> {
+    fn bare(part: &'a PartDoc) -> Self {
+        Self {
+            part,
+            anchors_over: vec![Vec::new(); part.md.atoms.len()],
+            block_ids: BTreeMap::new(),
+        }
+    }
+
+    fn new(part: &'a PartDoc, doc: &Doc) -> Self {
+        let mut b = Self::bare(part);
+        for (id, x) in &doc.anchors {
+            if x.part != part.name {
+                continue;
+            }
+            match x.block {
+                Some(r) => {
+                    b.block_ids.insert(r, id.clone());
+                }
+                None => {
+                    for a in b.anchors_over.get_mut(x.gs..x.ge).into_iter().flatten() {
+                        a.push(id.clone());
+                    }
+                }
+            }
+        }
+        b
+    }
+
+    fn md(&self) -> &Markdown {
+        &self.part.md
+    }
+
+    fn cover(&self, a: usize) -> Cover {
+        Cover {
+            ann: self.part.cover.get(a).cloned().unwrap_or_default(),
+            anchors: self.anchors_over.get(a).cloned().unwrap_or_default(),
+        }
+    }
+
+    fn common(&self, a: usize) -> Common {
+        let md = self.md();
+        let mut marks = Vec::new();
+        let mut link = None;
+        for n in segments::path_of(md, a) {
+            match md.nodes.get(n).map(|x| &x.kind) {
+                Some(NodeKind::Strong) => marks.push(Mark::Bold),
+                Some(NodeKind::Emphasis) => marks.push(Mark::Italic),
+                Some(NodeKind::Strikethrough) => marks.push(Mark::Strike),
+                Some(NodeKind::Link { dest, title, .. }) => {
+                    marks.push(Mark::Link);
+                    link = Some(Link {
+                        href: dest.clone(),
+                        title: title.clone(),
+                    });
+                }
+                _ => {}
+            }
+        }
+        let c = self.cover(a);
+        Common {
+            marks,
+            link,
+            ann: c.ann,
+            anchors: c.anchors,
+        }
+    }
+
+    /// The title, subtitle or a note: every atom, inline.
+    fn root_inline(&self) -> Vec<Inline> {
+        self.inlines(0..self.md().atoms.len(), false)
+    }
+
+    /// Inline items for atoms `range`. In a heading, a soft break reads as
+    /// a space (ATX headings are one line).
+    fn inlines(&self, range: std::ops::Range<usize>, heading: bool) -> Vec<Inline> {
+        let md = self.md();
+        let clean = self.part.clean();
+        let mut out: Vec<Inline> = Vec::new();
+        for i in range {
+            let Some(a) = md.atoms.get(i) else { break };
+            let slice = clean.get(a.start..a.end).unwrap_or_default();
+            let hard = md.hard_breaks.contains(&a.start);
+            let text: Option<String> = match a.kind {
+                AtomKind::Char if hard => continue, // the `\` of a hard break
+                AtomKind::Char => Some(slice.to_owned()),
+                AtomKind::Escape => Some(slice.get(1..).unwrap_or_default().to_owned()),
+                AtomKind::Entity => Some(md.entity_text(a.start).unwrap_or(slice).to_owned()),
+                AtomKind::SoftBreak if hard => None,
+                AtomKind::SoftBreak if heading => Some(" ".to_owned()),
+                AtomKind::SoftBreak => Some("\n".to_owned()),
+                _ => None,
+            };
+            let common = self.common(i);
+            if let Some(t) = text {
+                if let Some(Inline::Text(prev)) = out.last_mut()
+                    && prev.common == common
+                {
+                    prev.text.push_str(&t);
+                } else {
+                    out.push(Inline::Text(Text { text: t, common }));
+                }
+                continue;
+            }
+            let atom = match a.kind {
+                AtomKind::SoftBreak => Atom::HardBreak { common },
+                AtomKind::InlineMath | AtomKind::DisplayMath => {
+                    let d = if a.kind == AtomKind::DisplayMath {
+                        2
+                    } else {
+                        1
+                    };
+                    Atom::Math {
+                        tex: slice
+                            .get(d..slice.len().saturating_sub(d))
+                            .unwrap_or_default()
+                            .to_owned(),
+                        display: d == 2,
+                        common,
+                    }
+                }
+                AtomKind::CodeSpan => Atom::Code {
+                    text: markdown::code_span_text(slice).replace('\n', " "),
+                    common,
+                },
+                AtomKind::Image | AtomKind::Embed => {
+                    let (src, alt, title) = self.image(i);
+                    Atom::Image {
+                        src,
+                        alt,
+                        title,
+                        common,
+                    }
+                }
+                AtomKind::Cite => {
+                    let (src, alt, _) = self.image(i);
+                    Atom::Citation {
+                        key: src.strip_prefix("cite:").unwrap_or(&src).to_owned(),
+                        locator: alt,
+                        common,
+                    }
+                }
+                AtomKind::InlineHtml => Atom::Html {
+                    raw: slice.to_owned(),
+                    common,
+                },
+                AtomKind::Autolink => Atom::Autolink {
+                    raw: slice
+                        .get(1..slice.len().saturating_sub(1))
+                        .unwrap_or_default()
+                        .to_owned(),
+                    common,
+                },
+                _ => continue,
+            };
+            out.push(Inline::Atom(atom));
+        }
+        out
+    }
+
+    /// An image atom's destination (as written for `cite:`, `tx:` and
+    /// `ex:`), alt text as written, and title.
+    fn image(&self, a: usize) -> (String, String, String) {
+        let md = self.md();
+        let Some(img) = md.image(a) else {
+            return Default::default();
+        };
+        let kind = md.atoms.get(a).map(|x| x.kind);
+        let src = match kind {
+            Some(AtomKind::Cite | AtomKind::Embed) => {
+                img.raw_dest.clone().unwrap_or_else(|| img.dest.clone())
+            }
+            _ => img.dest.clone(),
+        };
+        let alt = self
+            .part
+            .clean()
+            .get(img.alt.clone())
+            .unwrap_or_default()
+            .to_owned();
+        (src, alt, img.title.clone())
+    }
+
+    /// The children of a container (`None`: the body), as blocks.
+    fn blocks(&self, of: Option<usize>) -> Vec<Block> {
+        let md = self.md();
+        let mut kids: Vec<(usize, Kid)> = Vec::new();
+        for (n, node) in md.nodes.iter().enumerate() {
+            if !node.kind.is_inline() && node.parent == of {
+                kids.push((node.start, Kid::Node(n)));
+            }
+        }
+        for (i, a) in md.atoms.iter().enumerate() {
+            if is_block_atom(a.kind) && container(md, i) == of {
+                kids.push((a.start, Kid::Atom(i)));
+            }
+        }
+        // Inline atoms directly in a container (a tight list item) form a
+        // paragraph in the model.
+        if let Some(c) = of {
+            let mut run: Option<(usize, usize)> = None;
+            for i in 0..md.atoms.len() {
+                let direct = segments::leaf_of(md, i) == Leaf::Node(c);
+                match (&mut run, direct) {
+                    (Some((_, end)), true) if *end == i => *end = i + 1,
+                    (_, true) => {
+                        if let Some((s, e)) = run.take() {
+                            kids.push((atom_start(md, s), Kid::Run(s, e)));
+                        }
+                        run = Some((i, i + 1));
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((s, e)) = run {
+                kids.push((atom_start(md, s), Kid::Run(s, e)));
+            }
+        }
+        kids.sort_by_key(|(s, _)| *s);
+        kids.into_iter().filter_map(|(_, k)| self.kid(k)).collect()
+    }
+
+    fn kid(&self, k: Kid) -> Option<Block> {
+        let md = self.md();
+        let (kind, anchor_block) = match k {
+            Kid::Run(s, e) => (
+                BlockKindJson::Paragraph {
+                    content: self.inlines(s..e, false),
+                },
+                None,
+            ),
+            Kid::Atom(i) => {
+                let a = md.atoms.get(i)?;
+                let clean = self.part.clean();
+                let cover = self.cover(i);
+                let kind = match a.kind {
+                    AtomKind::CodeBlock => {
+                        let c = md.code_block(i);
+                        BlockKindJson::CodeBlock {
+                            info: c.map(|c| c.info.clone()).unwrap_or_default(),
+                            text: c.map(|c| c.text.clone()).unwrap_or_default(),
+                            cover,
+                        }
+                    }
+                    AtomKind::ThematicBreak => BlockKindJson::Rule { cover },
+                    _ => BlockKindJson::HtmlBlock {
+                        raw: clean.get(a.start..a.end).unwrap_or_default().to_owned(),
+                        cover,
+                    },
+                };
+                (kind, self.block_ids.get(&BlockRef::Atom(i)).cloned())
+            }
+            Kid::Node(n) => (
+                self.node(n)?,
+                self.block_ids.get(&BlockRef::Node(n)).cloned(),
+            ),
+        };
+        Some(Block { kind, anchor_block })
+    }
+
+    fn node(&self, n: usize) -> Option<BlockKindJson> {
+        let md = self.md();
+        let node = md.nodes.get(n)?;
+        let atoms = self.part.block_atoms(BlockRef::Node(n));
+        Some(match &node.kind {
+            NodeKind::Paragraph => {
+                if let Some(b) = self.derived(atoms.clone()) {
+                    return Some(b);
+                }
+                BlockKindJson::Paragraph {
+                    content: self.inlines(atoms, false),
+                }
+            }
+            NodeKind::Heading(level) => BlockKindJson::Heading {
+                level: *level,
+                content: self.inlines(atoms, true),
+            },
+            NodeKind::BlockQuote => BlockKindJson::Blockquote {
+                content: self.blocks(Some(n)),
+            },
+            NodeKind::List(start) => {
+                let items: Vec<usize> = self.child_nodes(n);
+                let tight = !items.iter().any(|&i| {
+                    self.child_nodes(i).iter().any(|&c| {
+                        md.nodes
+                            .get(c)
+                            .is_some_and(|x| x.kind == NodeKind::Paragraph)
+                    })
+                });
+                let checked: Vec<Option<bool>> = items
+                    .iter()
+                    .map(|&i| match md.nodes.get(i).map(|x| &x.kind) {
+                        Some(NodeKind::Item { task }) => *task,
+                        _ => None,
+                    })
+                    .collect();
+                let checked = checked.iter().any(Option::is_some).then_some(checked);
+                let items = items.iter().map(|&i| self.blocks(Some(i))).collect();
+                match start {
+                    Some(start) => BlockKindJson::OrderedList {
+                        start: *start,
+                        tight,
+                        items,
+                        checked,
+                    },
+                    None => BlockKindJson::BulletList {
+                        tight,
+                        items,
+                        checked,
+                    },
+                }
+            }
+            NodeKind::Table(align) => {
+                let align = align
+                    .iter()
+                    .map(|a| match a {
+                        Align::None => None,
+                        Align::Left => Some(ColumnAlign::Left),
+                        Align::Center => Some(ColumnAlign::Center),
+                        Align::Right => Some(ColumnAlign::Right),
+                    })
+                    .collect();
+                let rows = self
+                    .child_nodes(n)
+                    .into_iter()
+                    .map(|r| {
+                        self.child_nodes(r)
+                            .into_iter()
+                            .map(|c| self.inlines(self.part.block_atoms(BlockRef::Node(c)), false))
+                            .collect()
+                    })
+                    .collect();
+                BlockKindJson::Table { align, rows }
+            }
+            _ => return None,
+        })
+    }
+
+    /// A paragraph that is only a picture, a display formula or an embed,
+    /// with no element around it.
+    fn derived(&self, atoms: std::ops::Range<usize>) -> Option<BlockKindJson> {
+        let md = self.md();
+        if atoms.len() != 1 {
+            return None;
+        }
+        let a = atoms.start;
+        let b = md.blocks.iter().find(|b| b.atom == a)?;
+        if !segments::path_of(md, a).is_empty() {
+            return None;
+        }
+        let cover = self.cover(a);
+        let atom = md.atoms.get(a)?;
+        let slice = self
+            .part
+            .clean()
+            .get(atom.start..atom.end)
+            .unwrap_or_default();
+        Some(match b.kind {
+            BlockKind::Picture => {
+                let (src, alt, title) = self.image(a);
+                BlockKindJson::Picture {
+                    src,
+                    alt,
+                    title,
+                    cover,
+                }
+            }
+            BlockKind::DisplayMath => BlockKindJson::DisplayMath {
+                tex: slice
+                    .get(2..slice.len().saturating_sub(2))
+                    .unwrap_or_default()
+                    .to_owned(),
+                cover,
+            },
+            BlockKind::Embed => {
+                let (src, _, _) = self.image(a);
+                if let Some((entry, anchor)) = tx_dest(&src) {
+                    BlockKindJson::Transclusion {
+                        entry: entry.to_owned(),
+                        anchor_ref: anchor.to_owned(),
+                        cover,
+                    }
+                } else {
+                    BlockKindJson::Excerpt {
+                        capture: ex_dest(&src).unwrap_or_default().to_owned(),
+                        cover,
+                    }
+                }
+            }
+        })
+    }
+
+    fn child_nodes(&self, n: usize) -> Vec<usize> {
+        self.md()
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, x)| x.parent == Some(n) && !x.kind.is_inline())
+            .map(|(i, _)| i)
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Kid {
+    Node(usize),
+    Atom(usize),
+    Run(usize, usize),
+}
+
+fn atom_start(md: &Markdown, i: usize) -> usize {
+    md.atoms.get(i).map_or(0, |a| a.start)
+}
+
+/// The nearest block node containing an atom.
+fn container(md: &Markdown, atom: usize) -> Option<usize> {
+    let mut cur = md.atom_node.get(atom).copied().flatten();
+    while let Some(n) = cur {
+        let node = md.nodes.get(n)?;
+        if !node.kind.is_inline() {
+            return Some(n);
+        }
+        cur = node.parent;
+    }
+    None
+}

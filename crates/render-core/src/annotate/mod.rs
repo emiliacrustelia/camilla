@@ -3,7 +3,7 @@
 //! validation rule of spec §2, numbering (N-ORDER, N-TIE) and cover sets.
 //!
 //! [`analyse`] follows the reference checker (`annref.py analyse`) rule for
-//! rule. Rendering ([`crate::render`]), the model JSON ([`crate::model`]) and
+//! rule. Rendering ([`crate::render`]), the model JSON ([`crate::entry`]) and
 //! the canonical writer ([`crate::write`]) all start from its [`Doc`].
 
 pub mod lex;
