@@ -247,6 +247,73 @@ fn m9_delta_cap_leaves_state_unchanged() {
     assert_eq!(rc.kept_deltas(), kept);
 }
 
+/// About `len` bytes of dense, annotated Markdown: emphasis, links, code,
+/// formulas and strikethrough every few bytes, with `anns` annotations.
+fn dense_entry(id: &str, len: usize, anns: usize) -> String {
+    let unit = "**b** *i* [l](https://example.org/x) `c` $x^2$ ~~s~~ w ";
+    let (mut body, mut notes) = (String::new(), String::new());
+    let mut i = 0;
+    while body.len() < len {
+        if i < anns {
+            body.push_str(&format!("[]{{ann-start=a{i}}}{unit}[]{{ann-end=a{i}}}"));
+            notes.push_str(&format!("[^a{i}]: N *e*.\n"));
+        } else {
+            body.push_str(unit);
+        }
+        i += 1;
+        if i % 20 == 0 {
+            body.push_str("\n\n");
+        }
+    }
+    format!(
+        "+++\nid = \"{id}\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT {id}\n:::\n\
+         ::: body\n{body}\n:::\n::: notes\n{notes}:::\n"
+    )
+}
+
+/// 04 M9, DEC-22 (phase 08 decision H; security review, finding 4): a
+/// replay of the kept deltas at their cap, each a save of about 128 KiB of
+/// dense, annotated Markdown, finishes within the one replay deadline
+/// (`MAX_DEADLINE_MS`), so the site survives a trap. It took 3.7 s on an
+/// Apple-silicon Mac. A timing test, so not in every run:
+/// `cargo test -p module-host --release --test render_core -- --ignored`.
+#[test]
+#[ignore = "timing; run in release with --ignored"]
+fn m9_replay_at_the_delta_cap_fits_the_deadline() {
+    let h = HostEngine::new().unwrap();
+    let mut rc = common::render_core(&h);
+    rc.load_snapshot(&common::small_site()).unwrap().unwrap();
+    let mut applied = 0;
+    for i in 0..MAX_KEPT_DELTAS {
+        let id = format!("d{}", i % 8);
+        let delta = serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "ops": [{"op": "put-entry", "path": format!("_source/blog/{id}.md"),
+                     "source": dense_entry(&id, 120 << 10, 500)}]
+        }))
+        .unwrap();
+        match rc.apply_delta(&delta).unwrap() {
+            Ok(()) => applied += 1,
+            Err(ds) => {
+                assert_cap_refusal(&ds);
+                break;
+            }
+        }
+    }
+    assert!(applied > 250, "{applied}");
+    let kept = rc.kept_deltas();
+    assert!(kept.1 > MAX_KEPT_DELTA_BYTES - (256 << 10), "{kept:?}");
+    // A trap: the next call rebuilds render-core and replays.
+    rc.start_top_level(0);
+    let t = std::time::Instant::now();
+    rc.invoke(|b, s| b.site_module_build().call_publish_view(s))
+        .unwrap_err();
+    println!("trap, rebuild and replay of {kept:?}: {:?}", t.elapsed());
+    assert!(!rc.lost(), "the replay missed its deadline");
+    assert_eq!(rc.kept_deltas(), kept);
+    assert_eq!(title_of(&mut rc, "d0").as_deref(), Some("T d0"));
+}
+
 /// Phase 08 decision H: only a successful load resets the cap; a refused
 /// load keeps what was kept, and a failed delta keeps nothing.
 #[test]
