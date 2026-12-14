@@ -5,13 +5,17 @@
 //! - [`ticker`]: the epoch ticker that drives every deadline;
 //! - [`pool`]: the bounded pool that runs calls;
 //! - [`cache`]: precompiled components, read only from the editor's cache;
-//! - [`codes`] and [`limits`]: the diagnostic codes and the one budget.
+//! - [`codes`] and [`limits`]: the diagnostic codes and the one budget;
+//! - [`limiter`]: the memory limiter that records `E-BUDGET-MEMORY`;
+//! - [`rc`]: render-core in its own Store.
 
 pub mod cache;
 pub mod codes;
 pub mod engine;
+pub mod limiter;
 pub mod limits;
 pub mod pool;
+pub mod rc;
 pub mod ticker;
 
 pub use engine::HostEngine;

@@ -39,5 +39,6 @@ wasmtime = { version = "=48.0.11", default-features = false, features = ["cranel
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
+serde_json = "1.0.157"
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["macros", "rt"] }
