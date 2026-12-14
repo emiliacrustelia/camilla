@@ -259,15 +259,21 @@ mod tests {
         out
     }
 
-    /// render-core-wasm copies the workspace lint table because Cargo can't
-    /// override one workspace lint; only `unsafe_code` may differ, and only
-    /// to `deny` (.claude/rules/rust.md).
+    /// render-core-wasm and module-host copy the workspace lint table
+    /// because Cargo can't override one workspace lint; only `unsafe_code`
+    /// may differ, and only to `deny` (.claude/rules/rust.md).
     #[test]
     fn rust_md_render_core_wasm_lints_match_the_workspace() {
+        for krate in ["render-core-wasm", "module-host"] {
+            lints_match_the_workspace(krate);
+        }
+    }
+
+    fn lints_match_the_workspace(krate: &str) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let workspace = fs::read_to_string(root.join("Cargo.toml")).unwrap();
         let crate_toml =
-            fs::read_to_string(root.join("crates/render-core-wasm/Cargo.toml")).unwrap();
+            fs::read_to_string(root.join(format!("crates/{krate}/Cargo.toml"))).unwrap();
         for (ws, own) in [
             ("[workspace.lints.rust]", "[lints.rust]"),
             ("[workspace.lints.clippy]", "[lints.clippy]"),
@@ -286,7 +292,7 @@ mod tests {
             assert_eq!(
                 table_lines(&crate_toml, own),
                 expected,
-                "{own} drifted from {ws}"
+                "{krate}: {own} drifted from {ws}"
             );
         }
     }
@@ -297,7 +303,33 @@ mod tests {
     /// review finding 9, .claude/rules/rust.md).
     #[test]
     fn rust_md_render_core_wasm_allows_unsafe_only_on_the_export_glue() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/render-core-wasm/src");
+        let found = unsafe_allows("render-core-wasm");
+        assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
+        let (path, i, lines) = &found[0];
+        assert!(path.ends_with("src/lib.rs"), "{}", path.display());
+        let at = |k: usize| lines.get(k).map(String::as_str).unwrap_or_default();
+        assert_eq!(at(i - 1), "#[cfg(target_arch = \"wasm32\")]");
+        assert_eq!(at(*i), "#[allow(unsafe_code)]");
+        assert_eq!(at(i + 1), "mod component_exports {");
+        let body: Vec<&str> = lines[i + 2..]
+            .iter()
+            .map(String::as_str)
+            .take_while(|l| *l != "}")
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(
+            body,
+            [
+                "use super::Component;",
+                "crate::export!(Component with_types_in crate);"
+            ]
+        );
+    }
+
+    /// Every `allow(unsafe_code)` in a crate's sources: (file, line index,
+    /// trimmed lines).
+    fn unsafe_allows(krate: &str) -> Vec<(PathBuf, usize, Vec<String>)> {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../crates/{krate}/src"));
         let mut files = Vec::new();
         let mut dirs = vec![src];
         while let Some(dir) = dirs.pop() {
@@ -320,26 +352,31 @@ mod tests {
                 }
             }
         }
+        found
+    }
+
+    /// module-host's one `unsafe` is `Component::deserialize` of the
+    /// editor's own `.cwasm` cache (01 §2.2, DEC-16, S15; 04 T4.9).
+    #[test]
+    fn rust_md_module_host_allows_unsafe_only_on_cache_deserialize() {
+        let found = unsafe_allows("module-host");
         assert_eq!(found.len(), 1, "expected exactly one allow(unsafe_code)");
         let (path, i, lines) = &found[0];
-        assert!(path.ends_with("src/lib.rs"), "{}", path.display());
+        assert!(path.ends_with("src/cache.rs"), "{}", path.display());
         let at = |k: usize| lines.get(k).map(String::as_str).unwrap_or_default();
-        assert_eq!(at(i - 1), "#[cfg(target_arch = \"wasm32\")]");
         assert_eq!(at(*i), "#[allow(unsafe_code)]");
-        assert_eq!(at(i + 1), "mod component_exports {");
+        assert!(
+            at(i + 1).starts_with("pub(crate) fn deserialize_own_cache("),
+            "{}",
+            at(i + 1)
+        );
         let body: Vec<&str> = lines[i + 2..]
             .iter()
             .map(String::as_str)
             .take_while(|l| *l != "}")
-            .filter(|l| !l.is_empty())
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
             .collect();
-        assert_eq!(
-            body,
-            [
-                "use super::Component;",
-                "crate::export!(Component with_types_in crate);"
-            ]
-        );
+        assert_eq!(body, ["unsafe { Component::deserialize(engine, bytes) }"]);
     }
 
     fn machine() -> Machine {

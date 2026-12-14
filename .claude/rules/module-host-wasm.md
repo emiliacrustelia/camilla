@@ -48,7 +48,7 @@ Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC
 ## Wasmtime posture (M14, T4.1, T4.9)
 
 - Cranelift only (no Winch), a supported LTS line, and no unused proposals. Enable NaN canonicalization and deterministic relaxed SIMD. A test asserts the `Config`.
-- `.cwasm` files are deserialized **only** from our own cache, keyed by wasmtime version (spike S15).
+- `.cwasm` files are deserialized **only** from our own cache. The key is the component's sha256 + the full wasmtime version + `Engine::precompile_compatibility_hash` + the editor version, and `ModuleVersionStrategy::Custom` names this build (DEC-16, S15; phase 07 decision F).
 - A RustSec advisory against wasmtime means a release within 7 days.
 
 ## Identity and output (M8, M11)

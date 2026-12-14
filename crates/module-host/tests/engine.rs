@@ -1,0 +1,312 @@
+//! Engine posture, epoch ticker, call pool and `.cwasm` cache
+//! (04 M14, T4.9; 01 §1.1, §2.2, §4.3; DEC-16, S04, S15).
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use module_host::cache::{CacheOutcome, cache_key, load_component};
+use module_host::engine::{
+    EDITOR_VERSION, HostEngine, WASMTIME_VERSION, module_version_tag, posture_config,
+};
+use module_host::pool::{CallPool, QUEUE_CAPACITY};
+use module_host::{HostError, cache};
+use store::{LocalFs, Precondition, Store as _};
+use wasmtime::component::Component;
+use wasmtime::{Instance, Module, ModuleVersionStrategy, Store, Trap};
+
+/// `(func (export "f") (param i32) (result i32)
+///    local.get 0 f32.reinterpret_i32 f32.const 0 f32.add i32.reinterpret_f32)`
+const NAN_ADD: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // header
+    0x01, 0x06, 0x01, 0x60, 0x01, 0x7f, 0x01, 0x7f, // type (i32) -> i32
+    0x03, 0x02, 0x01, 0x00, // func 0: type 0
+    0x07, 0x05, 0x01, 0x01, b'f', 0x00, 0x00, // export "f"
+    0x0a, 0x0e, 0x01, 0x0c, 0x00, 0x20, 0x00, 0xbe, 0x43, 0x00, 0x00, 0x00, 0x00, 0x92, 0xbc, 0x0b,
+];
+
+/// `(func (export "spin") (loop br 0))`
+const SPIN: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // header
+    0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type () -> ()
+    0x03, 0x02, 0x01, 0x00, // func 0: type 0
+    0x07, 0x08, 0x01, 0x04, b's', b'p', b'i', b'n', 0x00, 0x00, // export "spin"
+    0x0a, 0x09, 0x01, 0x07, 0x00, 0x03, 0x40, 0x0c, 0x00, 0x0b, 0x0b,
+];
+
+/// A shared memory (threads proposal): `(memory 1 1 shared)`.
+const SHARED_MEMORY: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x05, 0x04, 0x01, 0x03, 0x01, 0x01,
+];
+
+/// A 64-bit memory (memory64 proposal): `(memory i64 1)`.
+const MEMORY64: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x05, 0x03, 0x01, 0x04, 0x01,
+];
+
+/// The empty component.
+const EMPTY_COMPONENT: &[u8] = &[0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00];
+
+fn host() -> HostEngine {
+    HostEngine::new().unwrap()
+}
+
+/// 04 M14: the `Config` assertion. wasmtime's `Debug` lists every
+/// `WasmFeatures` flag, the compiler settings and the tunables.
+#[test]
+fn m14_config_posture() {
+    let dbg = format!("{:?}", posture_config().unwrap());
+    let on = [
+        "wasm_simd: true",
+        "wasm_relaxed_simd: true",
+        "wasm_bulk_memory: true",
+        "wasm_multi_value: true",
+        "wasm_reference_types: true",
+        "wasm_component_model: true",
+    ];
+    let off = [
+        "wasm_threads: false",
+        "wasm_shared_everything_threads: false",
+        "wasm_tail_call: false",
+        "wasm_multi_memory: false",
+        "wasm_exceptions: false",
+        "wasm_legacy_exceptions: false",
+        "wasm_memory64: false",
+        "wasm_extended_const: false",
+        "wasm_function_references: false",
+        "wasm_gc: false",
+        "wasm_custom_page_sizes: false",
+        "wasm_stack_switching: false",
+        "wasm_wide_arithmetic: false",
+        "wasm_cm_async: false",
+        "wasm_cm_async_stackful: false",
+        "wasm_cm_threading: false",
+        "wasm_cm_gc: false",
+        "wasm_cm64: false",
+    ];
+    for want in on.iter().chain(off.iter()) {
+        assert!(dbg.contains(want), "Config lacks `{want}`:\n{dbg}");
+    }
+    for want in [
+        "Cranelift",
+        "\"enable_nan_canonicalization\": (\"true\"",
+        "epoch_interruption: true",
+        "consume_fuel: false",
+        "relaxed_simd_deterministic: true",
+    ] {
+        assert!(dbg.contains(want), "Config lacks `{want}`:\n{dbg}");
+    }
+    assert!(
+        !dbg.contains("Winch"),
+        "Winch must never be configured:\n{dbg}"
+    );
+}
+
+/// 04 M14 "Cranelift only": the crate enables no wasmtime feature beyond
+/// the approved five (no `winch`, `async`, `cache`, WASI or profiling).
+#[test]
+fn m14_wasmtime_features_are_the_approved_set() {
+    let toml = include_str!("../Cargo.toml");
+    let line = toml.lines().find(|l| l.starts_with("wasmtime = ")).unwrap();
+    assert_eq!(
+        line,
+        "wasmtime = { version = \"=48.0.11\", default-features = false, features = \
+         [\"cranelift\", \"runtime\", \"std\", \"component-model\", \"parallel-compilation\"] }"
+    );
+}
+
+/// `WASMTIME_VERSION` (in every cache key and the module-version tag) is
+/// the version `Cargo.lock` resolved (DEC-16, S15).
+#[test]
+fn m14_wasmtime_version_matches_the_lockfile() {
+    let lock = include_str!("../../../Cargo.lock");
+    let mut lines = lock.lines();
+    let mut found = None;
+    while let Some(l) = lines.next() {
+        if l == "name = \"wasmtime\"" {
+            found = lines.next().map(str::to_owned);
+        }
+    }
+    assert_eq!(found, Some(format!("version = \"{WASMTIME_VERSION}\"")));
+    assert_eq!(
+        module_version_tag(),
+        format!("wasmtime-{WASMTIME_VERSION}+site-editor-{EDITOR_VERSION}")
+    );
+}
+
+/// 01 §3.6 item 4b: NaN canonicalization is on. A NaN with a payload comes
+/// back canonical; without the setting it keeps its payload, so the test
+/// tells the two apart.
+#[test]
+fn m14_nan_canonicalization() {
+    fn add_zero(engine: &wasmtime::Engine, bits: i32) -> i32 {
+        let module = Module::new(engine, NAN_ADD).unwrap();
+        let mut store = Store::new(engine, ());
+        store.set_epoch_deadline(10_000);
+        let inst = Instance::new(&mut store, &module, &[]).unwrap();
+        let f = inst.get_typed_func::<i32, i32>(&mut store, "f").unwrap();
+        f.call(&mut store, bits).unwrap()
+    }
+    let payload = 0x7fa0_0001_u32 as i32;
+    assert_eq!(add_zero(host().engine(), payload) as u32, 0x7fc0_0000);
+    let mut lax = posture_config().unwrap();
+    lax.cranelift_nan_canonicalization(false);
+    let lax = HostEngine::from_config(&lax).unwrap();
+    assert_ne!(add_zero(lax.engine(), payload) as u32, 0x7fc0_0000);
+}
+
+/// 04 M14: modules using a disabled proposal don't compile.
+#[test]
+fn m14_unused_proposals_are_refused() {
+    let h = host();
+    for (name, bytes) in [("threads", SHARED_MEMORY), ("memory64", MEMORY64)] {
+        assert!(
+            Module::new(h.engine(), bytes).is_err(),
+            "{name} module compiled"
+        );
+    }
+    Module::new(h.engine(), NAN_ADD).unwrap();
+}
+
+/// 01 §4.3, DEC-16 (S04): an epoch deadline of `n` ms interrupts a loop
+/// after about `n` ms of monotonic time, within the 10% the phase allows.
+#[test]
+fn m9_epoch_deadline_is_milliseconds() {
+    let h = host();
+    let module = Module::new(h.engine(), SPIN).unwrap();
+    let mut store = Store::new(h.engine(), ());
+    let inst = Instance::new(&mut store, &module, &[]).unwrap();
+    let spin = inst.get_typed_func::<(), ()>(&mut store, "spin").unwrap();
+    let deadline = 300;
+    store.set_epoch_deadline(deadline);
+    let t = Instant::now();
+    let err = spin.call(&mut store, ()).unwrap_err();
+    let ms = t.elapsed().as_millis() as u64;
+    assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::Interrupt));
+    assert!(
+        ms + 2 >= deadline && ms <= deadline + deadline / 10,
+        "interrupted after {ms} ms, deadline {deadline} ms"
+    );
+}
+
+#[test]
+fn pool_runs_calls_and_survives_panics() {
+    let pool = CallPool::with_workers(2).unwrap();
+    assert_eq!(pool.workers(), 2);
+    assert_eq!(pool.submit(|| 6 * 7).unwrap().join().unwrap(), 42);
+    let r = pool.submit(|| -> u8 { panic!("host bug") }).unwrap().join();
+    assert!(matches!(r, Err(HostError::CallPanicked)));
+    assert_eq!(pool.submit(|| 1).unwrap().join().unwrap(), 1);
+}
+
+/// 01 §1.1: the queue is bounded; a full pool refuses at once.
+#[test]
+fn pool_is_bounded() {
+    let pool = CallPool::with_workers(1).unwrap();
+    let (release, wait) = mpsc::channel::<()>();
+    let (started, is_running) = mpsc::channel::<()>();
+    let blocker = pool
+        .submit(move || {
+            started.send(()).unwrap();
+            wait.recv().unwrap();
+        })
+        .unwrap();
+    is_running.recv_timeout(Duration::from_secs(5)).unwrap();
+    let queued: Vec<_> = (0..QUEUE_CAPACITY)
+        .map(|i| pool.submit(move || i).unwrap())
+        .collect();
+    assert!(matches!(pool.submit(|| 0), Err(HostError::PoolBusy)));
+    release.send(()).unwrap();
+    blocker.join().unwrap();
+    for (i, h) in queued.into_iter().enumerate() {
+        assert_eq!(h.join().unwrap(), i);
+    }
+}
+
+async fn cache_store() -> (tempfile::TempDir, LocalFs) {
+    let dir = tempfile::tempdir().unwrap();
+    let fs = LocalFs::open(dir.path()).unwrap();
+    (dir, fs)
+}
+
+/// 01 §2.2, S15: compiled once, then loaded from the cache.
+#[tokio::test]
+async fn t4_9_cache_compiles_once_then_loads() {
+    let h = host();
+    let (_dir, fs) = cache_store().await;
+    let (_, first) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
+    assert_eq!(first, CacheOutcome::Compiled);
+    let (_, second) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
+    assert_eq!(second, CacheOutcome::Loaded);
+    let key = cache_key(&h, EMPTY_COMPONENT).unwrap();
+    assert!(key.as_str().starts_with("cache/cwasm/"));
+    assert!(key.as_str().contains(&cache::sha256_hex(EMPTY_COMPONENT)));
+    assert!(key.as_str().contains(WASMTIME_VERSION));
+    assert!(key.as_str().contains(EDITOR_VERSION));
+    assert!(key.as_str().contains(h.compatibility_fingerprint()));
+}
+
+/// 04 M14 (DEC-16, S15): an artifact compiled under another `Config`
+/// (here without NaN canonicalization, which wasmtime itself doesn't check)
+/// has another key, so it is never looked up.
+#[tokio::test]
+async fn m14_other_config_has_another_key() {
+    let h = host();
+    let mut lax = posture_config().unwrap();
+    lax.cranelift_nan_canonicalization(false);
+    let lax = HostEngine::from_config(&lax).unwrap();
+    assert_ne!(
+        h.compatibility_fingerprint(),
+        lax.compatibility_fingerprint()
+    );
+    assert_ne!(
+        cache_key(&h, EMPTY_COMPONENT).unwrap(),
+        cache_key(&lax, EMPTY_COMPONENT).unwrap()
+    );
+    let (_dir, fs) = cache_store().await;
+    let (_, o) = load_component(&lax, &fs, EMPTY_COMPONENT).await.unwrap();
+    assert_eq!(o, CacheOutcome::Compiled);
+    let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
+    assert_eq!(o, CacheOutcome::Compiled, "the lax artifact was used");
+}
+
+/// 04 M14, T4.9: an artifact from another build (another module-version
+/// string), even under our key, is refused by wasmtime and replaced.
+#[tokio::test]
+async fn m14_artifact_from_another_build_is_refused() {
+    let h = host();
+    let mut other = posture_config().unwrap();
+    other
+        .module_version(ModuleVersionStrategy::Custom(
+            "wasmtime-0.0.0+site-editor-x".into(),
+        ))
+        .unwrap();
+    let other = HostEngine::from_config(&other).unwrap();
+    let foreign = Component::new(other.engine(), EMPTY_COMPONENT)
+        .unwrap()
+        .serialize()
+        .unwrap();
+    let (_dir, fs) = cache_store().await;
+    let key = cache_key(&h, EMPTY_COMPONENT).unwrap();
+    fs.put(&key, foreign.into(), Precondition::None)
+        .await
+        .unwrap();
+    let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
+    assert_eq!(o, CacheOutcome::Compiled);
+    let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
+    assert_eq!(o, CacheOutcome::Loaded, "the replacement wasn't written");
+}
+
+/// A corrupt entry is compiled again and replaced, never trusted.
+#[tokio::test]
+async fn t4_9_corrupt_entry_is_replaced() {
+    let h = host();
+    let (_dir, fs) = cache_store().await;
+    let key = cache_key(&h, EMPTY_COMPONENT).unwrap();
+    fs.put(&key, b"not an artifact".to_vec().into(), Precondition::None)
+        .await
+        .unwrap();
+    let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
+    assert_eq!(o, CacheOutcome::Compiled);
+}
