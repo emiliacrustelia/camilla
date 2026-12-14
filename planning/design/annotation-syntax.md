@@ -773,7 +773,7 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 
 (Abbreviated; the code items are illustrative and not part of example 1.) Draft 3 adds an `anchors` map (`{"defn": {"kind": "range"}}`, carried as marks and node attributes, §7.7) and atoms `{"type": "citation", "key": "smith2020", "locator": "p. 45", "ann": […]}`, `{"type": "transclusion", "entry": "01jf…", "anchor_ref": "margins", "ann": […]}` and `{"type": "excerpt", "capture": "q1", "ann": […]}`. It also adds `references` and `excerpts`, the parsed TOML of the data parts, with the raw text kept for the verbatim round trip. Formulas, inline code and code blocks are atoms with one `ann` list each, so the model can't express a boundary inside them (AN8, AN16). `numbers` is derived and read-only, and `serialize` ignores it. A thin TypeScript adapter maps the model to and from Tiptap JSON: `ann` becomes `annotation` marks, or node marks on block atoms. The adapter knows no syntax; all syntax lives in render-core.
 
-**Amended 2026-12-12 (DEC-17).** A transclusion's target is `anchor_ref` (the example above used `anchor`, which clashed with the block anchor). A block anchor is carried as `"anchor_block": id` on its block, and range anchors as `"anchors": [ids]` on text items and atoms. The remaining shapes (display formulas, rules, headings, lists, links) are settled with render-core's WIT `editor` interface (01 §3.5) in phase 06, starting from the shapes in `spikes/S03-tiptap-shadow-dom.md`.
+**Amended 2026-12-12 (DEC-17).** A transclusion's target is `anchor_ref` (the example above used `anchor`, which clashed with the block anchor). A block anchor is carried as `"anchor_block": id` on its block, and range anchors as `"anchors": [ids]` on text items and atoms. The remaining shapes (display formulas, rules, headings, lists, links) are settled with render-core's WIT `editor` interface (01 §3.5) in phase 06, starting from the shapes in `spikes/S03-tiptap-shadow-dom.md`. *Amended by DEC-21 (2026-12-13): they are settled in phase 08, with `parse-entry` and `serialize-entry`; the model travels as `json`, so the WIT doesn't change.*
 
 ### 4.7 Round-trip guarantee
 
@@ -2383,3 +2383,4 @@ After phase 06 (render-core base), accepted by the user. Where the spec, spike S
 - §1.10: the `Blanks` note.
 - §2: E-ENV reports a missing title and a missing body together; the formula budget (E-MATH-BUDGET).
 - §3.5: a formula over budget never reaches KaTeX.
+- §4.6: the remaining model shapes are settled in phase 08, not phase 06.
