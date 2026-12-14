@@ -1,0 +1,114 @@
+{
+  "diagnostics": [
+    {
+      "code": "W-NONCANON",
+      "message": "the entry isn't in canonical form; saving rewrites it (spec §1.9)",
+      "origin": "render-core",
+      "severity": "warning"
+    }
+  ],
+  "model": {
+    "anchors": {},
+    "body": [
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "A quote with "
+              },
+              {
+                "marks": [
+                  "bold"
+                ],
+                "text": "strong"
+              },
+              {
+                "text": " text\nand a lazy line."
+              }
+            ],
+            "type": "paragraph"
+          },
+          {
+            "content": [
+              {
+                "text": "A second paragraph."
+              }
+            ],
+            "type": "paragraph"
+          }
+        ],
+        "type": "blockquote"
+      },
+      {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "Outer"
+              }
+            ],
+            "type": "paragraph"
+          },
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "text": "Inner quote"
+                  }
+                ],
+                "type": "paragraph"
+              }
+            ],
+            "type": "blockquote"
+          },
+          {
+            "items": [
+              [
+                {
+                  "content": [
+                    {
+                      "text": "a list in a quote"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ],
+              [
+                {
+                  "content": [
+                    {
+                      "text": "with two items"
+                    }
+                  ],
+                  "type": "paragraph"
+                }
+              ]
+            ],
+            "tight": true,
+            "type": "bullet_list"
+          },
+          {
+            "ann": [],
+            "info": "sh",
+            "text": "echo quoted\n",
+            "type": "code_block"
+          }
+        ],
+        "type": "blockquote"
+      }
+    ],
+    "excerpts": null,
+    "front_matter": "format = \"blog-entry/1\"",
+    "notes": {},
+    "numbers": {},
+    "references": null,
+    "subtitle": [],
+    "title": [
+      {
+        "text": "Block quotes"
+      }
+    ]
+  }
+}

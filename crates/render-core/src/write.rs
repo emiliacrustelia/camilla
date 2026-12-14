@@ -110,6 +110,8 @@ struct PartW {
     atom_depth: Vec<u8>,
     /// How many inline elements are open where the next atom goes.
     depth_now: u8,
+    /// Whether the writer is in a table cell, where `|` is always escaped.
+    in_cell: bool,
     /// Distinct consecutive cover lists (one per inline item at most).
     covers: Vec<Covered>,
     block_anchors: Vec<String>,
@@ -215,11 +217,12 @@ impl PartW {
 
     fn text_char(&mut self, c: char, cover: u32) {
         let atom = self.new_atom(cover);
-        self.pieces.push(What::Char {
-            atom,
-            c,
-            esc: Esc::None,
-        });
+        let esc = if self.in_cell && c == '|' {
+            Esc::Backslash
+        } else {
+            Esc::None
+        };
+        self.pieces.push(What::Char { atom, c, esc });
     }
 
     fn block_start(&mut self, anchor: Option<&String>) {
@@ -620,7 +623,9 @@ impl PartW {
             self.syn("|");
             for cell in row {
                 self.syn(" ");
+                self.in_cell = true;
                 self.inlines(cell, rest);
+                self.in_cell = false;
                 self.syn(" |");
             }
             if r == 0 {

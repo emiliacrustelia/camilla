@@ -1,0 +1,231 @@
+{
+  "diagnostics": [],
+  "model": {
+    "anchors": {},
+    "body": [
+      {
+        "content": [
+          {
+            "text": "A tight list, then a loose one:"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "items": [
+          [
+            {
+              "content": [
+                {
+                  "text": "one"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "text": "two "
+                },
+                {
+                  "marks": [
+                    "italic"
+                  ],
+                  "text": "with emphasis"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "text": "three"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ]
+        ],
+        "tight": true,
+        "type": "bullet_list"
+      },
+      {
+        "items": [
+          [
+            {
+              "content": [
+                {
+                  "text": "four"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "text": "five\ncontinued"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ]
+        ],
+        "tight": false,
+        "type": "bullet_list"
+      },
+      {
+        "items": [
+          [
+            {
+              "content": [
+                {
+                  "text": "first"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "text": "second"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ]
+        ],
+        "start": 1,
+        "tight": true,
+        "type": "ordered_list"
+      },
+      {
+        "items": [
+          [
+            {
+              "content": [
+                {
+                  "text": "seven"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "text": "eight"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ]
+        ],
+        "start": 7,
+        "tight": true,
+        "type": "ordered_list"
+      },
+      {
+        "content": [
+          {
+            "text": "Nested and task items:"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "checked": [
+          false,
+          true,
+          null
+        ],
+        "items": [
+          [
+            {
+              "content": [
+                {
+                  "text": "open task"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "text": "done task"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "text": "outer"
+                }
+              ],
+              "type": "paragraph"
+            },
+            {
+              "items": [
+                [
+                  {
+                    "content": [
+                      {
+                        "text": "inner"
+                      }
+                    ],
+                    "type": "paragraph"
+                  },
+                  {
+                    "items": [
+                      [
+                        {
+                          "content": [
+                            {
+                              "text": "deepest"
+                            }
+                          ],
+                          "type": "paragraph"
+                        }
+                      ]
+                    ],
+                    "start": 1,
+                    "tight": true,
+                    "type": "ordered_list"
+                  }
+                ]
+              ],
+              "tight": true,
+              "type": "bullet_list"
+            }
+          ]
+        ],
+        "tight": true,
+        "type": "bullet_list"
+      }
+    ],
+    "excerpts": null,
+    "front_matter": "format = \"blog-entry/1\"",
+    "notes": {},
+    "numbers": {},
+    "references": null,
+    "subtitle": [],
+    "title": [
+      {
+        "text": "Lists"
+      }
+    ]
+  }
+}

@@ -269,3 +269,18 @@ fn an_empty_link_after_a_paragraph_keeps_rt3() {
     let src = "+++\nformat = \"blog-entry/1\"\n+++\n::: title\nT\n:::\n::: body\nword\\\n  \n[](https://example.org)\n:::\n";
     assert_eq!(check(src), Ok(()));
 }
+
+#[test]
+fn t4_6_check_holds_on_the_markdown_goldens() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/markdown");
+    let mut ran = 0;
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.to_string_lossy().ends_with(".in.md") {
+            let src = std::fs::read_to_string(&p).unwrap();
+            assert_eq!(check(&src), Ok(()), "{}", p.display());
+            ran += 1;
+        }
+    }
+    assert!(ran >= 6, "the Markdown goldens are missing");
+}

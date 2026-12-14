@@ -97,7 +97,7 @@ Every block may carry `"anchor_block": "ID"`. A block anchor names the outermost
 - **Links and images.** Inline links `[text](dest "title")` and images `![alt](src "title")`. The destination is written in `<…>` when it contains spaces or parentheses.
 - **Raw HTML and autolinks** are written verbatim.
 - **Block separation.** Exactly one blank line between blocks.
-- **Escaping.** A backslash escape is used only where the character would otherwise be syntax. An entity is used where no escape works: a leading space, for example, or a backtick, which a backslash doesn't stop from closing a code span opened before it. When escapes can't help, code spans get longer fences, and a formula over several lines in a container may be written with lazy lines.
+- **Escaping.** A backslash escape is used only where the character would otherwise be syntax. A `|` in a table cell is always escaped. An entity is used where no escape works: a leading space, for example, or a backtick, which a backslash doesn't stop from closing a code span opened before it. When escapes can't help, code spans get longer fences, and a formula over several lines in a container may be written with lazy lines.
 
 Then the annotation layer's rules apply (§1.9): marker placement and order, block anchors at block starts, notes in number order, the `[]{ann-esc}` and `\:::` escapes, and data parts verbatim.
 

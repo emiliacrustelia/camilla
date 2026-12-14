@@ -1,0 +1,87 @@
+{
+  "diagnostics": [
+    {
+      "code": "W-NONCANON",
+      "message": "the entry isn't in canonical form; saving rewrites it (spec §1.9)",
+      "origin": "render-core",
+      "severity": "warning"
+    }
+  ],
+  "model": {
+    "anchors": {},
+    "body": [
+      {
+        "content": [
+          {
+            "text": "Level one"
+          }
+        ],
+        "level": 1,
+        "type": "heading"
+      },
+      {
+        "content": [
+          {
+            "text": "Level two"
+          }
+        ],
+        "level": 2,
+        "type": "heading"
+      },
+      {
+        "content": [
+          {
+            "text": "A heading with a break"
+          },
+          {
+            "type": "hard_break"
+          },
+          {
+            "text": "over two lines"
+          }
+        ],
+        "level": 1,
+        "type": "heading"
+      },
+      {
+        "ann": [],
+        "info": "",
+        "text": "indented code\nsecond line\n",
+        "type": "code_block"
+      },
+      {
+        "items": [
+          [
+            {
+              "content": [
+                {
+                  "text": "item"
+                }
+              ],
+              "type": "paragraph"
+            },
+            {
+              "ann": [],
+              "info": "",
+              "text": "code in an item\n",
+              "type": "code_block"
+            }
+          ]
+        ],
+        "tight": false,
+        "type": "bullet_list"
+      }
+    ],
+    "excerpts": null,
+    "front_matter": "format = \"blog-entry/1\"",
+    "notes": {},
+    "numbers": {},
+    "references": null,
+    "subtitle": [],
+    "title": [
+      {
+        "text": "Setext headings and indented code"
+      }
+    ]
+  }
+}

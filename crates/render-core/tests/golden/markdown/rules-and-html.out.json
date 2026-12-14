@@ -1,0 +1,63 @@
+{
+  "diagnostics": [
+    {
+      "code": "W-NONCANON",
+      "message": "the entry isn't in canonical form; saving rewrites it (spec §1.9)",
+      "origin": "render-core",
+      "severity": "warning"
+    }
+  ],
+  "model": {
+    "anchors": {},
+    "body": [
+      {
+        "content": [
+          {
+            "text": "Above."
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "ann": [],
+        "type": "rule"
+      },
+      {
+        "content": [
+          {
+            "text": "Between."
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "ann": [],
+        "type": "rule"
+      },
+      {
+        "ann": [],
+        "raw": "<div class=\"note\">\nraw block\n</div>",
+        "type": "html_block"
+      },
+      {
+        "content": [
+          {
+            "text": "Below."
+          }
+        ],
+        "type": "paragraph"
+      }
+    ],
+    "excerpts": null,
+    "front_matter": "format = \"blog-entry/1\"",
+    "notes": {},
+    "numbers": {},
+    "references": null,
+    "subtitle": [],
+    "title": [
+      {
+        "text": "Rules and HTML blocks"
+      }
+    ]
+  }
+}
