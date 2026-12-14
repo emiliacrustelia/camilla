@@ -114,9 +114,18 @@ fn m9_budget_caps_nesting() {
 
 #[test]
 fn m9_budget_caps_source_size() {
-    let body = "x".repeat(MAX_SOURCE_BYTES);
+    let body = format!("{}\n", "x".repeat(MAX_SOURCE_BYTES));
     let doc = analyse(&entry(&body, ""));
     assert_eq!(codes(&doc), [E_BUDGET]);
+    // At the cap: no budget error.
+    let fixed = entry("", "").len() + 1;
+    let at_cap = format!("{}\n", "x".repeat(MAX_SOURCE_BYTES - fixed));
+    let src = entry(&at_cap, "");
+    assert_eq!(src.len(), MAX_SOURCE_BYTES);
+    assert!(!codes(&analyse(&src)).contains(&E_BUDGET));
+    // Over the cap, the envelope is still checked (04 M12(a)).
+    let unclosed = format!("::: title\nT\n:::\n::: body\n{body}");
+    assert_eq!(codes(&analyse(&unclosed)), [E_BUDGET, E_ENV]);
 }
 
 #[test]

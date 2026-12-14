@@ -478,7 +478,13 @@ pub fn analyse(src: &str) -> Doc {
         numbers: BTreeMap::new(),
         diagnostics: Vec::new(),
     };
-    if src.len() > MAX_SOURCE_BYTES {
+    // The envelope is read before the size cap is checked, so an entry over
+    // the cap still reports its envelope and header errors and the publish
+    // view fails closed on it (04 M12(a)). Reading the envelope is linear.
+    let env = envelope::parse(src);
+    doc.diagnostics.extend(env.diagnostics.iter().cloned());
+    let too_big = src.len() > MAX_SOURCE_BYTES;
+    if too_big {
         doc.diagnostics.push(rc_error(
             E_BUDGET,
             format!(
@@ -486,11 +492,8 @@ pub fn analyse(src: &str) -> Doc {
                 src.len()
             ),
         ));
-        return doc;
     }
-    let env = envelope::parse(src);
-    doc.diagnostics.extend(env.diagnostics.iter().cloned());
-    if env.diagnostics.iter().any(|d| d.code == E_ENV) {
+    if too_big || env.diagnostics.iter().any(|d| d.code == E_ENV) {
         return doc;
     }
     doc.front_matter = env
