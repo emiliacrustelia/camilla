@@ -3,8 +3,8 @@
 //!
 //! - **Imports are capabilities.** A module's linker holds only the
 //!   interfaces in its `capabilities.imports`, plus the type-only `types`;
-//!   [`check_imports`] names anything else (`E-MODULE-IMPORTS`), and
-//!   instantiation fails without it. render-core's own interfaces
+//!   [`check_imports`] (shared with install) names anything else
+//!   (`E-MODULE-IMPORTS`), and instantiation fails without it. render-core's own interfaces
 //!   (`snapshot`, `editor`, `build`) are never linkable (04 T4.7).
 //! - **Forwarding.** Every import calls the matching export of render-core,
 //!   which lives in its own Store ([`RenderCoreHost`]). Each module call is
@@ -40,6 +40,7 @@ use crate::limiter::Limiter;
 use crate::limits::{BUILD_TIME_LIMIT_MS, MAX_CHAIN_DEPTH, MAX_DEADLINE_MS, MAX_RETURN_BYTES};
 use crate::rc::bindings::exports::site::module as rcx;
 use crate::rc::{self, RenderCoreHost, TrapKind, Trapped, trap_summary};
+use crate::install::check_imports;
 use crate::{HostEngine, HostError};
 
 /// Bindings for the `content-module` world (01 §4.1). Every import may
@@ -60,67 +61,6 @@ use bindings::{ContentModule, ContentModulePre};
 pub const WIT_PACKAGE: &str = "site:module";
 /// The host API version this host links.
 pub const WIT_VERSION: &str = "0.1.0";
-
-/// The interfaces no module may import: render-core's own (04 T4.7).
-pub const RENDER_CORE_ONLY: [&str; 3] = ["snapshot", "editor", "build"];
-
-fn capability_name(c: Capability) -> &'static str {
-    match c {
-        Capability::Content => "content",
-        Capability::Site => "site",
-        Capability::Assets => "assets",
-        Capability::Transclusion => "transclusion",
-        Capability::Diagnostics => "diagnostics",
-        Capability::Parent => "parent",
-    }
-}
-
-/// Checks that `component`'s imports are a subset of `capabilities` plus
-/// the type-only `types` (01 §4.2; 04 T4.7). Every refused import is named
-/// in one `E-MODULE-IMPORTS` diagnostic, sorted.
-pub fn check_imports(
-    engine: &Engine,
-    component: &Component,
-    capabilities: &[Capability],
-) -> Result<(), Box<Diagnostic>> {
-    let mut refused: Vec<String> = Vec::new();
-    for (name, _) in component.component_type().imports(engine) {
-        if let Some(why) = import_refusal(name, capabilities) {
-            refused.push(format!("{name} ({why})"));
-        }
-    }
-    if refused.is_empty() {
-        return Ok(());
-    }
-    refused.sort();
-    Err(Box::new(
-        Diagnostic::error(
-            E_MODULE_IMPORTS,
-            format!(
-                "the component imports what its manifest doesn't allow: {}",
-                refused.join(", ")
-            ),
-        )
-        .with_origin(Origin::Host),
-    ))
-}
-
-/// Why one import name is refused, or `None` if it may be linked
-/// (01 §4.2; 04 T4.7).
-pub fn import_refusal(name: &str, capabilities: &[Capability]) -> Option<&'static str> {
-    let iface = name
-        .strip_prefix(WIT_PACKAGE)
-        .and_then(|r| r.strip_prefix('/'))
-        .and_then(|r| r.strip_suffix(WIT_VERSION))
-        .and_then(|r| r.strip_suffix('@'));
-    match iface {
-        Some("types") => None,
-        Some(i) if RENDER_CORE_ONLY.contains(&i) => Some("render-core's own interface"),
-        Some(i) if capabilities.iter().any(|c| capability_name(*c) == i) => None,
-        Some(_) => Some("not in capabilities.imports"),
-        None => Some("not a site:module@0.1.0 interface"),
-    }
-}
 
 /// A module ready to run: its linked, pre-instantiated renderer and its
 /// parent (01 §2.4, §4.4).
@@ -291,7 +231,13 @@ impl ModuleHost {
         check: bool,
     ) -> Result<Arc<LoadedModule>, Box<Diagnostic>> {
         if check {
-            check_imports(&self.engine, spec.component, spec.capabilities)?;
+            let refused = check_imports(&self.engine, spec.component, spec.capabilities);
+            if let Some(first) = refused.into_iter().reduce(|mut a, b| {
+                a.message = format!("{}; {}", a.message, b.message);
+                a
+            }) {
+                return Err(Box::new(first.with_origin(Origin::Host)));
+            }
         }
         let refuse = |e: wasmtime::Error| {
             Box::new(
@@ -1138,49 +1084,6 @@ impl Returned for imp::types::Output {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// 01 §4.2, 04 T4.7: `types` always; capabilities only as declared;
-    /// render-core's own interfaces, WASI and other versions never.
-    #[test]
-    fn t4_7_import_refusals() {
-        let caps = [Capability::Site, Capability::Diagnostics];
-        for ok in [
-            "site:module/types@0.1.0",
-            "site:module/site@0.1.0",
-            "site:module/diagnostics@0.1.0",
-        ] {
-            assert_eq!(import_refusal(ok, &caps), None, "{ok}");
-        }
-        for (bad, why) in [
-            ("site:module/content@0.1.0", "not in capabilities.imports"),
-            ("site:module/parent@0.1.0", "not in capabilities.imports"),
-            ("site:module/snapshot@0.1.0", "render-core's own interface"),
-            ("site:module/editor@0.1.0", "render-core's own interface"),
-            ("site:module/build@0.1.0", "render-core's own interface"),
-            (
-                "site:module/site@0.2.0",
-                "not a site:module@0.1.0 interface",
-            ),
-            ("site:module/site", "not a site:module@0.1.0 interface"),
-            ("wasi:io/streams@0.2.0", "not a site:module@0.1.0 interface"),
-            ("site:other/site@0.1.0", "not a site:module@0.1.0 interface"),
-        ] {
-            assert_eq!(import_refusal(bad, &caps), Some(why), "{bad}");
-        }
-        // render-core's interfaces stay refused whatever is declared.
-        let all = [
-            Capability::Content,
-            Capability::Site,
-            Capability::Assets,
-            Capability::Transclusion,
-            Capability::Diagnostics,
-            Capability::Parent,
-        ];
-        for rc_only in RENDER_CORE_ONLY {
-            let name = format!("site:module/{rc_only}@0.1.0");
-            assert!(import_refusal(&name, &all).is_some(), "{name}");
-        }
-    }
 
     /// Decision C: the build budget counts down and stops at zero.
     #[test]
