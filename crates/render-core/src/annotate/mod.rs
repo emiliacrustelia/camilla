@@ -382,22 +382,25 @@ impl PartDoc {
     /// The block atoms and block nodes that start at clean offset `at`,
     /// outermost first (spec §7.1: a block anchor names the outermost one).
     pub fn blocks_at(&self, at: usize) -> Vec<BlockRef> {
-        self.block_starts().remove(&at).unwrap_or_default()
+        self.block_starts(&BTreeSet::from([at]))
+            .remove(&at)
+            .unwrap_or_default()
     }
 
-    /// [`PartDoc::blocks_at`] for every offset, in one pass over the part,
-    /// so that checking many block anchors stays linear (04 M9).
-    pub fn block_starts(&self) -> BTreeMap<usize, Vec<BlockRef>> {
+    /// [`PartDoc::blocks_at`] for each of `offsets`, in one pass over the
+    /// part, so that checking many block anchors stays linear and holds
+    /// only the blocks at their offsets (04 M9).
+    pub fn block_starts(&self, offsets: &BTreeSet<usize>) -> BTreeMap<usize, Vec<BlockRef>> {
         let mut at: BTreeMap<usize, Vec<(usize, BlockRef)>> = BTreeMap::new();
         for (i, n) in self.md.nodes.iter().enumerate() {
-            if !n.kind.is_inline() && !is_block_part(&n.kind) {
+            if !n.kind.is_inline() && !is_block_part(&n.kind) && offsets.contains(&n.start) {
                 at.entry(n.start)
                     .or_default()
                     .push((depth(&self.md, i), BlockRef::Node(i)));
             }
         }
         for (i, a) in self.md.atoms.iter().enumerate() {
-            if is_block_atom(a.kind) {
+            if is_block_atom(a.kind) && offsets.contains(&a.start) {
                 at.entry(a.start)
                     .or_default()
                     .push((usize::MAX, BlockRef::Atom(i)));
@@ -497,17 +500,10 @@ pub fn analyse(src: &str) -> Doc {
     // view fails closed on it (04 M12(a)). Reading the envelope is linear.
     let env = envelope::parse(src);
     doc.diagnostics.extend(env.diagnostics.iter().cloned());
-    let too_big = src.len() > MAX_SOURCE_BYTES;
-    if too_big {
-        doc.diagnostics.push(rc_error(
-            E_BUDGET,
-            format!(
-                "the entry is {} bytes; at most {MAX_SOURCE_BYTES} are allowed",
-                src.len()
-            ),
-        ));
-    }
-    if too_big || env.diagnostics.iter().any(|d| d.code == E_ENV) {
+    let too_big = source_too_big(src.len());
+    let stop = too_big.is_some() || env.diagnostics.iter().any(|d| d.code == E_ENV);
+    doc.diagnostics.extend(too_big);
+    if stop {
         return doc;
     }
     doc.front_matter = env
@@ -540,6 +536,19 @@ pub fn analyse(src: &str) -> Doc {
     doc.excerpts = env.part(PartName::Excerpts).map(|p| p.text.clone());
     finish_analysis(&mut doc, parts);
     doc
+}
+
+/// The `E-BUDGET` error for a source of `len` bytes, if that is over
+/// [`MAX_SOURCE_BYTES`] (04 M9; phase 08 decision D). Callers that don't
+/// need the envelope of an oversized source check this before
+/// [`analyse`], which reads the envelope first for the publish view.
+pub fn source_too_big(len: usize) -> Option<Diagnostic> {
+    (len > MAX_SOURCE_BYTES).then(|| {
+        rc_error(
+            E_BUDGET,
+            format!("the entry is {len} bytes; at most {MAX_SOURCE_BYTES} are allowed"),
+        )
+    })
 }
 
 /// Analyses an entry given as parts (WIT `content.annotated`): name and L1
@@ -1022,7 +1031,14 @@ pub fn ex_dest(src: &str) -> Option<&str> {
 }
 
 fn pair_anchors(doc: &mut Doc, raw: BTreeMap<String, Ends>) {
-    // Block starts per part, built once on the first block anchor (04 M9).
+    // The blocks at the block anchors' offsets, per part, found in one pass
+    // over each part on its first block anchor (04 M9).
+    let mut wanted: BTreeMap<PartName, BTreeSet<usize>> = BTreeMap::new();
+    for m in raw.values().flat_map(|e| e.block.first()) {
+        if m.gap.is_some() {
+            wanted.entry(m.part).or_default().insert(m.offset);
+        }
+    }
     let mut block_starts: BTreeMap<usize, BTreeMap<usize, Vec<BlockRef>>> = BTreeMap::new();
     for (id, e) in raw {
         let first = e
@@ -1052,7 +1068,9 @@ fn pair_anchors(doc: &mut Doc, raw: BTreeMap<String, Ends>) {
             let Some((pi, p)) = doc.parts.iter().enumerate().find(|(_, p)| p.name == m.part) else {
                 continue;
             };
-            let starts = block_starts.entry(pi).or_insert_with(|| p.block_starts());
+            let starts = block_starts
+                .entry(pi)
+                .or_insert_with(|| p.block_starts(wanted.get(&p.name).unwrap_or(&BTreeSet::new())));
             let Some(&block) = starts.get(&m.offset).and_then(|v| v.first()) else {
                 doc.diagnostics.push(err(
                     E_ANCHOR_BLOCK,

@@ -43,3 +43,35 @@ fn m9_serialize_entry_caps_the_model() {
         assert!(!codes(&e).contains(&E_BUDGET), "{e:?}");
     }
 }
+
+/// The editor calls refuse a source over the cap before reading it, with
+/// E-BUDGET alone: only the site index reads an oversized entry's envelope
+/// (04 M12(a)). A paste of many short lines would otherwise build a line
+/// map of the whole paste (phase 08 security review, second pass).
+#[test]
+fn m9_editor_calls_refuse_an_oversized_source_unread() {
+    let paste = format!("::: body\n{}:::\n", "a\n".repeat(MAX_SOURCE_BYTES));
+    assert_eq!(codes(&editor::parse_entry(&paste).unwrap_err()), [E_BUDGET]);
+    assert_eq!(codes(&editor::preview(&paste).unwrap_err()), [E_BUDGET]);
+    // The paste has an envelope error (no title part), reported under the
+    // cap: E-BUDGET alone over it shows its envelope wasn't read.
+    assert_eq!(
+        codes(&editor::parse_entry("::: body\na\n:::\n").unwrap_err()),
+        ["E-ENV"]
+    );
+}
+
+/// `serialize-entry` refuses a model whose source would pass the cap
+/// before reading the written file back.
+#[test]
+fn m9_serialize_entry_refuses_a_source_over_the_cap() {
+    let model = editor::parse_entry("::: title\nT\n:::\n::: body\nQQQ\n:::\n").unwrap();
+    let model: serde_json::Value = serde_json::from_str(&model).unwrap();
+    let big = model["model"]
+        .to_string()
+        .replace("QQQ", &"x".repeat(MAX_SOURCE_BYTES));
+    assert_eq!(
+        codes(&editor::serialize_entry(&big).unwrap_err()),
+        [E_BUDGET]
+    );
+}

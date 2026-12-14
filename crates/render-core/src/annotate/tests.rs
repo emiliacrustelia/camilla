@@ -112,6 +112,39 @@ fn m9_budget_caps_nesting() {
     assert!(!analyse(&entry(&ok, "")).has_errors());
 }
 
+/// Inline elements nest at most `MAX_NESTING` deep (04 M9; phase 08
+/// decision D): `*a *a … x**…`, one emphasis per level.
+#[test]
+fn m9_budget_caps_inline_nesting() {
+    let nested = |levels: usize| format!("{}x{}", "*a ".repeat(levels), "*".repeat(levels));
+    let ok = analyse(&entry(&format!("a {} b\n", nested(MAX_NESTING)), ""));
+    assert!(!ok.has_errors(), "{:?}", ok.diagnostics);
+    let deep = analyse(&entry(&format!("a {} b\n", nested(MAX_NESTING + 1)), ""));
+    assert_eq!(codes(&deep), [E_BUDGET]);
+}
+
+/// 04 M9 (phase 08 security review, second pass): block starts are kept
+/// only at the offsets asked for, so one block anchor in an entry of many
+/// blocks holds one offset, and the anchor still names its block.
+#[test]
+fn m9_block_starts_only_at_wanted_offsets() {
+    let body = format!("{}[]{{anchor-block=b}}last\n", "a\n\n".repeat(1000));
+    let doc = analyse(&entry(&body, ""));
+    assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+    let p = doc.part(PartName::Body).expect("body");
+    let block = doc
+        .anchors
+        .get("b")
+        .and_then(|a| a.block)
+        .expect("block anchor");
+    let at = p.block_start(block);
+    let starts = p.block_starts(&BTreeSet::from([at]));
+    assert_eq!(starts.len(), 1);
+    assert_eq!(starts.get(&at).and_then(|v| v.first()), Some(&block));
+    assert!(p.block_starts(&BTreeSet::new()).is_empty());
+    assert_eq!(p.blocks_at(at).first(), Some(&block));
+}
+
 #[test]
 fn m9_budget_caps_source_size() {
     let body = format!("{}\n", "x".repeat(MAX_SOURCE_BYTES));

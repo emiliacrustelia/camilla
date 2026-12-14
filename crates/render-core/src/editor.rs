@@ -92,6 +92,11 @@ fn normalized(source: &str) -> String {
 /// E-MODEL; one whose canonical form differs from its source carries
 /// W-NONCANON (AN5).
 pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
+    // An oversized source is refused before anything reads it: only the
+    // site index needs its envelope (04 M9, M12(a)).
+    if let Some(d) = too_big(source.len()) {
+        return Err(vec![d]);
+    }
     let mut doc = annotate::analyse(source);
     if doc.has_errors() {
         return Err(doc.diagnostics);
@@ -162,6 +167,9 @@ pub fn serialize_entry(model: &str) -> Result<String, Vec<Diagnostic>> {
 /// An entry's article and head values (`editor.render-preview` and the
 /// conformance runner; phase 08 decision C). Calls no module.
 pub fn preview(source: &str) -> Result<Output, Vec<Diagnostic>> {
+    if let Some(d) = too_big(source.len()) {
+        return Err(vec![d]);
+    }
     let doc = annotate::analyse(source);
     if doc.has_errors() {
         return Err(doc.diagnostics);
@@ -179,15 +187,7 @@ pub fn preview(source: &str) -> Result<Output, Vec<Diagnostic>> {
 }
 
 fn too_big(len: usize) -> Option<Diagnostic> {
-    (len > annotate::MAX_SOURCE_BYTES).then(|| {
-        rc_error(
-            annotate::E_BUDGET,
-            format!(
-                "the source is {len} bytes; at most {} are allowed",
-                annotate::MAX_SOURCE_BYTES
-            ),
-        )
-    })
+    annotate::source_too_big(len)
 }
 
 fn parse_profile(src: &str, profile: Profile) -> Markdown {

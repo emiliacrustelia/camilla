@@ -1392,6 +1392,11 @@ pub fn serialize(mut model: Model) -> Result<String, Vec<Diagnostic>> {
     let want = content_json(&model);
     let want_blocks = block_anchors(&model);
     drop(model);
+    // A model that writes out over the source cap is refused before the
+    // file is read again (04 M9).
+    if let Some(d) = annotate::source_too_big(src.len()) {
+        return Err(vec![d]);
+    }
     let doc = annotate::analyse(&src);
     if doc.has_errors() {
         return Err(doc.diagnostics);
