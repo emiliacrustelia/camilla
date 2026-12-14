@@ -173,8 +173,11 @@ fn atom_item_text(item: &Value) -> Result<Vec<String>, String> {
             let tex = str_of(item, "tex")?;
             let display = kind == "display_math"
                 || item.get("display").and_then(Value::as_bool) == Some(true);
+            // The model keeps display TeX as written, line feeds included,
+            // so the canonical writer can reproduce it; the oracle's
+            // `atom_text` prints it stripped (annref.py `parse_inline`).
             vec![if display {
-                format!("$${tex}$$")
+                format!("$${}$$", tex.trim())
             } else {
                 format!("${tex}$")
             }]
