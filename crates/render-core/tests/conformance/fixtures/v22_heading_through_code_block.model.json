@@ -1,0 +1,77 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "Setup "
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "steps"
+    }
+   ],
+   "level": 2,
+   "type": "heading"
+  },
+  {
+   "ann": [
+    "a"
+   ],
+   "info": "sh",
+   "text": "cargo build\ncargo test\n",
+   "type": "code_block"
+  },
+  {
+   "content": [
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "Then "
+    },
+    {
+     "ann": [
+      "a",
+      "b"
+     ],
+     "text": "deploy"
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "From a heading, through a whole code block, to the next paragraph."
+   }
+  ],
+  "b": [
+   {
+    "text": "Inside a."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1,
+  "b": 2
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Blocks"
+  }
+ ]
+}

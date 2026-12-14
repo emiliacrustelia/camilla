@@ -1,0 +1,48 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "Before."
+    }
+   ],
+   "type": "paragraph"
+  },
+  {
+   "anchor_ref": "margins",
+   "ann": [
+    "a"
+   ],
+   "entry": "01jfz3k2q8m4v7x9b2c5d8e1f0",
+   "type": "transclusion"
+  },
+  {
+   "content": [
+    {
+     "text": "After."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "Covers a transcluded fragment whole."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Transclusion"
+  }
+ ]
+}

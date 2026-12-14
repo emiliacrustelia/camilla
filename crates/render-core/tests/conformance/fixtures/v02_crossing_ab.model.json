@@ -1,0 +1,60 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "One "
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "two "
+    },
+    {
+     "ann": [
+      "a",
+      "b"
+     ],
+     "text": "three"
+    },
+    {
+     "ann": [
+      "b"
+     ],
+     "text": " four"
+    },
+    {
+     "text": " five."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "Note A."
+   }
+  ],
+  "b": [
+   {
+    "text": "Note B."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1,
+  "b": 2
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Crossing"
+  }
+ ]
+}

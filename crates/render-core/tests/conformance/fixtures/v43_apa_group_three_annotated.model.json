@@ -1,0 +1,76 @@
+{
+ "anchors": {
+  "p": {
+   "kind": "block"
+  }
+ },
+ "body": [
+  {
+   "anchor_block": "p",
+   "content": [
+    {
+     "text": "See "
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "key": "smith2020",
+     "locator": "",
+     "type": "citation"
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "\n"
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "key": "doe2021",
+     "locator": "",
+     "type": "citation"
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": " "
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "key": "essay2025",
+     "locator": "",
+     "type": "citation"
+    },
+    {
+     "text": "."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "Covers a whole group of three."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1
+ },
+ "references": "[smith2020]\ntype = \"book\"\ntitle = \"Margins and Meaning\"\nauthor = [{family = \"Smith\", given = \"Jane\"}]\nissued = {date-parts = [[2020]]}\n\n[doe2021]\ntype = \"article-journal\"\ntitle = \"Notes on Notes\"\nauthor = [{family = \"Doe\", given = \"John\"}]\nissued = {date-parts = [[2021]]}\n\n[essay2025]\ntype = \"webpage\"\ntitle = \"Thinking in the Margin\"\nauthor = [{family = \"Rivera\", given = \"Ana\"}]\nissued = {date-parts = [[2025]]}\n",
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Three"
+  }
+ ]
+}

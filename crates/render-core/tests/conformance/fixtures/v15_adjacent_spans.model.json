@@ -1,0 +1,50 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "left"
+    },
+    {
+     "ann": [
+      "b"
+     ],
+     "text": "right"
+    },
+    {
+     "text": " done."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "Left."
+   }
+  ],
+  "b": [
+   {
+    "text": "Right."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1,
+  "b": 2
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Adjacent"
+  }
+ ]
+}

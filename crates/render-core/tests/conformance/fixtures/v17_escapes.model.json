@@ -1,0 +1,55 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "Literal []{ann-start=x} text and "
+    },
+    {
+     "ann": [],
+     "text": "[]{}",
+     "type": "code"
+    },
+    {
+     "text": " in code; "
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "marked"
+    },
+    {
+     "text": "."
+    }
+   ],
+   "type": "paragraph"
+  },
+  {
+   "ann": [],
+   "info": "text",
+   "text": ":::\n[]{ return 1; }\n",
+   "type": "code_block"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "The only real annotation."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Escapes"
+  }
+ ]
+}

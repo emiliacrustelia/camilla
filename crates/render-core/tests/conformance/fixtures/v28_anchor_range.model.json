@@ -1,0 +1,81 @@
+{
+ "anchors": {
+  "x": {
+   "kind": "range"
+  }
+ },
+ "body": [
+  {
+   "content": [
+    {
+     "text": "One "
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "two "
+    },
+    {
+     "anchors": [
+      "x"
+     ],
+     "ann": [
+      "a"
+     ],
+     "text": "three "
+    },
+    {
+     "anchors": [
+      "x"
+     ],
+     "ann": [
+      "a"
+     ],
+     "tex": "x^2",
+     "type": "math"
+    },
+    {
+     "anchors": [
+      "x"
+     ],
+     "text": " four."
+    }
+   ],
+   "type": "paragraph"
+  },
+  {
+   "content": [
+    {
+     "anchors": [
+      "x"
+     ],
+     "text": "Five"
+    },
+    {
+     "text": " six."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "Crossed by an anchor."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Anchors"
+  }
+ ]
+}
