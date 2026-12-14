@@ -19,6 +19,9 @@ pub mod pool;
 pub mod rc;
 pub mod ticker;
 
+// Packages, registry and site lock (phase 07 tasks 5, 8).
+pub mod package;
+
 pub use engine::HostEngine;
 
 /// What can go wrong in the host itself, as opposed to diagnostics about a
