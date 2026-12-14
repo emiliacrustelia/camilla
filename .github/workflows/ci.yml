@@ -80,6 +80,46 @@ jobs:
       - name: check render-core.wasm imports nothing
         run: cargo xtask check-imports
 
+  # Determinism (01 §3.6 item 4a-4b; phase 07 task 12, decision H). Each OS
+  # builds its own render-core.wasm, which must import nothing and hold no
+  # relaxed-SIMD instruction (DEC-16, S05), then runs the corpus in
+  # tests/determinism/: two fresh instances must agree, and every case's
+  # output hash must equal tests/determinism/expected.json. The wasm bytes
+  # may differ between OSes; the outputs must not.
+  determinism:
+    name: determinism (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux x86-64, macOS aarch64, Windows x86-64.
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: build render-core.wasm
+        run: cargo xtask build-wasm
+      - name: check render-core.wasm imports nothing and has no relaxed SIMD
+        run: cargo xtask check-imports
+      - name: sha256 of this OS's render-core.wasm
+        shell: bash
+        run: |
+          if command -v sha256sum >/dev/null 2>&1; then
+            line="$(sha256sum target/render-core.wasm)"
+          else
+            line="$(shasum -a 256 target/render-core.wasm)"
+          fi
+          echo "$line"
+          echo "render-core.wasm on ${RUNNER_OS} ${RUNNER_ARCH}: \`${line%% *}\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: determinism corpus (fresh instances agree; hashes match expected.json)
+        run: cargo test -p module-host --test determinism --locked
+
   annotation-oracle:
     name: annotation-oracle
     runs-on: ubuntu-24.04
