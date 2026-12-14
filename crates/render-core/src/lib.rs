@@ -25,6 +25,8 @@ pub mod math;
 mod publish;
 pub mod query;
 pub mod render;
+#[cfg(any(test, feature = "selfcheck"))]
+pub mod selfcheck;
 pub mod snapshot;
 pub mod unicode;
 mod unicode_tables;

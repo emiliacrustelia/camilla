@@ -11,6 +11,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The fuzz target's check (`selfcheck::check`), for `fuzz/` (04 T4.6, phase 08
+# decision F). Never enabled in render-core.wasm.
+selfcheck = []
+
 [dependencies]
 model = { path = "../model" }
 pulldown-cmark = { version = "=0.13.6", default-features = false }

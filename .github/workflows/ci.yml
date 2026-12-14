@@ -45,6 +45,10 @@ jobs:
           cargo clippy -p module-sdk -p t-alloc -p t-badaux -p t-badimport -p t-child
           -p t-deep -p t-echo -p t-loop -p t-rcimport
           --target wasm32-unknown-unknown --locked -- -D warnings
+      # The fuzz target builds (04 T4.6; phase 08 decision F). It lives
+      # outside the workspace, with its own lockfile; phase 30 runs it.
+      - name: fuzz target (check only)
+        run: cargo check --manifest-path fuzz/Cargo.toml --locked
 
   test:
     name: test

@@ -63,6 +63,14 @@ fn ci_steps(cargo: &OsString, xtask: &OsString) -> Vec<Step> {
                 "warnings",
             ],
         },
+        // The fuzz target builds (04 T4.6; phase 08 decision F). It lives
+        // outside the workspace, with its own lockfile; running it is phase
+        // 30's nightly job.
+        Step {
+            name: "fuzz-check",
+            program: cargo.clone(),
+            args: vec!["check", "--manifest-path", "fuzz/Cargo.toml", "--locked"],
+        },
         Step {
             name: "build-wasm",
             program: xtask.clone(),
@@ -367,6 +375,7 @@ mod tests {
             [
                 "fmt",
                 "clippy",
+                "fuzz-check",
                 "build-wasm",
                 "check-imports",
                 "test-modules",
@@ -379,7 +388,7 @@ mod tests {
     #[test]
     fn m21_cargo_steps_are_locked() {
         for step in ci_steps(&OsString::from("cargo"), &OsString::from("xtask")) {
-            if matches!(step.name, "clippy" | "test") {
+            if matches!(step.name, "clippy" | "fuzz-check" | "test") {
                 assert!(
                     step.args.contains(&"--locked"),
                     "{} lacks --locked",
