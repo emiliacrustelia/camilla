@@ -366,7 +366,7 @@ export_module!(Recipe);
 | Limits | epoch deadline and `StoreLimits` on module **and** render-core Stores | watchdog with the same budget (§4.3) |
 | Asset URLs | page-relative output paths | capability URLs (§6.4) |
 
-`render-core.wasm` exports (a) the host interfaces the modules import; (b) `editor`: `parse-entry`, `serialize-entry`, `render-preview` (DEC-8); (c) `snapshot`: `load`, `apply-delta`, `enter-call`/`exit-call`; (d) `build`: `publish-view`, `assemble-page`, `site-outputs`. The `enter-call`/`exit-call` pair stands in for per-call host state on both sides: the host brackets each module call with the caller's identity, for asset scoping and diagnostic attribution. **Names:** these are the editor-API names 05 B8 settled on; spec draft 3 (approved, DEC-15) renames spec §4.6's `parse`/`serialize`/`render` to match and drops `page()`, since pages are built by the module's `render` plus §3.2 assembly. *Amended by DEC-21 (2026-12-13):* `enter-call` takes `caller {module-id, instance?}` and `exit-call` returns the diagnostics reported during the call; `load` and `apply-delta` take the snapshot or delta bytes; `publish-view` returns `{carry, local-only}`. A function a later phase builds returns `E-UNIMPLEMENTED` naming that phase. `cargo xtask check-imports` proves the artifact imports nothing, and `cargo xtask build-wasm` produces the same bytes wherever the checkout lives.
+`render-core.wasm` exports (a) the host interfaces the modules import; (b) `editor`: `parse-entry`, `serialize-entry`, `render-preview` (DEC-8); (c) `snapshot`: `load`, `apply-delta`, `enter-call`/`exit-call`; (d) `build`: `publish-view`, `assemble-page`, `site-outputs`. The `enter-call`/`exit-call` pair stands in for per-call host state on both sides: the host brackets each module call with the caller's identity, for asset scoping and diagnostic attribution. **Names:** these are the editor-API names 05 B8 settled on; spec draft 3 (approved, DEC-15) renames spec §4.6's `parse`/`serialize`/`render` to match and drops `page()`, since pages are built by the module's `render` plus §3.2 assembly. *Amended by DEC-21 (2026-12-13):* `enter-call` takes `caller {module-id, instance?}` and `exit-call` returns the diagnostics reported during the call; `load` and `apply-delta` take the snapshot or delta bytes; `publish-view` returns `{carry, local-only}`. A function a later phase builds returns `E-UNIMPLEMENTED` naming that phase. `cargo xtask check-imports` proves the artifact imports nothing, and `cargo xtask build-wasm` produces the same bytes wherever the checkout lives. *Amended by DEC-23 (2026-12-14):* `render-preview(id)` renders the snapshot's entry as render-core's article and N-META head and calls no module (an unknown id is `E-SNAPSHOT`); `parse-entry` and `serialize-entry` refuse with `E-MODEL` what can't round-trip (spec §2, §4.6). `content.markdown`, `content.annotated` and `content.plain-text` are built; until phase 10, an entry with citation or excerpt atoms gives `E-UNIMPLEMENTED`. The `.case` files run against render-core natively for tests and on render-core.wasm, with the same results (spec §5.8).
 
 Engine keeps only I/O: reading the Store into a snapshot, executing the copy plan, composing the git tree, and EXIF scanning. There is one way to build a SiteIndex (05 S1).
 
@@ -508,6 +508,12 @@ One budget comes from the effective manifest and is enforced the same way on bot
 - **Per build:** 300 s (`E-BUDGET-BUILD`), including time a call waits for another on the same host.
 - **Crash:** the snapshot and later deltas are replayed under one deadline. If the replay fails, every call fails with `E-MODULE-TRAP` until a load succeeds, so a build never runs against an empty site.
 - **Not yet enforced:** the 16 MiB cap on `main` and each aux file comes with page assembly (phase 12), and a cap on the deltas kept between full loads with phase 08.
+
+*Amended by DEC-23 (2026-12-14)* (04 M9):
+
+- **Entry caps** ("nesting depth and annotations per entry capped" above): an entry source over 4 MiB, more than 1,000 annotations or 1,000 anchors, or block or inline nesting deeper than 32 is `E-BUDGET` (spec §2). Not yet capped: inline elements per entry; one entry of dense markup near 4 MiB ends in `E-BUDGET-MEMORY` at `snapshot.load` (a follow-up to phase 08).
+- **Kept deltas:** render-core's host keeps at most 256 deltas or 32 MiB of them since the last full load; past that, `apply-delta` is refused with `E-SNAPSHOT` and nothing changes, so a crash replay stays inside its deadline.
+- **Call pool:** every top-level module call (`render`, `validate`, `describe`, and `describe()` at install) runs on the pool. A full queue refuses at once; at install that is `E-HOST-BUSY` (origin host), not `E-MODULE-TRAP`. A pool worker never waits for a busy host: its call is refused at once, so the pool can't deadlock.
 
 Module **editor** JavaScript runs in the host UI realm in v1, so a buggy editor can misuse the session API. The remedy is `isolation = "frame"` (module-editor-ui.md §5); see 04 T2.1 and M5.
 
@@ -870,3 +876,10 @@ Applies the phase 07 decisions (DEC-22), accepted by the user.
 - §2.6, §2.8: the aux-name check at the host boundary; module-sdk's codes.
 - §3.6: the determinism corpus and the CI job on three OSes.
 - §4.2, §4.3: always-allowed `types`, refused render-core interfaces and foreign engines; the per-call, per-build and crash limits; the output and delta caps deferred to phases 12 and 08.
+
+## Revision 2026-12-14 (DEC-23)
+
+Applies the phase 08 decisions (DEC-23), accepted by the user.
+
+- §3.5: `render-preview(id)`, `E-MODEL`, the `content.*` functions, and the conformance cases in both builds.
+- §4.3: the entry caps (`E-BUDGET`), the kept-delta cap, the call pool and `E-HOST-BUSY`; the inline-element cap left for a follow-up.
