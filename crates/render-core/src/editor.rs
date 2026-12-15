@@ -319,3 +319,30 @@ pub fn plain_text(src: &str, profile: Profile) -> String {
     let md = parse_profile(&lexed.clean, profile);
     render::plain_text(&md, &lexed.clean, 0..md.atoms.len())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::CappedBuf;
+
+    /// 04 M9, DEC-24: the model's JSON buffer takes writes up to its cap
+    /// exactly, refuses the one that would pass it whole, and says so, so
+    /// `parse-entry` never holds more than the model cap of JSON.
+    #[test]
+    fn m9_the_model_buffer_stops_at_its_cap() {
+        let mut buf = CappedBuf::new(8);
+        buf.write_all(b"12345").unwrap();
+        buf.write_all(b"678").unwrap();
+        assert_eq!((buf.bytes.as_slice(), buf.over), (&b"12345678"[..], false));
+        let mut buf = CappedBuf::new(8);
+        buf.write_all(b"12345").unwrap();
+        assert!(buf.write_all(b"6789").is_err());
+        assert_eq!((buf.bytes.as_slice(), buf.over), (&b"12345"[..], true));
+        // serde_json stops at the first refused write.
+        let mut buf = CappedBuf::new(16);
+        let long = vec!["0123456789"; 4];
+        assert!(serde_json::to_writer(&mut buf, &long).is_err());
+        assert!(buf.over && buf.bytes.len() <= 16);
+    }
+}

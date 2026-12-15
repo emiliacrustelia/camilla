@@ -81,18 +81,29 @@ fn seg_attrs<'a>(mut cover: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// Each cover set's segment attributes ([`seg_attrs`]), built once per
-/// set: a segment under many annotations copies its attributes rather
-/// than joining its IDs again (04 M9, DEC-24).
-#[derive(Default)]
-struct SegAttrs(RefCell<BTreeMap<u32, Rc<str>>>);
+/// set of the part's [`Covers`], which it holds: a segment under many
+/// annotations copies its attributes rather than joining its IDs again
+/// (04 M9, DEC-24).
+struct SegAttrs<'a> {
+    cover: &'a Covers,
+    of_set: RefCell<BTreeMap<u32, Rc<str>>>,
+}
 
-impl SegAttrs {
-    fn of(&self, cover: &Covers, atom: usize) -> Rc<str> {
-        let k = cover.set_of(atom);
-        self.0
+impl<'a> SegAttrs<'a> {
+    fn new(cover: &'a Covers) -> Self {
+        Self {
+            cover,
+            of_set: RefCell::default(),
+        }
+    }
+
+    /// The attributes of the segment that starts at `atom`.
+    fn of(&self, atom: usize) -> Rc<str> {
+        let k = self.cover.set_of(atom);
+        self.of_set
             .borrow_mut()
             .entry(k)
-            .or_insert_with(|| seg_attrs(cover.set(k)).into())
+            .or_insert_with(|| seg_attrs(self.cover.set(k)).into())
             .clone()
     }
 }
@@ -268,12 +279,11 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
         .collect();
     let empty = BTreeMap::new();
     let no_cover = Covers::default();
-    let no_attrs = SegAttrs::default();
+    let no_attrs = SegAttrs::new(&no_cover);
     let r = Inline {
         md,
         clean: text,
         segs: &segs,
-        cover: &no_cover,
         attrs: &no_attrs,
         anchor_starts: &empty,
         ends_after: &empty,
@@ -322,7 +332,7 @@ struct View<'a> {
     derived: BTreeMap<usize, BlockKind>,
     kids: BTreeMap<Option<usize>, Vec<(usize, Child)>>,
     /// Segment attributes, one per cover set.
-    attrs: SegAttrs,
+    attrs: SegAttrs<'a>,
 }
 
 impl<'a> View<'a> {
@@ -387,7 +397,7 @@ impl<'a> View<'a> {
             block_ids: BTreeMap::new(),
             derived,
             kids,
-            attrs: SegAttrs::default(),
+            attrs: SegAttrs::new(&part.cover),
         }
     }
 
@@ -400,7 +410,6 @@ impl<'a> View<'a> {
             md: &self.part.md,
             clean: self.part.clean(),
             segs: &self.segs,
-            cover: &self.part.cover,
             attrs: &self.attrs,
             anchor_starts: &self.part.anchor_starts,
             ends_after: &self.part.ends_after,
@@ -767,8 +776,8 @@ struct Inline<'a> {
     md: &'a Markdown,
     clean: &'a str,
     segs: &'a [Segment],
-    cover: &'a Covers,
-    attrs: &'a SegAttrs,
+    /// Segment attributes, from the part's cover sets.
+    attrs: &'a SegAttrs<'a>,
     anchor_starts: &'a BTreeMap<usize, Vec<String>>,
     ends_after: &'a BTreeMap<usize, Vec<String>>,
     numbers: &'a BTreeMap<String, usize>,
@@ -799,7 +808,7 @@ impl Inline<'_> {
             }
             if self.annotated {
                 out.push_str("<span");
-                out.push_str(&self.attrs.of(self.cover, sg.atoms.start));
+                out.push_str(&self.attrs.of(sg.atoms.start));
                 out.push('>');
             }
             for a in sg.atoms.clone() {

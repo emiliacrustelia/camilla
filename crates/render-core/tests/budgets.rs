@@ -99,25 +99,40 @@ fn m9_model_items_share_their_cover_lists() {
         .map(|i| format!("[]{{ann-end=a{i}}}"))
         .collect();
     let notes: String = (1..=n).map(|i| format!("[^a{i}]: n\n\n")).collect();
-    let src = format!(
-        "::: title\nT\n:::\n::: body\n{starts}{}{ends}\n:::\n::: notes\n{notes}:::\n",
-        "a*".repeat(200)
-    );
-    let doc = annotate::analyse(&src);
-    assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
-    let model = entry::from_doc(&doc);
-    let Some(Block {
-        kind: BlockKindJson::Paragraph { content },
-        ..
-    }) = model.body.first()
-    else {
-        panic!("a paragraph: {model:?}");
-    };
-    // `a*a*…` alternates plain and italic items.
-    assert!(content.len() >= 200, "{} items", content.len());
-    assert!(content.iter().all(|i| i.common().ann.len() == n));
-    let lists: BTreeSet<*const String> = content.iter().map(|i| i.common().ann.as_ptr()).collect();
-    assert_eq!(lists.len(), 1, "every item holds the one shared list");
+    // `a*a*…` alternates plain and italic items; `a\` and a line feed is a
+    // hard break, whose item stands for two atoms (their lists' union).
+    for (dense, min_items) in [("a*", 200), ("a\\\n", 200)] {
+        let src = format!(
+            "::: title\nT\n:::\n::: body\n{starts}{}x{ends}\n:::\n::: notes\n{notes}:::\n",
+            dense.repeat(200)
+        );
+        let doc = annotate::analyse(&src);
+        assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+        let model = entry::from_doc(&doc);
+        let Some(Block {
+            kind: BlockKindJson::Paragraph { content },
+            ..
+        }) = model.body.first()
+        else {
+            panic!("a paragraph: {model:?}");
+        };
+        assert!(
+            content.len() >= min_items,
+            "{dense:?}: {} items",
+            content.len()
+        );
+        assert!(
+            content.iter().all(|i| i.common().ann.len() == n),
+            "{dense:?}"
+        );
+        let lists: BTreeSet<*const String> =
+            content.iter().map(|i| i.common().ann.as_ptr()).collect();
+        assert_eq!(
+            lists.len(),
+            1,
+            "{dense:?}: every item holds the one shared list"
+        );
+    }
 }
 
 /// The editor calls refuse a source over the cap before reading it, with

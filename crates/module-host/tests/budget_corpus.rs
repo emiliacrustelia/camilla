@@ -646,36 +646,54 @@ fn m9_nested_annotations_over_dense_markup_at_the_cap() {
     }
 }
 
-/// 04 M9, DEC-24: an annotated dense entry whose model is just under the
-/// model cap goes through `parse-entry` and Save. Every item carries the
-/// annotation's ID, so its lists must be trimmed as they are read
-/// (security review of DEC-24, second pass).
+/// 04 M9, DEC-24: annotated dense entries whose model is just under the
+/// model cap go through `parse-entry` and Save. Every item carries the IDs
+/// over it, so its lists must be trimmed as they are read (security review
+/// of DEC-24, second pass). Save reads each item's lists afresh, not
+/// shared, so many nested annotations with short IDs cost it the most
+/// memory per byte of model (security review of the shared lists). With
+/// more than one annotation the entry isn't canonical (its end markers are
+/// in reverse order), so Save rewrites it, and what it writes must read
+/// back canonical.
 #[test]
 fn m9_an_annotated_dense_entry_saves() {
     let engine = HostEngine::new().unwrap();
     let component = common::render_core_component(&engine);
-    let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
-    let src = nested_annotations(1, 860 * 1024);
-    let snapshot = common::snapshot(&[("_source/blog/d0.md", src.clone())]);
-    assert!(matches!(rc.load_snapshot(&snapshot), Ok(Ok(()))));
-    rc.start_top_level(MAX_DEADLINE_MS);
-    let parsed = rc.invoke(|b, s| b.site_module_editor().call_parse_entry(s, &src));
-    let Ok(Ok(json)) = parsed else {
-        panic!("parse-entry: {:?}", parsed.map(|r| r.map(|_| ())));
-    };
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let model = v["model"].to_string();
-    assert!(
-        model.len() > 12 << 20 && model.len() <= MAX_MODEL_BYTES,
-        "model of {} bytes",
-        model.len()
-    );
-    rc.start_top_level(MAX_DEADLINE_MS);
-    let t = Instant::now();
-    let saved = rc.invoke(|b, s| b.site_module_editor().call_serialize_entry(s, &model));
-    println!("annotated dense Save {} ms", t.elapsed().as_millis());
-    let Ok(Ok(written)) = saved else {
-        panic!("serialize-entry: {:?}", saved.map(|r| r.map(|_| ())));
-    };
-    assert_eq!(written, src);
+    for (n, size) in [(1, 860 * 1024), (8, 440 * 1024), (32, 140 * 1024)] {
+        let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+        let src = nested_annotations(n, size);
+        let snapshot = common::snapshot(&[("_source/blog/d0.md", src.clone())]);
+        assert!(matches!(rc.load_snapshot(&snapshot), Ok(Ok(()))));
+        let parse = |rc: &mut RenderCoreHost, src: &str| {
+            rc.start_top_level(MAX_DEADLINE_MS);
+            let parsed = rc.invoke(|b, s| b.site_module_editor().call_parse_entry(s, src));
+            let Ok(Ok(json)) = parsed else {
+                panic!("{n}: parse-entry: {:?}", parsed.map(|r| r.map(|_| ())));
+            };
+            serde_json::from_str::<serde_json::Value>(&json).unwrap()
+        };
+        let model = parse(&mut rc, &src)["model"].to_string();
+        assert!(
+            model.len() > 12 << 20 && model.len() <= MAX_MODEL_BYTES,
+            "{n}: model of {} bytes",
+            model.len()
+        );
+        rc.start_top_level(MAX_DEADLINE_MS);
+        let t = Instant::now();
+        let saved = rc.invoke(|b, s| b.site_module_editor().call_serialize_entry(s, &model));
+        println!(
+            "{n:2} annotations: Save of a {} byte model {} ms",
+            model.len(),
+            t.elapsed().as_millis()
+        );
+        let Ok(Ok(written)) = saved else {
+            panic!("{n}: serialize-entry: {:?}", saved.map(|r| r.map(|_| ())));
+        };
+        if n == 1 {
+            assert_eq!(written, src);
+        } else {
+            let again = parse(&mut rc, &written);
+            assert_eq!(again["diagnostics"], serde_json::json!([]), "{n}");
+        }
+    }
 }

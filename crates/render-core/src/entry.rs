@@ -5,6 +5,7 @@
 //! The model holds content and annotation coverage, never syntax: render-core
 //! owns every spelling ([`crate::write`]).
 
+use std::borrow::Borrow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -461,30 +462,44 @@ type CommonKey = (Option<usize>, u32, u32);
 /// Builds model items from one part.
 struct Builder<'a> {
     part: &'a PartDoc,
-    /// Range anchors over each atom, by ID (shared sets, as cover sets).
-    anchors_over: Covers,
-    /// The items' annotation lists, one per cover set.
-    ann_lists: Lists,
-    /// The items' range anchor lists, one per set.
-    anchor_lists: Lists,
+    /// The items' annotation lists, one per cover set of the part.
+    ann_lists: Lists<&'a Covers>,
+    /// The items' range anchor lists, by ID, one per set of the range
+    /// anchors over each atom (shared sets, as cover sets).
+    anchor_lists: Lists<Covers>,
     block_ids: BTreeMap<BlockRef, String>,
     /// The part's children index, built on first use.
     kids: OnceCell<Kids>,
 }
 
-/// The shared [`Ids`] of one [`Covers`]: built once per set, or per pair
-/// of sets for a hard break, and cloned (a reference count) into each item
-/// (04 M9). Sets number at most twice the spans plus one, so this holds a
-/// bounded number of lists, whatever the part's length.
-#[derive(Default)]
-struct Lists {
+/// The shared [`Ids`] of one [`Covers`], which it holds, so that its
+/// lists can't be asked for by another part's sets: built once per set, or
+/// per pair of sets for a hard break, and cloned (a reference count) into
+/// each item (04 M9). Sets number at most twice the spans plus one, and a
+/// hard break's two atoms are adjacent, so this holds a bounded number of
+/// lists, whatever the part's length.
+struct Lists<C> {
+    covers: C,
     of_set: RefCell<BTreeMap<u32, Ids>>,
     of_pair: RefCell<BTreeMap<(u32, u32), Ids>>,
 }
 
-impl Lists {
+impl<C: Borrow<Covers>> Lists<C> {
+    fn new(covers: C) -> Self {
+        Self {
+            covers,
+            of_set: RefCell::default(),
+            of_pair: RefCell::default(),
+        }
+    }
+
+    fn covers(&self) -> &Covers {
+        self.covers.borrow()
+    }
+
     /// The IDs covering atom `a`.
-    fn of(&self, covers: &Covers, a: usize) -> Ids {
+    fn of(&self, a: usize) -> Ids {
+        let covers = self.covers();
         let k = covers.set_of(a);
         self.of_set
             .borrow_mut()
@@ -494,10 +509,11 @@ impl Lists {
     }
 
     /// The IDs covering atom `a` or atom `b` (a hard break's two atoms).
-    fn union(&self, covers: &Covers, a: usize, b: usize) -> Ids {
+    fn union(&self, a: usize, b: usize) -> Ids {
+        let covers = self.covers();
         let pair = (covers.set_of(a), covers.set_of(b));
         if pair.0 == pair.1 {
-            return self.of(covers, a);
+            return self.of(a);
         }
         self.of_pair
             .borrow_mut()
@@ -547,9 +563,8 @@ impl<'a> Builder<'a> {
     fn bare(part: &'a PartDoc) -> Self {
         Self {
             part,
-            anchors_over: Covers::default(),
-            ann_lists: Lists::default(),
-            anchor_lists: Lists::default(),
+            ann_lists: Lists::new(&part.cover),
+            anchor_lists: Lists::new(Covers::default()),
             block_ids: BTreeMap::new(),
             kids: OnceCell::new(),
         }
@@ -577,7 +592,7 @@ impl<'a> Builder<'a> {
                 }
             }
         }
-        b.anchors_over = Covers::build(part.md.atoms.len(), names, &spans);
+        b.anchor_lists = Lists::new(Covers::build(part.md.atoms.len(), names, &spans));
         b
     }
 
@@ -587,8 +602,8 @@ impl<'a> Builder<'a> {
 
     fn cover(&self, a: usize) -> Cover {
         Cover {
-            ann: self.ann_lists.of(&self.part.cover, a),
-            anchors: self.anchor_lists.of(&self.anchors_over, a),
+            ann: self.ann_lists.of(a),
+            anchors: self.anchor_lists.of(a),
         }
     }
 
@@ -598,7 +613,7 @@ impl<'a> Builder<'a> {
         (
             self.md().atom_node.get(a).copied().flatten(),
             self.part.cover.set_of(a),
-            self.anchors_over.set_of(a),
+            self.anchor_lists.covers().set_of(a),
         )
     }
 
@@ -707,8 +722,8 @@ impl<'a> Builder<'a> {
                         })
                     });
                     if let Some(b) = backslash {
-                        common.ann = self.ann_lists.union(&self.part.cover, b, i);
-                        common.anchors = self.anchor_lists.union(&self.anchors_over, b, i);
+                        common.ann = self.ann_lists.union(b, i);
+                        common.anchors = self.anchor_lists.union(b, i);
                     }
                     Atom::HardBreak { common }
                 }
