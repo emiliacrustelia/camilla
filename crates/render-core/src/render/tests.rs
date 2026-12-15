@@ -40,8 +40,33 @@ fn spec_example_1_html() -> &'static str {
 fn spec_6_1_worked_example_1_renders_exactly() {
     let doc = analyse(EX1);
     assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
-    let got = render(&doc).expect("renders").html;
+    let got = render_html(&doc).expect("renders");
     assert_eq!(got, spec_example_1_html());
+}
+
+/// 04 M9, DEC-24: `render-preview`'s article, written in one buffer, is
+/// the article tag around the parts `content.annotated` returns, a line
+/// feed between each, as it was when the article joined their lines.
+#[test]
+fn m9_the_whole_article_is_its_parts() {
+    for src in [
+        EX1.to_owned(),
+        entry("Some *text*.\n\n```sh\nls\n```\n", ""),
+        entry(
+            "- a []{ann-start=n1}b\n- c\n\n> q[]{ann-end=n1}\n\n|h|\n|-|\n|x|\n",
+            "[^n1]: N.\n",
+        ),
+    ] {
+        let doc = analyse(&src);
+        assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+        let a = render(&doc).expect("renders");
+        let mut lines = vec![ARTICLE_OPEN, &a.header, &a.body];
+        if !a.notes.is_empty() {
+            lines.push(&a.notes);
+        }
+        lines.push("</article>");
+        assert_eq!(render_html(&doc).expect("renders"), lines.join("\n"));
+    }
 }
 
 #[test]
@@ -75,9 +100,10 @@ fn n_meta_description_is_clipped_at_a_word_boundary() {
 fn spec_3_1_entry_without_annotations_renders_plain_html() {
     let doc = analyse(&entry("Some *text*.\n\n```sh\nls\n```\n", ""));
     let a = render(&doc).expect("renders");
-    assert!(!a.html.contains("ann-seg"), "{}", a.html);
-    assert!(!a.html.contains("data-ann-in"), "{}", a.html);
-    assert!(!a.html.contains("ann-notes"), "{}", a.html);
+    let html = render_html(&doc).expect("renders");
+    assert!(!html.contains("ann-seg"), "{html}");
+    assert!(!html.contains("data-ann-in"), "{html}");
+    assert!(!html.contains("ann-notes"), "{html}");
     assert_eq!(
         a.body,
         "  <div class=\"entry-body\">\n    <p>Some <em>text</em>.</p>\n    \

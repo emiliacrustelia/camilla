@@ -196,10 +196,10 @@ pub fn preview(source: &str) -> Result<Output, Vec<Diagnostic>> {
     if doc.has_errors() {
         return Err(doc.diagnostics);
     }
-    let article = render::render(&doc)?;
+    let main = render::render_html(&doc)?;
     Ok(Output {
         page: Some(Page {
-            main: article.html,
+            main,
             head: render::page_meta(&doc),
             libraries: Vec::new(),
             search_index: None,
