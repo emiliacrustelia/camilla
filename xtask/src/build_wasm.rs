@@ -512,22 +512,7 @@ mod tests {
     #[test]
     fn m9_test_support_only_in_module_host_tests() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let mut manifests = Vec::new();
-        let mut dirs = vec![root.clone()];
-        while let Some(dir) = dirs.pop() {
-            for entry in fs::read_dir(&dir).unwrap() {
-                let path = entry.unwrap().path();
-                let name = path.file_name().unwrap().to_string_lossy().into_owned();
-                if path.is_dir() {
-                    if !(name.starts_with('.') || name == "target" || name == "node_modules") {
-                        dirs.push(path);
-                    }
-                } else if name == "Cargo.toml" {
-                    manifests.push(path);
-                }
-            }
-        }
-        assert!(manifests.len() > 10, "{manifests:?}");
+        let manifests = cargo_manifests(&root);
         let host = root.join("crates/module-host/Cargo.toml");
         for path in &manifests {
             let text = fs::read_to_string(path).unwrap();
@@ -555,6 +540,75 @@ mod tests {
                 ]
             );
         }
+    }
+
+    /// Every `Cargo.toml` in the repository, outside hidden folders,
+    /// `target` and `node_modules`.
+    fn cargo_manifests(root: &Path) -> Vec<PathBuf> {
+        let mut manifests = Vec::new();
+        let mut dirs = vec![root.to_path_buf()];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    if !(name.starts_with('.') || name == "target" || name == "node_modules") {
+                        dirs.push(path);
+                    }
+                } else if name == "Cargo.toml" {
+                    manifests.push(path);
+                }
+            }
+        }
+        assert!(manifests.len() > 10, "{manifests:?}");
+        manifests
+    }
+
+    /// 04 T4.6 (phase 08 security review): render-core's `selfcheck`
+    /// feature is turned on only by the fuzz crate, which the workspace
+    /// excludes, so it never reaches render-core.wasm. Comments may name it.
+    #[test]
+    fn t4_6_selfcheck_only_in_the_fuzz_crate() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        for path in cargo_manifests(&root) {
+            let text = fs::read_to_string(&path).unwrap();
+            let mut table = "";
+            let mut uses = Vec::new();
+            for line in text.lines().map(str::trim) {
+                if line.starts_with('[') {
+                    table = line;
+                } else if !line.starts_with('#') && line.contains("selfcheck") {
+                    uses.push((table, line));
+                }
+            }
+            let rel = path
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let want: &[(&str, &str)] = match rel.as_str() {
+                "crates/render-core/Cargo.toml" => &[("[features]", "selfcheck = []")],
+                "fuzz/Cargo.toml" => &[(
+                    "[dependencies]",
+                    "render-core = { path = \"../crates/render-core\", features = [\"selfcheck\"] }",
+                )],
+                _ => &[],
+            };
+            assert_eq!(uses, want, "{rel}");
+        }
+        // The fuzz crate is its own workspace: its features never unify
+        // with the workspace's, which doesn't list it.
+        let fuzz = fs::read_to_string(root.join("fuzz/Cargo.toml")).unwrap();
+        assert!(fuzz.lines().any(|l| l.trim() == "[workspace]"));
+        let workspace = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        let members = workspace
+            .lines()
+            .find(|l| l.starts_with("members"))
+            .unwrap();
+        assert!(
+            !members.contains("fuzz") && !members.contains("\"*\""),
+            "{members}"
+        );
     }
 
     /// module-host's one `unsafe` is `Component::deserialize` of the

@@ -26,10 +26,12 @@ use model::header::{E_ENV, E_HEADER_TYPE};
 use model::{Diagnostic, EntryPath, Header, Manifest, ModulesLock, Origin, SafePath, SiteConfig};
 use serde_json::Value;
 
+use crate::annotate::{self, lex};
 use crate::diag::{E_ENTRY_ID_DUP, E_SITE_FILE, E_SNAPSHOT, rc_error};
 use crate::envelope::{self, PartName};
 use crate::json::{self, header_json};
 use crate::markdown::{self, AtomKind};
+use crate::render;
 use crate::snapshot::{Delta, IndexProfile, Op, Snapshot, VERSION};
 use crate::{EntrySummary, Profile};
 
@@ -41,6 +43,10 @@ pub struct FileDiagnostic {
     /// The diagnostic.
     pub diagnostic: Diagnostic,
 }
+
+/// Codes the index reports although the annotation layer finds them: the
+/// whole entry's limits (spec §1.3, §2; 04 M9).
+const INDEX_CODES: [&str; 3] = [E_ENV, crate::math::E_MATH_BUDGET, annotate::E_BUDGET];
 
 /// One parsed entry.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,52 +66,42 @@ pub(crate) struct IndexedEntry {
     /// Image destinations (decoded) in the title, subtitle, body and notes,
     /// in document order.
     pub media: Vec<String>,
-    /// Envelope, header and inline-part diagnostics.
+    /// Envelope, header, single-paragraph, formula-budget and source-size
+    /// diagnostics. Annotation rules are checked when the entry renders.
     pub diagnostics: Vec<Diagnostic>,
+    /// The source, for `editor.render-preview` (phase 08 decision C).
+    pub source: String,
 }
 
 impl IndexedEntry {
-    /// Parses one entry file (spec §1.2 steps 1, 2 and 4).
-    pub(crate) fn parse(file: &str, path: EntryPath, source: &str) -> IndexedEntry {
-        let env = envelope::parse(source);
-        let mut diagnostics = env.diagnostics.clone();
-        let mut title = String::new();
-        let mut subtitle = None;
+    /// Parses one entry file (spec §1.2 steps 1–4): the envelope, then L2
+    /// and L3 of each part through [`annotate::analyse`], so titles hold no
+    /// marker text. The source is moved in, not copied, so a snapshot's
+    /// sources are held once (04 M9).
+    pub(crate) fn parse(file: &str, path: EntryPath, source: String) -> IndexedEntry {
+        let doc = annotate::analyse(&source);
+        let mut diagnostics: Vec<Diagnostic> = doc
+            .diagnostics
+            .iter()
+            .filter(|d| INDEX_CODES.contains(&d.code.as_str()) || !annotate::is_rule_code(&d.code))
+            .cloned()
+            .collect();
+        let env = envelope::parse(&source);
         let mut media = Vec::new();
         if env.header.is_some() {
-            // `references` and `excerpts` are TOML data (draft 3), not
-            // Markdown; their media are phase EX's.
-            for name in [
-                PartName::Title,
-                PartName::Subtitle,
-                PartName::Body,
-                PartName::Notes,
-            ] {
-                let Some(part) = env.part(name) else { continue };
-                let profile = match name {
-                    PartName::Body => Profile::Block,
-                    PartName::Notes => Profile::Note,
-                    _ => Profile::Inline,
-                };
-                let md = markdown::parse(&part.text, profile);
-                if let Some(blank) = md.blank_lines.first() {
-                    let mut d = rc_error(
-                        E_ENV,
-                        format!("part '{}' must be a single paragraph", name.as_str()),
-                    )
-                    .with_part(name.as_str());
-                    d.range = part.stored_range(blank.start, blank.end);
-                    diagnostics.push(d);
-                }
-                for (atom, why) in md.over_budget(&part.text) {
-                    let mut d = rc_error(crate::math::E_MATH_BUDGET, why.message())
-                        .with_part(name.as_str());
-                    d.range = md
-                        .atoms
-                        .get(atom)
-                        .and_then(|a| part.stored_range(a.start, a.end));
-                    diagnostics.push(d);
-                }
+            // The notes part is read whole, as before phase 08, so an image
+            // on a line that isn't a note definition still counts: the
+            // publish view keeps every file a published entry names
+            // (04 M12(a)). `references` and `excerpts` are TOML data.
+            let notes = env
+                .part(PartName::Notes)
+                .map(|p| markdown::parse(&lex::lex(&p.text).clean, Profile::Note));
+            let span_parts = doc
+                .parts
+                .iter()
+                .filter(|p| p.name != PartName::Notes)
+                .map(|p| &p.md);
+            for md in span_parts.chain(notes.as_ref()) {
                 for img in &md.images {
                     if md
                         .atoms
@@ -115,15 +111,16 @@ impl IndexedEntry {
                         media.push(img.dest.clone());
                     }
                 }
-                match name {
-                    PartName::Title => title = md.plain_text(&part.text),
-                    PartName::Subtitle => {
-                        subtitle = Some(md.plain_text(&part.text)).filter(|s| !s.is_empty());
-                    }
-                    _ => {}
-                }
             }
         }
+        let title = doc
+            .part(PartName::Title)
+            .map(render::part_text)
+            .unwrap_or_default();
+        let subtitle = doc
+            .part(PartName::Subtitle)
+            .map(render::part_text)
+            .filter(|s| !s.is_empty());
         let id = env.header.as_ref().and_then(|h| h.id.clone());
         if let Some(id) = &id {
             for d in &mut diagnostics {
@@ -139,6 +136,7 @@ impl IndexedEntry {
             subtitle,
             media,
             diagnostics,
+            source,
         }
     }
 
@@ -280,7 +278,7 @@ fn parse_manifest(id: &str, version: &str, source: &str) -> ManifestEntry {
 impl SiteIndex {
     /// `snapshot.load` (01 §3.5).
     pub(crate) fn load(data: &[u8]) -> Result<SiteIndex, Vec<Diagnostic>> {
-        let snap: Snapshot = serde_json::from_slice(data)
+        let mut snap: Snapshot = serde_json::from_slice(data)
             .map_err(|e| snapshot_error(format!("the snapshot is not valid: {e}")))?;
         if snap.version != VERSION {
             return Err(snapshot_error(format!(
@@ -290,7 +288,7 @@ impl SiteIndex {
         }
         let mut entries = BTreeMap::new();
         let mut folded: BTreeMap<String, String> = BTreeMap::new();
-        for e in &snap.entries {
+        for e in std::mem::take(&mut snap.entries) {
             let path = entry_path(&e.path)?;
             let key = path.as_str().to_owned();
             if let Some(other) = folded.insert(path.folded(), key.clone()) {
@@ -298,7 +296,7 @@ impl SiteIndex {
                     "entry paths {other:?} and {key:?} are the same path (D3)"
                 )));
             }
-            entries.insert(key, IndexedEntry::parse(&e.path, path, &e.source));
+            entries.insert(key, IndexedEntry::parse(&e.path, path, e.source));
         }
         let mut files = BTreeSet::new();
         for f in &snap.files {
@@ -422,7 +420,7 @@ impl SiteIndex {
         for (key, op) in entry_ops {
             match op {
                 Some((file, ep, source)) => {
-                    let entry = IndexedEntry::parse(&file, ep, &source);
+                    let entry = IndexedEntry::parse(&file, ep, source);
                     self.entries.insert(key, entry);
                 }
                 None => {

@@ -180,6 +180,42 @@ fn m12_fails_closed_on_a_wrongly_typed_draft() {
     assert!(RenderCore::new().publish_view().is_err());
 }
 
+/// An entry over the 4 MiB source cap still has its envelope and header
+/// checked, so the publish view fails closed on it as on any other entry
+/// (04 M12(a); phase 08 decision D; security review of phase 08).
+#[test]
+fn m12_fails_closed_on_an_oversized_entry() {
+    let pad = "x".repeat(render_core::annotate::MAX_SOURCE_BYTES);
+    let (mut entries, files) = fixture();
+    entries[1].1 = entries[1]
+        .1
+        .replace("draft = true", "draft = \"yes\"")
+        .replace("::: body\n", &format!("::: body\n{pad}\n"));
+    let err = core(&entries, Some(CONFIG), &files)
+        .publish_view()
+        .unwrap_err();
+    assert_eq!(err.len(), 1, "{err:?}");
+    assert_eq!(err[0].code, "E-HEADER-TYPE");
+    assert!(err[0].message.starts_with("_source/blog/draft.md: "));
+    // An unclosed front matter fails closed too.
+    entries[1].1 = format!("+++\nid = \"draft\"\n::: title\nT\n:::\n::: body\n{pad}\n:::\n");
+    let err = core(&entries, Some(CONFIG), &files)
+        .publish_view()
+        .unwrap_err();
+    assert_eq!(err[0].code, "E-ENV", "{err:?}");
+    // A well-formed draft over the cap stays a draft: not carried.
+    let (mut entries, files) = fixture();
+    entries[1].1 = entries[1]
+        .1
+        .replace("::: body\n", &format!("::: body\n{pad}\n"));
+    let view = core(&entries, Some(CONFIG), &files).publish_view().unwrap();
+    assert!(
+        !view.carry.iter().any(|f| f.ends_with("draft.md")),
+        "{:?}",
+        view.carry
+    );
+}
+
 #[test]
 fn m12_media_in_notes_are_carried() {
     let src = "::: title\nT\n:::\n::: body\nB[]{ann-start=a}x[]{ann-end=a}\n:::\n\

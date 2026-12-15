@@ -1,9 +1,16 @@
-//! The bounded pool that runs wasmtime calls (01 §1.1).
+//! The bounded pool that runs wasmtime calls (01 §1.1; DEC-22 "Process
+//! model").
 //!
 //! wasmtime's sync API blocks, so the service hands each top-level call to
 //! one of a few worker threads. The queue is bounded: when it is full,
 //! [`CallPool::submit`] refuses at once instead of piling up work.
+//!
+//! Only workers have a native stack sized for a full chain of nested
+//! Stores plus render-core ([`WORKER_STACK_BYTES`]), so every top-level
+//! module call runs here: [`crate::linker::ModuleHost`] submits its own
+//! calls and waits for them (04 M9).
 
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -18,6 +25,18 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 pub const MAX_WORKERS: usize = 4;
 /// Calls that may wait for a worker before `submit` refuses.
 pub const QUEUE_CAPACITY: usize = 64;
+
+thread_local! {
+    /// Set on every worker thread, whichever pool it belongs to.
+    static ON_WORKER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the current thread is a call-pool worker, and so has the
+/// worker's native stack (04 M9). A top-level call made on a worker runs
+/// there rather than wait for another worker, which could be itself.
+pub(crate) fn on_worker() -> bool {
+    ON_WORKER.with(Cell::get)
+}
 
 /// A fixed set of worker threads with a bounded queue.
 #[derive(Debug)]
@@ -95,6 +114,7 @@ impl CallPool {
 }
 
 fn worker(rx: &Mutex<Receiver<Job>>) {
+    ON_WORKER.with(|w| w.set(true));
     loop {
         let job = {
             let Ok(guard) = rx.lock() else { return };
@@ -112,8 +132,14 @@ fn worker(rx: &Mutex<Receiver<Job>>) {
 impl Drop for CallPool {
     fn drop(&mut self) {
         self.sender.take();
+        let me = thread::current().id();
         for t in self.workers.drain(..) {
-            let _ = t.join();
+            // A job holding the last owner of its own pool drops it on a
+            // worker, which can't join itself; that worker ends on its own
+            // once the queue is closed and empty.
+            if t.thread().id() != me {
+                let _ = t.join();
+            }
         }
     }
 }

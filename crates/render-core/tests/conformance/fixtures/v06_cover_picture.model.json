@@ -1,0 +1,67 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "Before "
+    },
+    {
+     "ann": [
+      "b"
+     ],
+     "text": "the picture."
+    }
+   ],
+   "type": "paragraph"
+  },
+  {
+   "alt": "A cat",
+   "ann": [
+    "b",
+    "a"
+   ],
+   "src": "cat.png",
+   "type": "picture"
+  },
+  {
+   "content": [
+    {
+     "ann": [
+      "b"
+     ],
+     "text": "After"
+    },
+    {
+     "text": " it."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "Covers exactly the picture."
+   }
+  ],
+  "b": [
+   {
+    "text": "Runs through the picture."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 2,
+  "b": 1
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Pictures"
+  }
+ ]
+}

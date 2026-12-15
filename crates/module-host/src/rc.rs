@@ -7,6 +7,11 @@
 //!   with `CannotEnterComponent`), so the host drops it, instantiates
 //!   render-core again and replays the last snapshot and the deltas since
 //!   (01 §4.3 "Crash"; DEC-16, S04).
+//! - The deltas kept for that replay are capped: at most
+//!   [`MAX_KEPT_DELTAS`] and [`MAX_KEPT_DELTA_BYTES`] since the last
+//!   successful load. Past either, `apply_delta` is refused with
+//!   `E-SNAPSHOT` and nothing changes, until the host loads a snapshot
+//!   again (04 M9, DEC-22; phase 08 decision H).
 //! - render-core imports nothing, so its linker is empty (01 §1.2).
 
 use model::{ByteRange, Diagnostic, EntryId, Origin, Severity};
@@ -14,9 +19,9 @@ use wasmtime::component::{Component, Linker};
 use wasmtime::{Engine, Store, Trap};
 
 use crate::cache::{CacheOutcome, load_component};
-use crate::codes::{E_BUDGET_DEADLINE, E_BUDGET_MEMORY, E_MODULE_TRAP};
+use crate::codes::{E_BUDGET_DEADLINE, E_BUDGET_MEMORY, E_MODULE_TRAP, E_SNAPSHOT};
 use crate::limiter::Limiter;
-use crate::limits::{MAX_DEADLINE_MS, RC_BOOKKEEPING_MS};
+use crate::limits::{MAX_DEADLINE_MS, MAX_KEPT_DELTA_BYTES, MAX_KEPT_DELTAS, RC_BOOKKEEPING_MS};
 use crate::{HostEngine, HostError};
 
 /// Host-side bindings for `world render-core` (wit/site-module.wit).
@@ -231,6 +236,30 @@ impl RenderCoreHost {
         self.lost
     }
 
+    /// The deltas kept since the last successful load, and their bytes
+    /// (04 M9; phase 08 decision H: at most [`MAX_KEPT_DELTAS`] and
+    /// [`MAX_KEPT_DELTA_BYTES`]).
+    pub fn kept_deltas(&self) -> (usize, usize) {
+        (self.deltas.len(), self.deltas.iter().map(Vec::len).sum())
+    }
+
+    /// The refusal for a delta of `len` bytes that would pass the cap on
+    /// kept deltas, if it would (04 M9, DEC-22; phase 08 decision H).
+    fn delta_cap_refusal(&self, len: usize) -> Option<Diagnostic> {
+        let (count, bytes) = self.kept_deltas();
+        if count < MAX_KEPT_DELTAS && bytes.saturating_add(len) <= MAX_KEPT_DELTA_BYTES {
+            return None;
+        }
+        Some(Diagnostic::error(
+            E_SNAPSHOT,
+            format!(
+                "too many changes since the last snapshot load ({count} deltas, {bytes} bytes \
+                 kept; at most {MAX_KEPT_DELTAS} deltas and {} MiB): load the snapshot again",
+                MAX_KEPT_DELTA_BYTES >> 20
+            ),
+        ))
+    }
+
     /// Spoils the kept snapshot so the next rebuild's replay fails. Only
     /// tests use this.
     #[cfg(any(test, feature = "test-support"))]
@@ -318,8 +347,16 @@ impl RenderCoreHost {
         })
     }
 
-    /// `snapshot.apply-delta` (01 §3.5).
+    /// `snapshot.apply-delta` (01 §3.5). A delta that would pass the cap
+    /// on kept deltas is refused with `E-SNAPSHOT` (origin host) before
+    /// render-core sees it: render-core's state and the kept deltas stay
+    /// as they were, and only a successful [`Self::load_snapshot`] resets
+    /// the cap. A delta that fails or traps is not kept (04 M9, DEC-22;
+    /// phase 08 decision H).
     pub fn apply_delta(&mut self, data: &[u8]) -> Result<Result<(), Vec<Diagnostic>>, Trapped> {
+        if let Some(refused) = self.delta_cap_refusal(data.len()) {
+            return Ok(Err(vec![refused]));
+        }
         let r = self.direct(|rc, s| rc.site_module_snapshot().call_apply_delta(s, data))?;
         Ok(match r {
             Ok(()) => {

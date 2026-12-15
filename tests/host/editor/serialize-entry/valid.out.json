@@ -1,0 +1,8 @@
+[
+  {
+    "call": "editor.serialize-entry",
+    "result": {
+      "ok": "+++\nid = \"s1\"\n+++\n::: title\nT\n:::\n::: body\nSome []{ann-start=a}\\*starred*[]{ann-end=a} text with 2 * 3.\n:::\n::: notes\n[^a]: A note.\n:::\n"
+    }
+  }
+]

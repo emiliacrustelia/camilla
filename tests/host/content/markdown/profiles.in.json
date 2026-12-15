@@ -1,0 +1,37 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "content.markdown",
+      "args": [
+        "# Head\n\n- a\n- [x] b\n\n| x | y |\n| :-- | --: |\n| 1 | 2 |\n\n$$E = mc^2$$\n\n```rust\nfn x() {}\n```",
+        "block",
+        null
+      ]
+    },
+    {
+      "call": "content.markdown",
+      "args": [
+        "A *title* with $x^2$ and `code`",
+        "inline",
+        null
+      ]
+    },
+    {
+      "call": "content.markdown",
+      "args": [
+        "A note with [a link](https://example.org \"T\").",
+        "note",
+        null
+      ]
+    },
+    {
+      "call": "content.markdown",
+      "args": [
+        "> quoted\n\n<b>raw</b>",
+        "fragment",
+        null
+      ]
+    }
+  ]
+}

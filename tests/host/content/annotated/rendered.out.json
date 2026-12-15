@@ -1,0 +1,32 @@
+[
+  {
+    "call": "content.annotated",
+    "result": {
+      "ok": {
+        "bibliography": null,
+        "body": "  <div class=\"entry-body\">\n    <p data-ann-in=\"m\"><span class=\"ann-seg\">Wide </span><span class=\"ann-seg\" data-ann=\"m\">margins</span><sup class=\"ann-mark\"><a class=\"ann-ref\" id=\"ann-ref-m\" href=\"#ann-note-m\" data-ann-ref=\"m\" role=\"doc-noteref\" aria-label=\"Note 2\" aria-describedby=\"ann-note-m-body\">2</a></sup><span class=\"ann-seg\">.</span></p>\n    <p data-ann-in=\"\"><span class=\"ann-seg\">Plain.</span></p>\n  </div>",
+        "citations": null,
+        "header": "  <header>\n    <h1 class=\"entry-title\" data-ann-in=\"\"><span class=\"ann-seg\">On </span><em><span class=\"ann-seg\">margins</span></em></h1>\n    <p class=\"entry-subtitle\" data-ann-in=\"s\"><span class=\"ann-seg\">A </span><span class=\"ann-seg\" data-ann=\"s\">subtitle</span><sup class=\"ann-mark\"><a class=\"ann-ref\" id=\"ann-ref-s\" href=\"#ann-note-s\" data-ann-ref=\"s\" role=\"doc-noteref\" aria-label=\"Note 1\" aria-describedby=\"ann-note-s-body\">1</a></sup></p>\n  </header>",
+        "notes": "  <aside class=\"ann-notes\" aria-label=\"Notes\">\n    <ol>\n      <li class=\"ann-note\" id=\"ann-note-s\" data-ann-note=\"s\">\n        <button type=\"button\" class=\"ann-note-toggle\" aria-pressed=\"false\" aria-label=\"Note 1: highlight annotated text\">1</button>\n        <span class=\"ann-note-body\" id=\"ann-note-s-body\">Subtitle note.</span>\n        <span class=\"ann-sr-only\">Annotates: “subtitle”</span>\n        <a class=\"ann-backref\" href=\"#ann-ref-s\" aria-label=\"Back to note 1 in the text\">↩</a>\n      </li>\n      <li class=\"ann-note\" id=\"ann-note-m\" data-ann-note=\"m\">\n        <button type=\"button\" class=\"ann-note-toggle\" aria-pressed=\"false\" aria-label=\"Note 2: highlight annotated text\">2</button>\n        <span class=\"ann-note-body\" id=\"ann-note-m-body\">Body note.</span>\n        <span class=\"ann-sr-only\">Annotates: “margins”</span>\n        <a class=\"ann-backref\" href=\"#ann-ref-m\" aria-label=\"Back to note 2 in the text\">↩</a>\n      </li>\n    </ol>\n  </aside>",
+        "numbers": "{\"m\":2,\"s\":1}",
+        "plain-summary": "A subtitle",
+        "plain-title": "On margins"
+      }
+    }
+  },
+  {
+    "call": "content.annotated",
+    "result": {
+      "ok": {
+        "bibliography": null,
+        "body": "  <div class=\"entry-body\">\n    <p>No annotations.</p>\n  </div>",
+        "citations": null,
+        "header": "  <header>\n    <h1 class=\"entry-title\">Plain</h1>\n  </header>",
+        "notes": "",
+        "numbers": "{}",
+        "plain-summary": "No annotations.",
+        "plain-title": "Plain"
+      }
+    }
+  }
+]

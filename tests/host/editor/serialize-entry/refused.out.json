@@ -1,0 +1,50 @@
+[
+  {
+    "call": "editor.serialize-entry",
+    "result": {
+      "err": [
+        {
+          "code": "E-MODEL",
+          "entry": null,
+          "field": null,
+          "message": "the model JSON is invalid: key must be a string at line 1 column 2",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "editor.serialize-entry",
+    "result": {
+      "err": [
+        {
+          "code": "E-DISCONTIGUOUS",
+          "entry": null,
+          "field": null,
+          "message": "annotation 'a' covers separate ranges (AN15)",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "editor.serialize-entry",
+    "result": {
+      "err": [
+        {
+          "code": "E-NOTE-MISSING",
+          "entry": null,
+          "field": null,
+          "message": "'a' has no note",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

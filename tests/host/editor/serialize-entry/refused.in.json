@@ -1,0 +1,23 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "editor.serialize-entry",
+      "args": [
+        "{not json"
+      ]
+    },
+    {
+      "call": "editor.serialize-entry",
+      "args": [
+        "{\"front_matter\": \"id = \\\"s1\\\"\", \"title\": [{\"text\": \"T\"}], \"body\": [{\"type\": \"paragraph\", \"content\": [{\"text\": \"Some \", \"ann\": [\"a\"]}, {\"text\": \"*starred*\"}, {\"text\": \" text with 2 * 3.\", \"ann\": [\"a\"]}]}], \"notes\": {\"a\": [{\"text\": \"A note.\"}]}}"
+      ]
+    },
+    {
+      "call": "editor.serialize-entry",
+      "args": [
+        "{\"front_matter\": \"id = \\\"s1\\\"\", \"title\": [{\"text\": \"T\"}], \"body\": [{\"type\": \"paragraph\", \"content\": [{\"text\": \"Some \"}, {\"text\": \"*starred*\", \"ann\": [\"a\"]}, {\"text\": \" text with 2 * 3.\"}]}], \"notes\": {}}"
+      ]
+    }
+  ]
+}

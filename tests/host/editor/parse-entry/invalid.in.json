@@ -1,0 +1,17 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "editor.parse-entry",
+      "args": [
+        "+++\nid = \"b1\"\nmodule = \"t.echo@0\"\n+++\n::: title\nBroken\n:::\n::: body\nAn []{ann-start=x}open span.\n:::\n"
+      ]
+    },
+    {
+      "call": "editor.parse-entry",
+      "args": [
+        "no envelope"
+      ]
+    }
+  ]
+}

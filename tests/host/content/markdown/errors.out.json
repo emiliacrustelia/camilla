@@ -1,0 +1,34 @@
+[
+  {
+    "call": "content.markdown",
+    "result": {
+      "err": [
+        {
+          "code": "E-UNIMPLEMENTED",
+          "entry": null,
+          "field": null,
+          "message": "`rendering citations and excerpts` is not built yet; phase 10 implements it",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "content.markdown",
+    "result": {
+      "err": [
+        {
+          "code": "E-MATH-BUDGET",
+          "entry": null,
+          "field": null,
+          "message": "formula nests 300 levels deep; the limit is 64 (DEC-17)",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

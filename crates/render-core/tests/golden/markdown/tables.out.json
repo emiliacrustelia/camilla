@@ -1,0 +1,106 @@
+{
+  "diagnostics": [
+    {
+      "code": "W-NONCANON",
+      "message": "the entry isn't in canonical form; saving rewrites it (spec §1.9)",
+      "origin": "render-core",
+      "severity": "warning"
+    }
+  ],
+  "model": {
+    "anchors": {},
+    "body": [
+      {
+        "content": [
+          {
+            "text": "Before the table."
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "align": [
+          "left",
+          "center",
+          "right"
+        ],
+        "rows": [
+          [
+            [
+              {
+                "text": "Left"
+              }
+            ],
+            [
+              {
+                "text": "Centre"
+              }
+            ],
+            [
+              {
+                "text": "Right"
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "marks": [
+                  "italic"
+                ],
+                "text": "a"
+              }
+            ],
+            [
+              {
+                "text": "b",
+                "type": "code"
+              }
+            ],
+            [
+              {
+                "text": "c | d"
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "text": "e"
+              }
+            ],
+            [
+              {
+                "link": {
+                  "href": "https://example.org"
+                },
+                "marks": [
+                  "link"
+                ],
+                "text": "link"
+              }
+            ],
+            [
+              {
+                "tex": "x^2",
+                "type": "math"
+              }
+            ]
+          ]
+        ],
+        "type": "table"
+      }
+    ],
+    "excerpts": null,
+    "front_matter": "format = \"blog-entry/1\"",
+    "notes": {},
+    "numbers": {},
+    "references": null,
+    "subtitle": [],
+    "title": [
+      {
+        "text": "Tables"
+      }
+    ]
+  }
+}

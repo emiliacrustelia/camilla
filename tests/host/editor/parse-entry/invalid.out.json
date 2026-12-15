@@ -1,0 +1,52 @@
+[
+  {
+    "call": "editor.parse-entry",
+    "result": {
+      "err": [
+        {
+          "code": "E-UNMATCHED-START",
+          "entry": null,
+          "field": null,
+          "message": "span start 'x' has no end",
+          "part": "body",
+          "range": [
+            3,
+            18
+          ],
+          "severity": "error"
+        },
+        {
+          "code": "E-NOTE-MISSING",
+          "entry": null,
+          "field": null,
+          "message": "span 'x' has no note definition",
+          "part": "body",
+          "range": [
+            3,
+            18
+          ],
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "editor.parse-entry",
+    "result": {
+      "err": [
+        {
+          "code": "E-ENV",
+          "entry": null,
+          "field": null,
+          "message": "line 1: expected a part fence, got \"no envelope\"",
+          "part": null,
+          "range": [
+            0,
+            11
+          ],
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

@@ -21,14 +21,16 @@ wit_bindgen::generate!({
 use std::cell::RefCell;
 
 use exports::site::module::build::PublishFiles as WitPublishFiles;
+use exports::site::module::content::{AnnotatedEntry as WitAnnotatedEntry, Profile as WitProfile};
 use exports::site::module::site::EntrySummary as WitEntrySummary;
 use exports::site::module::snapshot::Caller as WitCaller;
 use exports::site::module::types::{
-    Diagnostic as WitDiagnostic, Query as WitQuery, Severity as WitSeverity,
+    Diagnostic as WitDiagnostic, HeadMeta as WitHeadMeta, Output as WitOutput, Page as WitPage,
+    Query as WitQuery, Severity as WitSeverity,
 };
 use render_core::{
-    ByteRange, Caller, Diagnostic, EntrySummary, PublishFiles, Query, RenderCore, Severity,
-    unimplemented_in,
+    AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Output, Page, Profile,
+    PublishFiles, Query, RenderCore, Severity, unimplemented_in,
 };
 
 thread_local! {
@@ -110,6 +112,73 @@ pub fn query_from_wit(q: WitQuery) -> Query {
     }
 }
 
+/// render-core's [`Query`] as a WIT `types.query` (A2).
+pub fn query_to_wit(q: Query) -> WitQuery {
+    WitQuery {
+        modules: q.modules,
+        path_prefix: q.path_prefix,
+        tags_all: q.tags_all,
+        series: q.series,
+        where_eq: q.where_eq,
+        order_by: q.order_by,
+        limit: q.limit,
+    }
+}
+
+/// A WIT `content.profile` as render-core's [`Profile`] (01 §3.1).
+pub fn profile_from_wit(p: WitProfile) -> Profile {
+    match p {
+        WitProfile::Inline => Profile::Inline,
+        WitProfile::Block => Profile::Block,
+        WitProfile::Note => Profile::Note,
+        WitProfile::Fragment => Profile::Fragment,
+    }
+}
+
+/// render-core's [`HeadMeta`] as the WIT `types.head-meta` (spec §3.9).
+pub fn head_meta_to_wit(h: HeadMeta) -> WitHeadMeta {
+    WitHeadMeta {
+        title: h.title,
+        description: h.description,
+        image: h.image,
+        image_alt: h.image_alt,
+        published: h.published,
+        modified: h.modified,
+    }
+}
+
+/// render-core's [`Page`] as the WIT `types.page`.
+pub fn page_to_wit(p: Page) -> WitPage {
+    WitPage {
+        main: p.main,
+        head: head_meta_to_wit(p.head),
+        libraries: p.libraries,
+        search_index: p.search_index.map(query_to_wit),
+    }
+}
+
+/// render-core's [`Output`] as the WIT `types.output`.
+pub fn output_to_wit(o: Output) -> WitOutput {
+    WitOutput {
+        page: o.page.map(page_to_wit),
+        aux_files: o.aux_files,
+    }
+}
+
+/// render-core's [`AnnotatedEntry`] as the WIT `content.annotated-entry`.
+pub fn annotated_to_wit(a: AnnotatedEntry) -> WitAnnotatedEntry {
+    WitAnnotatedEntry {
+        header: a.header,
+        body: a.body,
+        notes: a.notes,
+        citations: a.citations,
+        bibliography: a.bibliography,
+        numbers: a.numbers,
+        plain_title: a.plain_title,
+        plain_summary: a.plain_summary,
+    }
+}
+
 /// render-core's [`EntrySummary`] as the WIT `site.entry-summary` (A2, A7).
 pub fn entry_summary_to_wit(e: EntrySummary) -> WitEntrySummary {
     WitEntrySummary {
@@ -166,32 +235,33 @@ mod component_exports {
 mod content_impl {
     use super::exports::site::module::content::{AnnotatedEntry, Guest, Profile};
     use super::exports::site::module::types::{Diagnostic, Html, Json};
-    use super::{Component, unimplemented_list};
+    use super::{
+        Component, annotated_to_wit, diagnostics_to_wit, profile_from_wit, unimplemented_list,
+        with_core,
+    };
 
     impl Guest for Component {
-        fn markdown(
-            _src: String,
-            _p: Profile,
-            _refs: Option<Json>,
-        ) -> Result<Html, Vec<Diagnostic>> {
-            unimplemented_list("content.markdown", 8)
+        fn markdown(src: String, p: Profile, refs: Option<Json>) -> Result<Html, Vec<Diagnostic>> {
+            let p = profile_from_wit(p);
+            with_core(|core| core.markdown(&src, p, refs.as_deref())).map_err(diagnostics_to_wit)
         }
 
         fn annotated(
-            _parts: Vec<(String, String)>,
-            _refs: Option<Json>,
+            parts: Vec<(String, String)>,
+            refs: Option<Json>,
         ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
-            unimplemented_list("content.annotated", 8)
+            with_core(|core| core.annotated(&parts, refs.as_deref()))
+                .map(annotated_to_wit)
+                .map_err(diagnostics_to_wit)
         }
 
         fn bibliography(_refs: Json) -> Result<Html, Vec<Diagnostic>> {
             unimplemented_list("content.bibliography", 10)
         }
 
-        /// Phase 08 implements this. WIT gives `plain-text` no error channel,
-        /// so until then it returns an empty string rather than a diagnostic.
-        fn plain_text(_src: String, _p: Profile) -> String {
-            String::new()
+        fn plain_text(src: String, p: Profile) -> String {
+            let p = profile_from_wit(p);
+            with_core(|core| core.plain_text(&src, p))
         }
     }
 }
@@ -264,19 +334,21 @@ mod diagnostics_impl {
 mod editor_impl {
     use super::exports::site::module::editor::Guest;
     use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
-    use super::{Component, unimplemented_list};
+    use super::{Component, diagnostics_to_wit, output_to_wit, with_core};
 
     impl Guest for Component {
-        fn parse_entry(_source: String) -> Result<Json, Vec<Diagnostic>> {
-            unimplemented_list("editor.parse-entry", 8)
+        fn parse_entry(source: String) -> Result<Json, Vec<Diagnostic>> {
+            with_core(|core| core.parse_entry(&source)).map_err(diagnostics_to_wit)
         }
 
-        fn serialize_entry(_model: Json) -> Result<String, Vec<Diagnostic>> {
-            unimplemented_list("editor.serialize-entry", 8)
+        fn serialize_entry(model: Json) -> Result<String, Vec<Diagnostic>> {
+            with_core(|core| core.serialize_entry(&model)).map_err(diagnostics_to_wit)
         }
 
-        fn render_preview(_id: EntryId) -> Result<Output, Vec<Diagnostic>> {
-            unimplemented_list("editor.render-preview", 8)
+        fn render_preview(id: EntryId) -> Result<Output, Vec<Diagnostic>> {
+            with_core(|core| core.render_preview(&id))
+                .map(output_to_wit)
+                .map_err(diagnostics_to_wit)
         }
     }
 }
@@ -518,38 +590,12 @@ mod tests {
 
     #[test]
     fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
-        let p = content::Profile::Block;
         let s = String::new;
         let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
-            (
-                "content.markdown",
-                8,
-                <Component as content::Guest>::markdown(s(), p, None).unwrap_err(),
-            ),
-            (
-                "content.annotated",
-                8,
-                <Component as content::Guest>::annotated(Vec::new(), None).unwrap_err(),
-            ),
             (
                 "content.bibliography",
                 10,
                 <Component as content::Guest>::bibliography(s()).unwrap_err(),
-            ),
-            (
-                "editor.parse-entry",
-                8,
-                <Component as editor::Guest>::parse_entry(s()).unwrap_err(),
-            ),
-            (
-                "editor.serialize-entry",
-                8,
-                <Component as editor::Guest>::serialize_entry(s()).unwrap_err(),
-            ),
-            (
-                "editor.render-preview",
-                8,
-                <Component as editor::Guest>::render_preview(s()).unwrap_err(),
             ),
             (
                 "transclusion.embed",
@@ -577,13 +623,96 @@ mod tests {
         }
     }
 
+    const ENTRY: &str = "+++\nformat = \"blog-entry/1\"\nid = \"e1\"\n+++\n::: title\nT\n:::\n\
+                         ::: body\nSome *[]{ann-start=a}text[]{ann-end=a}*.\n:::\n\
+                         ::: notes\n[^a]: A note.\n:::\n";
+
     #[test]
-    fn phase06_plain_text_is_empty_until_phase_08() {
-        let out = <Component as content::Guest>::plain_text(
-            "# Title".to_owned(),
-            content::Profile::Inline,
+    fn dec10_content_functions_delegate_to_render_core() {
+        reset_core();
+        let core = RenderCore::new();
+        for (src, p, rp) in [
+            ("# Title $x$", content::Profile::Inline, Profile::Inline),
+            ("- a\n- b", content::Profile::Block, Profile::Block),
+            ("*n*", content::Profile::Note, Profile::Note),
+            (
+                "![x](cite:k)",
+                content::Profile::Fragment,
+                Profile::Fragment,
+            ),
+        ] {
+            assert_eq!(
+                <Component as content::Guest>::markdown(src.to_owned(), p, None),
+                core.markdown(src, rp, None).map_err(diagnostics_to_wit),
+            );
+            assert_eq!(
+                <Component as content::Guest>::plain_text(src.to_owned(), p),
+                core.plain_text(src, rp),
+            );
+        }
+        let parts = vec![
+            ("title".to_owned(), "T".to_owned()),
+            (
+                "body".to_owned(),
+                "[]{ann-start=a}x[]{ann-end=a}".to_owned(),
+            ),
+            ("notes".to_owned(), "[^a]: A.".to_owned()),
+        ];
+        assert_eq!(
+            <Component as content::Guest>::annotated(parts.clone(), None),
+            core.annotated(&parts, None)
+                .map(annotated_to_wit)
+                .map_err(diagnostics_to_wit),
         );
-        assert_eq!(out, "");
+    }
+
+    #[test]
+    fn dec10_editor_functions_delegate_to_render_core() {
+        reset_core();
+        let mut core = RenderCore::new();
+        let parsed = <Component as editor::Guest>::parse_entry(ENTRY.to_owned());
+        assert_eq!(parsed, core.parse_entry(ENTRY).map_err(diagnostics_to_wit));
+        // `{"diagnostics":[…],"model":{…}}`: keys in order, model last.
+        let json = parsed.as_deref().expect("valid");
+        let model = json
+            .split_once(",\"model\":")
+            .and_then(|(_, m)| m.strip_suffix('}'))
+            .expect("a model")
+            .to_owned();
+        assert_eq!(
+            <Component as editor::Guest>::serialize_entry(model.clone()),
+            core.serialize_entry(&model).map_err(diagnostics_to_wit),
+        );
+        assert_eq!(
+            <Component as editor::Guest>::serialize_entry(model),
+            Ok(ENTRY.to_owned())
+        );
+        let source: String = ENTRY
+            .chars()
+            .flat_map(|c| match c {
+                '\n' => vec!['\\', 'n'],
+                '"' => vec!['\\', '"'],
+                c => vec![c],
+            })
+            .collect();
+        let snap = format!(
+            "{{\"version\":1,\"profile\":\"editor\",\"entries\":[{{\"path\":\
+             \"_source/blog/x.md\",\"source\":\"{source}\"}}],\"config\":null,\
+             \"lock\":null,\"manifests\":[],\"files\":[]}}"
+        );
+        assert_eq!(
+            <Component as snapshot::Guest>::load(snap.clone().into_bytes()),
+            Ok(())
+        );
+        core.load(snap.as_bytes()).expect("loads");
+        for id in ["e1", "missing"] {
+            assert_eq!(
+                <Component as editor::Guest>::render_preview(id.to_owned()),
+                core.render_preview(id)
+                    .map(output_to_wit)
+                    .map_err(diagnostics_to_wit),
+            );
+        }
     }
 
     // The wiring tests run the same calls on a separate `RenderCore` and
@@ -664,6 +793,81 @@ mod tests {
                 .publish_view()
                 .map(publish_files_to_wit)
                 .map_err(diagnostics_to_wit)
+        );
+    }
+
+    #[test]
+    fn phase08_profile_from_wit_maps_every_profile() {
+        assert_eq!(profile_from_wit(WitProfile::Inline), Profile::Inline);
+        assert_eq!(profile_from_wit(WitProfile::Block), Profile::Block);
+        assert_eq!(profile_from_wit(WitProfile::Note), Profile::Note);
+        assert_eq!(profile_from_wit(WitProfile::Fragment), Profile::Fragment);
+    }
+
+    #[test]
+    fn phase08_output_to_wit_maps_every_field() {
+        let head = HeadMeta {
+            title: "T".to_owned(),
+            description: Some("D".to_owned()),
+            image: Some("i.png".to_owned()),
+            image_alt: Some("A".to_owned()),
+            published: Some("2026-12-09T00:00:00Z".to_owned()),
+            modified: Some("2026-12-10T00:00:00Z".to_owned()),
+        };
+        let query = Query {
+            modules: vec!["core.blog".to_owned()],
+            limit: Some(3),
+            ..Query::default()
+        };
+        let out = output_to_wit(Output {
+            page: Some(Page {
+                main: "<p>x</p>".to_owned(),
+                head,
+                libraries: vec!["katex".to_owned()],
+                search_index: Some(query),
+            }),
+            aux_files: vec![("feed.xml".to_owned(), b"<x/>".to_vec())],
+        });
+        let page = out.page.expect("page");
+        assert_eq!(page.main, "<p>x</p>");
+        assert_eq!(page.head.title, "T");
+        assert_eq!(page.head.description.as_deref(), Some("D"));
+        assert_eq!(page.head.image.as_deref(), Some("i.png"));
+        assert_eq!(page.head.image_alt.as_deref(), Some("A"));
+        assert_eq!(page.head.published.as_deref(), Some("2026-12-09T00:00:00Z"));
+        assert_eq!(page.head.modified.as_deref(), Some("2026-12-10T00:00:00Z"));
+        assert_eq!(page.libraries, ["katex"]);
+        let q = page.search_index.expect("query");
+        assert_eq!(q.modules, ["core.blog"]);
+        assert_eq!(q.limit, Some(3));
+        assert_eq!(out.aux_files, [("feed.xml".to_owned(), b"<x/>".to_vec())]);
+    }
+
+    #[test]
+    fn phase08_annotated_to_wit_maps_every_field() {
+        let a = annotated_to_wit(AnnotatedEntry {
+            header: "h".to_owned(),
+            body: "b".to_owned(),
+            notes: "n".to_owned(),
+            citations: Some("c".to_owned()),
+            bibliography: Some("y".to_owned()),
+            numbers: r#"{"a":1}"#.to_owned(),
+            plain_title: "t".to_owned(),
+            plain_summary: "s".to_owned(),
+        });
+        assert_eq!(
+            (a.header, a.body, a.notes, a.citations, a.bibliography),
+            (
+                "h".to_owned(),
+                "b".to_owned(),
+                "n".to_owned(),
+                Some("c".to_owned()),
+                Some("y".to_owned())
+            )
+        );
+        assert_eq!(
+            (a.numbers, a.plain_title, a.plain_summary),
+            (r#"{"a":1}"#.to_owned(), "t".to_owned(), "s".to_owned())
         );
     }
 }

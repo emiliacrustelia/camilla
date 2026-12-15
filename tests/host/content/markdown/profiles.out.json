@@ -1,0 +1,26 @@
+[
+  {
+    "call": "content.markdown",
+    "result": {
+      "ok": "<h2>Head</h2>\n<ul>\n  <li>a</li>\n  <li><input type=\"checkbox\" disabled checked>b</li>\n</ul>\n<table>\n  <thead>\n    <tr>\n      <th style=\"text-align: left\">x</th>\n      <th style=\"text-align: right\">y</th>\n    </tr>\n  </thead>\n  <tbody>\n    <tr>\n      <td style=\"text-align: left\">1</td>\n      <td style=\"text-align: right\">2</td>\n    </tr>\n  </tbody>\n</table>\n<div class=\"math math-display\">E = mc^2</div>\n<pre><code>fn x() {}\n</code></pre>"
+    }
+  },
+  {
+    "call": "content.markdown",
+    "result": {
+      "ok": "A <em>title</em> with <span class=\"math math-inline\">x^2</span> and <code>code</code>"
+    }
+  },
+  {
+    "call": "content.markdown",
+    "result": {
+      "ok": "A note with <a href=\"https://example.org\" title=\"T\">a link</a>."
+    }
+  },
+  {
+    "call": "content.markdown",
+    "result": {
+      "ok": "<blockquote>\n  <p>quoted</p>\n</blockquote>\n<p><b>raw</b></p>"
+    }
+  }
+]

@@ -39,10 +39,11 @@
 //!
 //! Atoms are sorted, non-overlapping and on character boundaries.
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
 
 use crate::Profile;
 use crate::math::{self, Formula, Shape};
@@ -126,6 +127,97 @@ pub struct DerivedBlock {
     pub atom: usize,
 }
 
+/// A column's alignment in a GFM table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Align {
+    /// No alignment.
+    None,
+    /// `:--`.
+    Left,
+    /// `:-:`.
+    Center,
+    /// `--:`.
+    Right,
+}
+
+/// A structural element: a block container or an inline element (spec §3.1,
+/// §3.2). Atoms hang off the innermost node that contains them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NodeKind {
+    /// A paragraph (the title and subtitle are one each).
+    Paragraph,
+    /// An ATX or setext heading of this level (1–6).
+    Heading(u8),
+    /// A block quote.
+    BlockQuote,
+    /// A list: `Some(start)` when ordered.
+    List(Option<u64>),
+    /// A list item; `task` is its task-list state, if it has one.
+    Item {
+        /// `Some(checked)` for a task-list item.
+        task: Option<bool>,
+    },
+    /// A GFM table.
+    Table(Vec<Align>),
+    /// The table's header row.
+    TableHead,
+    /// A body row.
+    TableRow,
+    /// A cell.
+    TableCell,
+    /// `*…*`.
+    Emphasis,
+    /// `**…**`.
+    Strong,
+    /// `~~…~~`.
+    Strikethrough,
+    /// A link that isn't an autolink.
+    Link {
+        /// The destination as the parser decodes it.
+        dest: String,
+        /// The title, empty when none.
+        title: String,
+        /// Whether it is an inline link `[text](dest)` (notes allow no
+        /// other kind, spec §1.5).
+        inline: bool,
+    },
+}
+
+impl NodeKind {
+    /// Whether this is an inline element (`strong`, `em`, `del`, `a`).
+    pub fn is_inline(&self) -> bool {
+        matches!(
+            self,
+            NodeKind::Emphasis | NodeKind::Strong | NodeKind::Strikethrough | NodeKind::Link { .. }
+        )
+    }
+}
+
+/// One node: its kind, its byte range in the clean text and its parent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    /// What it is.
+    pub kind: NodeKind,
+    /// The first byte (for a block: where its first line's content starts,
+    /// after container prefixes and indentation, spec §7.1).
+    pub start: usize,
+    /// One past the last byte.
+    pub end: usize,
+    /// The enclosing node, if any.
+    pub parent: Option<usize>,
+}
+
+/// A code block's info string and content (spec §1.7, AN16).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeBlockInfo {
+    /// Index of the atom in [`Markdown::atoms`].
+    pub atom: usize,
+    /// The info string, trimmed; empty for an indented block.
+    pub info: String,
+    /// The content, each line ending in `\n`.
+    pub text: String,
+}
+
 /// An image, citation or embed atom's destination.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageRef {
@@ -141,6 +233,8 @@ pub struct ImageRef {
     pub raw_dest: Option<String>,
     /// The alt text as written (between `![` and `]`), in clean offsets.
     pub alt: Range<usize>,
+    /// The title, empty when none.
+    pub title: String,
 }
 
 /// The result of [`parse`].
@@ -155,8 +249,52 @@ pub struct Markdown {
     /// Inline profile: inner blank lines (E-ENV, spec §1.3), as clean
     /// ranges without the line feed.
     pub blank_lines: Vec<Range<usize>>,
+    /// Blocks and inline elements, in document (pre-)order; a parent comes
+    /// before its children. The inline profiles have one root paragraph.
+    pub nodes: Vec<Node>,
+    /// For each atom, the innermost node that contains it.
+    pub atom_node: Vec<Option<usize>>,
+    /// Code blocks, in document order.
+    pub code_blocks: Vec<CodeBlockInfo>,
+    /// Start offsets of the atoms that spell a hard line break: the `\\` of
+    /// a backslash break and the line ending of any hard break.
+    pub hard_breaks: BTreeSet<usize>,
     /// Decoded text of entity atoms, by atom start.
     entities: BTreeMap<usize, String>,
+}
+
+/// A container whose prefix starts each continuation line inside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Prefix {
+    /// A block quote: up to three spaces, `>` and an optional space.
+    Quote,
+    /// A list item: its content indent, in spaces, past the outer prefixes.
+    Item(usize),
+}
+
+/// `line` without the prefixes of its containers, outermost first. A line
+/// that lacks one (a lazy continuation line) keeps the rest as written.
+fn strip_prefixes<'a>(line: &'a str, prefixes: &[Prefix]) -> &'a str {
+    let mut rest = line;
+    for p in prefixes {
+        match *p {
+            Prefix::Quote => {
+                let lead = rest.bytes().take(3).take_while(|&b| b == b' ').count();
+                match rest.get(lead..).and_then(|r| r.strip_prefix('>')) {
+                    Some(r) => rest = r.strip_prefix(' ').unwrap_or(r),
+                    None => break,
+                }
+            }
+            Prefix::Item(n) => {
+                let k = rest.bytes().take(n).take_while(|&b| b == b' ').count();
+                rest = rest.get(k..).unwrap_or(rest);
+                if k < n {
+                    break;
+                }
+            }
+        }
+    }
+    rest
 }
 
 /// The gap a marker at clean offset `offset` maps to (spec §1.7): the
@@ -171,6 +309,27 @@ pub fn gap(atoms: &[Atom], offset: usize) -> Result<usize, usize> {
 }
 
 impl Markdown {
+    /// The decoded text of an entity atom starting at `start`.
+    pub fn entity_text(&self, start: usize) -> Option<&str> {
+        self.entities.get(&start).map(String::as_str)
+    }
+
+    /// The code block whose atom is `atom`.
+    pub fn code_block(&self, atom: usize) -> Option<&CodeBlockInfo> {
+        self.code_blocks
+            .binary_search_by_key(&atom, |c| c.atom)
+            .ok()
+            .and_then(|i| self.code_blocks.get(i))
+    }
+
+    /// The image, citation or embed whose atom is `atom`.
+    pub fn image(&self, atom: usize) -> Option<&ImageRef> {
+        self.images
+            .binary_search_by_key(&atom, |i| i.atom)
+            .ok()
+            .and_then(|i| self.images.get(i))
+    }
+
     /// The formula atoms over the formula budget (DEC-17): the atom's index
     /// and why. `text` is the clean text this was parsed from.
     pub fn over_budget(&self, text: &str) -> Vec<(usize, math::OverBudget)> {
@@ -178,15 +337,143 @@ impl Markdown {
             .iter()
             .enumerate()
             .filter_map(|(i, a)| {
-                let d = match a.kind {
-                    AtomKind::InlineMath => 1,
-                    AtomKind::DisplayMath => 2,
-                    _ => return None,
-                };
-                let tex = text.get(a.start + d..a.end.saturating_sub(d))?;
-                math::check_budget(tex).map(|why| (i, why))
+                if !a.kind.is_formula() {
+                    return None;
+                }
+                math::check_budget(&self.formula_tex(text, i)).map(|why| (i, why))
             })
             .collect()
+    }
+
+    /// A formula atom's TeX: its text without the `$` or `$$` delimiters
+    /// and without the container prefix (a block quote's `>`, a list item's
+    /// indent) that starts each of its continuation lines. Math is found in
+    /// a paragraph's content after block parsing (Pandoc's
+    /// `tex_math_dollars`, spec §1.8), so those prefixes are not part of it.
+    /// Outside block quotes and list items this is the text as written, as
+    /// in the checker.
+    pub fn formula_tex<'a>(&self, text: &'a str, index: usize) -> Cow<'a, str> {
+        let Some(a) = self.atoms.get(index) else {
+            return Cow::Borrowed("");
+        };
+        let d = match a.kind {
+            AtomKind::DisplayMath => 2,
+            AtomKind::InlineMath => 1,
+            _ => 0,
+        };
+        let interior = text
+            .get(a.start + d..a.end.saturating_sub(d))
+            .unwrap_or_default();
+        self.unprefixed(text, index, interior)
+    }
+
+    /// `raw`, a slice of `text` inside atom `index` (a formula, a code
+    /// span, an image's alt text, raw HTML), without the container prefix
+    /// that starts each of its continuation lines inside block quotes and
+    /// list items. CommonMark reads those prefixes as block structure, not
+    /// as the atom's content.
+    pub fn unprefixed<'a>(&self, text: &str, index: usize, raw: &'a str) -> Cow<'a, str> {
+        if !raw.contains('\n') {
+            return Cow::Borrowed(raw);
+        }
+        let prefixes = self.container_prefixes(text, index);
+        if prefixes.is_empty() {
+            return Cow::Borrowed(raw);
+        }
+        let mut out = String::with_capacity(raw.len());
+        for (k, line) in raw.split('\n').enumerate() {
+            if k == 0 {
+                out.push_str(line);
+            } else {
+                out.push('\n');
+                out.push_str(strip_prefixes(line, &prefixes));
+            }
+        }
+        Cow::Owned(out)
+    }
+
+    /// Image atom `index`'s alt text as written, container prefixes
+    /// removed ([`Markdown::unprefixed`]).
+    pub fn image_alt<'a>(&self, text: &'a str, index: usize) -> Cow<'a, str> {
+        let alt = self
+            .image(index)
+            .and_then(|i| text.get(i.alt.clone()))
+            .unwrap_or_default();
+        self.unprefixed(text, index, alt)
+    }
+
+    /// How many inline elements (emphasis, strong, strikethrough, links)
+    /// enclose atom `index`.
+    pub fn inline_depth(&self, index: usize) -> usize {
+        let mut depth = 0;
+        let mut at = self.atom_node.get(index).copied().flatten();
+        while let Some(k) = at {
+            let Some(node) = self.nodes.get(k) else { break };
+            depth += usize::from(node.kind.is_inline());
+            at = node.parent;
+        }
+        depth
+    }
+
+    /// Whether atom `index` is inside a heading.
+    pub fn in_heading(&self, index: usize) -> bool {
+        let mut at = self.atom_node.get(index).copied().flatten();
+        while let Some(k) = at {
+            let Some(node) = self.nodes.get(k) else { break };
+            if matches!(node.kind, NodeKind::Heading(_)) {
+                return true;
+            }
+            at = node.parent;
+        }
+        false
+    }
+
+    /// The prefixes of the block quotes and list items around atom
+    /// `index`, outermost first.
+    fn container_prefixes(&self, text: &str, index: usize) -> Vec<Prefix> {
+        let mut chain = Vec::new();
+        let mut at = self.atom_node.get(index).copied().flatten();
+        while let Some(k) = at {
+            let Some(node) = self.nodes.get(k) else { break };
+            if matches!(node.kind, NodeKind::BlockQuote | NodeKind::Item { .. }) {
+                chain.push(node);
+            }
+            at = node.parent;
+        }
+        chain.reverse();
+        let mut out = Vec::with_capacity(chain.len());
+        let mut outer_col = 0;
+        for node in chain {
+            let line_start = text
+                .get(..node.start)
+                .and_then(|t| t.rfind('\n'))
+                .map_or(0, |p| p + 1);
+            let col = node.start.saturating_sub(line_start);
+            let rest = text.get(node.start..).unwrap_or_default();
+            if node.kind == NodeKind::BlockQuote {
+                out.push(Prefix::Quote);
+                outer_col =
+                    col + 1 + usize::from(rest.get(1..).is_some_and(|r| r.starts_with(' ')));
+            } else {
+                // CommonMark §5.2: the marker, then one to four spaces; one
+                // when the content starts on a later line or after more.
+                let marker = rest.find([' ', '\t', '\n']).unwrap_or(rest.len());
+                let after = rest.get(marker..).unwrap_or_default();
+                let spaces = after.bytes().take_while(|&b| b == b' ').count();
+                let gap = if spaces == 0
+                    || spaces > 4
+                    || after.get(spaces..).is_none_or(|r| r.starts_with('\n'))
+                {
+                    1
+                } else {
+                    spaces
+                };
+                let content_col = col + marker + gap;
+                out.push(Prefix::Item(content_col.saturating_sub(outer_col)));
+                outer_col = content_col;
+            }
+        }
+        out
     }
 
     /// The text an atom stands for: a character, an escape's character, an
@@ -194,28 +481,27 @@ impl Markdown {
     /// span's content; an image's alt text as written; nothing for raw HTML,
     /// autolinks, citations, embeds, breaks between blocks and code blocks'
     /// fences.
-    fn atom_text<'a>(&'a self, text: &'a str, index: usize, atom: &Atom) -> &'a str {
+    fn atom_text<'a>(&'a self, text: &'a str, index: usize, atom: &Atom) -> Cow<'a, str> {
         let slice = text.get(atom.start..atom.end).unwrap_or_default();
-        match atom.kind {
+        Cow::Borrowed(match atom.kind {
             AtomKind::Char => slice,
             AtomKind::Escape => slice.get(1..).unwrap_or_default(),
             AtomKind::Entity => self.entities.get(&atom.start).map_or(slice, String::as_str),
             AtomKind::SoftBreak => " ",
-            AtomKind::InlineMath => slice
-                .get(1..slice.len().saturating_sub(1))
-                .unwrap_or_default(),
-            AtomKind::DisplayMath => py_strip(
-                slice
-                    .get(2..slice.len().saturating_sub(2))
-                    .unwrap_or_default(),
-            ),
-            AtomKind::CodeSpan => code_span_content(slice),
-            AtomKind::Image => self
-                .images
-                .iter()
-                .find(|i| i.atom == index)
-                .and_then(|i| text.get(i.alt.clone()))
-                .unwrap_or_default(),
+            AtomKind::InlineMath => return self.formula_tex(text, index),
+            AtomKind::DisplayMath => {
+                return match self.formula_tex(text, index) {
+                    Cow::Borrowed(t) => Cow::Borrowed(py_strip(t)),
+                    Cow::Owned(t) => Cow::Owned(py_strip(&t).to_owned()),
+                };
+            }
+            AtomKind::CodeSpan => {
+                return match self.unprefixed(text, index, slice) {
+                    Cow::Borrowed(s) => Cow::Borrowed(code_span_content(s)),
+                    Cow::Owned(s) => Cow::Owned(code_span_content(&s).to_owned()),
+                };
+            }
+            AtomKind::Image => return self.image_alt(text, index),
             AtomKind::CodeBlock
             | AtomKind::Cite
             | AtomKind::Embed
@@ -223,7 +509,7 @@ impl Markdown {
             | AtomKind::Autolink
             | AtomKind::ThematicBreak
             | AtomKind::HtmlBlock => "",
-        }
+        })
     }
 
     /// The atoms as plain text, whitespace collapsed (as the checker's
@@ -242,7 +528,7 @@ impl Markdown {
             if a.kind == AtomKind::CodeSpan {
                 out.push_str(&piece.replace('\n', " "));
             } else {
-                out.push_str(piece);
+                out.push_str(&piece);
             }
             prev_end = Some(a.end);
         }
@@ -251,6 +537,12 @@ impl Markdown {
             .collect::<Vec<_>>()
             .join(" ")
     }
+}
+
+/// A code span's content (`` `x` `` → `x`), as CommonMark reads it; line
+/// endings are not changed.
+pub fn code_span_text(slice: &str) -> &str {
+    code_span_content(slice)
 }
 
 /// A code span's content: the backtick runs removed and, as CommonMark
@@ -307,9 +599,22 @@ fn parse_block(text: &str) -> Markdown {
                 dest: img.dest,
                 raw_dest: img.raw_dest,
                 alt: img.alt,
+                title: img.title,
             });
         }
     }
+    for c in walked.code_blocks {
+        if let Ok(atom) = md.atoms.binary_search_by_key(&c.start, |a| a.start) {
+            md.code_blocks.push(CodeBlockInfo {
+                atom,
+                info: c.info,
+                text: c.text,
+            });
+        }
+    }
+    md.nodes = walked.nodes;
+    md.atom_node = assign_nodes(&md.atoms, &md.nodes);
+    md.hard_breaks = walked.hard_breaks.into_iter().collect();
     for p in &walked.paragraphs {
         let first = md.atoms.partition_point(|a| a.start < p.start);
         let Some(a) = md.atoms.get(first) else {
@@ -556,10 +861,75 @@ fn parse_inline(text: &str, report_blank_lines: bool) -> Markdown {
                 dest: img.dest,
                 raw_dest: img.raw_dest,
                 alt,
+                title: img.title,
             });
         }
     }
+    // One root paragraph (spec §1.3); the parser's paragraphs are dropped and
+    // the inline elements mapped back to clean offsets.
+    let root_start = lines.first().map_or(0, |l| l.content_start);
+    md.nodes.push(Node {
+        kind: NodeKind::Paragraph,
+        start: root_start,
+        end: text.len(),
+        parent: None,
+    });
+    let mut remap: Vec<Option<usize>> = Vec::with_capacity(walked.nodes.len());
+    for n in walked.nodes {
+        let parent = n.parent.and_then(|p| remap.get(p).copied().flatten());
+        if !n.kind.is_inline() {
+            remap.push(Some(0));
+            continue;
+        }
+        match (map(n.start, true), map(n.end, false)) {
+            (Some(start), Some(end)) if start <= end => {
+                md.nodes.push(Node {
+                    kind: n.kind,
+                    start,
+                    end,
+                    parent: Some(parent.unwrap_or(0)),
+                });
+                remap.push(Some(md.nodes.len() - 1));
+            }
+            _ => remap.push(parent.or(Some(0))),
+        }
+    }
+    md.atom_node = assign_nodes(&md.atoms, &md.nodes);
+    md.hard_breaks = walked
+        .hard_breaks
+        .iter()
+        .filter_map(|&p| map(p, true))
+        .collect();
     md
+}
+
+/// The innermost node containing each atom (one sweep: atoms are sorted and
+/// nodes are in pre-order with nested ranges).
+fn assign_nodes(atoms: &[Atom], nodes: &[Node]) -> Vec<Option<usize>> {
+    let mut out = Vec::with_capacity(atoms.len());
+    let mut stack: Vec<usize> = Vec::new();
+    let mut next = 0;
+    let ends_before = |n: usize, at: usize| nodes.get(n).is_none_or(|x| x.end <= at);
+    for a in atoms {
+        while let Some(n) = nodes.get(next).filter(|n| n.start <= a.start) {
+            while stack.last().is_some_and(|&t| ends_before(t, n.start)) {
+                stack.pop();
+            }
+            stack.push(next);
+            next += 1;
+        }
+        while stack.last().is_some_and(|&t| ends_before(t, a.start)) {
+            stack.pop();
+        }
+        // The innermost open node that also contains the atom's end.
+        let inner = stack
+            .iter()
+            .rev()
+            .copied()
+            .find(|&t| nodes.get(t).is_some_and(|x| x.end >= a.end));
+        out.push(inner);
+    }
+    out
 }
 
 // --------------------------------------------------------------------------
@@ -573,6 +943,14 @@ struct RawImage {
     dest: String,
     raw_dest: Option<String>,
     alt: Range<usize>,
+    title: String,
+}
+
+#[derive(Debug, Default)]
+struct RawCode {
+    start: usize,
+    info: String,
+    text: String,
 }
 
 #[derive(Debug, Default)]
@@ -582,6 +960,73 @@ struct Walk {
     shape: Shape,
     paragraphs: Vec<Range<usize>>,
     images: Vec<RawImage>,
+    nodes: Vec<Node>,
+    code_blocks: Vec<RawCode>,
+    hard_breaks: Vec<usize>,
+}
+
+/// The node a start tag opens, if it opens one (images, code blocks, HTML
+/// blocks and autolinks are atoms instead).
+fn node_kind(tag: &Tag<'_>) -> Option<NodeKind> {
+    Some(match tag {
+        Tag::Paragraph => NodeKind::Paragraph,
+        Tag::Heading { level, .. } => NodeKind::Heading(*level as u8),
+        Tag::BlockQuote(_) => NodeKind::BlockQuote,
+        Tag::List(start) => NodeKind::List(*start),
+        Tag::Item => NodeKind::Item { task: None },
+        Tag::Table(align) => NodeKind::Table(
+            align
+                .iter()
+                .map(|a| match a {
+                    Alignment::None => Align::None,
+                    Alignment::Left => Align::Left,
+                    Alignment::Center => Align::Center,
+                    Alignment::Right => Align::Right,
+                })
+                .collect(),
+        ),
+        Tag::TableHead => NodeKind::TableHead,
+        Tag::TableRow => NodeKind::TableRow,
+        Tag::TableCell => NodeKind::TableCell,
+        Tag::Emphasis => NodeKind::Emphasis,
+        Tag::Strong => NodeKind::Strong,
+        Tag::Strikethrough => NodeKind::Strikethrough,
+        Tag::Link {
+            link_type: LinkType::Autolink | LinkType::Email,
+            ..
+        } => return None,
+        Tag::Link {
+            link_type,
+            dest_url,
+            title,
+            ..
+        } => NodeKind::Link {
+            dest: dest_url.to_string(),
+            title: title.to_string(),
+            inline: *link_type == LinkType::Inline,
+        },
+        _ => return None,
+    })
+}
+
+/// Whether an end tag closes a node [`node_kind`] opened.
+fn closes_node(tag: &TagEnd) -> bool {
+    matches!(
+        tag,
+        TagEnd::Paragraph
+            | TagEnd::Heading(_)
+            | TagEnd::BlockQuote(_)
+            | TagEnd::List(_)
+            | TagEnd::Item
+            | TagEnd::Table
+            | TagEnd::TableHead
+            | TagEnd::TableRow
+            | TagEnd::TableCell
+            | TagEnd::Emphasis
+            | TagEnd::Strong
+            | TagEnd::Strikethrough
+            | TagEnd::Link
+    )
 }
 
 /// An open block, for the tight-list-item containers of the tokenizer.
@@ -649,16 +1094,64 @@ fn image_kind(dest: &str) -> AtomKind {
 fn walk(input: &str) -> Walk {
     let mut w = Walk::default();
     let mut opaque = 0usize;
+    let mut collecting = false;
     let mut blocks: Vec<Block> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
     let bytes = input.as_bytes();
     for (ev, r) in Parser::new_ext(input, options()).into_offset_iter() {
         if opaque > 0 {
             match ev {
                 Event::Start(_) => opaque += 1,
                 Event::End(_) => opaque -= 1,
+                Event::Text(t) if collecting => {
+                    if let Some(c) = w.code_blocks.last_mut() {
+                        c.text.push_str(&t);
+                    }
+                }
                 _ => {}
             }
+            if opaque == 0 {
+                collecting = false;
+            }
             continue;
+        }
+        match &ev {
+            Event::Start(tag) => {
+                if let Some(kind) = node_kind(tag) {
+                    let start = if kind.is_inline() {
+                        r.start
+                    } else {
+                        r.start
+                            + input
+                                .get(r.start..r.end)
+                                .map_or(0, |s| s.len() - s.trim_start_matches([' ', '\t']).len())
+                    };
+                    w.nodes.push(Node {
+                        kind,
+                        start,
+                        end: r.end,
+                        parent: open.last().copied(),
+                    });
+                    open.push(w.nodes.len() - 1);
+                }
+            }
+            Event::End(tag) if closes_node(tag) => {
+                open.pop();
+            }
+            Event::TaskListMarker(checked) => {
+                if let Some(item) = open.iter().rev().find_map(|&i| {
+                    w.nodes
+                        .get_mut(i)
+                        .filter(|n| matches!(n.kind, NodeKind::Item { .. }))
+                        .map(|_| i)
+                }) && let Some(n) = w.nodes.get_mut(item)
+                {
+                    n.kind = NodeKind::Item {
+                        task: Some(*checked),
+                    };
+                }
+            }
+            _ => {}
         }
         let boundary = match &ev {
             Event::Start(t) => is_block_tag(t),
@@ -700,6 +1193,10 @@ fn walk(input: &str) -> Walk {
             }
             Event::Start(Tag::CodeBlock(kind)) => {
                 let slice = input.get(r.clone()).unwrap_or_default();
+                let info = match &kind {
+                    CodeBlockKind::Fenced(info) => py_strip(info).to_owned(),
+                    CodeBlockKind::Indented => String::new(),
+                };
                 let (start, end) = match kind {
                     CodeBlockKind::Fenced(_) => {
                         (r.start, r.start + trim_end_len(slice, &['\n', '\r']))
@@ -712,7 +1209,16 @@ fn walk(input: &str) -> Walk {
                         )
                     }
                 };
+                let before = w.atoms.len();
                 push(&mut w.atoms, start, end, AtomKind::CodeBlock);
+                if w.atoms.len() > before {
+                    w.code_blocks.push(RawCode {
+                        start,
+                        info,
+                        text: String::new(),
+                    });
+                    collecting = true;
+                }
                 opaque = 1;
             }
             Event::Start(Tag::HtmlBlock) => {
@@ -724,6 +1230,7 @@ fn walk(input: &str) -> Walk {
             Event::Start(Tag::Image {
                 link_type,
                 dest_url,
+                title,
                 ..
             }) => {
                 let scanned = scan_link(bytes, r.start + 1, r.end);
@@ -744,6 +1251,7 @@ fn walk(input: &str) -> Walk {
                     dest: dest_url.to_string(),
                     raw_dest,
                     alt,
+                    title: title.to_string(),
                 });
                 opaque = 1;
             }
@@ -790,9 +1298,11 @@ fn walk(input: &str) -> Walk {
                 // trailing spaces are syntax.
                 if bytes.get(r.start) == Some(&b'\\') {
                     push(&mut w.atoms, r.start, r.start + 1, AtomKind::Char);
+                    w.hard_breaks.push(r.start);
                 }
                 let nl = newline_in(input, &r);
                 push(&mut w.atoms, nl, nl + 1, AtomKind::SoftBreak);
+                w.hard_breaks.push(nl);
             }
             Event::Rule => {
                 let slice = input.get(r.clone()).unwrap_or_default();
@@ -864,7 +1374,27 @@ fn text_atoms(input: &str, r: Range<usize>, decoded: &str, last_end: usize, w: &
         let Some(ch) = input.get(i..).and_then(|s| s.chars().next()) else {
             break;
         };
-        push(&mut w.atoms, i, i + ch.len_utf8(), AtomKind::Char);
+        // A line ending inside text, which pulldown-cmark leaves there when
+        // link text ends in a line break after a delimiter (`[*\\` then a
+        // line feed, then `](u)`), is a line break like any other: a hard
+        // one after an unescaped `\\`, as CommonMark reads it.
+        let kind = if ch == '\n' {
+            let backslashes = input
+                .get(..i)
+                .unwrap_or_default()
+                .bytes()
+                .rev()
+                .take_while(|&b| b == b'\\')
+                .count();
+            if backslashes % 2 == 1 && i > r.start {
+                w.hard_breaks.push(i - 1);
+                w.hard_breaks.push(i);
+            }
+            AtomKind::SoftBreak
+        } else {
+            AtomKind::Char
+        };
+        push(&mut w.atoms, i, i + ch.len_utf8(), kind);
         i += ch.len_utf8();
     }
 }
@@ -1019,6 +1549,77 @@ mod tests {
         assert_eq!(gap(&atoms, 2), Err(1));
         assert_eq!(gap(&atoms, 4), Ok(2));
         assert_eq!(gap(&atoms, 9), Ok(2));
+    }
+
+    fn node_kinds(text: &str, profile: Profile) -> Vec<NodeKind> {
+        parse(text, profile)
+            .nodes
+            .into_iter()
+            .map(|n| n.kind)
+            .collect()
+    }
+
+    #[test]
+    fn spec_3_1_node_tree_for_blocks_and_inline_elements() {
+        let text = "## H *a*\n\n- [x] one\n- two **b**\n\n> q\n";
+        let kinds = node_kinds(text, Profile::Block);
+        assert_eq!(
+            kinds,
+            [
+                NodeKind::Heading(2),
+                NodeKind::Emphasis,
+                NodeKind::List(None),
+                NodeKind::Item { task: Some(true) },
+                NodeKind::Item { task: None },
+                NodeKind::Strong,
+                NodeKind::BlockQuote,
+                NodeKind::Paragraph,
+            ]
+        );
+        let md = parse(text, Profile::Block);
+        // Every atom hangs off a node; the 'b' inside ** is under Strong.
+        assert!(md.atom_node.iter().all(Option::is_some));
+        let b = md
+            .atoms
+            .iter()
+            .position(|a| &text[a.start..a.end] == "b")
+            .unwrap();
+        assert_eq!(md.nodes[md.atom_node[b].unwrap()].kind, NodeKind::Strong);
+    }
+
+    #[test]
+    fn spec_7_1_block_start_skips_container_prefixes() {
+        let text = "> para\n";
+        let md = parse(text, Profile::Block);
+        let para = md
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Paragraph)
+            .unwrap();
+        assert_eq!(para.start, 2);
+    }
+
+    #[test]
+    fn spec_1_3_inline_profile_has_one_root_paragraph() {
+        let text = "On *margins* and `x`\n";
+        let md = parse(text, Profile::Inline);
+        assert_eq!(md.nodes[0].kind, NodeKind::Paragraph);
+        assert_eq!(md.nodes[1].kind, NodeKind::Emphasis);
+        assert_eq!(md.nodes[1].parent, Some(0));
+        let m = md
+            .atoms
+            .iter()
+            .position(|a| &text[a.start..a.end] == "m")
+            .unwrap();
+        assert_eq!(md.atom_node[m], Some(1));
+        assert!(md.atom_node.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn an16_code_block_info_and_text() {
+        let md = parse("```sh\ncargo build\n```\n", Profile::Block);
+        let c = &md.code_blocks[0];
+        assert_eq!((c.info.as_str(), c.text.as_str()), ("sh", "cargo build\n"));
     }
 
     #[test]

@@ -47,7 +47,7 @@ Install stops at the first step that refuses:
 1. The package is read: paths, layout, caps, manifest syntax, the files the manifest names, and `[renderer] sha256`. Problems give `E-PACKAGE`.
 2. The parent chain resolves (`E-MODULE-CHAIN`) and the manifest passes its checks.
 3. The renderer compiles. Its actual imports must be a subset of `capabilities.imports` (`E-MODULE-IMPORTS`). `site:module/types` is always allowed. render-core's own interfaces `snapshot`, `editor` and `build` are never allowed, and neither is WASI or an import from another WIT version.
-4. The module's `describe()` result must equal `schema.json`, compared as JSON (`E-MODULE-SCHEMA`).
+4. The module's `describe()` result must equal `schema.json`, compared as JSON (`E-MODULE-SCHEMA`). If the call pool is too busy to run `describe()`, install stops with `E-HOST-BUSY` and nothing is stored; try again.
 5. The package is stored and registered.
 
 ### Capabilities
@@ -80,7 +80,7 @@ A trap fails the call with a diagnostic that names the module and the entry. The
 
 When a module uses up its time, render-core is not affected: the host's own bookkeeping after the call has a short deadline of its own. If render-core itself traps, the host starts it again and restores the site data. If that restore fails, every later call fails with `E-MODULE-TRAP` until the site data is loaded again. A build never runs against an empty site.
 
-Calls on one site run one at a time, so their limits and diagnostics never mix. Time a call spends waiting for another counts against the build's 300 s.
+Calls on one site run one at a time, so their limits and diagnostics never mix. Time a call spends waiting for another counts against the build's 300 s. Every module call runs on one of at most 4 worker threads whose stack fits a full chain of 8 modules, so a deep chain stops with a diagnostic instead of crashing the editor; when 64 calls already wait for a worker, a new one is refused at once with "the call pool is busy; try again" (04 M9, DEC-22). At install that refusal has its own code, `E-HOST-BUSY`, because nothing ran or trapped.
 
 ### Inheritance
 
@@ -126,7 +126,7 @@ A module can return extra files for its own output folder, such as `feed.xml`. A
 - Built-in modules (`core.*`) are not shipped yet; the host can register them.
 - Module HTML is not sanitized yet. The sanitizer comes in phase 09, before any output is written.
 - The 16 MiB cap on `main` and on each aux file isn't enforced yet. render-core enforces it when it assembles pages (phase 12), before anything is written to `site/`.
-- The number of pending site changes kept between two full loads is not capped yet; the editor starts sending them in phase 08.
+- The host keeps at most 256 site changes (deltas), and 32 MiB of them, since the last full load of the site data, so it can restore them after a crash. One more is refused with `E-SNAPSHOT` and changes nothing; the editor must load the site data again (04 M9, DEC-22).
 
 ## Requirement IDs
 

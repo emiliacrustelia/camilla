@@ -1,0 +1,220 @@
+{
+  "diagnostics": [
+    {
+      "code": "W-NONCANON",
+      "message": "the entry isn't in canonical form; saving rewrites it (spec §1.9)",
+      "origin": "render-core",
+      "severity": "warning"
+    }
+  ],
+  "model": {
+    "anchors": {
+      "r": {
+        "kind": "range"
+      },
+      "said": {
+        "kind": "block"
+      },
+      "steps": {
+        "kind": "block"
+      }
+    },
+    "body": [
+      {
+        "anchor_block": "steps",
+        "items": [
+          [
+            {
+              "content": [
+                {
+                  "text": "first "
+                },
+                {
+                  "ann": [
+                    "a"
+                  ],
+                  "text": "step"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "ann": [
+                    "a"
+                  ],
+                  "text": "second step"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ],
+          [
+            {
+              "content": [
+                {
+                  "ann": [
+                    "a"
+                  ],
+                  "text": "third"
+                },
+                {
+                  "text": " step"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ]
+        ],
+        "tight": true,
+        "type": "bullet_list"
+      },
+      {
+        "anchor_block": "said",
+        "content": [
+          {
+            "content": [
+              {
+                "text": "They "
+              },
+              {
+                "ann": [
+                  "b"
+                ],
+                "text": "said this"
+              }
+            ],
+            "type": "paragraph"
+          },
+          {
+            "content": [
+              {
+                "ann": [
+                  "b"
+                ],
+                "text": "and then that"
+              },
+              {
+                "text": "."
+              }
+            ],
+            "type": "paragraph"
+          }
+        ],
+        "type": "blockquote"
+      },
+      {
+        "content": [
+          {
+            "text": "A paragraph "
+          },
+          {
+            "ann": [
+              "c"
+            ],
+            "text": "that runs"
+          }
+        ],
+        "type": "paragraph"
+      },
+      {
+        "items": [
+          [
+            {
+              "content": [
+                {
+                  "ann": [
+                    "c"
+                  ],
+                  "text": "into a list"
+                }
+              ],
+              "type": "paragraph"
+            }
+          ]
+        ],
+        "tight": true,
+        "type": "bullet_list"
+      },
+      {
+        "align": [
+          null,
+          null
+        ],
+        "rows": [
+          [
+            [
+              {
+                "text": "x"
+              }
+            ],
+            [
+              {
+                "text": "y"
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "ann": [
+                  "d"
+                ],
+                "text": "cell"
+              }
+            ],
+            [
+              {
+                "anchors": [
+                  "r"
+                ],
+                "text": "other"
+              }
+            ]
+          ]
+        ],
+        "type": "table"
+      }
+    ],
+    "excerpts": null,
+    "front_matter": "format = \"blog-entry/1\"",
+    "notes": {
+      "a": [
+        {
+          "text": "Across three items."
+        }
+      ],
+      "b": [
+        {
+          "text": "Across two paragraphs of a quote."
+        }
+      ],
+      "c": [
+        {
+          "text": "From a paragraph into a list."
+        }
+      ],
+      "d": [
+        {
+          "text": "Inside one table cell."
+        }
+      ]
+    },
+    "numbers": {
+      "a": 1,
+      "b": 2,
+      "c": 3,
+      "d": 4
+    },
+    "references": null,
+    "subtitle": [],
+    "title": [
+      {
+        "text": "Annotations across items and quotes"
+      }
+    ]
+  }
+}

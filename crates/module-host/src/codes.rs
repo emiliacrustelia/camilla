@@ -14,8 +14,18 @@ pub const E_BUDGET_BUILD: &str = "E-BUDGET-BUILD";
 /// [`crate::limits::MAX_MODULE_DIAGNOSTICS`] diagnostics (DEC-20 D2,
 /// decision C); the host uses it too for diagnostics a module returns.
 pub const E_MODULE_DIAGNOSTIC: &str = "E-MODULE-DIAGNOSTIC";
+/// render-core's code for a snapshot or delta it refuses; the host uses it
+/// too for a delta past the kept-delta cap
+/// ([`crate::limits::MAX_KEPT_DELTAS`], 04 M9; phase 08 decision H).
+pub const E_SNAPSHOT: &str = "E-SNAPSHOT";
 /// A module or render-core trapped (01 §4.3 "Crash").
 pub const E_MODULE_TRAP: &str = "E-MODULE-TRAP";
+/// A call the host makes on a module's behalf, such as `describe()` at
+/// install, was refused because the call pool's queue was full, or the
+/// host was busy when called from a pool worker; nothing ran and nothing
+/// trapped, so the caller may try again (04 M9, DEC-22; PR #20
+/// proposal 19, approved 2026-12-14).
+pub const E_HOST_BUSY: &str = "E-HOST-BUSY";
 /// A call would make the chain deeper than 8 (01 §4.4 rule 4).
 pub const E_MODULE_DEPTH: &str = "E-MODULE-DEPTH";
 /// `parent.*` was called by a root module (01 §4.2).

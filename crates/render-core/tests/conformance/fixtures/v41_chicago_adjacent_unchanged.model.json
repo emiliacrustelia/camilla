@@ -1,0 +1,51 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "Margins help "
+    },
+    {
+     "ann": [],
+     "key": "smith2020",
+     "locator": "",
+     "type": "citation"
+    },
+    {
+     "text": " "
+    },
+    {
+     "ann": [],
+     "key": "doe2021",
+     "locator": "p. 4",
+     "type": "citation"
+    },
+    {
+     "text": " and also "
+    },
+    {
+     "ann": [],
+     "key": "essay2025",
+     "locator": "",
+     "type": "citation"
+    },
+    {
+     "text": "."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {},
+ "numbers": {},
+ "references": "[smith2020]\ntype = \"book\"\ntitle = \"Margins and Meaning\"\nauthor = [{family = \"Smith\", given = \"Jane\"}]\nissued = {date-parts = [[2020]]}\n\n[doe2021]\ntype = \"article-journal\"\ntitle = \"Notes on Notes\"\nauthor = [{family = \"Doe\", given = \"John\"}]\nissued = {date-parts = [[2021]]}\n\n[essay2025]\ntype = \"webpage\"\ntitle = \"Thinking in the Margin\"\nauthor = [{family = \"Rivera\", given = \"Ana\"}]\nissued = {date-parts = [[2025]]}\n",
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Chicago groups"
+  }
+ ]
+}

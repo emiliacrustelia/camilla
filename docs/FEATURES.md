@@ -13,7 +13,7 @@ One row per feature. Status moves from **planned** to **in progress** (partly bu
 | Writing your own module (SDK and CLI) | planned | 0.1 (target) | — | M4, M5, M6, DEC-4 |
 | Default single-page site (hero, layout, footer) | planned | 0.1 (target) | — | S1, D1–D3, W1, M7, DEC-14 D7 |
 | Blog editor (Markdown, LaTeX, pictures, code) | planned | 0.1 (target) | — | B1, B2, DEC-6, DEC-7, DEC-8 |
-| Annotations and margin notes | planned | 0.1 (target) | — | AN1–AN20, B1, B3 |
+| Annotations and margin notes | in progress | 0.1 (target) | [annotations](features/annotations.md) | AN1–AN20, B1, B3 |
 | Math (KaTeX) | planned | 0.1 (target) | — | B2, AN8, DEC-7 |
 | Citations and references (APA, Chicago) | planned | 0.1 (target) | — | B1, B4, B5, B6, DEC-15 |
 | Same-site transclusion and anchors | planned | 0.1 (target) | — | M1c, TR1–TR6 |

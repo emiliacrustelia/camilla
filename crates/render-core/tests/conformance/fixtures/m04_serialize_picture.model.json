@@ -1,0 +1,64 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "Int"
+    },
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "ro."
+    }
+   ],
+   "type": "paragraph"
+  },
+  {
+   "alt": "Cat",
+   "ann": [
+    "a",
+    "b"
+   ],
+   "src": "cat.png",
+   "type": "picture"
+  },
+  {
+   "content": [
+    {
+     "ann": [
+      "a"
+     ],
+     "text": "Outro."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {
+  "a": [
+   {
+    "text": "Runs through the picture."
+   }
+  ],
+  "b": [
+   {
+    "text": "Covers the picture."
+   }
+  ]
+ },
+ "numbers": {
+  "a": 1,
+  "b": 2
+ },
+ "references": null,
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Model case"
+  }
+ ]
+}

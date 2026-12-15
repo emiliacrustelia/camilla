@@ -11,8 +11,12 @@
 //! - `cargo xtask test-modules [--build-only]` builds the test modules into
 //!   `target/test-modules/` and runs the module host's tests against them
 //!   ([`test_modules`], phase 07).
+//! - `cargo xtask conformance` builds `target/render-core.wasm` and runs the
+//!   annotation conformance suite against it and against native
+//!   render-core, which must agree byte for byte ([`CONFORMANCE_TEST`];
+//!   AN6, spec §5.8, phase 08).
 //!
-//! Later phases add `conformance` and `dist`. Dependencies (04 M21,
+//! A later phase adds `dist`. Dependencies (04 M21,
 //! approved for phase 06): `sha2`, `wasmparser`, `wit-component`; and the
 //! workspace's own `model`, to read test module manifests (phase 07).
 
@@ -59,6 +63,14 @@ fn ci_steps(cargo: &OsString, xtask: &OsString) -> Vec<Step> {
                 "warnings",
             ],
         },
+        // The fuzz target builds (04 T4.6; phase 08 decision F). It lives
+        // outside the workspace, with its own lockfile; running it is phase
+        // 30's nightly job.
+        Step {
+            name: "fuzz-check",
+            program: cargo.clone(),
+            args: vec!["check", "--manifest-path", "fuzz/Cargo.toml", "--locked"],
+        },
         Step {
             name: "build-wasm",
             program: xtask.clone(),
@@ -98,7 +110,24 @@ enum Task {
     CheckImports { path: Option<PathBuf> },
     /// `test-modules [--build-only]`.
     TestModules { build_only: bool },
+    /// `conformance`.
+    Conformance,
 }
+
+/// The cargo arguments of `conformance` after `build-wasm`: the wasm
+/// conformance test, which also runs the native backend and compares the
+/// two (AN6, spec §5.8; M21: `--locked`). `--nocapture` shows the per-case
+/// lines, the coverage matrix and the summary.
+const CONFORMANCE_TEST: [&str; 8] = [
+    "test",
+    "-p",
+    "module-host",
+    "--test",
+    "conformance_wasm",
+    "--locked",
+    "--",
+    "--nocapture",
+];
 
 /// Parses the arguments after `cargo xtask`.
 fn parse_args(args: &[String]) -> Result<Task, String> {
@@ -128,6 +157,10 @@ fn parse_args(args: &[String]) -> Result<Task, String> {
             [] => Ok(Task::TestModules { build_only: false }),
             [flag] if flag == "--build-only" => Ok(Task::TestModules { build_only: true }),
             [extra, ..] => Err(format!("test-modules: unexpected argument {extra:?}")),
+        },
+        "conformance" => match rest {
+            [] => Ok(Task::Conformance),
+            [extra, ..] => Err(format!("conformance takes no arguments, got {extra:?}")),
         },
         other => Err(format!("unknown task {other:?}")),
     }
@@ -207,7 +240,10 @@ fn usage() -> &'static str {
      relaxed-SIMD instruction\n  \
      test-modules [--build-only]           build tests/modules/* into target/test-modules/;\n                                        \
      without the flag, also build render-core.wasm and run\n                                        \
-     cargo test -p module-host --test modules"
+     cargo test -p module-host --test modules\n  \
+     conformance                           build render-core.wasm, then run the annotation\n                                        \
+     conformance suite against it and native render-core\n                                        \
+     (cargo test -p module-host --test conformance_wasm)"
 }
 
 /// This machine's paths for `build-wasm`. The sysroot comes from the
@@ -278,6 +314,22 @@ fn run_task(task: Task) -> Result<(), String> {
             ),
         },
         Task::TestModules { build_only } => test_modules::run(&machine(root, cargo), build_only),
+        Task::Conformance => {
+            build_wasm::run(&machine(root.clone(), cargo.clone()), false)?;
+            let step = Step {
+                name: "conformance",
+                program: cargo,
+                args: CONFORMANCE_TEST.to_vec(),
+            };
+            match run_process(&root, &step) {
+                Ok((true, _)) => Ok(()),
+                Ok((false, code)) => Err(format!(
+                    "the conformance suite failed (exit code {code:?}); \
+                     its output lists every failing case and check"
+                )),
+                Err(e) => Err(format!("cannot run cargo: {e}")),
+            }
+        }
     }
 }
 
@@ -296,6 +348,7 @@ fn main() -> ExitCode {
         Task::BuildWasm { .. } => "build-wasm",
         Task::CheckImports { .. } => "check-imports",
         Task::TestModules { .. } => "test-modules",
+        Task::Conformance => "conformance",
     };
     match run_task(task) {
         Ok(()) => {
@@ -322,6 +375,7 @@ mod tests {
             [
                 "fmt",
                 "clippy",
+                "fuzz-check",
                 "build-wasm",
                 "check-imports",
                 "test-modules",
@@ -334,7 +388,7 @@ mod tests {
     #[test]
     fn m21_cargo_steps_are_locked() {
         for step in ci_steps(&OsString::from("cargo"), &OsString::from("xtask")) {
-            if matches!(step.name, "clippy" | "test") {
+            if matches!(step.name, "clippy" | "fuzz-check" | "test") {
                 assert!(
                     step.args.contains(&"--locked"),
                     "{} lacks --locked",
@@ -455,6 +509,27 @@ mod tests {
             parse_args(&args(&["test-modules", "--build-only"])),
             Ok(Task::TestModules { build_only: true })
         );
+        assert_eq!(parse_args(&args(&["conformance"])), Ok(Task::Conformance));
+    }
+
+    /// AN6, spec §5.8: `conformance` runs the wasm conformance test, which
+    /// compares render-core.wasm with native render-core, locked (M21).
+    #[test]
+    fn an6_task_runs_the_wasm_conformance_suite_locked() {
+        let (cargo, rest) = CONFORMANCE_TEST.split_at(6);
+        assert_eq!(
+            cargo,
+            [
+                "test",
+                "-p",
+                "module-host",
+                "--test",
+                "conformance_wasm",
+                "--locked"
+            ]
+        );
+        assert_eq!(rest, ["--", "--nocapture"]);
+        assert!(usage().contains("conformance "));
     }
 
     #[test]
@@ -469,6 +544,7 @@ mod tests {
             &["check-imports", "a.wasm", "b.wasm"],
             &["test-modules", "--build"],
             &["test-modules", "--build-only", "extra"],
+            &["conformance", "--native"],
         ] {
             assert!(parse_args(&args(bad)).is_err(), "{bad:?}");
         }
