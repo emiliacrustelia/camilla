@@ -1042,7 +1042,7 @@ def math_html(a, tag="span"):
 def marker_html(aid, n):
     return ('<sup class="ann-mark"><a class="ann-ref" id="ann-ref-%s" href="#ann-note-%s" '
             'data-ann-ref="%s" role="doc-noteref" aria-label="Note %d" '
-            'aria-describedby="ann-note-%s-body">%d</a></sup>' % (aid, aid, aid, n, aid, n))
+            'aria-describedby="ann-note-%s_body">%d</a></sup>' % (aid, aid, aid, n, aid, n))
 
 
 def inline_html(segs, ends_after, num, with_segments=True, ctx=None):
@@ -1367,7 +1367,7 @@ def render(doc, style="chicago"):
         out += ['      <li class="ann-note" id="ann-note-%s" data-ann-note="%s">' % (nid, nid),
                 '        <button type="button" class="ann-note-toggle" aria-pressed="false" '
                 'aria-label="Note %d: highlight annotated text">%d</button>' % (n, n),
-                '        <span class="ann-note-body" id="ann-note-%s-body">%s</span>' % (nid, note_html(doc, nid)),
+                '        <span class="ann-note-body" id="ann-note-%s_body">%s</span>' % (nid, note_html(doc, nid)),
                 '        <span class="ann-sr-only">Annotates: “%s”</span>' % esc(excerpt(doc, nid)),
                 '        <a class="ann-backref" href="#ann-ref-%s" aria-label="Back to note %d in the text">'
                 '↩</a>' % (nid, n),

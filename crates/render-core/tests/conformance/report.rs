@@ -1,6 +1,6 @@
 //! Judging a run (phase 08 decision A) and printing it like `annref.py
 //! test`: one line per case, the coverage matrix (spec §5.6) and
-//! `N/94 cases pass`.
+//! `N/M cases pass`.
 
 use std::collections::{BTreeMap, BTreeSet};
 

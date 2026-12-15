@@ -132,7 +132,7 @@ fn an6_case_reader_reads_headers_sections_and_trailing_lines() {
 #[test]
 fn an6_case_reader_finds_all_94_cases_in_name_order() {
     let cases = case::read_cases(&crate::runner::cases_dir(env!("CARGO_MANIFEST_DIR"))).unwrap();
-    assert_eq!(cases.len(), 94);
+    assert_eq!(cases.len(), 95);
     let names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
     let mut sorted = names.clone();
     sorted.sort_unstable();
@@ -391,13 +391,13 @@ fn an6_transcript_is_deterministic() {
     let dir = crate::runner::cases_dir(env!("CARGO_MANIFEST_DIR"));
     let a = crate::runner::run(&mut NativeBackend::new(), &dir).unwrap();
     let b = crate::runner::run(&mut NativeBackend::new(), &dir).unwrap();
-    assert_eq!(a.cases.len(), 94);
+    assert_eq!(a.cases.len(), 95);
     assert_eq!(
         a.transcript
             .lines()
             .filter(|l| l.starts_with("### "))
             .count(),
-        94
+        95
     );
     assert!(
         a.transcript == b.transcript,

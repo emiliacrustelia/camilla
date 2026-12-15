@@ -1,0 +1,25 @@
+name: v44_note_body_ids_distinct
+covers: AN7
+canonical: yes
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Note ids
+:::
+::: body
+[]{ann-start=x}One[]{ann-end=x} and []{ann-start=x-body}two[]{ann-end=x-body}.
+:::
+::: notes
+[^x]: First.
+[^x-body]: Second.
+:::
+----- expect
+{"valid": true, "numbers": {"x": 1, "x-body": 2},
+ "markers": {"body": "One[1] and two[2]."},
+ "focus": {"x": ["One"], "x-body": ["two"]},
+ "html_has": ["aria-describedby=\"ann-note-x_body\"", "<span class=\"ann-note-body\" id=\"ann-note-x_body\">First.</span>",
+              "aria-describedby=\"ann-note-x-body_body\"", "<span class=\"ann-note-body\" id=\"ann-note-x-body_body\">Second.</span>",
+              "<li class=\"ann-note\" id=\"ann-note-x-body\" data-ann-note=\"x-body\">"],
+ "html_lacks": ["aria-describedby=\"ann-note-x-body\"", "id=\"ann-note-x-body\">First."]}
