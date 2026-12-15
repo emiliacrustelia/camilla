@@ -130,7 +130,7 @@ fn an6_case_reader_reads_headers_sections_and_trailing_lines() {
 }
 
 #[test]
-fn an6_case_reader_finds_all_94_cases_in_name_order() {
+fn an6_case_reader_finds_all_cases_in_name_order() {
     let cases = case::read_cases(&crate::runner::cases_dir(env!("CARGO_MANIFEST_DIR"))).unwrap();
     assert_eq!(cases.len(), 95);
     let names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
