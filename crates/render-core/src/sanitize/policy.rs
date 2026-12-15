@@ -877,14 +877,20 @@ impl<'a> Walk<'a> {
                 kept.push((attr_name(&a.name), v));
             }
         }
-        if self.mode == Mode::Check {
-            if let Some((_, id)) = kept.iter().find(|(n, _)| n == "id")
-                && !self.ids.insert(id.clone())
-            {
-                let id = id.clone();
-                self.violate(line, || format!("the id `{id}` is used twice"));
+        // An `id` is kept once (01 §3.2 step 7). The tree builder clones
+        // formatting elements with their attributes, so even input with
+        // unique ids can come out with two.
+        if let Some(i) = kept.iter().position(|(n, _)| n == "id")
+            && let Some((_, id)) = kept.get(i)
+            && !self.ids.insert(id.clone())
+        {
+            let id = id.clone();
+            if self.violate(line, || format!("the id `{id}` is used twice")) {
                 return false;
             }
+            kept.remove(i);
+        }
+        if self.mode == Mode::Check {
             return true;
         }
         let out = &mut self.walked.out;

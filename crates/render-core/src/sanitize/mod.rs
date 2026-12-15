@@ -31,6 +31,7 @@
 //! `module` strips the vocabulary too.
 
 mod policy;
+mod scan;
 mod svg;
 mod tree;
 mod url;
@@ -64,9 +65,15 @@ pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 /// differently there than here (phase 09 decision D).
 pub const MAX_DEPTH: u32 = 128;
 
-/// The most nodes one parse builds (04 M9; phase 09 decision D, set by
-/// the measurement in `tests/sanitizer/budget.rs`).
+/// The most nodes one parse builds, counting each attribute as a node
+/// (04 M9; phase 09 decision D, set by the measurement recorded in
+/// `docs/dev/sanitizer.md`).
 pub const MAX_NODES: usize = 500_000;
+
+/// The most attributes one tag may carry (04 M9): the tokenizers check
+/// each new attribute against the earlier ones, so more cost quadratic
+/// time.
+pub const MAX_ATTRS_PER_TAG: usize = 1_000;
 
 /// Extra parse-time depth before parsing stops early: the tree builder
 /// can deepen a tree transiently, and the final walk checks
@@ -75,7 +82,7 @@ const DEPTH_SLACK: u32 = 8;
 
 /// The input is fed to the parser in pieces this big, so a parse that
 /// passes a cap stops soon after.
-const CHUNK_BYTES: usize = 16 * 1024;
+const CHUNK_BYTES: usize = 4 * 1024;
 
 /// The most passes [`sanitize`] runs to reach a stable output.
 const MAX_PASSES: usize = 3;
@@ -159,7 +166,9 @@ fn too_many_nodes(limits: Limits) -> Box<Diagnostic> {
 fn parse_html(input: &str, limits: Limits) -> Result<(Tree, NodeId), Box<Diagnostic>> {
     let state = Rc::new(State::default());
     let caps = Caps {
-        nodes: limits.nodes,
+        // The fragment's context `<body>` and its `<html>` root are made
+        // through the sink too, and don't count.
+        nodes: limits.nodes.saturating_add(2),
         // The document and the fragment's `<html>` sit above the top level.
         depth: limits.depth.saturating_add(DEPTH_SLACK + 2),
     };
@@ -235,6 +244,8 @@ fn pass(
     Ok(walked)
 }
 
+/// The caps a parser can't enforce itself: input bytes, and tags and
+/// attributes counted before parsing ([`scan`]).
 fn check_size(input: &str, limits: Limits) -> Result<(), Box<Diagnostic>> {
     if input.len() > limits.bytes {
         return Err(budget(format!(
@@ -242,6 +253,15 @@ fn check_size(input: &str, limits: Limits) -> Result<(), Box<Diagnostic>> {
             input.len(),
             limits.bytes
         )));
+    }
+    let counts = scan::count(input, limits.nodes);
+    if counts.max_attrs > MAX_ATTRS_PER_TAG {
+        return Err(budget(format!(
+            "an element has more than {MAX_ATTRS_PER_TAG} attributes"
+        )));
+    }
+    if counts.units > limits.nodes {
+        return Err(too_many_nodes(limits));
     }
     Ok(())
 }

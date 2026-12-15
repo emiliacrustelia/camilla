@@ -4,10 +4,11 @@
 //!
 //! The arena keeps memory bounded (04 M9, phase 09 decision D). Past the
 //! node cap, or once a node lands deeper than the depth cap, the tree is
-//! marked over budget and every further node goes to one placeholder,
-//! [`OVERFLOW`], that holds nothing. The caller stops feeding input at
-//! the next chunk and discards the tree, so what the parser does with the
-//! placeholder never reaches output.
+//! marked over budget. From then on the sink still hands html5ever a
+//! distinct element for every element it creates, so the tree builder's
+//! own state stays consistent, but each is slim (a name, no attributes),
+//! text and comments are not kept, and nothing is attached. The caller
+//! stops feeding input at the next chunk and discards the tree.
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -24,8 +25,8 @@ pub(crate) type NodeId = usize;
 
 /// The document node, the root of every tree.
 pub(crate) const DOCUMENT: NodeId = 0;
-/// The placeholder for nodes past a cap: it never has a parent or
-/// children.
+/// A node that is never attached: what a non-template element's template
+/// contents would be, and what non-elements become past a cap.
 pub(crate) const OVERFLOW: NodeId = 1;
 
 /// What a node is.
@@ -61,6 +62,16 @@ pub(crate) struct Node {
 #[derive(Debug)]
 pub(crate) struct Tree {
     pub nodes: Vec<Node>,
+    /// Nodes plus attributes, which the node cap counts.
+    units: usize,
+}
+
+/// What a node counts against the node cap: itself and its attributes.
+fn weight(data: &Data) -> usize {
+    match data {
+        Data::Element { attrs, .. } => attrs.len().saturating_add(1),
+        _ => 1,
+    }
 }
 
 impl Tree {
@@ -74,15 +85,18 @@ impl Tree {
         };
         Tree {
             nodes: vec![root(Data::Document), root(Data::Other)],
+            units: 0,
         }
     }
 
     /// Appends a node under `parent`; `None` past the caps.
     pub(crate) fn push(&mut self, parent: NodeId, data: Data, caps: Caps) -> Option<NodeId> {
         let depth = self.nodes.get(parent)?.depth.saturating_add(1);
-        if self.nodes.len() >= caps.nodes.saturating_add(2) || depth > caps.depth {
+        let units = self.units.saturating_add(weight(&data));
+        if units > caps.nodes || depth > caps.depth {
             return None;
         }
+        self.units = units;
         self.nodes.push(Node {
             parent: Some(parent),
             children: Vec::new(),
@@ -120,6 +134,8 @@ pub(crate) struct State {
 /// The html5ever sink that builds a [`Tree`].
 pub(crate) struct Sink {
     nodes: RefCell<Vec<Node>>,
+    /// Nodes plus attributes so far (the node cap counts both).
+    units: Cell<usize>,
     caps: Caps,
     state: Rc<State>,
     line: Cell<u64>,
@@ -131,6 +147,7 @@ impl Sink {
     pub(crate) fn new(caps: Caps, state: Rc<State>) -> Self {
         Sink {
             nodes: RefCell::new(Tree::new().nodes),
+            units: Cell::new(0),
             caps,
             state,
             line: Cell::new(1),
@@ -143,12 +160,28 @@ impl Sink {
     }
 
     fn alloc(&self, data: Data) -> NodeId {
-        let mut nodes = self.nodes.borrow_mut();
-        // The two fixed nodes don't count against the cap.
-        if self.over() || nodes.len() >= self.caps.nodes.saturating_add(2) {
+        let units = self.units.get().saturating_add(weight(&data));
+        self.units.set(units);
+        if units > self.caps.nodes {
             self.state.over.set(true);
-            return OVERFLOW;
         }
+        let data = if self.over() {
+            match data {
+                // html5ever needs a distinct handle with the right name
+                // for every element, or its stack of open elements goes
+                // wrong; the rest is dropped.
+                Data::Element { name, line, .. } => Data::Element {
+                    name,
+                    attrs: Vec::new(),
+                    template: None,
+                    line,
+                },
+                _ => return OVERFLOW,
+            }
+        } else {
+            data
+        };
+        let mut nodes = self.nodes.borrow_mut();
         nodes.push(Node {
             parent: None,
             children: Vec::new(),
@@ -275,6 +308,7 @@ impl TreeSink for Sink {
     fn finish(self) -> Tree {
         Tree {
             nodes: self.nodes.into_inner(),
+            units: self.units.get(),
         }
     }
 
@@ -296,7 +330,7 @@ impl TreeSink for Sink {
     }
 
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> NodeId {
-        let template = if flags.template {
+        let template = if flags.template && !self.over() {
             Some(self.alloc(Data::Other))
         } else {
             None
@@ -409,13 +443,13 @@ impl TreeSink for Sink {
     }
 
     fn remove_from_parent(&self, target: &NodeId) {
-        if *target != OVERFLOW {
+        if *target != OVERFLOW && !self.over() {
             Self::detach(&mut self.nodes.borrow_mut(), *target);
         }
     }
 
     fn reparent_children(&self, node: &NodeId, new_parent: &NodeId) {
-        if *node == OVERFLOW || *new_parent == OVERFLOW || node == new_parent {
+        if *node == OVERFLOW || *new_parent == OVERFLOW || node == new_parent || self.over() {
             return;
         }
         let moved = match self.nodes.borrow_mut().get_mut(*node) {

@@ -149,3 +149,82 @@ fn m9_caps_are_e_budget() {
         Some(E_BUDGET)
     );
 }
+
+#[test]
+fn m6_sanitize_keeps_an_id_once() {
+    assert_eq!(
+        module("<p id=a></p><p id=a></p>"),
+        "<p id=\"a\"></p><p></p>"
+    );
+    // The tree builder clones `<u id>` for the second paragraph.
+    let out = module("<select><u id=\"x\"><input><a>");
+    assert_eq!(out.matches("id=").count(), 1, "{out}");
+}
+
+mod over_the_caps {
+    //! Past a cap the sink keeps html5ever's view consistent (04 M9): tag
+    //! soup under tiny caps ends in a result, never a panic.
+    use super::*;
+    use proptest::prelude::*;
+
+    const TOKENS: &[&str] = &[
+        "<p>",
+        "</p>",
+        "<b c=1>",
+        "<b c=2>",
+        "</b>",
+        "<i>",
+        "</i>",
+        "<a>",
+        "</a>",
+        "<table>",
+        "<tr>",
+        "<td>",
+        "</table>",
+        "<svg>",
+        "</svg>",
+        "<math>",
+        "<mi>",
+        "</math>",
+        "<template>",
+        "</template>",
+        "<select>",
+        "<option>",
+        "<form>",
+        "</form>",
+        "<div>",
+        "</div>",
+        "x",
+        " ",
+        "<!-- c -->",
+        "<foreignObject>",
+        "<desc>",
+        "<title>",
+        "<textarea>",
+        "<nobr>",
+        "<li>",
+        "<frameset>",
+        "<html>",
+        "<body>",
+        "<plaintext>",
+    ];
+
+    fn soup() -> impl Strategy<Value = String> {
+        prop::collection::vec(prop::sample::select(TOKENS), 0..48).prop_map(|v| v.concat())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(4_000))]
+
+        #[test]
+        fn m9_tiny_caps_never_panic(input in soup(), nodes in 0usize..40, depth in 0u32..8) {
+            let limits = Limits { bytes: 1 << 20, nodes, depth };
+            let p = Profile::Module { custom_elements: &[] };
+            let r = sanitize_with(&input, &p, limits);
+            if let Err(d) = &r {
+                prop_assert!(d.code == E_BUDGET || d.code == E_POLICY, "{d:?}");
+            }
+            let _ = assert_policy_with(&input, &p, limits);
+        }
+    }
+}
