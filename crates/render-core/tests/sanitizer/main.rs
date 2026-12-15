@@ -3,4 +3,7 @@
 //! `cargo test -p render-core --test sanitizer --locked`.
 
 mod budget;
+mod corpus;
+mod differential;
+mod gadgets;
 mod idempotence;
