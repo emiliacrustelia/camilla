@@ -125,7 +125,7 @@ A module can return extra files for its own output folder, such as `feed.xml`. A
 - Package caps: 4,096 files, 32 MiB per file, 128 MiB in total.
 - Built-in modules (`core.*`) are not shipped yet; the host can register them.
 - Module HTML is not sanitized yet. The sanitizer comes in phase 09, before any output is written.
-- The 16 MiB cap on `main` and on each aux file isn't enforced yet. render-core enforces it when it assembles pages (phase 12), before anything is written to `site/`.
+- render-core caps an entry's article at 16 MiB, the cap on `main`: past it, `render-preview` and `content.annotated` fail with `E-BUDGET`. The cap on the assembled page and on each aux file comes with page assembly (phase 12), before anything is written to `site/`.
 - The host keeps at most 256 site changes (deltas), and 32 MiB of them, since the last full load of the site data, so it can restore them after a crash. One more is refused with `E-SNAPSHOT` and changes nothing; the editor must load the site data again (04 M9, DEC-22).
 
 ## Requirement IDs

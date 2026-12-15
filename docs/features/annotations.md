@@ -123,7 +123,7 @@ An entry over one of these budgets is refused with `E-BUDGET` (E-BUDGET, 04 M9):
 
 At 1 MiB, every dense pattern of Markdown measured fits render-core's memory budget, in every editor call and in Save, so an entry over the cap is refused as data and the rest of the site still loads (DEC-24). A published entry over the cap, or over another of these budgets, makes the publish view fail with `E-BUDGET`, naming the file, as an envelope or header error does; a draft over the cap stays local. An entry whose canonical form would be over 1 MiB, or whose model would be over 16 MiB, can't be saved, so `parse-entry` refuses it with `E-MODEL`.
 
-One known limit: many annotations overlapping very dense Markdown (at the cap, 8 or more around half a million items) can exhaust memory when the entry is previewed or opened. That call fails with `E-BUDGET-MEMORY`, and the rest of the site is unaffected.
+An entry's rendered HTML may be at most 16 MiB, the cap on a page's `main` (01 §4.3). Every segment of annotated text names each annotation over it, so many annotations overlapping very dense Markdown multiply the HTML: at the source cap, one annotation over half a million items already writes about 26 MB. render-core stops writing at the cap, and the preview (`render-preview`) and `content.annotated` fail with `E-BUDGET`; the rest of the site is unaffected. Opening such an entry fails with `E-MODEL` once its model would be over 16 MiB. Without annotations no entry under the source cap comes near 16 MiB of HTML (04 M9, DEC-24 follow-up).
 
 Formulas have their own budget: more than 8,192 bytes of TeX or more than 64 levels of nesting is `E-MATH-BUDGET`.
 
