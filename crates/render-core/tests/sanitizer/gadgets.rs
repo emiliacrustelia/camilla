@@ -833,8 +833,9 @@ fn t4_4_annotation_xml_text_html_is_an_html_integration_point() {
 /// 0.40.1's breakout loop checks only SVG integration points, so it pops
 /// past it and the `<img>` leaves the `<math>`. The sanitized output,
 /// `<img src="x">`, is neutralized and reparses identically in all three
-/// engines; the difference is in how the input is read. Ignored until an
-/// html5ever release fixes the loop; then un-ignore it.
+/// engines; the difference is in how the input is read. Reported upstream
+/// as servo/html5ever#820. Ignored until an html5ever release fixes the
+/// loop; then un-ignore it.
 #[test]
 #[ignore = "html5ever 0.40.1 breakout loop; accepted as a known difference (phase 09 Proposal 5)"]
 fn t4_4_annotation_xml_breakout_stops_at_the_integration_point() {
