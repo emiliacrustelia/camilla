@@ -574,7 +574,8 @@ fn code_span_content(slice: &str) -> &str {
 /// (spaces and tabs only) and never takes a lazy line, and its delimiter
 /// row holds only `|`, `-`, `:` and spaces after its container prefixes
 /// (spaces, tabs, `>`), with at least one `|` and one `-`; each column is a
-/// `|`-separated segment holding a `-`. So the tables in a run of lines
+/// `|`-separated segment holding a `-`, or a `:` for a last column without
+/// a closing `|` (`a|b` over `-|:` has two). So the tables in a run of lines
 /// between blank lines hold at most its widest such line's columns times
 /// its lines. Line ends are `\n`, `\r\n` and `\r`, as for the parser. The
 /// formula mask (S13) writes only `x` and keeps every blank line, so the
@@ -629,7 +630,7 @@ fn delimiter_columns(line: &[u8]) -> usize {
         return 0;
     }
     rest.split(|b| *b == b'|')
-        .filter(|seg| seg.contains(&b'-'))
+        .filter(|seg| seg.iter().any(|b| matches!(b, b'-' | b':')))
         .count()
 }
 
@@ -1609,6 +1610,9 @@ mod tests {
             "|-\t|",
             "|:|",
             "||-|",
+            "-|:",
+            "|-|:",
+            "| - | :",
             "x",
             "",
             " ",
@@ -1632,13 +1636,22 @@ mod tests {
         #![proptest_config(proptest::prelude::ProptestConfig::with_cases(4096))]
         /// 04 M9, DEC-24 follow-up: the pre-scan never counts fewer table
         /// cells than the parser builds, in either pass, whatever the
-        /// containers, line ends, code blocks and formulas.
+        /// containers, line ends, code blocks and formulas. The inline
+        /// profiles, which aren't checked, never hold a table.
         #[test]
         fn m9_table_cells_bounds_the_parser(text in table_texts()) {
             let bound = table_cells(&text);
             let (parser, nodes) = real_cells(&text);
             proptest::prop_assert!(parser <= bound, "{text:?}: {parser} > {bound}");
             proptest::prop_assert!(nodes <= bound, "{text:?}: {nodes} > {bound}");
+            for p in [Profile::Inline, Profile::Note] {
+                let cells = parse(&text, p)
+                    .nodes
+                    .iter()
+                    .filter(|n| n.kind == NodeKind::TableCell)
+                    .count();
+                proptest::prop_assert_eq!(cells, 0, "{:?}: {:?}", p, text);
+            }
         }
     }
 
@@ -1647,7 +1660,7 @@ mod tests {
     /// bound on the cells pulldown-cmark builds (padding included).
     #[test]
     fn m9_table_cells_counts_columns_times_lines() {
-        let cases: [(&str, usize); 14] = [
+        let cases: [(&str, usize); 16] = [
             ("|a|b|\n|-|-|\n|1|2|\n", 6),
             // Lines without pipes are rows, padded to the columns.
             ("|a|b|c|\n|-|-|-|\nx\nx\n", 12),
@@ -1659,6 +1672,9 @@ mod tests {
             ("> |a|\n> |-|\n> x\nlazy\n", 4),
             ("- |a|b|\n  |-|-|\n  x\n", 6),
             ("| a | b |\n|:-|-:|\n", 4),
+            // A last column without a closing pipe may hold only a colon.
+            ("a|b\n-|:\nx\n", 6),
+            ("| a | b\n| --- | :\n", 4),
             // Two tables in one run: the widest columns times every line.
             ("|a|\n|-|\nx\n# h\n|a|b|c|\n|-|-|-|\ny\n", 21),
             // Over-counted, never under: a code block, a delimiter in it.
@@ -1681,6 +1697,7 @@ mod tests {
         assert_eq!(real_cells("|a|b|\n|-|-|\n|1|2|\n"), (4, 4));
         assert_eq!(real_cells("|a|b|c|\n|-|-|-|\nx\nx\n"), (9, 9));
         assert_eq!(real_cells("|a|b|\r|-|-|\r|1|2|\r"), (4, 4));
+        assert_eq!(real_cells("a|b\n-|:\nx\n"), (4, 4));
         // A padded table: 64 columns, 4,094 rows of `x`.
         let padded = format!(
             "|{}\n|{}\n{}",
