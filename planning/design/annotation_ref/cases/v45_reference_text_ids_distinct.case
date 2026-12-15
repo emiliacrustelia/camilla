@@ -1,0 +1,45 @@
+name: v45_reference_text_ids_distinct
+covers: B4
+canonical: yes
+style: apa
+----- source
++++
+format = "blog-entry/1"
++++
+::: title
+Reference ids
+:::
+::: body
+One work ![](cite:smith) and another ![](cite:smith-text).
+:::
+::: references
+[smith]
+type = "book"
+title = "Margins and Meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+
+[smith-text]
+type = "book"
+title = "Notes on Notes"
+author = [{family = "Doe", given = "John"}]
+issued = {date-parts = [[2021]]}
+:::
+----- expect
+{
+ "valid": true,
+ "cites": [
+  "b1",
+  "b2"
+ ],
+ "html_has": [
+  "aria-describedby=\"reftext-smith\"",
+  "aria-describedby=\"reftext-smith-text\"",
+  "<li id=\"ref-smith\"><span id=\"reftext-smith\">",
+  "<li id=\"ref-smith-text\"><span id=\"reftext-smith-text\">"
+ ],
+ "html_lacks": [
+  "<span id=\"ref-smith-text\">",
+  "aria-describedby=\"ref-smith-text\""
+ ]
+}

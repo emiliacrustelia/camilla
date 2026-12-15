@@ -1164,7 +1164,7 @@ def cite_html(ctx, a):
     occ = doc["cite_occ"][a["idx"]]
     if style == "apa":
         return ('<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" '
-                'aria-describedby="ref-%s-text">%s</a>' % (key, occ, key, key, esc(apa_intext(ref, loc))))
+                'aria-describedby="reftext-%s">%s</a>' % (key, occ, key, key, esc(apa_intext(ref, loc))))
     b = doc["cite_of"][a["idx"]]
     return ('<a class="cite" href="#cite-%s" id="cite-ref-%d" data-cite="%s" '
             'aria-describedby="cite-%s-text">[%s]</a>' % (b, occ, b, b, b))
@@ -1182,7 +1182,7 @@ def group_html(ctx, atoms):
     inner = [apa_intext(refs[a["src"][5:]], locator(a))[1:-1] for a in order]
     if ctx.get("fragment"):
         return "<cite>(%s)</cite>" % esc("; ".join(inner))
-    links = ['<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" aria-describedby="ref-%s-text">%s</a>'
+    links = ['<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" aria-describedby="reftext-%s">%s</a>'
              % (a["src"][5:], ctx["doc"]["cite_occ"][a["idx"]], a["src"][5:], a["src"][5:], esc(t))
              for a, t in zip(order, inner)]
     return '<span class="cite-group" data-cite-refs="%s">(%s)</span>' % (
@@ -1387,7 +1387,7 @@ def render(doc, style="chicago"):
         out += ['  <section class="bibliography" aria-labelledby="bib-h">',
                 '    <h2 id="bib-h">%s</h2>' % ("References" if style == "apa" else "Bibliography"), "    <ul>"]
         for key in bib_order(doc):
-            out.append('      <li id="ref-%s"><span id="ref-%s-text">%s</span></li>'
+            out.append('      <li id="ref-%s"><span id="reftext-%s">%s</span></li>'
                        % (key, key, esc(bib_entry(refs[key], style))))
         out += ["    </ul>", "  </section>"]
     if doc["citation_list"]:                               # one shared pop-up (B5, B6)

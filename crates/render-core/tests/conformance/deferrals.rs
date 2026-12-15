@@ -121,6 +121,12 @@ pub const DEFERRED_CASES: &[Deferral] = &[
     d("v43_apa_group_three_annotated", "an12", MARKUP),
     d("v43_apa_group_three_annotated", "annotated", MARKUP),
     d("v43_apa_group_three_annotated", "rt", MARKUP),
+    // The reference-text ids `reftext-KEY` (DEC-23, spec §7.3).
+    d("v45_reference_text_ids_distinct", "html_has", MARKUP),
+    d("v45_reference_text_ids_distinct", "html_lacks", MARKUP),
+    d("v45_reference_text_ids_distinct", "an12", MARKUP),
+    d("v45_reference_text_ids_distinct", "annotated", MARKUP),
+    d("v45_reference_text_ids_distinct", "rt", MARKUP),
 ];
 
 /// The deferral of one check, if any.

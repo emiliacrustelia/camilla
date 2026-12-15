@@ -1,0 +1,42 @@
+{
+ "anchors": {},
+ "body": [
+  {
+   "content": [
+    {
+     "text": "One work "
+    },
+    {
+     "ann": [],
+     "key": "smith",
+     "locator": "",
+     "type": "citation"
+    },
+    {
+     "text": " and another "
+    },
+    {
+     "ann": [],
+     "key": "smith-text",
+     "locator": "",
+     "type": "citation"
+    },
+    {
+     "text": "."
+    }
+   ],
+   "type": "paragraph"
+  }
+ ],
+ "excerpts": null,
+ "front_matter": "format = \"blog-entry/1\"",
+ "notes": {},
+ "numbers": {},
+ "references": "[smith]\ntype = \"book\"\ntitle = \"Margins and Meaning\"\nauthor = [{family = \"Smith\", given = \"Jane\"}]\nissued = {date-parts = [[2020]]}\n\n[smith-text]\ntype = \"book\"\ntitle = \"Notes on Notes\"\nauthor = [{family = \"Doe\", given = \"John\"}]\nissued = {date-parts = [[2021]]}\n",
+ "subtitle": [],
+ "title": [
+  {
+   "text": "Reference ids"
+  }
+ ]
+}

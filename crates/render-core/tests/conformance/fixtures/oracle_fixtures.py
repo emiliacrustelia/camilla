@@ -27,7 +27,7 @@ CASES = ["v02_crossing_ab", "v04_cross_bold", "v06_cover_picture", "v16_note_ric
          "v17_escapes", "v18_cover_inline_code", "v22_heading_through_code_block",
          "v24_worked_example_1", "v28_anchor_range", "v29_anchor_block", "v31_transclusion_embed",
          "v15_adjacent_spans", "v41_chicago_adjacent_unchanged", "v43_apa_group_three_annotated",
-         "m04_serialize_picture"]
+         "m04_serialize_picture", "v45_reference_text_ids_distinct"]
 MARK = {"strong": "bold", "em": "italic"}
 
 

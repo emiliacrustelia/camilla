@@ -227,7 +227,7 @@ for (const style of ["chicago", "apa"]) {
     const st = await pg.evaluate((k) => ({
       shown: !document.querySelector(".cite-pop").hidden,
       text: document.querySelector(".cite-pop").textContent,
-      want: document.getElementById(`ref-${k}-text`).textContent }), key);
+      want: document.getElementById(`reftext-${k}`).textContent }), key);
     check(`APA group: hovering ${key} shows its own reference`, st.shown && st.text === st.want, JSON.stringify(st));
   }
   await pg.focus('.cite-group a[data-cite-ref="smith2020"]');
