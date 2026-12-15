@@ -7,7 +7,8 @@
 //! memory exhaustion. Entries at the 1 MiB source cap are checked apart
 //! (DEC-24): prose and every dense pattern measured fit the memory budget, Save
 //! included; dense markup over the cap is `E-BUDGET` before it is parsed;
-//! and annotations overlapping dense markup, a known limit, are pinned. The
+//! and annotations overlapping dense markup are pinned, with the known
+//! limit that remains (the article's own size). The
 //! timings are printed (`--nocapture`) so a slow input shows before it
 //! reaches the deadline.
 
@@ -572,14 +573,20 @@ fn nested_annotations(n: usize, size: usize) -> String {
     ) + &format!("::: notes\n{notes}:::\n")
 }
 
-/// 04 M9, DEC-24, a known limit: every inline item lists the annotations
-/// over it (`docs/dev/entry-model.md`), so annotations overlapping dense
-/// markup multiply the cost of each item. At the cap, 8 nested annotations
-/// around half a million items exhaust memory in `render-preview` and
-/// `parse-entry`; 4 fit, and their model is over the model cap. The trap
-/// is contained: the call fails, render-core is rebuilt from the snapshot,
-/// and the site, loaded beforehand, still answers. Pinned so that sharing
-/// the lists between items, a follow-up, shows here.
+/// 04 M9, DEC-24: annotations overlapping dense markup at the cap. Each
+/// model item holds shared lists of the IDs over it, so the model costs
+/// the same however many annotations cover its items; its JSON, which
+/// writes each item's IDs out, is refused as over the model cap
+/// (`E-MODEL`) before it is all written. Before the lists were shared, 8
+/// nested annotations around half a million items exhausted memory in
+/// `render-preview` and `parse-entry`.
+///
+/// What remains is the article itself: spec §3.2 gives every segment a
+/// `data-ann` naming each annotation over it, so the HTML grows with
+/// segments times annotations (about 98 MB at 32, gigabytes at 1,000), and
+/// from about 24 nested annotations `render-preview` exhausts memory. The
+/// trap is contained: the call fails, render-core is rebuilt from the
+/// snapshot, and the site, loaded beforehand, still answers.
 #[test]
 fn m9_nested_annotations_over_dense_markup_at_the_cap() {
     let engine = HostEngine::new().unwrap();
@@ -588,9 +595,13 @@ fn m9_nested_annotations_over_dense_markup_at_the_cap() {
         Ok(s) => s,
         Err(e) => e.split(':').next().unwrap_or_default().to_owned(),
     };
+    let model = "refused {\"E-MODEL\"}";
     for (n, preview, parse) in [
-        (4, "ok", "refused {\"E-MODEL\"}"),
-        (8, E_BUDGET_MEMORY, E_BUDGET_MEMORY),
+        (4, "ok", model),
+        (8, "ok", model),
+        (16, "ok", model),
+        (32, E_BUDGET_MEMORY, model),
+        (1000, E_BUDGET_MEMORY, model),
     ] {
         let src = nested_annotations(n, MAX_SOURCE_BYTES - 1024);
         assert!(src.len() <= MAX_SOURCE_BYTES && src.len() > MAX_SOURCE_BYTES - 2048);
@@ -610,13 +621,24 @@ fn m9_nested_annotations_over_dense_markup_at_the_cap() {
                     .map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))
             })))
         };
-        assert_eq!(preview_of(&mut rc, "d0"), preview, "{n} annotations");
+        let t = Instant::now();
+        let previewed = preview_of(&mut rc, "d0");
+        println!(
+            "{n:5} annotations render-preview {previewed} {} ms",
+            t.elapsed().as_millis()
+        );
+        assert_eq!(previewed, preview, "{n} annotations");
         rc.start_top_level(MAX_DEADLINE_MS);
+        let t = Instant::now();
         let parsed = code(outcome(rc.invoke(|b, s| {
             b.site_module_editor()
                 .call_parse_entry(s, &src)
                 .map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))
         })));
+        println!(
+            "{n:5} annotations parse-entry {parsed} {} ms",
+            t.elapsed().as_millis()
+        );
         assert_eq!(parsed, parse, "{n} annotations");
         // Contained: the site still answers.
         assert!(!rc.lost());
