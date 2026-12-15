@@ -19,6 +19,7 @@ mod common;
 use std::time::Instant;
 
 use module_host::HostEngine;
+use module_host::codes::E_BUDGET_MEMORY;
 use module_host::limits::{DEFAULT_DEADLINE_MS, MAX_DEADLINE_MS};
 use module_host::rc::bindings::exports::site::module::content::Profile;
 use module_host::rc::{RenderCoreHost, TrapKind};
@@ -706,6 +707,109 @@ fn m9_an_annotated_dense_entry_saves() {
         } else {
             let again = parse(&mut rc, &written);
             assert_eq!(again["diagnostics"], serde_json::json!([]), "{n}");
+        }
+    }
+}
+
+/// A table of `cols` columns whose header and delimiter rows are followed
+/// by `rows` lines without pipes: pulldown-cmark takes each as a row and
+/// pads it to `cols` cells (at most 2^18 padded cells per table).
+fn padded_table(cols: usize, rows: usize) -> String {
+    format!(
+        "|{}\n|{}\n{}\n",
+        "a|".repeat(cols),
+        "-|".repeat(cols),
+        "x\n".repeat(rows)
+    )
+}
+
+/// A one-column table of `lines` lines in all, header and delimiter
+/// included: one cell per line, without padding.
+fn one_column_table(lines: usize) -> String {
+    format!("|h|\n|-|\n{}\n", "x\n".repeat(lines - 2))
+}
+
+/// How a step ended, briefly: its result, or the code of its trap.
+fn brief(steps: &[Step]) -> Vec<(&'static str, String)> {
+    steps
+        .iter()
+        .map(|(call, r, _)| {
+            let r = match r {
+                Ok(x) => x.clone(),
+                Err(e) => e.split(':').next().unwrap_or_default().to_owned(),
+            };
+            (*call, r)
+        })
+        .collect()
+}
+
+/// 04 M9, DEC-24 (open in PROGRESS): a table's cells are its columns times
+/// its rows, not bounded by its bytes. pulldown-cmark pads each short row
+/// to the header's columns, up to 2^18 empty cells per table, and takes
+/// lines without pipes as rows, and render-core spends a few hundred bytes
+/// per cell. Pinned as found: six padded tables (49 KiB, 1.6 million
+/// cells) exhaust memory at `snapshot.load`, so the site can't load, and a
+/// one-column table of `x` lines to the source cap (524,000 cells) exhausts
+/// it in `render-preview`. Headroom: 2^18 cells, padded or not, followed by
+/// dense Markdown to the cap, end every call in a result.
+#[test]
+fn m9_tables_by_their_cells() {
+    let engine = HostEngine::new().unwrap();
+    let component = common::render_core_component(&engine);
+    let sequence = |body: &str| {
+        let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+        let t = Instant::now();
+        let (steps, _) = editor_sequence(&mut rc, "T", body);
+        let steps = brief(&steps);
+        println!(
+            "{} KiB, {} ms: {steps:?}",
+            body.len() / 1024,
+            t.elapsed().as_millis()
+        );
+        steps
+    };
+    let model = "refused {\"E-MODEL\"}";
+    let six = padded_table(64, 4095).repeat(6);
+    assert!(six.len() < 50 * 1024);
+    assert_eq!(
+        sequence(&six),
+        [
+            ("snapshot.load", E_BUDGET_MEMORY.to_owned()),
+            ("render-preview", "refused {\"E-SNAPSHOT\"}".to_owned()),
+            ("parse-entry", E_BUDGET_MEMORY.to_owned()),
+            ("annotated", E_BUDGET_MEMORY.to_owned()),
+            ("markdown", E_BUDGET_MEMORY.to_owned()),
+        ]
+    );
+    let lines = (MAX_SOURCE_BYTES - 1024) / 2;
+    assert_eq!(
+        sequence(&one_column_table(lines)),
+        [
+            ("snapshot.load", "ok".to_owned()),
+            ("render-preview", E_BUDGET_MEMORY.to_owned()),
+            ("parse-entry", model.to_owned()),
+            ("annotated", E_BUDGET.to_owned()),
+            ("markdown", "ok".to_owned()),
+        ]
+    );
+    let fillers = [
+        "An ordinary paragraph of prose, with *some* emphasis, a `code span` \
+         and [a link](https://example.org/page) in it.\n\n",
+        "a*",
+        "- a\n",
+        "> a\n\n",
+        "$x$ ",
+    ];
+    for table in [padded_table(64, 4094), one_column_table(1 << 18)] {
+        for unit in fillers {
+            let room = MAX_SOURCE_BYTES - 1024 - table.len();
+            let body = table.clone() + &unit.repeat(room / unit.len());
+            let steps = sequence(&body);
+            assert_eq!(steps[0], ("snapshot.load", "ok".to_owned()), "{unit:?}");
+            assert!(
+                steps.iter().all(|(_, r)| r != E_BUDGET_MEMORY),
+                "{unit:?}: {steps:?}"
+            );
         }
     }
 }
