@@ -9,7 +9,7 @@
 //! element tree written as XML, so most of it is well-formed.
 
 use proptest::prelude::*;
-use render_core::sanitize::{Profile, assert_policy, sanitize};
+use render_core::sanitize::{Profile, assert_policy, outline, sanitize};
 
 const CASES: u32 = 10_000;
 
@@ -289,8 +289,20 @@ fn svg_file() -> impl Strategy<Value = String> {
     })
 }
 
-/// The property, for one input and profile.
+/// The property, for one input and profile. Also: what `assert_policy`
+/// accepts, sanitizing leaves as the same tree (05 S6).
 fn holds(input: &str, profile: &Profile<'_>) -> Result<(), TestCaseError> {
+    if assert_policy(input, profile).is_ok() {
+        let fail = |d: Box<render_core::Diagnostic>| TestCaseError::fail(format!("{d:?}"));
+        let out = sanitize(input, profile).map_err(fail)?;
+        prop_assert_eq!(
+            outline(input, profile).map_err(fail)?,
+            outline(&out, profile).map_err(fail)?,
+            "assert_policy accepted {:?}, sanitized to {:?}",
+            input,
+            out
+        );
+    }
     let Ok(once) = sanitize(input, profile) else {
         // E-BUDGET, E-SVG or an unstable output (E-POLICY): refused, so
         // nothing to repeat.

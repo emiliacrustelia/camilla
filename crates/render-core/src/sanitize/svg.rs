@@ -18,8 +18,11 @@ use super::tree::{Caps, DOCUMENT, Data, NodeId, Tree};
 pub(crate) enum ReadError {
     /// Not something the `svg` profile accepts (E-SVG).
     Refused(String),
-    /// Over a cap (E-BUDGET).
+    /// Over the node or depth cap (E-BUDGET).
     Budget,
+    /// More `xmlns` declarations than [`super::MAX_SVG_NAMESPACES`]
+    /// (E-BUDGET).
+    Namespaces,
 }
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
@@ -84,11 +87,16 @@ pub(crate) fn read(text: &str, caps: Caps) -> Result<Tree, ReadError> {
                 .to_owned(),
         ));
     }
+    if text.matches("xmlns").count() > super::MAX_SVG_NAMESPACES {
+        return Err(ReadError::Namespaces);
+    }
     let opts = ParsingOptions {
         allow_dtd: text.contains("<!DOCTYPE"),
-        // roxmltree counts attributes and namespaces too; this bounds its
-        // own memory before the tree's cap applies.
-        nodes_limit: u32::try_from(caps.nodes.saturating_mul(4)).unwrap_or(u32::MAX),
+        // roxmltree counts its nodes (elements, text, comments and
+        // processing instructions; not attributes, which the pre-scan
+        // counts), the document node among them. This bounds its own
+        // memory at the tree's cap.
+        nodes_limit: u32::try_from(caps.nodes.saturating_add(1)).unwrap_or(u32::MAX),
         ..ParsingOptions::default()
     };
     let doc = Document::parse_with_options(text, opts).map_err(|e| {

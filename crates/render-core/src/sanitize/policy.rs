@@ -532,6 +532,19 @@ fn reserved_class(token: &str) -> bool {
             .any(|p| token.starts_with(p))
 }
 
+/// A `rel` value without the `opener` token; `None` when nothing is left.
+fn rel_without_opener(value: &str) -> Option<String> {
+    let opener = |t: &&str| t.eq_ignore_ascii_case("opener");
+    if !value.split_ascii_whitespace().any(|t| opener(&t)) {
+        return Some(value.to_owned());
+    }
+    let kept: Vec<&str> = value
+        .split_ascii_whitespace()
+        .filter(|t| !opener(t))
+        .collect();
+    (!kept.is_empty()).then(|| kept.join(" "))
+}
+
 /// The first thing the policy would change, for E-POLICY.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Violation {
@@ -768,6 +781,11 @@ impl<'a> Walk<'a> {
             let ok = match (el, name) {
                 (_, "name") => !matches!(self.profile, Profile::Excerpt),
                 ("a", "target") => TARGETS.contains(&value),
+                // `rel=opener` hands the opened page `window.opener`
+                // (reverse tabnabbing, A7); the rest of the value stays.
+                ("a", "rel") => {
+                    return rel_without_opener(value);
+                }
                 ("input", "type") => INPUT_TYPES.contains(&value.to_ascii_lowercase().as_str()),
                 _ => true,
             };
@@ -1031,7 +1049,8 @@ fn escaped(c: char, attr: bool, syntax: Syntax) -> Option<&'static str> {
         '\u{a0}' if syntax == Syntax::Html => Some("&nbsp;"),
         '\t' if attr && syntax == Syntax::Xml => Some("&#9;"),
         '\n' if attr && syntax == Syntax::Xml => Some("&#10;"),
-        '\r' if syntax == Syntax::Xml => Some("&#13;"),
+        // A raw CR would read back as LF, in HTML too.
+        '\r' => Some("&#13;"),
         _ => None,
     }
 }

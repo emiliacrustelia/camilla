@@ -76,6 +76,12 @@ pub const MAX_DEPTH: u32 = 128;
 /// `docs/dev/sanitizer.md`).
 pub const MAX_NODES: usize = 500_000;
 
+/// The most `xmlns` declarations an SVG file may carry (04 M9). roxmltree
+/// copies every namespace in scope into each element that declares one,
+/// so its memory grows with declarations times declaring elements; the
+/// text `xmlns` is counted wherever it appears.
+pub const MAX_SVG_NAMESPACES: usize = 256;
+
 /// The most attributes one tag may carry (04 M9): the tokenizers check
 /// each new attribute against the earlier ones, so more cost quadratic
 /// time.
@@ -167,6 +173,16 @@ fn too_many_nodes(limits: Limits) -> Box<Diagnostic> {
     ))
 }
 
+fn svg_error(e: svg::ReadError, limits: Limits) -> Box<Diagnostic> {
+    match e {
+        svg::ReadError::Refused(why) => Box::new(rc_error(E_SVG, why)),
+        svg::ReadError::Budget => too_many_nodes(limits),
+        svg::ReadError::Namespaces => budget(format!(
+            "the SVG file declares more than {MAX_SVG_NAMESPACES} namespaces (`xmlns`)"
+        )),
+    }
+}
+
 /// Parses HTML as a `<body>` fragment; returns the tree and the node
 /// that holds the fragment.
 fn parse_html(input: &str, limits: Limits) -> Result<(Tree, NodeId), Box<Diagnostic>> {
@@ -228,10 +244,7 @@ fn pass(
                 nodes: limits.nodes,
                 depth: limits.depth.saturating_add(1),
             };
-            let tree = svg::read(input, caps).map_err(|e| match e {
-                svg::ReadError::Refused(why) => Box::new(rc_error(E_SVG, why)),
-                svg::ReadError::Budget => too_many_nodes(limits),
-            })?;
+            let tree = svg::read(input, caps).map_err(|e| svg_error(e, limits))?;
             let mut walked =
                 Walk::new(profile, mode, Syntax::Xml, limits.bytes).run(&tree, DOCUMENT, Ctx::Html);
             if mode == Mode::Clean {
@@ -287,6 +300,11 @@ pub(crate) fn sanitize_with(
     limits: Limits,
 ) -> Result<String, Box<Diagnostic>> {
     let mut current = pass(input, profile, limits, Mode::Clean)?.out;
+    // A pass is deterministic, so output equal to its input is already
+    // its own fixed point: no second pass needed.
+    if current == input {
+        return Ok(current);
+    }
     for _ in 1..MAX_PASSES {
         let next = pass(&current, profile, limits, Mode::Clean)?.out;
         if next == current {
@@ -320,7 +338,16 @@ pub(crate) fn assert_policy_with(
         };
         return Err(policy(format!("{}{at}", v.what)));
     }
-    sanitize_with(input, profile, limits).map(|_| ())
+    // Nothing would be removed; the tree must also read back as itself
+    // when written out, or sanitizing would still change it (an element
+    // the parser closes, moves or copies on a reparse; 05 S6).
+    let once = pass(input, profile, limits, Mode::Clean)?.out;
+    if once != input && pass(&once, profile, limits, Mode::Clean)?.out != once {
+        return Err(policy(
+            "the markup doesn't read back as itself: written out and parsed again, its tree changes (an element the parser closes, moves or copies)",
+        ));
+    }
+    Ok(())
 }
 
 /// Checks that `input` already meets `profile`: `E-POLICY` names the first
@@ -346,10 +373,7 @@ pub fn outline(markup: &str, profile: &Profile<'_>) -> Result<Vec<String>, Box<D
                 nodes: LIMITS.nodes,
                 depth: LIMITS.depth.saturating_add(1),
             };
-            let tree = svg::read(markup, caps).map_err(|e| match e {
-                svg::ReadError::Refused(why) => Box::new(rc_error(E_SVG, why)),
-                svg::ReadError::Budget => too_many_nodes(LIMITS),
-            })?;
+            let tree = svg::read(markup, caps).map_err(|e| svg_error(e, LIMITS))?;
             (tree, DOCUMENT)
         }
         Profile::Module { .. } | Profile::Excerpt => parse_html(markup, LIMITS)?,

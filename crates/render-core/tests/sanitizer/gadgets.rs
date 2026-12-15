@@ -131,11 +131,17 @@ fn reserved_class(token: &str) -> bool {
 /// Whether every `url(…)` in a value points into the document.
 fn paint_local(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
-    lower.match_indices("url(").all(|(i, _)| {
-        lower[i + 4..]
-            .trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'')
-            .starts_with('#')
-    })
+    // CSS image functions that take a URL as a string (phase 09 security
+    // review).
+    let loads = ["image-set(", "cross-fade(", "image(", "src(", "element("]
+        .iter()
+        .any(|f| lower.contains(f));
+    !loads
+        && lower.match_indices("url(").all(|(i, _)| {
+            lower[i + 4..]
+                .trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'')
+                .starts_with('#')
+        })
 }
 
 /// One line of `outline`.
@@ -296,6 +302,13 @@ fn attr_problems(kind: Kind, ns: &str, el: &str, name: &str, value: &str, found:
             }
         }
     }
+    if lower == "rel"
+        && value
+            .split_ascii_whitespace()
+            .any(|t| t.eq_ignore_ascii_case("opener"))
+    {
+        bad("`rel=opener` (reverse tabnabbing, A7)".to_owned());
+    }
     if ns == "svg" {
         if matches!(lower.as_str(), "href" | "xlink:href") {
             let url = url_view(value);
@@ -306,7 +319,7 @@ fn attr_problems(kind: Kind, ns: &str, el: &str, name: &str, value: &str, found:
         // `data-*` and `aria-*` (module) are inert text, not CSS.
         let inert = lower.starts_with("data-") || lower.starts_with("aria-");
         if !inert && !paint_local(value) {
-            bad(format!("`url(…)` out of the document {value:?}"));
+            bad(format!("a CSS value that loads something {value:?}"));
         }
     }
     match kind {

@@ -106,26 +106,118 @@ pub(crate) fn srcset_allowed(rules: Rules, value: &str) -> bool {
     })
 }
 
-/// Whether every `url(…)` in an SVG presentation attribute points into
-/// the document (`url(#id)`). A value without `url(` passes.
+/// The CSS functions an SVG presentation attribute may call: colours,
+/// transforms, basic shapes, filter functions and arithmetic. None of
+/// them loads anything; `url` is checked separately.
+const SVG_FUNCTIONS: &[&str] = &[
+    "blur",
+    "brightness",
+    "calc",
+    "circle",
+    "clamp",
+    "color",
+    "contrast",
+    "drop-shadow",
+    "ellipse",
+    "grayscale",
+    "hsl",
+    "hsla",
+    "hue-rotate",
+    "hwb",
+    "inset",
+    "invert",
+    "lab",
+    "lch",
+    "matrix",
+    "max",
+    "min",
+    "oklab",
+    "oklch",
+    "opacity",
+    "path",
+    "polygon",
+    "rgb",
+    "rgba",
+    "rotate",
+    "saturate",
+    "scale",
+    "scalex",
+    "scaley",
+    "sepia",
+    "skewx",
+    "skewy",
+    "translate",
+    "translatex",
+    "translatey",
+    "url",
+];
+
+/// Whether an SVG presentation attribute's value loads nothing (04 M6,
+/// T8.3): every function it calls is in [`SVG_FUNCTIONS`], and every
+/// `url(…)` points into the document (`url(#id)`). So `image-set("…")`,
+/// `cross-fade(…)`, `image(…)` and `src(…)`, which take a URL as a
+/// string, are refused.
 pub(crate) fn svg_paint_local(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
-    let mut rest = lower.as_str();
-    while let Some(i) = rest.find("url(") {
-        rest = &rest[i + 4..];
-        let arg =
-            rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'');
-        if !arg.starts_with('#') {
+    // A backslash escape could spell a function name some other way in
+    // CSS.
+    if lower.contains('\\') {
+        return false;
+    }
+    lower.match_indices('(').all(|(i, _)| {
+        let before = lower.get(..i).unwrap_or("");
+        let name = before
+            .get(
+                before
+                    .trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '-')
+                    .len()..,
+            )
+            .unwrap_or("");
+        if !SVG_FUNCTIONS.contains(&name) {
             return false;
         }
-    }
-    // A backslash escape could spell `url` some other way in CSS.
-    !lower.contains('\\')
+        name != "url"
+            || lower
+                .get(i + 1..)
+                .unwrap_or("")
+                .trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '"' || c == '\'')
+                .starts_with('#')
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t8_3_svg_presentation_values_load_nothing() {
+        for ok in [
+            "url(#a)",
+            "url( '#a' )",
+            "rgb(1, 2, 3)",
+            "translate(10 20) rotate(45)",
+            "'Open Sans', sans-serif",
+            "drop-shadow(1px 1px 2px rgb(0 0 0))",
+            "none",
+        ] {
+            assert!(svg_paint_local(ok), "{ok}");
+        }
+        for refused in [
+            "url(https://e.example/a.png)",
+            "url(x.svg#a)",
+            "image-set('https://e.example/t.png' 1x)",
+            "-webkit-image-set(\"https://e.example/t.png\" 1x)",
+            "cross-fade(url(#a), url(#b))",
+            "image(\"https://e.example/t.png\")",
+            "src(\"https://e.example/t.png\")",
+            "element(#a)",
+            "url/**/(x)",
+            "(x)",
+            "u\\72l(x)",
+        ] {
+            assert!(!svg_paint_local(refused), "{refused}");
+        }
+    }
 
     #[test]
     fn m6_schemes_are_read_as_a_browser_reads_them() {

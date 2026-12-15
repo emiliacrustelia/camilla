@@ -157,3 +157,33 @@ fn m9_worst_cases_end_in_a_result() {
         assert_eq!(code(&sanitize(&input, profile)), expect, "{name}");
     }
 }
+
+/// A quote the tokenizer reads as text can't hide the tags after it from
+/// the pre-scan: these were the security review's inputs, which ran into
+/// quadratic duplicate checks in html5ever and roxmltree (04 M9).
+#[test]
+fn m9_quotes_in_text_hide_no_attributes() {
+    let attrs = |n: usize| (0..n).map(|i| format!(" a{i}")).collect::<String>();
+    let html = format!("<style><x a=\"</style><b{}>", attrs(1_900_000 / 8));
+    assert_eq!(code(&sanitize(&html, &module())), E_BUDGET);
+    let xml_attrs = (0..65_534)
+        .map(|i| format!(" a{i}=\"\""))
+        .collect::<String>();
+    let svg = svg_file(&format!("<!-- <x a=' --><g{xml_attrs}/>"));
+    assert_eq!(code(&sanitize(&svg, &Profile::Svg)), E_BUDGET);
+}
+
+/// roxmltree copies the namespaces in scope into each element that
+/// declares one, so declarations are capped; and its comment and
+/// processing-instruction nodes count toward the node cap (04 M9).
+#[test]
+fn m9_svg_namespace_and_node_floods_are_e_budget() {
+    let root: String = (0..998).map(|i| format!(" xmlns:p{i}=\"u{i}\"")).collect();
+    let flood = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"{root}>{}</svg>",
+        "<g xmlns:z=\"u\"/>".repeat(70_000)
+    );
+    assert_eq!(code(&sanitize(&flood, &Profile::Svg)), E_BUDGET);
+    let pis = svg_file(&"<?a?>".repeat(2_000_000));
+    assert_eq!(code(&sanitize(&pis, &Profile::Svg)), E_BUDGET);
+}

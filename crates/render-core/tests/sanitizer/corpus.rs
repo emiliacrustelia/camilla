@@ -588,6 +588,14 @@ pub(crate) const URLS: &[Gadget] = &[
         r##"<svg><use xlink:href="javascript:alert(1)"/><image xlink:href="javascript:alert(1)"/><image href=" data:image/png;base64,AA"/><linearGradient id=g xlink:href="https://evil.example/g.svg#g"/><use href="other.svg#x"/><use href="#g"/></svg>"##,
     ),
     html(
+        "url_rel_opener",
+        r#"<a href="https://example.org/" target="_blank" rel="opener">a</a><a href="https://example.org/" target=_blank rel="noreferrer OPENER">b</a><a href="https://example.org/" rel="noopener nofollow">c</a>"#,
+    ),
+    html(
+        "url_svg_css_image_functions",
+        r##"<svg><rect mask="image-set('https://evil.example/t.png' 1x)"/><rect mask="-webkit-image-set(&quot;https://evil.example/t.png&quot; 1x)"/><rect fill="cross-fade(url(#a), url(#b))"/><rect mask="src('https://evil.example/t.png')"/><rect filter="image('https://evil.example/t.png')"/><rect fill="url(#a)" transform="rotate(45)"/></svg>"##,
+    ),
+    html(
         "url_formaction",
         r#"<button formaction="javascript:alert(1)">b</button><input type=submit formaction="javascript:alert(1)"><form action="javascript:alert(1)"><button>x</button></form><form><input type=image formaction=javascript:alert(1) src=x></form>"#,
     ),
@@ -636,6 +644,10 @@ pub(crate) const CUSTOM_GADGETS: &[Gadget] = &[
 
 /// Uploaded SVG files the `svg` profile reads (T8.3).
 pub(crate) const SVG_FILES: &[Gadget] = &[
+    svg_file(
+        "svg_css_image_functions",
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10" mask="image-set('https://evil.example/t.png' 1x)"/><rect width="10" height="10" cursor="url(https://evil.example/c.png), auto" mask="cross-fade(url(#a), url(#b))"/><rect width="10" height="10" fill="rgb(0 0 0)"/></svg>"#,
+    ),
     svg_file(
         "svg_script_and_handlers",
         r#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script><script xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="https://evil.example/x.js"/><rect width="10" height="10" onclick="alert(1)" onmouseover="alert(2)"/></svg>"#,

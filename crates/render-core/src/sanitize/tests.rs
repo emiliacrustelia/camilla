@@ -282,3 +282,77 @@ fn t4_5_reserved_vocabulary_matches_the_dev_doc() {
         .collect();
     assert_eq!(listed, expected);
 }
+
+/// `assert_policy` refuses markup whose tree sanitizing would still
+/// change, though nothing in it is removed: the parser closes, moves or
+/// copies an element when the canonical form is read back (05 S6; phase
+/// 09 security review).
+#[test]
+fn m6_assert_policy_refuses_unstable_trees() {
+    let p = Profile::Module {
+        custom_elements: &[],
+    };
+    for input in ["<a><table><a>", "<a id=\"y\"><div><table><a>"] {
+        let r = assert_policy(input, &p);
+        assert_eq!(r.map_err(|d| d.code), Err(E_POLICY.to_owned()), "{input:?}");
+        let out = sanitize(input, &p).expect("sanitizes");
+        assert!(assert_policy(&out, &p).is_ok(), "{input:?} -> {out:?}");
+    }
+}
+
+/// A carriage return is written as `&#13;` in HTML too: raw, it would
+/// read back as a line feed (phase 09 security review).
+#[test]
+fn m6_carriage_returns_read_back() {
+    assert_eq!(module("<p>&#13;</p>"), "<p>&#13;</p>");
+    assert_eq!(module("<p title=\"&#13;\"></p>"), "<p title=\"&#13;\"></p>");
+    let p = Profile::Module {
+        custom_elements: &[],
+    };
+    assert!(assert_policy("<p>&#13;</p>", &p).is_ok());
+}
+
+/// `rel=opener` would give a page opened from a link `window.opener`
+/// (reverse tabnabbing, A7); the token goes, the rest of `rel` stays.
+#[test]
+fn a7_rel_opener_is_removed() {
+    assert_eq!(
+        excerpt("<a href=\"https://e.example/\" target=\"_blank\" rel=\"opener\">x</a>"),
+        "<a href=\"https://e.example/\" target=\"_blank\">x</a>"
+    );
+    assert_eq!(
+        module("<a href=\"https://e.example/\" rel=\"nofollow OPENER\">x</a>"),
+        "<a href=\"https://e.example/\" rel=\"nofollow\">x</a>"
+    );
+    assert_eq!(
+        module("<a href=\"https://e.example/\" rel=\"noopener\">x</a>"),
+        "<a href=\"https://e.example/\" rel=\"noopener\">x</a>"
+    );
+}
+
+/// SVG files: more than [`MAX_SVG_NAMESPACES`] `xmlns` declarations are
+/// E-BUDGET, and comments and processing instructions count toward the
+/// node cap (04 M9; phase 09 security review).
+#[test]
+fn m9_svg_namespaces_and_nodes_are_capped() {
+    let decls = |n: usize| {
+        (0..n)
+            .map(|i| format!(" xmlns:p{i}=\"u{i}\""))
+            .collect::<String>()
+    };
+    let file = |n: usize| format!("<svg xmlns=\"http://www.w3.org/2000/svg\"{}/>", decls(n));
+    assert!(svg(&file(MAX_SVG_NAMESPACES - 1)).is_ok());
+    let over = svg(&file(MAX_SVG_NAMESPACES));
+    assert_eq!(over.map_err(|d| d.code), Err(E_BUDGET.to_owned()));
+    let limits = Limits {
+        bytes: 1 << 20,
+        nodes: 100,
+        depth: 8,
+    };
+    let pis = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\">{}</svg>",
+        "<?a?>".repeat(200)
+    );
+    let r = sanitize_with(&pis, &Profile::Svg, limits);
+    assert_eq!(r.map_err(|d| d.code), Err(E_BUDGET.to_owned()));
+}
