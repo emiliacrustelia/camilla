@@ -258,6 +258,23 @@ fn dec24_fails_closed_on_a_published_entry_over_a_budget() {
         .publish_view()
         .unwrap_err();
     assert_eq!(err[0].code, "E-BUDGET", "{err:?}");
+    // Over the table-cell cap, a padded table of 49 KiB: the same, and the
+    // site loads (DEC-24 follow-up).
+    let (mut entries, files) = fixture();
+    let table = format!(
+        "|{}\n|{}\n{}",
+        "a|".repeat(64),
+        "-|".repeat(64),
+        "x\n".repeat(4095)
+    );
+    entries[0].1 = entries[0]
+        .1
+        .replace("::: body\n", &format!("::: body\n{}\n", table.repeat(6)));
+    let err = core(&entries, Some(CONFIG), &files)
+        .publish_view()
+        .unwrap_err();
+    let codes: Vec<&str> = err.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["E-BUDGET"], "{err:?}");
     // Over another budget, block nesting deeper than 32: the same.
     let (mut entries, files) = fixture();
     let deep = format!("{}a", "> ".repeat(33));

@@ -69,8 +69,9 @@ pub const E_EMBED_SYNTAX: &str = "E-EMBED-SYNTAX";
 /// `E-EMBED-PART` (B5).
 pub const E_EMBED_PART: &str = "E-EMBED-PART";
 /// `E-BUDGET`: an entry over the source, annotation, anchor or nesting caps
-/// (04 M9; phase 08 decision D), or whose article is over the `main` cap
-/// ([`MAX_MAIN_BYTES`], DEC-24 follow-up).
+/// (04 M9; phase 08 decision D), whose tables could hold more than
+/// [`MAX_TABLE_CELLS`], or whose article is over the `main` cap
+/// ([`MAX_MAIN_BYTES`]) (DEC-24 follow-up).
 pub const E_BUDGET: &str = "E-BUDGET";
 
 /// The codes of the annotation rules (spec §2), which a whole-site index
@@ -118,6 +119,16 @@ pub fn is_rule_code(code: &str) -> bool {
 /// the model is shared and its JSON capped ([`MAX_MODEL_BYTES`]), and the
 /// article is capped ([`MAX_MAIN_BYTES`]) (DEC-24 follow-up).
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
+/// The most table cells an entry's body (or a block-profile text) may
+/// hold, padding included: 2^18 (04 M9, DEC-24 follow-up; user,
+/// 2026-12-15). A table's cells are its columns times its rows, not
+/// bounded by its bytes (see [`markdown::table_cells`]), and render-core
+/// spends a few hundred bytes per cell: six padded tables of 49 KiB
+/// exhausted memory at `snapshot.load`. 2^18 is pulldown-cmark's own cap
+/// on padded cells per table; a table of 2^18 cells followed by dense
+/// Markdown to the source cap fits every editor call. Checked by
+/// [`tables_too_big`] before the text is parsed.
+pub const MAX_TABLE_CELLS: usize = 1 << 18;
 /// The largest model JSON `editor.serialize-entry` reads, in bytes (04 M9):
 /// 16 MiB, as before DEC-24. A model is up to about 16 times its source
 /// for dense markup, and more where annotations overlap, so
@@ -576,6 +587,22 @@ pub fn source_too_big(len: usize) -> Option<Diagnostic> {
     })
 }
 
+/// The `E-BUDGET` error for a block-profile text whose tables could hold
+/// more than [`MAX_TABLE_CELLS`] cells (04 M9, DEC-24 follow-up). Callers
+/// check it before they parse the text.
+pub fn tables_too_big(text: &str) -> Option<Diagnostic> {
+    let cells = markdown::table_cells(text);
+    (cells > MAX_TABLE_CELLS).then(|| {
+        rc_error(
+            E_BUDGET,
+            format!(
+                "the entry's tables could hold {cells} cells (columns times rows, short \
+                 rows padded); at most {MAX_TABLE_CELLS} are allowed"
+            ),
+        )
+    })
+}
+
 /// Analyses an entry given as parts (WIT `content.annotated`): name and L1
 /// text pairs. Ranges count in the given text. An unknown part name is
 /// E-ENV; a missing part is empty.
@@ -799,7 +826,19 @@ fn lex_and_parse(doc: &mut Doc, name: PartName, input: Input<'_>) -> PartDoc {
     } else {
         Profile::Inline
     };
-    let md = markdown::parse(&lexed.clean, profile);
+    // Tables over the cap are refused unparsed: the analysis then stops at
+    // the budget check (04 M9, DEC-24 follow-up). Inline profiles can't
+    // hold a table: each line starts with a no-break space.
+    let over = (profile == Profile::Block)
+        .then(|| tables_too_big(&lexed.clean))
+        .flatten();
+    let md = match over {
+        Some(d) => {
+            doc.diagnostics.push(d);
+            Markdown::default()
+        }
+        None => markdown::parse(&lexed.clean, profile),
+    };
     let part = PartDoc {
         name,
         lexed,

@@ -564,6 +564,75 @@ fn code_span_content(slice: &str) -> &str {
     }
 }
 
+/// An upper bound on the cells of the tables pulldown-cmark finds in a
+/// block-profile text, counted in one pass before it is parsed (04 M9,
+/// DEC-24 follow-up). Every row of a table has as many cells as its
+/// delimiter row has columns: pulldown-cmark pads a short row (up to 2^18
+/// empty cells per table) and drops extra cells, and it takes a line
+/// without pipes as a row, so a table's cells are its columns times its
+/// rows, whatever its size in bytes. A table ends at the first blank line
+/// (spaces and tabs only) and never takes a lazy line, and its delimiter
+/// row holds only `|`, `-`, `:` and spaces after its container prefixes
+/// (spaces, tabs, `>`), with at least one `|` and one `-`; each column is a
+/// `|`-separated segment holding a `-`. So the tables in a run of lines
+/// between blank lines hold at most its widest such line's columns times
+/// its lines. Line ends are `\n`, `\r\n` and `\r`, as for the parser. The
+/// formula mask (S13) writes only `x` and keeps every blank line, so the
+/// bound also holds for the masked second pass.
+pub fn table_cells(text: &str) -> usize {
+    let mut total = 0usize;
+    let mut run_lines = 0usize;
+    let mut widest = 0usize;
+    let mut line = |l: &[u8], total: &mut usize| {
+        if l.iter().all(|b| matches!(b, b' ' | b'\t')) {
+            *total = total.saturating_add(widest.saturating_mul(run_lines));
+            run_lines = 0;
+            widest = 0;
+        } else {
+            run_lines += 1;
+            widest = widest.max(delimiter_columns(l));
+        }
+    };
+    let b = text.as_bytes();
+    let (mut start, mut k) = (0, 0);
+    while let Some(&c) = b.get(k) {
+        match c {
+            b'\n' | b'\r' => {
+                line(b.get(start..k).unwrap_or_default(), &mut total);
+                k += if c == b'\r' && b.get(k + 1) == Some(&b'\n') {
+                    2
+                } else {
+                    1
+                };
+                start = k;
+            }
+            _ => k += 1,
+        }
+    }
+    line(b.get(start..).unwrap_or_default(), &mut total);
+    line(b"", &mut total);
+    total
+}
+
+/// The columns of a line that pulldown-cmark could take as a table's
+/// delimiter row, or 0 (see [`table_cells`]).
+fn delimiter_columns(line: &[u8]) -> usize {
+    let first = line
+        .iter()
+        .position(|b| !matches!(b, b' ' | b'\t' | b'>'))
+        .unwrap_or(line.len());
+    let rest = line.get(first..).unwrap_or_default();
+    let allowed = rest
+        .iter()
+        .all(|b| matches!(b, b'|' | b'-' | b':' | b' ' | b'\t'));
+    if !allowed || !rest.contains(&b'|') || !rest.contains(&b'-') {
+        return 0;
+    }
+    rest.split(|b| *b == b'|')
+        .filter(|seg| seg.contains(&b'-'))
+        .count()
+}
+
 /// The parser options for every profile (01 §3.1, S13): GFM tables, task
 /// lists and strikethrough; everything else off.
 fn options() -> Options {
@@ -1498,6 +1567,129 @@ mod tests {
             let scan = formulas.iter().any(|f| f.start < end && start < f.end);
             proptest::prop_assert_eq!(overlaps_formula(&formulas, start, end), scan);
         }
+    }
+
+    /// The table cells pulldown-cmark builds for `text`, and the table
+    /// cell nodes render-core keeps after both passes.
+    fn real_cells(text: &str) -> (usize, usize) {
+        let parser = Parser::new_ext(text, options())
+            .filter(|e| matches!(e, Event::Start(Tag::TableCell)))
+            .count();
+        let nodes = parse(text, Profile::Block)
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::TableCell)
+            .count();
+        (parser, nodes)
+    }
+
+    /// Texts built line by line from table rows, delimiter rows (valid or
+    /// near misses), plain and blank lines, headings, fences and formulas,
+    /// under container prefixes, with every kind of line end.
+    fn table_texts() -> impl proptest::strategy::Strategy<Value = String> {
+        use proptest::sample::select;
+        use proptest::strategy::Strategy;
+        let prefix = select(vec![
+            "", " ", "   ", "    ", "\t", "> ", ">", "> > ", "- ", "  ", "1. ", "* ",
+        ]);
+        let body = select(vec![
+            "|a|b|",
+            "a|b",
+            "|a|",
+            "| a | b | c |",
+            "|x|y|",
+            "x|y|z|w",
+            "|-|-|",
+            "-|-",
+            "|:-|-:|",
+            "| - | - | - |",
+            "|-|",
+            "|-",
+            "---",
+            "|-\t|",
+            "|:|",
+            "||-|",
+            "x",
+            "",
+            " ",
+            "# h",
+            "```",
+            "~~~",
+            "$$",
+            "$|-|$",
+            "[x]: u",
+        ]);
+        let end = select(vec!["\n", "\r\n", "\r"]);
+        proptest::collection::vec((prefix, body, end), 0..40).prop_map(|lines| {
+            lines
+                .into_iter()
+                .map(|(p, b, e)| format!("{p}{b}{e}"))
+                .collect()
+        })
+    }
+
+    proptest::proptest! {
+        #![proptest_config(proptest::prelude::ProptestConfig::with_cases(4096))]
+        /// 04 M9, DEC-24 follow-up: the pre-scan never counts fewer table
+        /// cells than the parser builds, in either pass, whatever the
+        /// containers, line ends, code blocks and formulas.
+        #[test]
+        fn m9_table_cells_bounds_the_parser(text in table_texts()) {
+            let bound = table_cells(&text);
+            let (parser, nodes) = real_cells(&text);
+            proptest::prop_assert!(parser <= bound, "{text:?}: {parser} > {bound}");
+            proptest::prop_assert!(nodes <= bound, "{text:?}: {nodes} > {bound}");
+        }
+    }
+
+    /// 04 M9, DEC-24 follow-up: each run of lines between blank lines
+    /// counts its widest delimiter row's columns times its lines, an upper
+    /// bound on the cells pulldown-cmark builds (padding included).
+    #[test]
+    fn m9_table_cells_counts_columns_times_lines() {
+        let cases: [(&str, usize); 14] = [
+            ("|a|b|\n|-|-|\n|1|2|\n", 6),
+            // Lines without pipes are rows, padded to the columns.
+            ("|a|b|c|\n|-|-|-|\nx\nx\n", 12),
+            ("|a|b|\r\n|-|-|\r\n|1|2|\r\n", 6),
+            ("|a|b|\r|-|-|\r|1|2|\r", 6),
+            // A blank line ends a table, and the run.
+            ("|a|\n|-|\nx\n\nx\nx\n", 3),
+            ("|a|\n|-|\nx\n \t\nx\n", 3),
+            ("> |a|\n> |-|\n> x\nlazy\n", 4),
+            ("- |a|b|\n  |-|-|\n  x\n", 6),
+            ("| a | b |\n|:-|-:|\n", 4),
+            // Two tables in one run: the widest columns times every line.
+            ("|a|\n|-|\nx\n# h\n|a|b|c|\n|-|-|-|\ny\n", 21),
+            // Over-counted, never under: a code block, a delimiter in it.
+            ("```\n|a|\n|-|\nx\n```\n", 5),
+            // No pipe or no hyphen: no table.
+            ("a\n---\n", 0),
+            ("|a|\n|:|\n", 0),
+            ("", 0),
+        ];
+        for (text, bound) in cases {
+            assert_eq!(table_cells(text), bound, "{text:?}");
+            let (parser, nodes) = real_cells(text);
+            assert!(
+                parser <= bound && nodes <= bound,
+                "{text:?}: {parser}, {nodes}"
+            );
+        }
+        // The real counts of the plain cases: the bound adds the delimiter
+        // row's columns.
+        assert_eq!(real_cells("|a|b|\n|-|-|\n|1|2|\n"), (4, 4));
+        assert_eq!(real_cells("|a|b|c|\n|-|-|-|\nx\nx\n"), (9, 9));
+        assert_eq!(real_cells("|a|b|\r|-|-|\r|1|2|\r"), (4, 4));
+        // A padded table: 64 columns, 4,094 rows of `x`.
+        let padded = format!(
+            "|{}\n|{}\n{}",
+            "a|".repeat(64),
+            "-|".repeat(64),
+            "x\n".repeat(4094)
+        );
+        assert_eq!(table_cells(&padded), 64 * 4096);
+        assert_eq!(real_cells(&padded).0, 64 * 4095);
     }
 
     fn kinds(text: &str, profile: Profile) -> Vec<(String, AtomKind)> {

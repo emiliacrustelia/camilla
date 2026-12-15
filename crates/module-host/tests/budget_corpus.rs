@@ -433,8 +433,12 @@ fn editor_sequence(rc: &mut RenderCoreHost, title: &str, body: &str) -> (Vec<Ste
 /// `serialize-entry` takes back every model it returns (RT4, DEC-24).
 fn at_the_cap_expected(pattern: &str, call: &str) -> &'static str {
     match (pattern, call) {
+        // 175,000 rows of two cells: over the table-cell cap, refused
+        // unparsed; the site loads (DEC-24 follow-up).
+        ("table rows", "snapshot.load") => "ok",
+        ("table rows", _) => E_BUDGET,
         // Canonical forms over the source cap (RT4).
-        ("headings" | "rules" | "table rows", "parse-entry") => "refused {\"E-MODEL\"}",
+        ("headings" | "rules", "parse-entry") => "refused {\"E-MODEL\"}",
         _ => "ok",
     }
 }
@@ -743,15 +747,17 @@ fn brief(steps: &[Step]) -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// 04 M9, DEC-24 (open in PROGRESS): a table's cells are its columns times
-/// its rows, not bounded by its bytes. pulldown-cmark pads each short row
-/// to the header's columns, up to 2^18 empty cells per table, and takes
-/// lines without pipes as rows, and render-core spends a few hundred bytes
-/// per cell. Pinned as found: six padded tables (49 KiB, 1.6 million
-/// cells) exhaust memory at `snapshot.load`, so the site can't load, and a
-/// one-column table of `x` lines to the source cap (524,000 cells) exhausts
-/// it in `render-preview`. Headroom: 2^18 cells, padded or not, followed by
-/// dense Markdown to the cap, end every call in a result.
+/// 04 M9, DEC-24 follow-up: a table's cells are its columns times its
+/// rows, not bounded by its bytes. pulldown-cmark pads each short row to
+/// the header's columns, up to 2^18 empty cells per table, and takes lines
+/// without pipes as rows, and render-core spends a few hundred bytes per
+/// cell. Before the table-cell cap, six padded tables (49 KiB, 1.6 million
+/// cells) exhausted memory at `snapshot.load`, so the site couldn't load,
+/// and a one-column table of `x` lines to the source cap (524,000 cells)
+/// exhausted it in `render-preview`. Now both are refused unparsed
+/// (`E-BUDGET`) and the site loads. At the cap, 2^18 cells, padded or not,
+/// followed by dense Markdown to the source cap, end every call in a
+/// result.
 #[test]
 fn m9_tables_by_their_cells() {
     let engine = HostEngine::new().unwrap();
@@ -771,27 +777,16 @@ fn m9_tables_by_their_cells() {
     let model = "refused {\"E-MODEL\"}";
     let six = padded_table(64, 4095).repeat(6);
     assert!(six.len() < 50 * 1024);
-    assert_eq!(
-        sequence(&six),
-        [
-            ("snapshot.load", E_BUDGET_MEMORY.to_owned()),
-            ("render-preview", "refused {\"E-SNAPSHOT\"}".to_owned()),
-            ("parse-entry", E_BUDGET_MEMORY.to_owned()),
-            ("annotated", E_BUDGET_MEMORY.to_owned()),
-            ("markdown", E_BUDGET_MEMORY.to_owned()),
-        ]
-    );
+    let refused = [
+        ("snapshot.load", "ok".to_owned()),
+        ("render-preview", E_BUDGET.to_owned()),
+        ("parse-entry", E_BUDGET.to_owned()),
+        ("annotated", E_BUDGET.to_owned()),
+        ("markdown", E_BUDGET.to_owned()),
+    ];
+    assert_eq!(sequence(&six), refused);
     let lines = (MAX_SOURCE_BYTES - 1024) / 2;
-    assert_eq!(
-        sequence(&one_column_table(lines)),
-        [
-            ("snapshot.load", "ok".to_owned()),
-            ("render-preview", E_BUDGET_MEMORY.to_owned()),
-            ("parse-entry", model.to_owned()),
-            ("annotated", E_BUDGET.to_owned()),
-            ("markdown", "ok".to_owned()),
-        ]
-    );
+    assert_eq!(sequence(&one_column_table(lines)), refused);
     let fillers = [
         "An ordinary paragraph of prose, with *some* emphasis, a `code span` \
          and [a link](https://example.org/page) in it.\n\n",
@@ -809,6 +804,10 @@ fn m9_tables_by_their_cells() {
             assert!(
                 steps.iter().all(|(_, r)| r != E_BUDGET_MEMORY),
                 "{unit:?}: {steps:?}"
+            );
+            assert!(
+                steps.iter().any(|(c, r)| *c == "parse-entry" && r == model),
+                "at the cap, not refused: {unit:?}: {steps:?}"
             );
         }
     }
