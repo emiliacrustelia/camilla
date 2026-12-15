@@ -108,7 +108,17 @@ pub fn is_rule_code(code: &str) -> bool {
 }
 
 /// The largest entry source, in bytes (04 M9, `.claude/rules/module-host-wasm.md`).
-pub const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+/// 1 MiB, not 4 (DEC-24): pulldown-cmark's first pass and the per-line
+/// structures cost up to about 180 bytes of linear memory per source byte
+/// on dense markup, so at 4 MiB one entry could exhaust the 256 MiB budget
+/// of `snapshot.load` before render-core saw a single element. Every dense
+/// pattern measured in the budget corpus fits at 1 MiB.
+pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
+/// The largest model JSON `editor.serialize-entry` reads, in bytes (04 M9):
+/// 16 MiB, as before DEC-24. A model is up to about 16 times its source
+/// for dense markup, and more where annotations overlap, so
+/// `editor.parse-entry` refuses an entry whose model is over this (RT4).
+pub const MAX_MODEL_BYTES: usize = 16 * 1024 * 1024;
 /// The most annotations per entry (04 M9; phase 08 decision D).
 pub const MAX_ANNOTATIONS: usize = 1000;
 /// The most anchors per entry (04 M9; phase 08 decision D).

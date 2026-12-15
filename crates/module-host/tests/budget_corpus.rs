@@ -4,8 +4,10 @@
 //! entry (`editor.parse-entry`, `content.annotated`, `content.markdown`)
 //! with the default per-call deadline. Every call must end in a result,
 //! `E-BUDGET` or `E-BUDGET-DEADLINE`: never another trap, and never a
-//! memory exhaustion. Entries at the 4 MiB source cap are checked apart:
-//! prose fits every budget, and dense markup ends in a budget code. The
+//! memory exhaustion. Entries at the 1 MiB source cap are checked apart
+//! (DEC-24): prose and every dense pattern measured fit every budget, Save
+//! included; dense markup over the cap is `E-BUDGET` before it is parsed;
+//! and annotations overlapping dense markup, a known limit, are pinned. The
 //! timings are printed (`--nocapture`) so a slow input shows before it
 //! reaches the deadline.
 
@@ -16,9 +18,11 @@ mod common;
 use std::time::Instant;
 
 use module_host::HostEngine;
+use module_host::codes::E_BUDGET_MEMORY;
 use module_host::limits::{DEFAULT_DEADLINE_MS, MAX_DEADLINE_MS};
 use module_host::rc::bindings::exports::site::module::content::Profile;
 use module_host::rc::{RenderCoreHost, TrapKind};
+use render_core::annotate::{MAX_MODEL_BYTES, MAX_SOURCE_BYTES};
 
 const E_BUDGET: &str = "E-BUDGET";
 
@@ -63,8 +67,9 @@ fn backtick_ladder(max: usize) -> String {
 }
 
 fn corpus() -> Vec<(&'static str, String, String)> {
-    let mib = 1 << 20;
-    let (stack, stack_notes) = stacked_annotations(1000, &"word ".repeat(200_000));
+    // Room for the envelope, so the input reaches the parser (DEC-24).
+    let cap = MAX_SOURCE_BYTES - 1024;
+    let (stack, stack_notes) = stacked_annotations(1000, &"word ".repeat(180_000));
     let (many, many_notes) = many_annotations(1001);
     let (allowed, allowed_notes) = many_annotations(1000);
     let anchors = |n: usize| -> String {
@@ -73,7 +78,11 @@ fn corpus() -> Vec<(&'static str, String, String)> {
             .collect()
     };
     vec![
-        ("source over 4 MiB", "x".repeat(4 * mib + 1), String::new()),
+        (
+            "source over 1 MiB",
+            "x".repeat(MAX_SOURCE_BYTES + 1),
+            String::new(),
+        ),
         (
             "block quotes 100k deep",
             format!("{}x", ">".repeat(100_000)),
@@ -89,13 +98,13 @@ fn corpus() -> Vec<(&'static str, String, String)> {
             format!("{}x{}", "*a ".repeat(10_000), "*".repeat(10_000)),
             String::new(),
         ),
-        ("1M asterisks", "*".repeat(mib), String::new()),
-        ("unclosed emphasis", "*a _b ".repeat(300_000), String::new()),
-        ("1M open brackets", "[".repeat(mib), String::new()),
+        ("asterisks to the cap", "*".repeat(cap), String::new()),
+        ("unclosed emphasis", "*a _b ".repeat(170_000), String::new()),
+        ("open brackets to the cap", "[".repeat(cap), String::new()),
         ("unclosed links", "[a](".repeat(200_000), String::new()),
-        ("unclosed images", "![a](b ".repeat(150_000), String::new()),
+        ("unclosed images", "![a](b ".repeat(140_000), String::new()),
         ("backtick ladder", backtick_ladder(1400), String::new()),
-        ("1M dollars", "$".repeat(mib), String::new()),
+        ("dollars to the cap", "$".repeat(cap), String::new()),
         ("unclosed formulas", "$a ".repeat(300_000), String::new()),
         (
             "display formula openers",
@@ -125,10 +134,10 @@ fn corpus() -> Vec<(&'static str, String, String)> {
         ("1000 annotations", allowed, allowed_notes),
         ("1001 anchors", anchors(1001), String::new()),
         ("1000 anchors", anchors(1000), String::new()),
-        ("1000 annotations over 1 MB", stack, stack_notes),
+        ("1000 annotations over 0.9 MB", stack, stack_notes),
         (
             "text needing escapes",
-            "a*b_c[d]e`f<g>h#i ".repeat(100_000),
+            "a*b_c[d]e`f<g>h#i ".repeat(55_000),
             String::new(),
         ),
         // Quadratic before the phase 08 security review: the model listed a
@@ -156,7 +165,7 @@ const ANY: &str = "*";
 /// reach the deadline on a slow machine, which the contract allows.
 fn expected(name: &str) -> [&'static str; 3] {
     match name {
-        "source over 4 MiB" | "block quotes 100k deep" | "lists 10k deep" | "emphasis 10k deep" => {
+        "source over 1 MiB" | "block quotes 100k deep" | "lists 10k deep" | "emphasis 10k deep" => {
             [E_BUDGET; 3]
         }
         "1001 annotations" | "1001 anchors" => [E_BUDGET, E_BUDGET, "ok"],
@@ -258,6 +267,14 @@ fn m9_quadratic_inputs_end_in_a_result_or_a_budget() {
     let pinned = corpus.iter().filter(|c| expected(c.0) != [ANY; 3]).count();
     assert_eq!(pinned, 10, "an expectation names an input the corpus lacks");
     for (name, body, notes) in corpus {
+        // Every input but the oversized one reaches the parser (DEC-24).
+        if name != "source over 1 MiB" {
+            let len = entry(&body, &notes).len();
+            assert!(
+                len <= MAX_SOURCE_BYTES,
+                "{name} is {len} bytes, over the cap"
+            );
+        }
         let runs = run_exports(&mut rc, &body, &notes, DEFAULT_DEADLINE_MS);
         for ((call, r, ms), want) in runs.into_iter().zip(expected(name)) {
             match r {
@@ -272,40 +289,332 @@ fn m9_quadratic_inputs_end_in_a_result_or_a_budget() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// `unit` repeated to just under the 4 MiB source cap (phase 08 decision D),
-/// leaving room for the entry's envelope.
+/// `unit` repeated to just under the 1 MiB source cap (DEC-24), leaving
+/// room for the entry's envelope.
 fn near_the_cap(unit: &str) -> String {
-    unit.repeat((4 * 1024 * 1024 - 1024) / unit.len())
+    unit.repeat((MAX_SOURCE_BYTES - 1024) / unit.len())
 }
 
-/// 04 M9, phase 08 decision D: prose at the 4 MiB source cap fits the
-/// 256 MiB memory budget in every export. (Its time is printed, not
-/// checked: it is about half the default deadline on a fast machine, so
-/// the test runs at the largest deadline a manifest may set.) Dense inline
-/// markup at that size (an emphasis every six bytes) takes more memory
-/// than the budget, one atom per character being the spec's model: it ends
-/// in `E-BUDGET-MEMORY`, the host's budget code (DEC-16), never in a trap
-/// of another kind.
-#[test]
-fn m9_entries_at_the_source_cap() {
-    let engine = HostEngine::new().unwrap();
-    let component = common::render_core_component(&engine);
-    let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+/// The dense patterns measured for DEC-24: a markup character every other
+/// byte, one-word lines, and blocks and inline elements of every kind.
+const DENSE: [(&str, &str); 16] = [
+    ("a*", "a*"),
+    ("[a", "[a"),
+    ("emphasis", "a *b* "),
+    ("links", "[l](u) "),
+    ("code spans", "`a"),
+    ("formulas", "$x$ "),
+    ("html", "<b>x</b> "),
+    ("hard breaks", "a\\\n"),
+    ("soft breaks", "a\n"),
+    ("paragraphs", "a\n\n"),
+    ("list items", "- a\n"),
+    ("quotes", "> a\n\n"),
+    ("headings", "# a\n"),
+    ("rules", "***\n"),
+    ("table rows", "|a|b|\n"),
+    ("title lines", "a\n"),
+];
+
+/// (name, title, body) of prose and of each [`DENSE`] pattern at the cap.
+/// "title lines" fills the title instead of the body.
+fn at_the_cap() -> Vec<(&'static str, String, String)> {
     let prose = near_the_cap(
         "An ordinary paragraph of prose, with *some* emphasis, a `code span` \
          and [a link](https://example.org/page) in it.\n\n",
     );
-    for (call, r, ms) in run_exports(&mut rc, &prose, "", MAX_DEADLINE_MS) {
-        println!("prose at the cap   {call:12} {r:?} {ms:>6} ms");
-        assert_eq!(r, Ok("ok".to_owned()), "prose at the cap: {call}");
+    let mut v = vec![("prose", "T".to_owned(), prose)];
+    for (name, unit) in DENSE {
+        let mut text = near_the_cap(unit);
+        if name == "table rows" {
+            text.insert_str(0, "|h|h|\n|-|-|\n");
+            text.truncate(text.len() - 12);
+        }
+        v.push(if name == "title lines" {
+            (name, text.trim_end().to_owned(), "x".to_owned())
+        } else {
+            (name, "T".to_owned(), text)
+        });
     }
-    let dense = near_the_cap("a *b* ");
-    for (call, r, ms) in run_exports(&mut rc, &dense, "", MAX_DEADLINE_MS) {
-        println!("dense at the cap   {call:12} {r:?} {ms:>6} ms");
-        let budget = match &r {
-            Ok(how) => how == "ok" || how.starts_with("E-BUDGET"),
-            Err(e) => e.starts_with("E-BUDGET-MEMORY:"),
+    v
+}
+
+/// One call: its name, how it ended and its time.
+type Step = (&'static str, Result<String, String>, u128);
+
+/// The editor's calls on one entry, in order, on one render-core instance:
+/// `snapshot.load` of a site holding just the entry, then `render-preview`,
+/// `parse-entry`, `annotated` and `markdown`, and `serialize-entry` of the
+/// model `parse-entry` gave, if it gave one; each at `MAX_DEADLINE_MS`. The
+/// model's length comes back with the steps.
+fn editor_sequence(rc: &mut RenderCoreHost, title: &str, body: &str) -> (Vec<Step>, Option<usize>) {
+    let codes = |ds: Vec<module_host::rc::bindings::exports::site::module::types::Diagnostic>| {
+        ds.into_iter().map(|d| d.code).collect::<Vec<_>>()
+    };
+    let src = common::entry("d0", "t.echo@0", title, body);
+    let snapshot = common::snapshot(&[("_source/blog/d0.md", src.clone())]);
+    let id = "d0".to_owned();
+    let parts = vec![
+        ("title".to_owned(), title.to_owned()),
+        ("body".to_owned(), body.to_owned()),
+    ];
+    let mut out = Vec::new();
+    let t = Instant::now();
+    let load = match rc.load_snapshot(&snapshot) {
+        Ok(r) => outcome::<()>(Ok(r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))),
+        Err(t) => outcome::<()>(Err(t)),
+    };
+    out.push(("snapshot.load", load, t.elapsed().as_millis()));
+
+    rc.start_top_level(MAX_DEADLINE_MS);
+    let t = Instant::now();
+    let r = rc.invoke(|b, s| {
+        b.site_module_editor()
+            .call_render_preview(s, &id)
+            .map(|r| r.map_err(codes))
+    });
+    out.push(("render-preview", outcome(r), t.elapsed().as_millis()));
+
+    rc.start_top_level(MAX_DEADLINE_MS);
+    let t = Instant::now();
+    let r = rc.invoke(|b, s| {
+        b.site_module_editor()
+            .call_parse_entry(s, &src)
+            .map(|r| r.map_err(codes))
+    });
+    let model = match &r {
+        Ok(Ok(json)) => {
+            let v: serde_json::Value = serde_json::from_str(json).unwrap();
+            Some(v["model"].to_string())
+        }
+        _ => None,
+    };
+    out.push(("parse-entry", outcome(r), t.elapsed().as_millis()));
+
+    rc.start_top_level(MAX_DEADLINE_MS);
+    let t = Instant::now();
+    let r = rc.invoke(|b, s| {
+        b.site_module_content()
+            .call_annotated(s, &parts, None)
+            .map(|r| r.map_err(codes))
+    });
+    out.push(("annotated", outcome(r), t.elapsed().as_millis()));
+
+    rc.start_top_level(MAX_DEADLINE_MS);
+    let t = Instant::now();
+    let r = rc.invoke(|b, s| {
+        b.site_module_content()
+            .call_markdown(s, body, Profile::Block, None)
+            .map(|r| r.map_err(codes))
+    });
+    out.push(("markdown", outcome(r), t.elapsed().as_millis()));
+
+    if let Some(model) = &model {
+        rc.start_top_level(MAX_DEADLINE_MS);
+        let t = Instant::now();
+        let r = rc.invoke(|b, s| {
+            b.site_module_editor()
+                .call_serialize_entry(s, model)
+                .map(|r| r.map_err(codes))
+        });
+        out.push(("serialize-entry", outcome(r), t.elapsed().as_millis()));
+    }
+    (out, model.map(|m| m.len()))
+}
+
+/// How `call` must end on `pattern` at the cap: `ok`, except where the
+/// canonical form is longer than the source and so over the cap (a blank
+/// line after each heading or rule, padded table cells): `parse-entry` then
+/// refuses, as the writer refuses any model that writes out over the cap
+/// (04 M9; phase 08 proposal 1, `E-MODEL`).
+///
+/// `serialize-entry` refuses a model over its own cap, 16 MiB, unread
+/// (DEC-24): a model is up to about 18 times its source.
+fn at_the_cap_expected(pattern: &str, call: &str) -> &'static str {
+    match (pattern, call) {
+        // Canonical forms over the source cap (RT4).
+        ("headings" | "rules" | "table rows", "parse-entry") => "refused {\"E-MODEL\"}",
+        _ => "ok",
+    }
+}
+
+/// 04 M9, DEC-24: at the 1 MiB source cap, prose and every dense pattern
+/// fit the 256 MiB memory budget through the editor's sequence of calls,
+/// Save of the returned model included, on a fresh render-core instance
+/// each: every call ends as [`at_the_cap_expected`], with no budget code
+/// and no trap, and no returned model is over the model cap (RT4). Before
+/// the model's hand-written decoders, Save of `a*`, code spans and hard
+/// breaks exhausted memory in serde's derived decoding. At 4 MiB, 13
+/// of the 16 dense patterns exhausted memory at `snapshot.load`, in
+/// pulldown-cmark's first pass or the per-line structures, even with a cap
+/// of 100,000 elements in render-core's walk.
+/// (Times are printed, not checked, so the calls run at the largest
+/// deadline a manifest may set.)
+#[test]
+fn m9_entries_at_the_source_cap() {
+    let engine = HostEngine::new().unwrap();
+    let component = common::render_core_component(&engine);
+    let mut failures = Vec::new();
+    for (name, title, body) in at_the_cap() {
+        let len = common::entry("d0", "t.echo@0", &title, &body).len();
+        assert!(
+            len <= MAX_SOURCE_BYTES,
+            "{name} is {len} bytes, over the cap"
+        );
+        assert!(
+            len > MAX_SOURCE_BYTES - 2048,
+            "{name} is {len} bytes, not at the cap"
+        );
+        let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+        let (steps, model_len) = editor_sequence(&mut rc, &title, &body);
+        // RT4: Save accepts every model `parse-entry` returns.
+        if model_len.is_some_and(|n| n > MAX_MODEL_BYTES) {
+            failures.push(format!("{name}: parse-entry returned a model over the cap"));
+        }
+        for (call, r, ms) in steps {
+            println!("{name:12} {call:15} {r:?} {ms:>6} ms {model_len:?}");
+            let want = at_the_cap_expected(name, call);
+            if r != Ok(want.to_owned()) {
+                failures.push(format!("{name}: {call}: {r:?}, expected {want}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// 04 M9, DEC-24: dense markup over the cap is `E-BUDGET` before it is
+/// parsed. `snapshot.load` keeps the site, the entry carrying the error,
+/// and every call on the entry is `E-BUDGET`. At the old 4 MiB cap this
+/// 2 MiB entry exhausted memory at `snapshot.load`.
+#[test]
+fn m9_dense_markup_over_the_cap_is_refused_unparsed() {
+    let engine = HostEngine::new().unwrap();
+    let component = common::render_core_component(&engine);
+    let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+    // A fixed 2 MiB, not a multiple of the cap, so the test fails with
+    // the old 4 MiB cap.
+    let body = "a*".repeat(1 << 20);
+    assert!(body.len() > MAX_SOURCE_BYTES);
+    let got: Vec<(&str, Result<String, String>)> = editor_sequence(&mut rc, "T", &body)
+        .0
+        .into_iter()
+        .map(|(call, r, _)| (call, r))
+        .collect();
+    let want = |call| {
+        let how = if call == "snapshot.load" {
+            "ok"
+        } else {
+            E_BUDGET
         };
-        assert!(budget, "dense at the cap: {call}: {r:?}");
+        (call, Ok(how.to_owned()))
+    };
+    assert_eq!(
+        got,
+        [
+            "snapshot.load",
+            "render-preview",
+            "parse-entry",
+            "annotated",
+            "markdown"
+        ]
+        .map(want)
+    );
+}
+
+/// 04 M9, DEC-24 (security review of DEC-24): the site index doesn't parse
+/// the notes of an entry over the cap for media, at `snapshot.load` or at
+/// `apply-delta`. This 2 MiB notes part of dense markup exhausted memory
+/// when it was read.
+#[test]
+fn m9_dense_notes_over_the_cap_are_not_parsed() {
+    let engine = HostEngine::new().unwrap();
+    let component = common::render_core_component(&engine);
+    let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+    let notes = format!("::: notes\n[^a]: {}\n:::\n", "a*".repeat(1 << 20));
+    let src = common::entry("d0", "t.echo@0", "T", "B") + &notes;
+    assert!(src.len() > MAX_SOURCE_BYTES);
+    let codes = |r: Result<Result<(), Vec<model::Diagnostic>>, _>| {
+        outcome(r.map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect())))
+    };
+    let load = rc.load_snapshot(&common::snapshot(&[("_source/blog/d0.md", src.clone())]));
+    assert_eq!(codes(load), Ok("ok".to_owned()));
+    let delta = serde_json::to_vec(&serde_json::json!({
+        "version": 1,
+        "ops": [{"op": "put-entry", "path": "_source/blog/d1.md",
+                 "source": src.replace("\"d0\"", "\"d1\"")}]
+    }))
+    .unwrap();
+    assert_eq!(codes(rc.apply_delta(&delta)), Ok("ok".to_owned()));
+}
+
+/// An entry at the cap: `n` nested annotations around dense inline markup
+/// (`a*`), and their notes.
+fn nested_annotations(n: usize) -> String {
+    let starts: String = (1..=n).map(|i| format!("[]{{ann-start=a{i}}}")).collect();
+    let ends: String = (1..=n)
+        .rev()
+        .map(|i| format!("[]{{ann-end=a{i}}}"))
+        .collect();
+    let notes: String = (1..=n).map(|i| format!("[^a{i}]: n\n\n")).collect();
+    let frame = common::entry("d0", "t.echo@0", "T", &format!("{starts}{ends}"))
+        + &format!("::: notes\n{notes}:::\n");
+    let room = MAX_SOURCE_BYTES - 1024 - frame.len();
+    common::entry(
+        "d0",
+        "t.echo@0",
+        "T",
+        &format!("{starts}{}{ends}", "a*".repeat(room / 2)),
+    ) + &format!("::: notes\n{notes}:::\n")
+}
+
+/// 04 M9, DEC-24, a known limit: every inline item lists the annotations
+/// over it (`docs/dev/entry-model.md`), so annotations overlapping dense
+/// markup multiply the cost of each item. At the cap, 8 nested annotations
+/// around half a million items exhaust memory in `render-preview` and
+/// `parse-entry`; 4 fit, and their model is over the model cap. The trap
+/// is contained: the call fails, render-core is rebuilt from the snapshot,
+/// and the site, loaded beforehand, still answers. Pinned so that sharing
+/// the lists between items, a follow-up, shows here.
+#[test]
+fn m9_nested_annotations_over_dense_markup_at_the_cap() {
+    let engine = HostEngine::new().unwrap();
+    let component = common::render_core_component(&engine);
+    let code = |r: Result<String, String>| match r {
+        Ok(s) => s,
+        Err(e) => e.split(':').next().unwrap_or_default().to_owned(),
+    };
+    for (n, preview, parse) in [
+        (4, "ok", "refused {\"E-MODEL\"}"),
+        (8, E_BUDGET_MEMORY, E_BUDGET_MEMORY),
+    ] {
+        let src = nested_annotations(n);
+        assert!(src.len() <= MAX_SOURCE_BYTES && src.len() > MAX_SOURCE_BYTES - 2048);
+        let small = common::entry("d1", "t.echo@0", "Small", "B");
+        let snapshot = common::snapshot(&[
+            ("_source/blog/d0.md", src.clone()),
+            ("_source/blog/d1.md", small),
+        ]);
+        let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+        assert!(matches!(rc.load_snapshot(&snapshot), Ok(Ok(()))));
+        let preview_of = |rc: &mut RenderCoreHost, id: &str| {
+            rc.start_top_level(MAX_DEADLINE_MS);
+            let id = id.to_owned();
+            code(outcome(rc.invoke(|b, s| {
+                b.site_module_editor()
+                    .call_render_preview(s, &id)
+                    .map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))
+            })))
+        };
+        assert_eq!(preview_of(&mut rc, "d0"), preview, "{n} annotations");
+        rc.start_top_level(MAX_DEADLINE_MS);
+        let parsed = code(outcome(rc.invoke(|b, s| {
+            b.site_module_editor()
+                .call_parse_entry(s, &src)
+                .map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))
+        })));
+        assert_eq!(parsed, parse, "{n} annotations");
+        // Contained: the site still answers.
+        assert!(!rc.lost());
+        assert_eq!(preview_of(&mut rc, "d1"), "ok", "{n} annotations");
     }
 }
