@@ -128,7 +128,7 @@ fn an15_discontiguous_coverage_is_refused() {
     content.push(Inline::Text(entry::Text {
         text: rest.trim_start_matches(" two ").to_owned(),
         common: Common {
-            ann: vec!["a".to_owned()],
+            ann: vec!["a".to_owned()].into(),
             ..Default::default()
         },
     }));
@@ -147,7 +147,7 @@ fn a1_cross_part_coverage_is_refused() {
     let Inline::Text(t) = &mut m.title[0] else {
         panic!("text")
     };
-    t.common.ann = vec!["a".to_owned()];
+    t.common.ann = vec!["a".to_owned()].into();
     let codes: Vec<String> = serialize(m)
         .expect_err("refused")
         .into_iter()

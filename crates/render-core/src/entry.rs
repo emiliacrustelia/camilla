@@ -5,10 +5,12 @@
 //! The model holds content and annotation coverage, never syntax: render-core
 //! owns every spelling ([`crate::write`]).
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
+use std::ops::Deref;
+use std::rc::Rc;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 // `Inline` and `Block` are read by hand-written code in `crate::entry_de`
 // (04 M9, DEC-24); the types inside them are never read on their own.
@@ -25,6 +27,50 @@ pub const E_MODEL: &str = "E-MODEL";
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// The IDs over an item: annotations in number order, or range anchors by
+/// ID. Written as a JSON array (`docs/dev/entry-model.md`).
+///
+/// A list is shared, never copied: [`from_doc`] builds one per cover set,
+/// and every item under that set holds it, so an item costs the same
+/// however many annotations cover it (04 M9; DEC-24's known limit, where
+/// 8 nested annotations over half a million items, each with its own
+/// lists, exhausted the memory budget). An empty list allocates nothing.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Ids(Option<Rc<[String]>>);
+
+impl Ids {
+    /// Whether the list is empty.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+}
+
+impl From<Vec<String>> for Ids {
+    fn from(ids: Vec<String>) -> Self {
+        Self((!ids.is_empty()).then(|| Rc::from(ids)))
+    }
+}
+
+impl Deref for Ids {
+    type Target = [String];
+
+    fn deref(&self) -> &[String] {
+        self.0.as_deref().unwrap_or_default()
+    }
+}
+
+impl std::fmt::Debug for Ids {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl Serialize for Ids {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.iter())
+    }
 }
 
 /// An inline element around an item (outermost first in its `marks`).
@@ -63,12 +109,12 @@ pub struct Common {
     /// have none, and every item pays for the field's size, 04 M9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<Box<Link>>,
-    /// Annotation IDs covering the item, in number order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ann: Vec<String>,
-    /// Range anchors covering the item, by ID.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub anchors: Vec<String>,
+    /// Annotation IDs covering the item, in number order (shared).
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub ann: Ids,
+    /// Range anchors covering the item, by ID (shared).
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub anchors: Ids,
 }
 
 /// A run of characters (one atom each, decoded; `"\n"` is a soft break).
@@ -196,11 +242,10 @@ pub enum ColumnAlign {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Cover {
     /// Annotation IDs, in number order (always present on block atoms).
-    #[serde(default)]
-    pub ann: Vec<String>,
+    pub ann: Ids,
     /// Range anchors, by ID.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub anchors: Vec<String>,
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub anchors: Ids,
 }
 
 /// The kinds of block.
@@ -418,9 +463,48 @@ struct Builder<'a> {
     part: &'a PartDoc,
     /// Range anchors over each atom, by ID (shared sets, as cover sets).
     anchors_over: Covers,
+    /// The items' annotation lists, one per cover set.
+    ann_lists: Lists,
+    /// The items' range anchor lists, one per set.
+    anchor_lists: Lists,
     block_ids: BTreeMap<BlockRef, String>,
     /// The part's children index, built on first use.
     kids: OnceCell<Kids>,
+}
+
+/// The shared [`Ids`] of one [`Covers`]: built once per set, or per pair
+/// of sets for a hard break, and cloned (a reference count) into each item
+/// (04 M9). Sets number at most twice the spans plus one, so this holds a
+/// bounded number of lists, whatever the part's length.
+#[derive(Default)]
+struct Lists {
+    of_set: RefCell<BTreeMap<u32, Ids>>,
+    of_pair: RefCell<BTreeMap<(u32, u32), Ids>>,
+}
+
+impl Lists {
+    /// The IDs covering atom `a`.
+    fn of(&self, covers: &Covers, a: usize) -> Ids {
+        let k = covers.set_of(a);
+        self.of_set
+            .borrow_mut()
+            .entry(k)
+            .or_insert_with(|| Ids::from(covers.owned(a)))
+            .clone()
+    }
+
+    /// The IDs covering atom `a` or atom `b` (a hard break's two atoms).
+    fn union(&self, covers: &Covers, a: usize, b: usize) -> Ids {
+        let pair = (covers.set_of(a), covers.set_of(b));
+        if pair.0 == pair.1 {
+            return self.of(covers, a);
+        }
+        self.of_pair
+            .borrow_mut()
+            .entry(pair)
+            .or_insert_with(|| Ids::from(covers.owned_union(a, b)))
+            .clone()
+    }
 }
 
 /// Each container's children in one part, built in one pass, so that
@@ -464,6 +548,8 @@ impl<'a> Builder<'a> {
         Self {
             part,
             anchors_over: Covers::default(),
+            ann_lists: Lists::default(),
+            anchor_lists: Lists::default(),
             block_ids: BTreeMap::new(),
             kids: OnceCell::new(),
         }
@@ -501,8 +587,8 @@ impl<'a> Builder<'a> {
 
     fn cover(&self, a: usize) -> Cover {
         Cover {
-            ann: self.part.cover.owned(a),
-            anchors: self.anchors_over.owned(a),
+            ann: self.ann_lists.of(&self.part.cover, a),
+            anchors: self.anchor_lists.of(&self.anchors_over, a),
         }
     }
 
@@ -621,8 +707,8 @@ impl<'a> Builder<'a> {
                         })
                     });
                     if let Some(b) = backslash {
-                        common.ann = self.part.cover.owned_union(b, i);
-                        common.anchors = self.anchors_over.owned_union(b, i);
+                        common.ann = self.ann_lists.union(&self.part.cover, b, i);
+                        common.anchors = self.anchor_lists.union(&self.anchors_over, b, i);
                     }
                     Atom::HardBreak { common }
                 }
