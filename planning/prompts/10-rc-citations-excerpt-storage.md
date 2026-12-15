@@ -59,7 +59,7 @@ Render citations and bibliographies from each entry's `references` part with Hay
 
 ## Acceptance criteria
 
-- `cargo test -p render-core --test conformance --locked`: every case passes, with `DEFERRED_KEYS` = {`fragments`} only. Cases v32–v37, v39 (except fragments) and v40–v43 pass in both styles where they apply.
+- `cargo test -p render-core --test conformance --locked`: every case passes, with `DEFERRED_KEYS` = {`fragments`} only. Cases v32–v37, v39 (except fragments), v40–v43 and v45 (DEC-23: the `reftext-KEY` ids) pass in both styles where they apply.
 - `cargo test -p render-core --test csl --locked` passes (CSL golden tests).
 - `cargo xtask conformance` (wasmtime) matches native. `cargo xtask check-imports` = 0 (Hayagriva inside the component).
 - The `spec-conformance` report is attached.

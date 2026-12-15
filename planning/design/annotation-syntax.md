@@ -7,7 +7,7 @@ Status: **Draft 3, approved by the user 2026-12-11 (DEC-15).** Draft 2 was appro
 Verification (AN6): a reference checker lives in `design/annotation_ref/`.
 
 ```text
-python3 -I design/annotation_ref/annref.py test      ->  95/95 cases pass, every AN, rule and draft-3 requirement covered
+python3 -I design/annotation_ref/annref.py test      ->  96/96 cases pass, every AN, rule and draft-3 requirement covered
 node design/annotation_ref/browser_check.mjs         ->  74/74 checks pass in headless Chromium (optional):
                                                           focus, narrow screens, JavaScript on and off,
                                                           citation pop-ups, merged APA groups
@@ -821,15 +821,15 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 ```text
 design/annotation_ref/
   annref.py             reference checker (stdlib only): test | check | render | canon | page FILE
-  cases/*.case          95 cases: v* valid, e* invalid, m* model-to-source (serializer);
-                        draft 3 added v28-v43 and e25-e46; DEC-23 added v44
+  cases/*.case          96 cases: v* valid, e* invalid, m* model-to-source (serializer);
+                        draft 3 added v28-v43 and e25-e46; DEC-23 added v44 and v45
   examples/*.md         worked examples (ex1 is case v24, ex3 is case v39)
   ann-focus.js          the focus script quoted in §3.6
   cite-popup.js         the citation pop-up script quoted in §7.3 (draft 3)
   browser_check.mjs     optional: drives both scripts in headless Chromium (Playwright)
 ```
 
-Run with `python3 -I design/annotation_ref/annref.py test`. The output ends with the coverage matrix and `95/95 cases pass`.
+Run with `python3 -I design/annotation_ref/annref.py test`. The output ends with the coverage matrix and `96/96 cases pass`.
 
 ### 5.2 Case format and what a case asserts
 
@@ -1450,7 +1450,7 @@ title:    APA groups
 body:     Margins help ![](cite:smith2020) ![p. 4](cite:doe2021) and also ![](cite:essay2025).
 (+ references part: doe2021, essay2025, smith2020)
 groups:   [smith2020 doe2021]
-html has: <span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2" data-cite-ref="doe2021" aria-describedby="ref-doe2021-text">Doe, 2021, p. 4</a>; <a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">Smith, 2020</a>)</span>
+html has: <span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2" data-cite-ref="doe2021" aria-describedby="reftext-doe2021">Doe, 2021, p. 4</a>; <a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="reftext-smith2020">Smith, 2020</a>)</span>
 html has: >(Rivera, 2025)</a>
 ````
 
@@ -1524,6 +1524,20 @@ html has: <span class="ann-note-body" id="ann-note-x-body_body">Second.</span>
 html has: <li class="ann-note" id="ann-note-x-body" data-ann-note="x-body">
 html lacks: aria-describedby="ann-note-x-body"
 html lacks: id="ann-note-x-body">First.
+````
+
+**v45_reference_text_ids_distinct** (B4; style: apa; DEC-23)
+
+````text
+title:    Reference ids
+body:     One work ![](cite:smith) and another ![](cite:smith-text).
+(+ references part: smith, smith-text)
+html has: aria-describedby="reftext-smith"
+html has: aria-describedby="reftext-smith-text"
+html has: <li id="ref-smith"><span id="reftext-smith">
+html has: <li id="ref-smith-text"><span id="reftext-smith-text">
+html lacks: <span id="ref-smith-text">
+html lacks: aria-describedby="ref-smith-text"
 ````
 
 ### 5.4 Model cases (editor to source, serializer)
@@ -1677,7 +1691,7 @@ Coverage: 31 requirement IDs, 42 rules; uncovered: none
   TR5                  v28_anchor_range v29_anchor_block v31_transclusion_embed v39_worked_example_3 v43_apa_group_three_annotated
   TR6                  e25_anchor_inside_math e26_anchor_inside_code e27_anchor_duplicate_id e28_block_anchor_not_at_block_start e29_anchor_cross_part e30_anchor_in_notes e31_anchor_unmatched e32_anchor_empty v28_anchor_range v29_anchor_block v30_anchor_marker_order v39_worked_example_3 v42_apa_no_merge_across_boundaries
   B1                   e36_citation_key_missing e39_references_invalid v32_citations_chicago v35_unused_reference_warning v36_excerpt v39_worked_example_3
-  B4                   v32_citations_chicago v34_citations_apa v39_worked_example_3
+  B4                   v32_citations_chicago v34_citations_apa v39_worked_example_3 v45_reference_text_ids_distinct
   B5                   e38_citation_in_title e40_citation_bad_key v32_citations_chicago v33_citation_locator_normalized v39_worked_example_3 v41_chicago_adjacent_unchanged
   B6                   v34_citations_apa v40_apa_adjacent_merge v42_apa_no_merge_across_boundaries v43_apa_group_three_annotated
   EX1                  e41_excerpt_missing e44_excerpt_ref_missing v36_excerpt v39_worked_example_3
@@ -1963,9 +1977,9 @@ And one essay puts it this way:
   <section class="bibliography" aria-labelledby="bib-h">
     <h2 id="bib-h">Bibliography</h2>
     <ul>
-      <li id="ref-doe2021"><span id="ref-doe2021-text">Doe, John. Notes on Notes. 2021.</span></li>
-      <li id="ref-essay2025"><span id="ref-essay2025-text">Rivera, Ana. Thinking in the Margin. 2025. https://example.org/essay</span></li>
-      <li id="ref-smith2020"><span id="ref-smith2020-text">Smith, Jane. Margins and Meaning. 2020.</span></li>
+      <li id="ref-doe2021"><span id="reftext-doe2021">Doe, John. Notes on Notes. 2021.</span></li>
+      <li id="ref-essay2025"><span id="reftext-essay2025">Rivera, Ana. Thinking in the Margin. 2025. https://example.org/essay</span></li>
+      <li id="ref-smith2020"><span id="reftext-smith2020">Smith, Jane. Margins and Meaning. 2020.</span></li>
     </ul>
   </section>
   <div class="cite-pop" id="cite-pop" role="tooltip" aria-hidden="true" hidden></div>
@@ -2129,8 +2143,8 @@ Citations that are not adjacent render separately, each with its own parentheses
 
 ```html
 <span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2"
-  data-cite-ref="doe2021" aria-describedby="ref-doe2021-text">Doe, 2021, p. 4</a>; <a class="cite"
-  href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">Smith, 2020</a>)</span>
+  data-cite-ref="doe2021" aria-describedby="reftext-doe2021">Doe, 2021, p. 4</a>; <a class="cite"
+  href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="reftext-smith2020">Smith, 2020</a>)</span>
 ```
 
 - The parentheses and the semicolon separators are text outside the links.
@@ -2146,14 +2160,15 @@ Citations that are not adjacent render separately, each with its own parentheses
 | Thing | Markup |
 |---|---|
 | Chicago marker | `<a class="cite" href="#cite-b1" id="cite-ref-1" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a>`, inside its segment span. `cite-ref-N` counts citation atoms in body order, so a repeated b-number still has a unique `id`. |
-| APA marker | `<a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">(Smith, 2020, p. 45)</a>` |
+| APA marker | `<a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="reftext-smith2020">(Smith, 2020, p. 45)</a>` |
 | Citation list (Chicago only) | `<section class="cite-list" aria-labelledby="cite-list-h"><h2 id="cite-list-h">Citations</h2><ol>`, then per b-number `<li id="cite-b1" data-cite="b1"><span class="cite-label">b1.</span> <span class="cite-text" id="cite-b1-text">NOTE</span> <a class="cite-back" href="#cite-ref-1" aria-label="Back to citation b1 in the text">↩</a></li>`. The list is labelled "Citations", not "Notes" (05 B31). |
-| Bibliography (both styles) | `<section class="bibliography" aria-labelledby="bib-h"><h2 id="bib-h">Bibliography</h2><ul>` (APA: "References"), then per item `<li id="ref-KEY"><span id="ref-KEY-text">ENTRY</span></li>`. It lists every item in the `references` part, in the style's order; the checker sorts by family name, year and title. |
+| Bibliography (both styles) | `<section class="bibliography" aria-labelledby="bib-h"><h2 id="bib-h">Bibliography</h2><ul>` (APA: "References"), then per item `<li id="ref-KEY"><span id="reftext-KEY">ENTRY</span></li>`. It lists every item in the `references` part, in the style's order; the checker sorts by family name, year and title. |
 | Pop-up | one per entry: `<div class="cite-pop" id="cite-pop" role="tooltip" aria-hidden="true" hidden></div>` |
 
 - **DOM order:** header, body, notes aside, citation list, bibliography, pop-up. So the list and the bibliography sit at the bottom of the entry (B5).
 - **Copy:** "Citations", "Bibliography", "References" and "↩" are placeholder copy.
 - **Screen readers.** The marker's `aria-describedby` gives screen readers the citation text on focus. The visual pop-up is therefore `aria-hidden`, so nothing is read twice.
+- *Amended by DEC-23 (2026-12-14):* a bibliography item's text is `reftext-KEY`; it was `ref-KEY-text`, which equals the item id `ref-KEY` of a key ending in `-text` (keys `smith` and `smith-text`), since a RefKey may hold `-` and `_`. `ref-` and `reftext-` differ at their fourth character, so no pair of keys can make two ids equal (v45). Case v40 and `browser_check.mjs` were updated to match, with the user's approval.
 
 **Pop-up behaviour (B5, B6).** `cite-popup.js` (below) copies the text of the element named by the marker's `aria-describedby` (the list entry in Chicago, the bibliography entry in APA) into the shared pop-up.
 
@@ -2434,7 +2449,7 @@ After phase 06 (render-core base), accepted by the user. Where the spec, spike S
 
 ## Revision 2026-12-14 (DEC-23)
 
-After phase 08 (render-core: annotations and anchors; the conformance port), accepted by the user. The source syntax is unchanged. The reference checker changes one id spelling and gains case v44 (95/95 pass); no existing case changed.
+After phase 08 (render-core: annotations and anchors; the conformance port), accepted by the user. The source syntax is unchanged. The reference checker changes two id spellings and gains cases v44 and v45 (96/96 pass). For the second spelling, case v40 and `browser_check.mjs` were updated, with the user's approval; no other case changed.
 
 - §1.7: a `\` and a line end after a delimiter in link text is a hard break.
 - §1.8: the math mask keeps backticks; container prefixes are left out of multi-line atoms in quotes and list items.
@@ -2443,6 +2458,8 @@ After phase 08 (render-core: annotations and anchors; the conformance port), acc
 - §3.2: a note's body is `ann-note-ID_body` (CONFLICT resolved by the user, case v44); heading levels. §6.1 and §6.3 updated to match.
 - §4.6: `render-preview(id)`; the remaining model shapes, marks, hard breaks and empty links.
 - §4.7: RT3's render equality holds up to the merges the model makes; what render-core verifies.
-- §5.1, §5.3, §5.6: 95 cases; v44 listed and in the coverage matrix.
+- §5.1, §5.3, §5.6: 96 cases; v44 and v45 listed and in the coverage matrix; v40's listing respelled.
 - §5.8: the port, its deferrals and the Markdown goldens.
 - §7.1: where a block anchor is E-ANCHOR-BLOCK.
+- §7.3: a bibliography item's text is `reftext-KEY` (CONFLICT raised by the DEC-23 security review, resolved by the user; case v45). §6.3 updated to match.
+- `browser_check.mjs` changed one line (the reference-text lookup). Its 74/74 result (top of this document, §3.6) was measured before that change and hasn't been re-run; the browser checks run again in phase 18.
