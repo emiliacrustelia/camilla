@@ -1,0 +1,369 @@
+//! The sanitizer: one function with three profiles, applied where bytes
+//! enter (04 M6; 01 §3.1 "Sanitizer", §3.2 steps 1 and 7, §3.4; 05 S6;
+//! DEC-14 technical choice; phase 09).
+//!
+//! - [`sanitize`] keeps what the profile allows and writes it back out:
+//!   HTML for `module` and `excerpt`, XML for `svg`.
+//! - [`assert_policy`] is the final pass over render-core's own output: it
+//!   fails with `E-POLICY` if sanitizing would change anything, so a
+//!   template bug becomes an error instead of being patched silently
+//!   (05 S6). It also refuses duplicate `id`s (01 §3.2 step 7).
+//!
+//! HTML is parsed with html5ever as a fragment in a `<body>` context with
+//! scripting on, the way a page load parses it. SVG files are parsed as
+//! XML ([`svg`]). Both build render-core's own small tree ([`tree`]), and
+//! one walk ([`policy`]) applies the allowlists to it.
+//!
+//! **Idempotence (phase 09 decision E).** The output is written
+//! canonically and cleaned once more. If that pass changes it (the
+//! serialization didn't reparse to the same tree), one more pass runs; if
+//! the result is still unstable, the call fails closed with `E-POLICY`.
+//! So `sanitize(sanitize(x)) == sanitize(x)` holds by construction.
+//!
+//! **Budgets (04 M9, phase 09 decision D).** At most [`MAX_INPUT_BYTES`],
+//! [`MAX_DEPTH`] levels of elements and [`MAX_NODES`] nodes; over a cap,
+//! `E-BUDGET` and no output.
+//!
+//! **Pre-3P (04 M6, RR6).** In iteration 1 the `module` profile keeps the
+//! [`RESERVED_VOCABULARY`], because module output embeds render-core's own
+//! annotation markup (SEC5, 05 B10). Before third-party modules, host
+//! markup moves to placeholders (`<site-frag>`, like `<site-slot>`) and
+//! `module` strips the vocabulary too.
+
+mod policy;
+mod svg;
+mod tree;
+mod url;
+
+use std::rc::Rc;
+
+use html5ever::tendril::{StrTendril, TendrilSink};
+use html5ever::tree_builder::TreeBuilderOpts;
+use html5ever::{ParseOpts, QualName, local_name, ns};
+use model::Diagnostic;
+
+use crate::annotate::E_BUDGET;
+use crate::diag::rc_error;
+use policy::{Ctx, Mode, Syntax, Walk, Walked};
+use tree::{Caps, DOCUMENT, NodeId, Sink, State, Tree};
+
+/// Sanitizing would change render-core's own output, or the sanitized
+/// output doesn't reparse to itself (01 §3.2 step 7; 05 S6).
+pub const E_POLICY: &str = "E-POLICY";
+
+/// An uploaded SVG file the `svg` profile can't read: not well-formed
+/// XML, a DOCTYPE with an internal subset, or a root that isn't `<svg>`
+/// (01 §3.4; phase 09 decision H).
+pub const E_SVG: &str = "E-SVG";
+
+/// The most bytes one call takes: the `main` cap (01 §4.3; DEC-24).
+pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
+
+/// The deepest element nesting a call takes (04 M9). Chromium's parser
+/// flattens trees deeper than 512, so a deeper tree would parse
+/// differently there than here (phase 09 decision D).
+pub const MAX_DEPTH: u32 = 128;
+
+/// The most nodes one parse builds (04 M9; phase 09 decision D, set by
+/// the measurement in `tests/sanitizer/budget.rs`).
+pub const MAX_NODES: usize = 500_000;
+
+/// Extra parse-time depth before parsing stops early: the tree builder
+/// can deepen a tree transiently, and the final walk checks
+/// [`MAX_DEPTH`] exactly.
+const DEPTH_SLACK: u32 = 8;
+
+/// The input is fed to the parser in pieces this big, so a parse that
+/// passes a cap stops soon after.
+const CHUNK_BYTES: usize = 16 * 1024;
+
+/// The most passes [`sanitize`] runs to reach a stable output.
+const MAX_PASSES: usize = 3;
+
+/// The runtime vocabulary that render-core's page scripts act on (04 M6,
+/// T4.5; 01 §3.1). `excerpt` and `svg` strip it; `module` keeps it in
+/// iteration 1 (SEC5). One constant, listed in
+/// `docs/dev/page-runtime.md` (checked by a test).
+#[derive(Debug, Clone, Copy)]
+pub struct ReservedVocabulary {
+    /// Attributes with these prefixes (`data-tx-*`, `data-ann*`).
+    pub attribute_prefixes: &'static [&'static str],
+    /// These attributes.
+    pub attributes: &'static [&'static str],
+    /// These classes.
+    pub classes: &'static [&'static str],
+    /// Classes with these prefixes (`ann-*`).
+    pub class_prefixes: &'static [&'static str],
+}
+
+/// See [`ReservedVocabulary`].
+pub const RESERVED_VOCABULARY: ReservedVocabulary = ReservedVocabulary {
+    attribute_prefixes: &["data-tx-", "data-ann"],
+    attributes: &["data-requires-js", "data-field"],
+    classes: &["tx", "math"],
+    class_prefixes: &["ann-"],
+};
+
+/// The three profiles (04 M6).
+#[derive(Debug, Clone, Copy)]
+pub enum Profile<'a> {
+    /// Module output at the host boundary (01 §3.2 step 1): standard
+    /// HTML, inline SVG with the `svg` subset, the manifest's
+    /// `custom-elements`, `<site-slot name>`, `data-*` and, in iteration
+    /// 1, the reserved vocabulary.
+    Module {
+        /// The custom element names the manifest declares (already
+        /// checked at install, DEC-20 D8).
+        custom_elements: &'a [String],
+    },
+    /// Captured and pasted HTML (iteration 2, EX4): no custom elements,
+    /// `svg`, `math`, forms, `id`/`name` or `data-*`; media only from
+    /// local copies; links http(s) or mailto only.
+    Excerpt,
+    /// An uploaded SVG file (01 §3.4): a safe SVG subset, references only
+    /// inside the document.
+    Svg,
+}
+
+/// The caps one call runs under.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    pub bytes: usize,
+    pub nodes: usize,
+    pub depth: u32,
+}
+
+pub(crate) const LIMITS: Limits = Limits {
+    bytes: MAX_INPUT_BYTES,
+    nodes: MAX_NODES,
+    depth: MAX_DEPTH,
+};
+
+fn budget(message: impl Into<String>) -> Box<Diagnostic> {
+    Box::new(rc_error(E_BUDGET, message))
+}
+
+fn policy(message: impl Into<String>) -> Box<Diagnostic> {
+    Box::new(rc_error(E_POLICY, message))
+}
+
+fn too_many_nodes(limits: Limits) -> Box<Diagnostic> {
+    budget(format!(
+        "the markup is too large to sanitize: more than {} nodes, or nested deeper than {} elements",
+        limits.nodes, limits.depth
+    ))
+}
+
+/// Parses HTML as a `<body>` fragment; returns the tree and the node
+/// that holds the fragment.
+fn parse_html(input: &str, limits: Limits) -> Result<(Tree, NodeId), Box<Diagnostic>> {
+    let state = Rc::new(State::default());
+    let caps = Caps {
+        nodes: limits.nodes,
+        // The document and the fragment's `<html>` sit above the top level.
+        depth: limits.depth.saturating_add(DEPTH_SLACK + 2),
+    };
+    let sink = Sink::new(caps, Rc::clone(&state));
+    let opts = ParseOpts {
+        tree_builder: TreeBuilderOpts {
+            scripting_enabled: true,
+            ..TreeBuilderOpts::default()
+        },
+        ..ParseOpts::default()
+    };
+    let context = QualName::new(None, ns!(html), local_name!("body"));
+    let mut parser = html5ever::parse_fragment(sink, opts, context, Vec::new(), true);
+    let mut start = 0;
+    while start < input.len() {
+        let mut end = (start + CHUNK_BYTES).min(input.len());
+        while !input.is_char_boundary(end) {
+            end += 1;
+        }
+        parser.process(StrTendril::from_slice(input.get(start..end).unwrap_or("")));
+        if state.over.get() {
+            return Err(too_many_nodes(limits));
+        }
+        start = end;
+    }
+    let tree = parser.finish();
+    if state.over.get() {
+        return Err(too_many_nodes(limits));
+    }
+    let root = tree
+        .nodes
+        .get(DOCUMENT)
+        .and_then(|d| d.children.first().copied())
+        .filter(|&r| tree.name(r).is_some_and(|n| &*n.local == "html"))
+        .unwrap_or(DOCUMENT);
+    Ok((tree, root))
+}
+
+/// One parse and walk.
+fn pass(
+    input: &str,
+    profile: &Profile<'_>,
+    limits: Limits,
+    mode: Mode,
+) -> Result<Walked, Box<Diagnostic>> {
+    let walked = match profile {
+        Profile::Svg => {
+            let caps = Caps {
+                nodes: limits.nodes,
+                depth: limits.depth.saturating_add(1),
+            };
+            let tree = svg::read(input, caps).map_err(|e| match e {
+                svg::ReadError::Refused(why) => Box::new(rc_error(E_SVG, why)),
+                svg::ReadError::Budget => too_many_nodes(limits),
+            })?;
+            let mut walked = Walk::new(profile, mode, Syntax::Xml).run(&tree, DOCUMENT, Ctx::Html);
+            if mode == Mode::Clean {
+                // The root is always kept: `svg::read` checked it.
+                if let Some(rest) = walked.out.strip_prefix("<svg") {
+                    walked.out = format!("<svg{}{rest}", svg::root_declarations(walked.uses_xlink));
+                }
+            }
+            walked
+        }
+        Profile::Module { .. } | Profile::Excerpt => {
+            let (tree, root) = parse_html(input, limits)?;
+            Walk::new(profile, mode, Syntax::Html).run(&tree, root, Ctx::Html)
+        }
+    };
+    if walked.max_depth > limits.depth {
+        return Err(too_many_nodes(limits));
+    }
+    Ok(walked)
+}
+
+fn check_size(input: &str, limits: Limits) -> Result<(), Box<Diagnostic>> {
+    if input.len() > limits.bytes {
+        return Err(budget(format!(
+            "the markup is {} bytes; at most {} can be sanitized",
+            input.len(),
+            limits.bytes
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn sanitize_with(
+    input: &str,
+    profile: &Profile<'_>,
+    limits: Limits,
+) -> Result<String, Box<Diagnostic>> {
+    check_size(input, limits)?;
+    let mut current = pass(input, profile, limits, Mode::Clean)?.out;
+    for _ in 1..MAX_PASSES {
+        let next = pass(&current, profile, limits, Mode::Clean)?.out;
+        if next == current {
+            return Ok(current);
+        }
+        current = next;
+    }
+    Err(policy(
+        "the sanitized markup doesn't read back as itself, so it can't be trusted; the input is refused",
+    ))
+}
+
+/// Sanitizes `input` with `profile` (04 M6). Returns the cleaned markup,
+/// `E-BUDGET` over a cap, `E-SVG` for an SVG file the `svg` profile can't
+/// read, or `E-POLICY` if the cleaned markup doesn't read back as itself.
+pub fn sanitize(input: &str, profile: &Profile<'_>) -> Result<String, Box<Diagnostic>> {
+    sanitize_with(input, profile, LIMITS)
+}
+
+pub(crate) fn assert_policy_with(
+    input: &str,
+    profile: &Profile<'_>,
+    limits: Limits,
+) -> Result<(), Box<Diagnostic>> {
+    check_size(input, limits)?;
+    let walked = pass(input, profile, limits, Mode::Check)?;
+    if let Some(v) = walked.violation {
+        let at = if v.line > 0 {
+            format!(" (line {})", v.line)
+        } else {
+            String::new()
+        };
+        return Err(policy(format!("{}{at}", v.what)));
+    }
+    sanitize_with(input, profile, limits).map(|_| ())
+}
+
+/// Checks that `input` already meets `profile`: `E-POLICY` names the first
+/// element, attribute or other node that sanitizing would change, or a
+/// duplicate `id` (01 §3.2 step 7; 05 S6). Also `E-BUDGET` and `E-SVG` as
+/// [`sanitize`] reports them.
+pub fn assert_policy(input: &str, profile: &Profile<'_>) -> Result<(), Box<Diagnostic>> {
+    assert_policy_with(input, profile, LIMITS)
+}
+
+/// The tree `markup` parses to under `profile`'s parser, before any policy
+/// applies: one line per node in document order, as
+/// `<depth> element <ns> <name>`, `<depth> attr <name> <json value>` and
+/// `<depth> text <json>`. The reparse differential compares it with what
+/// Chromium, Firefox and WebKit build from the same markup (phase 09 task
+/// 7; 04 M6). `<ns>` is `html`, `svg`, `mathml` or the namespace URI.
+#[doc(hidden)]
+pub fn outline(markup: &str, profile: &Profile<'_>) -> Result<Vec<String>, Box<Diagnostic>> {
+    check_size(markup, LIMITS)?;
+    let (tree, root) = match profile {
+        Profile::Svg => {
+            let caps = Caps {
+                nodes: LIMITS.nodes,
+                depth: LIMITS.depth.saturating_add(1),
+            };
+            let tree = svg::read(markup, caps).map_err(|e| match e {
+                svg::ReadError::Refused(why) => Box::new(rc_error(E_SVG, why)),
+                svg::ReadError::Budget => too_many_nodes(LIMITS),
+            })?;
+            (tree, DOCUMENT)
+        }
+        Profile::Module { .. } | Profile::Excerpt => parse_html(markup, LIMITS)?,
+    };
+    let json = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let mut lines = Vec::new();
+    let mut stack: Vec<(NodeId, usize)> = tree
+        .nodes
+        .get(root)
+        .map(|n| n.children.iter().rev().map(|&c| (c, 0)).collect())
+        .unwrap_or_default();
+    while let Some((id, depth)) = stack.pop() {
+        let Some(node) = tree.nodes.get(id) else {
+            continue;
+        };
+        match &node.data {
+            tree::Data::Element { name, attrs, .. } => {
+                lines.push(format!(
+                    "{depth} element {} {}",
+                    ns_name(&name.ns),
+                    name.local
+                ));
+                for a in attrs {
+                    let n = if a.name.ns == ns!(xlink) {
+                        format!("xlink:{}", a.name.local)
+                    } else {
+                        a.name.local.to_string()
+                    };
+                    lines.push(format!("{depth} attr {n} {}", json(&a.value)));
+                }
+                stack.extend(node.children.iter().rev().map(|&c| (c, depth + 1)));
+            }
+            tree::Data::Text(t) => lines.push(format!("{depth} text {}", json(t))),
+            tree::Data::Document | tree::Data::Other => {}
+        }
+    }
+    Ok(lines)
+}
+
+fn ns_name(ns: &html5ever::Namespace) -> String {
+    match *ns {
+        ns!(html) => "html".to_owned(),
+        ns!(svg) => "svg".to_owned(),
+        ns!(mathml) => "mathml".to_owned(),
+        ref other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

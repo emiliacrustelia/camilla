@@ -1,7 +1,8 @@
 //! render-core (01 §3): everything that turns entries into site output.
 //!
-//! Layering (01 §1.2, DEC-14 D1): depends only on `model` and the Markdown
-//! parser. No I/O, clock, randomness, threads or environment access; only
+//! Layering (01 §1.2, DEC-14 D1): depends only on `model`, the Markdown
+//! parser and the sanitizer's HTML and XML parsers (html5ever, roxmltree;
+//! phase 09). No I/O, clock, randomness, threads or environment access; only
 //! ordered maps reach output. It ships only as `render-core.wasm`
 //! (`render-core-wasm`); this native build exists for `cargo test`.
 //!
@@ -26,6 +27,7 @@ pub mod math;
 mod publish;
 pub mod query;
 pub mod render;
+pub mod sanitize;
 #[cfg(any(test, feature = "selfcheck"))]
 pub mod selfcheck;
 pub mod snapshot;
