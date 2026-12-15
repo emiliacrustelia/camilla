@@ -70,6 +70,27 @@ fn cases() -> Vec<(&'static str, u32, String)> {
             },
         ),
         (
+            "formatting elements, as above, with 27-byte names sharing 24",
+            0,
+            {
+                let attrs = |rev: bool| {
+                    let mut v: Vec<String> = (0..998).map(|i| format!(" {}{i:03}=1", "x".repeat(24))).collect();
+                    if rev {
+                        v.reverse();
+                    }
+                    v.concat()
+                };
+                let nested: String = (0..126).map(|k| format!("<b n={k}{}>", attrs(false))).collect();
+                let flat: String = (0..360).map(|k| format!("<b n={}{}></b>", k % 126, attrs(true))).collect();
+                format!("<p>{nested}{flat}")
+            },
+        ),
+        (
+            "svg: one tag of 999 attributes, 16,003-byte names sharing 16,000",
+            2,
+            svg(&format!("<g{}/>", (0..999).map(|i| format!(" {}{i:03}=\"\"", "a".repeat(16_000))).collect::<String>())),
+        ),
+        (
             "svg: 256 namespaces (128 on the root, 127 declaring elements)",
             2,
             format!(
