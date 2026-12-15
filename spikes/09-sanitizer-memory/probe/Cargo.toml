@@ -1,0 +1,11 @@
+[package]
+name = "sanitize-memory-probe"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+render-core = { path = "../../../crates/render-core" }
