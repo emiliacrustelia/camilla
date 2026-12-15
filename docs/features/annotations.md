@@ -125,6 +125,8 @@ At 1 MiB, every dense pattern of Markdown measured fits render-core's memory bud
 
 An entry's rendered HTML may be at most 16 MiB, the cap on a page's `main` (01 §4.3). Every segment of annotated text names each annotation over it, so many annotations overlapping very dense Markdown multiply the HTML: at the source cap, one annotation over half a million items already writes about 26 MB. render-core stops writing at the cap, and the preview (`render-preview`) and `content.annotated` fail with `E-BUDGET`; the rest of the site is unaffected. Opening such an entry fails with `E-MODEL` once its model would be over 16 MiB. Without annotations, none of the dense patterns measured at the source cap comes near 16 MiB of HTML (04 M9, DEC-24 follow-up).
 
+One known limit: a table whose header has many columns, followed by thousands of lines without pipes, is padded to up to 262,144 empty cells. A few such tables, well under the source cap, can exhaust memory when the site loads (`E-BUDGET-MEMORY`). Put a blank line after a table to end it.
+
 Formulas have their own budget: more than 8,192 bytes of TeX or more than 64 levels of nesting is `E-MATH-BUDGET`.
 
 ## Configuration
