@@ -7,8 +7,8 @@
 //! memory exhaustion. Entries at the 1 MiB source cap are checked apart
 //! (DEC-24): prose and every dense pattern measured fit the memory budget, Save
 //! included; dense markup over the cap is `E-BUDGET` before it is parsed;
-//! and annotations overlapping dense markup are pinned, with the known
-//! limit that remains (the article's own size). The
+//! and annotations overlapping dense markup end in `E-MODEL` or, past the
+//! 16 MiB `main` cap on the article, `E-BUDGET`. The
 //! timings are printed (`--nocapture`) so a slow input shows before it
 //! reaches the deadline.
 
@@ -19,7 +19,6 @@ mod common;
 use std::time::Instant;
 
 use module_host::HostEngine;
-use module_host::codes::E_BUDGET_MEMORY;
 use module_host::limits::{DEFAULT_DEADLINE_MS, MAX_DEADLINE_MS};
 use module_host::rc::bindings::exports::site::module::content::Profile;
 use module_host::rc::{RenderCoreHost, TrapKind};
@@ -551,6 +550,12 @@ fn m9_dense_notes_over_the_cap_are_not_parsed() {
 /// An entry of about `size` bytes: `n` nested annotations around dense
 /// inline markup (`a*`), and their notes.
 fn nested_annotations(n: usize, size: usize) -> String {
+    let (body, notes) = nested_parts(n, size);
+    common::entry("d0", "t.echo@0", "T", &body) + &format!("::: notes\n{notes}:::\n")
+}
+
+/// The body and the notes part of [`nested_annotations`].
+fn nested_parts(n: usize, size: usize) -> (String, String) {
     let starts: String = (1..=n).map(|i| format!("[]{{ann-start=a{i}}}")).collect();
     let ends: String = (1..=n)
         .rev()
@@ -565,46 +570,46 @@ fn nested_annotations(n: usize, size: usize) -> String {
     let frame = common::entry("d0", "t.echo@0", "T", &format!("{starts}{ends}"))
         + &format!("::: notes\n{notes}:::\n");
     let room = size - frame.len();
-    common::entry(
-        "d0",
-        "t.echo@0",
-        "T",
-        &format!("{starts}{}{ends}", "a*".repeat(room / 2)),
-    ) + &format!("::: notes\n{notes}:::\n")
+    (format!("{starts}{}{ends}", "a*".repeat(room / 2)), notes)
 }
 
-/// 04 M9, DEC-24: annotations overlapping dense markup at the cap. Each
-/// model item holds shared lists of the IDs over it, so the model costs
-/// the same however many annotations cover its items; its JSON, which
+/// 04 M9, DEC-24 and its follow-up: annotations overlapping dense markup.
+/// Model items share the lists of IDs over them, so the model costs the
+/// same however many annotations cover its items, and its JSON, which
 /// writes each item's IDs out, is refused as over the model cap
-/// (`E-MODEL`) before it is all written. Before the lists were shared, 8
-/// nested annotations around half a million items exhausted memory in
-/// `render-preview` and `parse-entry`.
-///
-/// What remains is the article itself: spec §3.2 gives every segment a
-/// `data-ann` naming each annotation over it, so the HTML grows with
-/// segments times annotations (about 98 MB at 32, gigabytes at 1,000), and
-/// from about 24 nested annotations `render-preview` exhausts memory. The
-/// trap is contained: the call fails, render-core is rebuilt from the
-/// snapshot, and the site, loaded beforehand, still answers.
+/// (`E-MODEL`) before it is all written. Spec §3.2 gives every segment a
+/// `data-ann` naming each annotation over it, so the article grows with
+/// segments times annotations (about 40 MB at 8, gigabytes at 1,000):
+/// render-core stops writing it at 01 §4.3's 16 MiB `main` cap, and
+/// `render-preview` and `content.annotated` refuse it (`E-BUDGET`).
+/// Before, 8 nested annotations around half a million items at the source
+/// cap exhausted memory in `render-preview` and `parse-entry`. Every call
+/// ends in a result, never a trap, and the site, loaded beforehand, still
+/// answers. A quarter of the size, with 8 annotations, fits every call.
 #[test]
 fn m9_nested_annotations_over_dense_markup_at_the_cap() {
     let engine = HostEngine::new().unwrap();
     let component = common::render_core_component(&engine);
-    let code = |r: Result<String, String>| match r {
-        Ok(s) => s,
-        Err(e) => e.split(':').next().unwrap_or_default().to_owned(),
+    let codes = |ds: Vec<module_host::rc::bindings::exports::site::module::types::Diagnostic>| {
+        ds.into_iter().map(|d| d.code).collect::<Vec<_>>()
     };
+    let cap = MAX_SOURCE_BYTES - 1024;
     let model = "refused {\"E-MODEL\"}";
-    for (n, preview, parse) in [
-        (4, "ok", model),
-        (8, "ok", model),
-        (16, "ok", model),
-        (32, E_BUDGET_MEMORY, model),
-        (1000, E_BUDGET_MEMORY, model),
+    for (n, size, preview, parse) in [
+        (8, cap / 4, "ok", "ok"),
+        (4, cap, E_BUDGET, model),
+        (8, cap, E_BUDGET, model),
+        (32, cap, E_BUDGET, model),
+        (1000, cap, E_BUDGET, model),
     ] {
-        let src = nested_annotations(n, MAX_SOURCE_BYTES - 1024);
-        assert!(src.len() <= MAX_SOURCE_BYTES && src.len() > MAX_SOURCE_BYTES - 2048);
+        let src = nested_annotations(n, size);
+        assert!(src.len() <= size && src.len() > size - 2048);
+        let (body, notes) = nested_parts(n, size);
+        let parts = vec![
+            ("title".to_owned(), "T".to_owned()),
+            ("body".to_owned(), body),
+            ("notes".to_owned(), notes),
+        ];
         let small = common::entry("d1", "t.echo@0", "Small", "B");
         let snapshot = common::snapshot(&[
             ("_source/blog/d0.md", src.clone()),
@@ -615,34 +620,41 @@ fn m9_nested_annotations_over_dense_markup_at_the_cap() {
         let preview_of = |rc: &mut RenderCoreHost, id: &str| {
             rc.start_top_level(MAX_DEADLINE_MS);
             let id = id.to_owned();
-            code(outcome(rc.invoke(|b, s| {
+            outcome(rc.invoke(|b, s| {
                 b.site_module_editor()
                     .call_render_preview(s, &id)
-                    .map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))
-            })))
+                    .map(|r| r.map_err(codes))
+            }))
         };
         let t = Instant::now();
         let previewed = preview_of(&mut rc, "d0");
-        println!(
-            "{n:5} annotations render-preview {previewed} {} ms",
-            t.elapsed().as_millis()
-        );
-        assert_eq!(previewed, preview, "{n} annotations");
+        let preview_ms = t.elapsed().as_millis();
         rc.start_top_level(MAX_DEADLINE_MS);
         let t = Instant::now();
-        let parsed = code(outcome(rc.invoke(|b, s| {
+        let parsed = outcome(rc.invoke(|b, s| {
             b.site_module_editor()
                 .call_parse_entry(s, &src)
-                .map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))
-        })));
+                .map(|r| r.map_err(codes))
+        }));
+        let parse_ms = t.elapsed().as_millis();
+        rc.start_top_level(MAX_DEADLINE_MS);
+        let t = Instant::now();
+        let annotated = outcome(rc.invoke(|b, s| {
+            b.site_module_content()
+                .call_annotated(s, &parts, None)
+                .map(|r| r.map_err(codes))
+        }));
         println!(
-            "{n:5} annotations parse-entry {parsed} {} ms",
+            "{n:5} annotations, {size:7} bytes: render-preview {previewed:?} {preview_ms} ms, \
+             parse-entry {parsed:?} {parse_ms} ms, annotated {annotated:?} {} ms",
             t.elapsed().as_millis()
         );
-        assert_eq!(parsed, parse, "{n} annotations");
-        // Contained: the site still answers.
+        assert_eq!(previewed, Ok(preview.to_owned()), "{n} annotations");
+        assert_eq!(parsed, Ok(parse.to_owned()), "{n} annotations");
+        assert_eq!(annotated, Ok(preview.to_owned()), "{n} annotations");
+        // Contained: no trap, and the site still answers.
         assert!(!rc.lost());
-        assert_eq!(preview_of(&mut rc, "d1"), "ok", "{n} annotations");
+        assert_eq!(preview_of(&mut rc, "d1"), Ok("ok".to_owned()), "{n}");
     }
 }
 

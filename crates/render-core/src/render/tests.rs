@@ -44,6 +44,33 @@ fn spec_6_1_worked_example_1_renders_exactly() {
     assert_eq!(got, spec_example_1_html());
 }
 
+/// 01 §4.3, 04 M9 (DEC-24 follow-up): an article over the `main` cap is
+/// `E-BUDGET`; at exactly the cap it renders. The whole article counts for
+/// `render-preview`, the parts together for `content.annotated`, and a
+/// cap passed in the header, the body or the notes is refused alike.
+#[test]
+fn m9_an_article_over_the_main_cap_is_e_budget() {
+    assert_eq!(MAX_MAIN_BYTES, 16 << 20);
+    let doc = analyse(EX1);
+    assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+    let refused = |r: Result<String, Vec<Diagnostic>>| {
+        let ds = r.expect_err("over the cap");
+        assert_eq!(ds.len(), 1, "{ds:?}");
+        assert_eq!(ds[0].code, E_BUDGET, "{ds:?}");
+    };
+    let html = render_html(&doc).expect("renders");
+    assert_eq!(render_html_capped(&doc, html.len()).as_ref(), Ok(&html));
+    refused(render_html_capped(&doc, html.len() - 1));
+    refused(render_html_capped(&doc, 10));
+    let a = render(&doc).expect("renders");
+    let (h, b, n) = (a.header.len(), a.body.len(), a.notes.len());
+    assert!(h > 0 && b > 0 && n > 0);
+    assert_eq!(render_capped(&doc, h + b + n).as_ref(), Ok(&a));
+    for cap in [h - 1, h + b - 1, h + b + n - 1] {
+        refused(render_capped(&doc, cap).map(|_| String::new()));
+    }
+}
+
 /// 04 M9, DEC-24: `render-preview`'s article, written in one buffer, is
 /// the article tag around the parts `content.annotated` returns, a line
 /// feed between each, as it was when the article joined their lines.

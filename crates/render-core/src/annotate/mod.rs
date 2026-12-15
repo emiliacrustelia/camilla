@@ -120,6 +120,17 @@ pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 /// for dense markup, and more where annotations overlap, so
 /// `editor.parse-entry` refuses an entry whose model is over this (RT4).
 pub const MAX_MODEL_BYTES: usize = 16 * 1024 * 1024;
+/// The most HTML a page's `main` may hold, in bytes (01 §4.3: 16 MiB, as
+/// each aux file). render-core enforces it on an entry's article as it
+/// writes it (04 M9, DEC-24 follow-up): `render-preview`'s `main`, and
+/// `content.annotated`'s parts together, are `E-BUDGET` past it. Spec §3.2
+/// names every annotation over a segment in its `data-ann`, so an article
+/// grows with segments times annotations: over a dense entry at the source
+/// cap (`a*`), one annotation writes about 26 MB, 8 nested ones 41 MB and
+/// 1,000 about 3 GB. Writing
+/// stops soon after the cap, so the call ends in a refusal, not a memory
+/// trap. Phase 12 applies the same cap to the assembled page and aux files.
+pub const MAX_MAIN_BYTES: usize = 16 * 1024 * 1024;
 /// The most annotations per entry (04 M9; phase 08 decision D).
 pub const MAX_ANNOTATIONS: usize = 1000;
 /// The most anchors per entry (04 M9; phase 08 decision D).

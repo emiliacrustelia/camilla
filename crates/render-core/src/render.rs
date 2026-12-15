@@ -9,7 +9,7 @@
 //! plain HTML: no segment wrappers, no `data-ann-in`, no notes list (spec
 //! §3.1). Citations and excerpts come with phase 10.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -18,7 +18,7 @@ use std::rc::Rc;
 use model::Diagnostic;
 
 use crate::annotate::segments::{self, Leaf, Segment};
-use crate::annotate::{BlockRef, Covers, Doc, PartDoc, ex_dest, tx_dest};
+use crate::annotate::{BlockRef, Covers, Doc, E_BUDGET, MAX_MAIN_BYTES, PartDoc, ex_dest, tx_dest};
 use crate::editor::HeadMeta;
 use crate::envelope::PartName;
 use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
@@ -130,6 +130,67 @@ impl<'a> Lines<'a> {
         self.first = false;
         self.buf
     }
+
+    /// The bytes written so far.
+    fn len(&self) -> usize {
+        self.buf.len()
+    }
+}
+
+/// An article's byte budget, [`MAX_MAIN_BYTES`] (01 §4.3; 04 M9, DEC-24
+/// follow-up). It counts what earlier buffers hold, so that a check sees
+/// the whole article, and remembers being passed. The writer checks it per
+/// segment, block and table row and stops once it is passed, so a buffer
+/// never grows much past the cap, and the call is then `E-BUDGET`.
+struct Budget {
+    cap: usize,
+    /// Bytes in the buffers already written.
+    before: Cell<usize>,
+    passed: Cell<bool>,
+}
+
+impl Budget {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            before: Cell::new(0),
+            passed: Cell::new(false),
+        }
+    }
+
+    /// No cap: `content.markdown` and notes, whose HTML is bounded by
+    /// their source.
+    fn unlimited() -> Self {
+        Self::new(usize::MAX)
+    }
+
+    /// Whether the article is over the cap with `len` bytes in the
+    /// buffer being written (and stays so once it is).
+    fn passed(&self, len: usize) -> bool {
+        if self.before.get().saturating_add(len) > self.cap {
+            self.passed.set(true);
+        }
+        self.passed.get()
+    }
+
+    /// A buffer of `len` bytes is done.
+    fn done(&self, len: usize) {
+        self.before.set(self.before.get().saturating_add(len));
+    }
+
+    /// `E-BUDGET` if the article went over the cap.
+    fn check(&self) -> Result<(), Vec<Diagnostic>> {
+        if self.passed(0) {
+            return Err(vec![crate::diag::rc_error(
+                E_BUDGET,
+                format!(
+                    "the entry's HTML is over {} bytes, the most a page may hold",
+                    self.cap
+                ),
+            )]);
+        }
+        Ok(())
+    }
 }
 
 /// The opening tag of the article.
@@ -160,34 +221,51 @@ pub fn unimplemented_atoms(md: &Markdown) -> Option<Diagnostic> {
     pending.then(|| crate::unimplemented_in("rendering citations and excerpts", CITATIONS_PHASE))
 }
 
-/// Renders a valid entry (spec §3.2): its parts. Citations and excerpts
-/// are E-UNIMPLEMENTED until phase 10.
+/// Renders a valid entry (spec §3.2): its parts, `E-BUDGET` when they are
+/// over [`MAX_MAIN_BYTES`] together. Citations and excerpts are
+/// E-UNIMPLEMENTED until phase 10.
 pub fn render(doc: &Doc) -> Result<Article, Vec<Diagnostic>> {
-    let views = views(doc)?;
+    render_capped(doc, MAX_MAIN_BYTES)
+}
+
+fn render_capped(doc: &Doc, cap: usize) -> Result<Article, Vec<Diagnostic>> {
+    let budget = Budget::new(cap);
+    let views = views(doc, &budget)?;
     let mut a = Article::default();
     write_header(&views, &mut Lines::new(&mut a.header));
+    budget.done(a.header.len());
     write_body(&views, &mut Lines::new(&mut a.body));
-    write_notes(doc, &mut Lines::new(&mut a.notes));
+    budget.done(a.body.len());
+    write_notes(doc, &budget, &mut Lines::new(&mut a.notes));
+    budget.done(a.notes.len());
+    budget.check()?;
     Ok(a)
 }
 
 /// Renders a valid entry (spec §3.2): the whole `<article>`, its parts'
-/// lines in one buffer. Citations and excerpts are E-UNIMPLEMENTED until
-/// phase 10.
+/// lines in one buffer, `E-BUDGET` when it is over [`MAX_MAIN_BYTES`].
+/// Citations and excerpts are E-UNIMPLEMENTED until phase 10.
 pub fn render_html(doc: &Doc) -> Result<String, Vec<Diagnostic>> {
-    let views = views(doc)?;
+    render_html_capped(doc, MAX_MAIN_BYTES)
+}
+
+fn render_html_capped(doc: &Doc, cap: usize) -> Result<String, Vec<Diagnostic>> {
+    let budget = Budget::new(cap);
+    let views = views(doc, &budget)?;
     let mut html = String::new();
     let mut out = Lines::new(&mut html);
     out.line().push_str(ARTICLE_OPEN);
     write_header(&views, &mut out);
     write_body(&views, &mut out);
-    write_notes(doc, &mut out);
+    write_notes(doc, &budget, &mut out);
     out.line().push_str("</article>");
+    budget.done(html.len());
+    budget.check()?;
     Ok(html)
 }
 
 /// Each part ready to render, or the phase 10 error.
-fn views(doc: &Doc) -> Result<Vec<View<'_>>, Vec<Diagnostic>> {
+fn views<'a>(doc: &'a Doc, budget: &'a Budget) -> Result<Vec<View<'a>>, Vec<Diagnostic>> {
     if let Some(d) = doc.parts.iter().find_map(|p| unimplemented_atoms(&p.md)) {
         return Err(vec![d]);
     }
@@ -195,7 +273,7 @@ fn views(doc: &Doc) -> Result<Vec<View<'_>>, Vec<Diagnostic>> {
     Ok(doc
         .parts
         .iter()
-        .map(|p| View::new(p, doc, annotated))
+        .map(|p| View::new(p, doc, annotated, budget))
         .collect())
 }
 
@@ -225,7 +303,7 @@ fn write_body(views: &[View<'_>], out: &mut Lines<'_>) {
 }
 
 /// `<aside class="ann-notes">`; nothing without annotations.
-fn write_notes(doc: &Doc, out: &mut Lines<'_>) {
+fn write_notes(doc: &Doc, budget: &Budget, out: &mut Lines<'_>) {
     if doc.ann.is_empty() {
         return;
     }
@@ -233,6 +311,9 @@ fn write_notes(doc: &Doc, out: &mut Lines<'_>) {
         .push_str("  <aside class=\"ann-notes\" aria-label=\"Notes\">");
     out.line().push_str("    <ol>");
     for id in doc.ann_order() {
+        if budget.passed(out.len()) {
+            return;
+        }
         let n = doc.numbers.get(&id).copied().unwrap_or_default();
         let note = doc
             .note(&id)
@@ -280,11 +361,13 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
     let empty = BTreeMap::new();
     let no_cover = Covers::default();
     let no_attrs = SegAttrs::new(&no_cover);
+    let unlimited = Budget::unlimited();
     let r = Inline {
         md,
         clean: text,
         segs: &segs,
         attrs: &no_attrs,
+        budget: &unlimited,
         anchor_starts: &empty,
         ends_after: &empty,
         numbers: &BTreeMap::new(),
@@ -300,7 +383,8 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
 pub fn plain_html(md: Markdown, text: &str, inline: bool) -> String {
     let part = PartDoc::plain(PartName::Body, text, md);
     let doc_numbers = BTreeMap::new();
-    let v = View::bare(&part, &doc_numbers);
+    let unlimited = Budget::unlimited();
+    let v = View::bare(&part, &doc_numbers, &unlimited);
     let mut out = String::new();
     if inline {
         v.inline_all(&mut out);
@@ -333,11 +417,13 @@ struct View<'a> {
     kids: BTreeMap<Option<usize>, Vec<(usize, Child)>>,
     /// Segment attributes, one per cover set.
     attrs: SegAttrs<'a>,
+    /// The article's byte budget.
+    budget: &'a Budget,
 }
 
 impl<'a> View<'a> {
-    fn new(part: &'a PartDoc, doc: &'a Doc, annotated: bool) -> Self {
-        let mut v = Self::bare(part, &doc.numbers);
+    fn new(part: &'a PartDoc, doc: &'a Doc, annotated: bool, budget: &'a Budget) -> Self {
+        let mut v = Self::bare(part, &doc.numbers, budget);
         v.annotated = annotated;
         for (id, x) in &doc.anchors {
             if x.part == part.name
@@ -349,7 +435,7 @@ impl<'a> View<'a> {
         v
     }
 
-    fn bare(part: &'a PartDoc, numbers: &'a BTreeMap<String, usize>) -> Self {
+    fn bare(part: &'a PartDoc, numbers: &'a BTreeMap<String, usize>, budget: &'a Budget) -> Self {
         let md = &part.md;
         let segs = segments::build(part);
         let mut seg_of = vec![0; md.atoms.len()];
@@ -398,6 +484,7 @@ impl<'a> View<'a> {
             derived,
             kids,
             attrs: SegAttrs::new(&part.cover),
+            budget,
         }
     }
 
@@ -411,6 +498,7 @@ impl<'a> View<'a> {
             clean: self.part.clean(),
             segs: &self.segs,
             attrs: &self.attrs,
+            budget: self.budget,
             anchor_starts: &self.part.anchor_starts,
             ends_after: &self.part.ends_after,
             numbers: self.numbers,
@@ -472,6 +560,9 @@ impl<'a> View<'a> {
     fn children(&self, out: &mut Lines<'_>, of: Option<usize>, indent: usize) {
         let pad = " ".repeat(indent);
         for (_, kid) in self.kids.get(&of).into_iter().flatten() {
+            if self.budget.passed(out.len()) {
+                return;
+            }
             match kid {
                 Child::Node(n) => self.node(out, *n, indent),
                 Child::Atom(a) => self.atom_block(out, *a, Some(BlockRef::Atom(*a)), indent),
@@ -577,6 +668,9 @@ impl<'a> View<'a> {
             .collect();
         let mut body_open = false;
         for r in rows {
+            if self.budget.passed(out.len()) {
+                return;
+            }
             let Some(row) = self.md().nodes.get(r) else {
                 continue;
             };
@@ -778,6 +872,8 @@ struct Inline<'a> {
     segs: &'a [Segment],
     /// Segment attributes, from the part's cover sets.
     attrs: &'a SegAttrs<'a>,
+    /// The article's byte budget.
+    budget: &'a Budget,
     anchor_starts: &'a BTreeMap<usize, Vec<String>>,
     ends_after: &'a BTreeMap<usize, Vec<String>>,
     numbers: &'a BTreeMap<String, usize>,
@@ -789,6 +885,9 @@ impl Inline<'_> {
     fn run(&self, out: &mut String, segs: Range<usize>) {
         let mut cur: &[usize] = &[];
         for sg in self.segs.get(segs).into_iter().flatten() {
+            if self.budget.passed(out.len()) {
+                return;
+            }
             let path = sg.path.as_slice();
             let common = cur.iter().zip(path).take_while(|(a, b)| a == b).count();
             for &el in cur.get(common..).unwrap_or_default().iter().rev() {
