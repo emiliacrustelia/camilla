@@ -823,7 +823,13 @@ struct VLine {
     terminator: Option<usize>,
 }
 
-fn parse_inline(text: &str, report_blank_lines: bool) -> Markdown {
+/// The inline profiles' parser input (decision 4): each row as the checker
+/// sees it, trimmed and behind an NBSP, so no line can open a block. No
+/// table can form, which is why these profiles need no table-cell check
+/// (04 M9, DEC-24 follow-up). Returns the input, its lines, and the blank
+/// rows between the first and the last row that isn't blank; all empty if
+/// every row is blank.
+fn inline_input(text: &str) -> (String, Vec<VLine>, Vec<Range<usize>>) {
     // Rows as the checker sees them: split on '\n', a final '\n' makes no
     // row; leading and trailing blank rows are ignored.
     let mut rows: Vec<(usize, &str)> = Vec::new();
@@ -837,17 +843,17 @@ fn parse_inline(text: &str, report_blank_lines: bool) -> Markdown {
     }
     let first = rows.iter().position(|(_, r)| !is_py_blank(r));
     let last = rows.iter().rposition(|(_, r)| !is_py_blank(r));
-    let mut md = Markdown::default();
     let (Some(first), Some(last)) = (first, last) else {
-        return md;
+        return (String::new(), Vec::new(), Vec::new());
     };
     let rows = rows.get(first..=last).unwrap_or_default();
 
     let mut input = String::new();
     let mut lines: Vec<VLine> = Vec::new();
+    let mut blank_lines = Vec::new();
     for &(row_start, row) in rows {
-        if report_blank_lines && is_py_blank(row) {
-            md.blank_lines.push(row_start..row_start + row.len());
+        if is_py_blank(row) {
+            blank_lines.push(row_start..row_start + row.len());
         }
         let row_end = row_start + row.len();
         let mut sub_start = row_start;
@@ -881,6 +887,18 @@ fn parse_inline(text: &str, report_blank_lines: bool) -> Markdown {
             }
             sub_start = sub_end;
         }
+    }
+    (input, lines, blank_lines)
+}
+
+fn parse_inline(text: &str, report_blank_lines: bool) -> Markdown {
+    let mut md = Markdown::default();
+    let (input, lines, blank_lines) = inline_input(text);
+    if lines.is_empty() {
+        return md;
+    }
+    if report_blank_lines {
+        md.blank_lines = blank_lines;
     }
 
     let walked = run(&input);
@@ -1584,6 +1602,32 @@ mod tests {
         (parser, nodes)
     }
 
+    /// The table cells pulldown-cmark builds for the inline profiles'
+    /// parser input (both profiles share it), and the cell nodes both
+    /// passes build there, before `parse_inline` keeps only inline nodes.
+    fn inline_cells(text: &str) -> (usize, usize) {
+        let (input, _, _) = inline_input(text);
+        let parser = Parser::new_ext(&input, options())
+            .filter(|e| matches!(e, Event::Start(Tag::TableCell)))
+            .count();
+        let nodes = run(&input)
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::TableCell)
+            .count();
+        (parser, nodes)
+    }
+
+    /// 04 M9, DEC-24 follow-up: a table that the block profile builds is
+    /// plain text behind the inline profiles' NBSP prefixes, in both passes.
+    #[test]
+    fn m9_inline_input_holds_no_table() {
+        for text in ["|a|b|\n|-|-|\nx\n", "a|b\r\n-|:\r\n$x$|y\n"] {
+            assert!(real_cells(text).0 > 0, "{text:?} is a table as a block");
+            assert_eq!(inline_cells(text), (0, 0), "{text:?}");
+        }
+    }
+
     /// Texts built line by line from table rows, delimiter rows (valid or
     /// near misses), plain and blank lines, headings, fences and formulas,
     /// under container prefixes, with every kind of line end.
@@ -1637,21 +1681,16 @@ mod tests {
         /// 04 M9, DEC-24 follow-up: the pre-scan never counts fewer table
         /// cells than the parser builds, in either pass, whatever the
         /// containers, line ends, code blocks and formulas. The inline
-        /// profiles, which aren't checked, never hold a table.
+        /// profiles' parser input, which isn't checked, never holds a
+        /// table cell in either pass.
         #[test]
         fn m9_table_cells_bounds_the_parser(text in table_texts()) {
             let bound = table_cells(&text);
             let (parser, nodes) = real_cells(&text);
             proptest::prop_assert!(parser <= bound, "{text:?}: {parser} > {bound}");
             proptest::prop_assert!(nodes <= bound, "{text:?}: {nodes} > {bound}");
-            for p in [Profile::Inline, Profile::Note] {
-                let cells = parse(&text, p)
-                    .nodes
-                    .iter()
-                    .filter(|n| n.kind == NodeKind::TableCell)
-                    .count();
-                proptest::prop_assert_eq!(cells, 0, "{:?}: {:?}", p, text);
-            }
+            let inline = inline_cells(&text);
+            proptest::prop_assert_eq!(inline, (0, 0), "{:?}", text);
         }
     }
 
