@@ -7,8 +7,10 @@ One HTML sanitizer with three profiles, in `render-core` (`crates/render-core/sr
 | Function | Does | Errors |
 |---|---|---|
 | `sanitize(html, &Profile) -> Result<String, Box<Diagnostic>>` | Keeps what the profile allows and writes it back out: HTML for `module` and `excerpt`, XML for `svg`. | `E-BUDGET` over a cap; `E-SVG` for an SVG file it can't read; `E-POLICY` if the cleaned markup doesn't read back as itself. |
-| `assert_policy(html, &Profile) -> Result<(), Box<Diagnostic>>` | The final pass over render-core's own output (01 §3.2 step 7): it changes nothing. | `E-POLICY` naming the first thing sanitizing would change, with its line, or a duplicate `id`; `E-BUDGET` and `E-SVG` as above. |
+| `assert_policy(html, &Profile) -> Result<(), Box<Diagnostic>>` | The final pass over render-core's own output (01 §3.2 step 7): it changes nothing. | `E-POLICY` naming the first thing sanitizing would remove, with its line; a duplicate `id`; or markup whose tree changes when written out and read back (an element the parser closes, moves or copies). `E-BUDGET` and `E-SVG` as above. |
 | `outline(html, &Profile)` (hidden) | The parsed tree, one line per node, before any policy. Only the reparse differential uses it. | As `sanitize`. |
+
+**Where output goes.** Output is checked as a `<body>` fragment, so it is safe inserted as flow content: in a `<body>`, `<main>`, `<div>` or the like. Inserted inside a table, `<select>`, SVG, MathML or a raw-text element, a browser would parse it differently. `assert_policy` checks a fragment the same way, so run it on each fragment where it is inserted, not on a whole page with its `<head>`.
 
 Nothing calls the sanitizer yet. Phase 12 applies `module` to module output and `assert_policy` to the assembled page, phase 13 applies `svg` to uploaded SVG files at render, phase 14 at upload, and phase 41 applies `excerpt` at capture.
 
@@ -39,7 +41,8 @@ One walk (`policy.rs`) judges every element by where it lands in the output, by 
 - MathML is dropped: render-core's `.math` holds TeX, and KaTeX's output is added in the browser after the policy check (DEC-17's open question for phase 18 decides whether `module` needs a MathML subset);
 - `script`, `style`, `template`, `textarea`, `title`, `xmp`, `noscript`, `iframe`, `object`, `embed`, `frame`, `frameset`, `base`, `link` and `meta` go with their contents;
 - `form`, `select` and `option` are unwrapped;
-- the `style` attribute, event handlers and any attribute not on a list are removed.
+- the `style` attribute, event handlers and any attribute not on a list are removed;
+- an `opener` token is removed from `rel`, so a link can't give the page it opens `window.opener` (A7).
 
 Attribute names must be plain (lowercase letters, digits and `-_.`; SVG's camel-case names also allow capitals), so they serialize and reparse unchanged. URL values are read as a browser reads them: the parser has already decoded entities, leading and trailing controls and spaces are ignored, and tabs and line breaks anywhere are removed, before the scheme is checked.
 
@@ -49,7 +52,7 @@ Attribute names must be plain (lowercase letters, digits and `-_.`; SVG's camel-
 - Unwrapped: `a` and `switch`.
 - Dropped: everything else, including `script`, `style`, `foreignObject`, `animate` and `set`.
 - References: `href` and `xlink:href` must be `#fragment`.
-- Paint attributes: `url(…)` must be `url(#…)`.
+- Presentation attributes may call only colour, transform, basic-shape, filter and arithmetic functions, and `url(…)` must be `url(#…)`. So CSS image functions that take a URL as a string (`image-set`, `cross-fade`, `image`, `src`) are refused, and so is any backslash.
 
 ## Reserved vocabulary
 
@@ -71,7 +74,7 @@ The output is written canonically and cleaned once more (phase 09 decision E). I
 - Attributes are double-quoted.
 - `&`, `<`, `>` are escaped everywhere, and `"` in attributes.
 - In HTML, a no-break space is written as `&nbsp;`.
-- In XML, tab, line feed and carriage return in attributes are written as character references.
+- A carriage return is written as `&#13;`, because raw it would read back as a line feed. In XML, tab and line feed in attributes are written as character references too.
 - A leading newline in `<pre>` is written twice, because the parser drops one.
 
 ## Budgets
@@ -84,10 +87,13 @@ Over any cap the call returns `E-BUDGET` and no output (04 M9, phase 09 decision
 | Depth | 128 elements (`MAX_DEPTH`) | Chromium flattens trees deeper than 512, so a deeper tree would parse differently there. |
 | Nodes | 500,000 (`MAX_NODES`), each attribute counting as one | Measured below. |
 | Attributes per tag | 1,000 (`MAX_ATTRS_PER_TAG`) | html5ever checks each new attribute against the tag's earlier ones, which costs quadratic time. |
+| `xmlns` in an SVG file | 256 (`MAX_SVG_NAMESPACES`), counted wherever the text `xmlns` appears | roxmltree copies the namespaces in scope into each element that declares one. |
 
-A pre-scan (`scan.rs`) counts start tags and attributes before a parser runs, so the attribute caps are enforced before html5ever or roxmltree allocates them. During the parse the tree stops growing at the node cap, and the input is fed in 4 KiB chunks, so a parse that passes a cap stops soon after.
+A pre-scan (`scan.rs`) counts start tags and attributes before a parser runs, so the attribute caps are enforced before html5ever or roxmltree allocates them. Whether a `<` opens a tag depends on state the scan can't know (a comment, raw text, an attribute value, foreign content). So it follows every `<` that could open one at once, with the tokenizer's rules for the inside of a tag, and merges paths that reach the same state. It stays linear, and it can only count more than a tokenizer reads, never less. During the parse the tree stops growing at the node cap (roxmltree's own node limit is the same cap), and the input is fed in 4 KiB chunks, so a parse that passes a cap stops soon after.
 
-**Measurement.** `spikes/09-sanitizer-memory/` runs the sanitizer as a wasm32 module in wasmtime 48.0.11 with the 256 MiB memory limit render-core runs under. Over 19 worst cases at the caps, the highest peak is 114 MiB (an SVG file at the node cap). The slowest is 16 MiB of `&amp;` at 2.7 s on an Apple M2 Max, which stays under render-core's own deadline. Before the attribute and output caps, two of those cases took quadratic time or trapped. The folder's README has the full table.
+**Measurement.** `spikes/09-sanitizer-memory/` runs the sanitizer as a wasm32 module in wasmtime 48.0.11 with the 256 MiB memory limit render-core runs under. Over 27 worst cases at the caps, the highest peak is 114 MiB (an SVG file at the node cap). On an Apple M2 Max the slowest is html5ever's duplicate-formatting check, at 3.1 s; 16 MiB of `&amp;` takes 1.3 s with `sanitize` and 2.5 s with `assert_policy`. All are under render-core's own deadline. Before the attribute, output and namespace caps, five of the cases took quadratic time or trapped. The folder's README has the full table.
+
+A pass whose output equals its input isn't repeated: a pass is deterministic, so that output is already its own fixed point.
 
 ## Tests
 

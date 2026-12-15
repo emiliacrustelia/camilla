@@ -46,6 +46,53 @@ fn cases() -> Vec<(&'static str, u32, String)> {
         ("no-break spaces, 16 MiB (3x)", 0, fill("\u{a0}", MAX_INPUT)),
         ("quotes in one attribute, 16 MiB (6x)", 0, format!("<img alt='{}'>", fill("\"", MAX_INPUT - 16))),
         ("svg: quotes in text, 16 MiB (6x)", 2, svg(&fill("\"", MAX_INPUT - 64))),
+        ("assert_policy: entities, 16 MiB", 4, fill("&amp;", MAX_INPUT)),
+        ("assert_policy: <b>x</b> at the node cap", 4, "<b>x</b>".repeat(MAX_NODES / 2)),
+        (
+            "<style> quote hides one tag of 237,500 attributes",
+            0,
+            format!("<style><x a=\"</style><b{}>", (0..237_500).map(|i| format!(" a{i}")).collect::<String>()),
+        ),
+        (
+            "formatting elements: 126 nested <b> of 1,000 attributes, then 360 more",
+            0,
+            {
+                let attrs = |rev: bool| {
+                    let mut v: Vec<String> = (0..998).map(|i| format!(" a{i}=1")).collect();
+                    if rev {
+                        v.reverse();
+                    }
+                    v.concat()
+                };
+                let nested: String = (0..126).map(|k| format!("<b n={k}{}>", attrs(false))).collect();
+                let flat: String = (0..360).map(|k| format!("<b n={}{}></b>", k % 126, attrs(true))).collect();
+                format!("<p>{nested}{flat}")
+            },
+        ),
+        (
+            "svg: 256 namespaces (128 on the root, 127 declaring elements)",
+            2,
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"{}>{}</svg>",
+                (0..128).map(|i| format!(" xmlns:p{i}=\"u{i}\"")).collect::<String>(),
+                "<g xmlns:z=\"u\"/>".repeat(127)
+            ),
+        ),
+        (
+            "svg: namespace flood (998 on the root, 70,000 declaring elements)",
+            2,
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"{}>{}</svg>",
+                (0..998).map(|i| format!(" xmlns:p{i}=\"u{i}\"")).collect::<String>(),
+                "<g xmlns:z=\"u\"/>".repeat(70_000)
+            ),
+        ),
+        ("svg: <?a?> x 2,000,000", 2, svg(&"<?a?>".repeat(2_000_000))),
+        (
+            "svg: a comment quote hides one tag of 65,534 attributes",
+            2,
+            svg(&format!("<!-- <x a=' --><g{}/>", (0..65_534).map(|i| format!(" a{i}=\"\"")).collect::<String>())),
+        ),
         ("svg: <g/> at the node cap", 2, svg(&"<g/>".repeat(MAX_NODES - 2))),
         ("svg: <g/> to 16 MiB", 2, svg(&fill("<g/>", MAX_INPUT - 64))),
         ("svg: 16 MiB of text", 2, svg(&fill("a", MAX_INPUT - 64))),
