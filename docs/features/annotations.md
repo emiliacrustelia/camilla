@@ -120,12 +120,13 @@ An entry over one of these budgets is refused with `E-BUDGET` (E-BUDGET, 04 M9):
 | Anchors | 1,000 |
 | Block nesting (lists and quotes) | 32 levels |
 | Inline nesting | 32 levels |
+| Table cells in the body | 262,144 |
 
 At 1 MiB, every dense pattern of Markdown measured fits render-core's memory budget, in every editor call and in Save, so an entry over the cap is refused as data and the rest of the site still loads (DEC-24). A published entry over the cap, or over another of these budgets, makes the publish view fail with `E-BUDGET`, naming the file, as an envelope or header error does; a draft over the cap stays local. An entry whose canonical form would be over 1 MiB, or whose model would be over 16 MiB, can't be saved, so `parse-entry` refuses it with `E-MODEL`.
 
 An entry's rendered HTML may be at most 16 MiB, the cap on a page's `main` (01 §4.3). Every segment of annotated text names each annotation over it, so many annotations overlapping very dense Markdown multiply the HTML: at the source cap, one annotation over half a million items already writes about 26 MB. render-core stops writing at the cap, and the preview (`render-preview`) and `content.annotated` fail with `E-BUDGET`; the rest of the site is unaffected. Opening such an entry fails with `E-MODEL` once its model would be over 16 MiB. Without annotations, none of the dense patterns measured at the source cap comes near 16 MiB of HTML (04 M9, DEC-24 follow-up).
 
-One known limit: a table whose header has many columns, followed by thousands of lines without pipes, is padded to up to 262,144 empty cells. A few such tables, well under the source cap, can exhaust memory when the site loads (`E-BUDGET-MEMORY`). Put a blank line after a table to end it.
+A table's cells are its columns times its rows, however few bytes it takes: every row is padded with empty cells to the header's columns, and each line after the delimiter row is a row, even a line without pipes, until a blank line or another block (a heading, list, quote or code fence) ends the table. So the cells are counted before the body is parsed, and a body whose tables could hold more than 262,144 cells is refused with `E-BUDGET` (04 M9, DEC-24 follow-up); the rest of the site still loads. The count is generous: for each group of lines between blank lines it takes the widest delimiter row's columns times all the group's lines. A table of 10 columns and 20,000 rows fits. Put a blank line after a table, so that the text after it isn't taken as rows.
 
 Formulas have their own budget: more than 8,192 bytes of TeX or more than 64 levels of nesting is `E-MATH-BUDGET`.
 
