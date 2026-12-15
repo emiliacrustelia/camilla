@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use model::effective::fold;
 use model::{Diagnostic, Manifest, ModuleId, Origin};
 use module_host::codes::{
-    E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_MEMORY, E_BUDGET_RETURN,
-    E_MODULE_DEPTH, E_MODULE_IMPORTS,
+    E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_MEMORY, E_BUDGET_RETURN, E_HOST_BUSY,
+    E_MODULE_DEPTH, E_MODULE_IMPORTS, E_MODULE_TRAP,
 };
 use module_host::linker::bindings::site::module::types::Instance;
 use module_host::linker::{BuildBudget, LoadedModule, ModuleHost, ModuleSpec};
@@ -627,6 +627,15 @@ fn m9_full_pool_refuses_a_top_level_call() {
         matches!(described, Err(HostError::PoolBusy)),
         "{described:?}"
     );
+    // Install's describe reports a busy pool as E-HOST-BUSY, from the
+    // host: nothing trapped (PR #20 proposal 19).
+    let refused = f
+        .host
+        .describe_package(&component(&f.h, "t.echo"), &manifest("t.echo"))
+        .unwrap_err();
+    assert_eq!(codes(&refused), [E_HOST_BUSY]);
+    assert_eq!(refused[0].origin, Origin::Host);
+    assert!(refused[0].message.contains("busy"), "{refused:?}");
     assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
     release.send(()).unwrap();
     blocker.join().unwrap();
@@ -638,6 +647,27 @@ fn m9_full_pool_refuses_a_top_level_call() {
         .render(&echo, &inst("e1"), &BuildBudget::start())
         .unwrap();
     assert!(!out.failed(), "{:?}", out.diagnostics);
+}
+
+/// 04 M9 (PR #20 proposal 19): only a busy pool is `E-HOST-BUSY` at
+/// install. A host that failed closed after a panic stays `E-MODULE-TRAP`,
+/// so its user is never told to try again.
+#[test]
+fn m9_failed_closed_host_is_not_busy_at_install() {
+    let f = Fixture::new();
+    std::thread::scope(|s| {
+        let poisoner = s.spawn(|| {
+            let _held = f.host.render_core().unwrap();
+            panic!("poison the host's gate (test)");
+        });
+        assert!(poisoner.join().is_err());
+    });
+    let refused = f
+        .host
+        .describe_package(&component(&f.h, "t.echo"), &manifest("t.echo"))
+        .unwrap_err();
+    assert_eq!(codes(&refused), [E_MODULE_TRAP]);
+    assert!(!refused[0].message.contains("busy"), "{refused:?}");
 }
 
 /// 01 §4.3 "Crash" (security review): if a rebuild can't replay the

@@ -148,7 +148,7 @@ cargo xtask test-modules --build-only
 
 All imports are `site:module/<interface>@0.1.0`. `types` carries only types; the component imports it because the exported `renderer` uses them.
 
-`ModuleHost::new` takes the editor's one `Arc<CallPool>`: `render`, `validate`, `describe` and `describe_package` take the host's gate on the caller's thread, run on a pool worker (inline when the caller is already a worker) and wait, and a full queue returns `HostError::PoolBusy` at once (04 M9, DEC-22 "Process model").
+`ModuleHost::new` takes the editor's one `Arc<CallPool>`: `render`, `validate`, `describe` and `describe_package` take the host's gate on the caller's thread, run on a pool worker (inline when the caller is already a worker) and wait, and a full queue returns `HostError::PoolBusy` at once (04 M9, DEC-22 "Process model"). `describe_package` reports that as `E-HOST-BUSY` (origin host), any other failure as `E-MODULE-TRAP` (PR #20 proposal 19).
 
 module-host's test-only constructors (another wasmtime `Config`, a lower memory or return cap, a link without the import check, a spoiled snapshot) exist only with its `test-support` feature. Only module-host's own tests turn it on, through a dev-dependency on itself; an xtask test fails if any other manifest names the feature.
 

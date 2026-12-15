@@ -37,8 +37,8 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Engine, Store};
 
 use crate::codes::{
-    E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_RETURN, E_MODULE_CHAIN, E_MODULE_DEPTH,
-    E_MODULE_DIAGNOSTIC, E_MODULE_IMPORTS, E_MODULE_NO_PARENT, E_MODULE_TRAP,
+    E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_RETURN, E_HOST_BUSY, E_MODULE_CHAIN,
+    E_MODULE_DEPTH, E_MODULE_DIAGNOSTIC, E_MODULE_IMPORTS, E_MODULE_NO_PARENT, E_MODULE_TRAP,
 };
 use crate::install::{WIT_PACKAGE, check_imports};
 use crate::limiter::Limiter;
@@ -503,7 +503,12 @@ impl ModuleHost {
             })
             .map_err(|d| vec![*d])?;
         let out = self.describe(&m, &BuildBudget::start()).map_err(|e| {
-            vec![Diagnostic::error(E_MODULE_TRAP, e.to_string()).with_origin(Origin::Host)]
+            // A busy pool ran nothing: it isn't a trap (PR #20 proposal 19).
+            let code = match e {
+                HostError::PoolBusy => E_HOST_BUSY,
+                _ => E_MODULE_TRAP,
+            };
+            vec![Diagnostic::error(code, e.to_string()).with_origin(Origin::Host)]
         })?;
         if out.failed() {
             return Err(out.diagnostics);
