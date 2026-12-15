@@ -107,28 +107,34 @@ pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
     // the entry again (04 M9, one memory budget per call). The model's JSON
     // is written now, so the writer can take the model and free it too.
     drop(doc);
-    let model_json = serde_json::to_string(&model).map_err(|e| {
+    // RT4: a model that `serialize-entry` would refuse is not handed out.
+    // A model is up to about 16 times its source for dense markup, and more
+    // where annotations overlap (each item writes out the IDs it shares),
+    // so an entry under the source cap can have one over the model cap. The
+    // JSON is written into a buffer that stops at the cap, so a model of
+    // gigabytes is refused without being written (04 M9, DEC-24).
+    let mut buf = CappedBuf::new(annotate::MAX_MODEL_BYTES);
+    if let Err(e) = serde_json::to_writer(&mut buf, &model) {
+        return Err(vec![rc_error(
+            E_MODEL,
+            if buf.over {
+                format!(
+                    "the entry is valid but can't be written back unchanged ({}: its model is \
+                     over {} bytes, the most allowed)",
+                    annotate::E_BUDGET,
+                    annotate::MAX_MODEL_BYTES
+                )
+            } else {
+                format!("the model can't be written as JSON: {e}")
+            },
+        )]);
+    }
+    let model_json = String::from_utf8(buf.bytes).map_err(|e| {
         vec![rc_error(
             E_MODEL,
             format!("the model can't be written as JSON: {e}"),
         )]
     })?;
-    // RT4: a model that `serialize-entry` would refuse is not handed out.
-    // A model is up to about 16 times its source for dense markup, and more
-    // where annotations overlap, so an entry under the source cap can have
-    // one over the model cap (04 M9, DEC-24).
-    if model_json.len() > annotate::MAX_MODEL_BYTES {
-        return Err(vec![rc_error(
-            E_MODEL,
-            format!(
-                "the entry is valid but can't be written back unchanged ({}: its model is {} \
-                 bytes; at most {} are allowed)",
-                annotate::E_BUDGET,
-                model_json.len(),
-                annotate::MAX_MODEL_BYTES
-            ),
-        )]);
-    }
     let canonical = write::serialize(model).map_err(|errs| {
         let detail: Vec<String> = errs
             .iter()
@@ -190,10 +196,10 @@ pub fn preview(source: &str) -> Result<Output, Vec<Diagnostic>> {
     if doc.has_errors() {
         return Err(doc.diagnostics);
     }
-    let article = render::render(&doc)?;
+    let main = render::render_html(&doc)?;
     Ok(Output {
         page: Some(Page {
-            main: article.html,
+            main,
             head: render::page_meta(&doc),
             libraries: Vec::new(),
             search_index: None,
@@ -204,6 +210,40 @@ pub fn preview(source: &str) -> Result<Output, Vec<Diagnostic>> {
 
 fn too_big(len: usize) -> Option<Diagnostic> {
     annotate::source_too_big(len)
+}
+
+/// A byte buffer that refuses to grow past `cap` bytes, and remembers
+/// that it did (04 M9): the model's JSON is written into one, so that a
+/// model over the model cap is refused before it is all written.
+struct CappedBuf {
+    bytes: Vec<u8>,
+    cap: usize,
+    over: bool,
+}
+
+impl CappedBuf {
+    fn new(cap: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            cap,
+            over: false,
+        }
+    }
+}
+
+impl std::io::Write for CappedBuf {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.bytes.len().saturating_add(b.len()) > self.cap {
+            self.over = true;
+            return Err(std::io::Error::other("over the cap"));
+        }
+        self.bytes.extend_from_slice(b);
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 fn parse_profile(src: &str, profile: Profile) -> Markdown {
@@ -278,4 +318,31 @@ pub fn plain_text(src: &str, profile: Profile) -> String {
     let lexed = lex::lex(src);
     let md = parse_profile(&lexed.clean, profile);
     render::plain_text(&md, &lexed.clean, 0..md.atoms.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::CappedBuf;
+
+    /// 04 M9, DEC-24: the model's JSON buffer takes writes up to its cap
+    /// exactly, refuses the one that would pass it whole, and says so, so
+    /// `parse-entry` never holds more than the model cap of JSON.
+    #[test]
+    fn m9_the_model_buffer_stops_at_its_cap() {
+        let mut buf = CappedBuf::new(8);
+        buf.write_all(b"12345").unwrap();
+        buf.write_all(b"678").unwrap();
+        assert_eq!((buf.bytes.as_slice(), buf.over), (&b"12345678"[..], false));
+        let mut buf = CappedBuf::new(8);
+        buf.write_all(b"12345").unwrap();
+        assert!(buf.write_all(b"6789").is_err());
+        assert_eq!((buf.bytes.as_slice(), buf.over), (&b"12345"[..], true));
+        // serde_json stops at the first refused write.
+        let mut buf = CappedBuf::new(16);
+        let long = vec!["0123456789"; 4];
+        assert!(serde_json::to_writer(&mut buf, &long).is_err());
+        assert!(buf.over && buf.bytes.len() <= 16);
+    }
 }

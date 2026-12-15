@@ -40,8 +40,131 @@ fn spec_example_1_html() -> &'static str {
 fn spec_6_1_worked_example_1_renders_exactly() {
     let doc = analyse(EX1);
     assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
-    let got = render(&doc).expect("renders").html;
+    let got = render_html(&doc).expect("renders");
     assert_eq!(got, spec_example_1_html());
+}
+
+/// 01 §4.3, 04 M9 (DEC-24 follow-up): an article over the `main` cap is
+/// `E-BUDGET`; at exactly the cap it renders. The whole article counts for
+/// `render-preview`, the parts together for `content.annotated`, and a
+/// cap passed in the header, the body or the notes is refused alike.
+#[test]
+fn m9_an_article_over_the_main_cap_is_e_budget() {
+    assert_eq!(MAX_MAIN_BYTES, 16 << 20);
+    let doc = analyse(EX1);
+    assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+    let refused = |r: Result<String, Vec<Diagnostic>>| {
+        let ds = r.expect_err("over the cap");
+        assert_eq!(ds.len(), 1, "{ds:?}");
+        assert_eq!(ds[0].code, E_BUDGET, "{ds:?}");
+        assert_eq!(ds[0].origin, model::Origin::RenderCore, "{ds:?}");
+    };
+    let html = render_html(&doc).expect("renders");
+    assert_eq!(render_html_capped(&doc, html.len()).as_ref(), Ok(&html));
+    refused(render_html_capped(&doc, html.len() - 1));
+    refused(render_html_capped(&doc, 10));
+    let a = render(&doc).expect("renders");
+    let (h, b, n) = (a.header.len(), a.body.len(), a.notes.len());
+    assert!(h > 0 && b > 0 && n > 0);
+    assert_eq!(render_capped(&doc, h + b + n).as_ref(), Ok(&a));
+    for cap in [h - 1, h + b - 1, h + b + n - 1] {
+        refused(render_capped(&doc, cap).map(|_| String::new()));
+    }
+}
+
+/// What the writer holds when it stops at `cap`, and the whole article's
+/// length.
+fn written_at_cap(doc: &Doc, cap: usize) -> (usize, usize) {
+    let whole = render_html(doc).expect("renders").len();
+    let budget = Budget::new(cap);
+    let views = views(doc, &budget).expect("views");
+    let mut html = String::new();
+    let mut out = Lines::new(&mut html);
+    write_header(&views, &mut out);
+    write_body(&views, &mut out);
+    write_notes(doc, &budget, &mut out);
+    budget.done(html.len());
+    assert!(budget.check().is_err(), "over the cap");
+    (html.len(), whole)
+}
+
+/// 04 M9 (DEC-24 follow-up): past the `main` cap the writer stops within
+/// one unit, whatever the article's shape: list items, table rows, the
+/// cells of one wide row under an annotation, and notes. Each case writes
+/// far more than the cap when whole, so a writer that went on past the cap
+/// fails here.
+#[test]
+fn m9_the_writer_stops_soon_after_the_cap() {
+    const CAP: usize = 4096;
+    const SLACK: usize = 1024;
+    let around = |blocks: &str| {
+        entry(
+            &format!("[]{{ann-start=a}}x\n\n{blocks}\nx[]{{ann-end=a}}\n"),
+            "[^a]: n\n",
+        )
+    };
+    let wide = format!("|{}\n|{}\n", "c|".repeat(3000), "-|".repeat(3000));
+    let notes = (0..400)
+        .map(|i| format!("[^a{i}]: note {i}\n\n"))
+        .collect::<String>();
+    let words = (0..400)
+        .map(|i| format!("[]{{ann-start=a{i}}}w[]{{ann-end=a{i}}}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let cases = [
+        ("list items", around(&"- item\n".repeat(3000)), None),
+        (
+            "table rows",
+            around(&format!("|h|\n|-|\n{}", "|x|\n".repeat(3000))),
+            None,
+        ),
+        ("one wide row", around(&wide), None),
+        ("notes", entry(&format!("{words}\n"), &notes), Some(())),
+    ];
+    for (name, src, in_notes) in cases {
+        let doc = analyse(&src);
+        assert!(!doc.has_errors(), "{name}: {:?}", doc.diagnostics);
+        let cap = match in_notes {
+            // Past the header and body, a quarter into the notes.
+            Some(()) => {
+                let a = render(&doc).expect("renders");
+                assert!(a.notes.len() > 16 * SLACK, "{name}: {}", a.notes.len());
+                a.header.len() + a.body.len() + a.notes.len() / 4
+            }
+            None => CAP,
+        };
+        let (written, whole) = written_at_cap(&doc, cap);
+        assert!(whole > cap + 16 * SLACK, "{name}: whole {whole}");
+        assert!(
+            written > cap && written <= cap + SLACK,
+            "{name}: {written} bytes written at a cap of {cap}"
+        );
+    }
+}
+
+/// 04 M9, DEC-24: `render-preview`'s article, written in one buffer, is
+/// the article tag around the parts `content.annotated` returns, a line
+/// feed between each, as it was when the article joined their lines.
+#[test]
+fn m9_the_whole_article_is_its_parts() {
+    for src in [
+        EX1.to_owned(),
+        entry("Some *text*.\n\n```sh\nls\n```\n", ""),
+        entry(
+            "- a []{ann-start=n1}b\n- c\n\n> q[]{ann-end=n1}\n\n|h|\n|-|\n|x|\n",
+            "[^n1]: N.\n",
+        ),
+    ] {
+        let doc = analyse(&src);
+        assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+        let a = render(&doc).expect("renders");
+        let mut lines = vec![ARTICLE_OPEN, &a.header, &a.body];
+        if !a.notes.is_empty() {
+            lines.push(&a.notes);
+        }
+        lines.push("</article>");
+        assert_eq!(render_html(&doc).expect("renders"), lines.join("\n"));
+    }
 }
 
 #[test]
@@ -75,9 +198,10 @@ fn n_meta_description_is_clipped_at_a_word_boundary() {
 fn spec_3_1_entry_without_annotations_renders_plain_html() {
     let doc = analyse(&entry("Some *text*.\n\n```sh\nls\n```\n", ""));
     let a = render(&doc).expect("renders");
-    assert!(!a.html.contains("ann-seg"), "{}", a.html);
-    assert!(!a.html.contains("data-ann-in"), "{}", a.html);
-    assert!(!a.html.contains("ann-notes"), "{}", a.html);
+    let html = render_html(&doc).expect("renders");
+    assert!(!html.contains("ann-seg"), "{html}");
+    assert!(!html.contains("data-ann-in"), "{html}");
+    assert!(!html.contains("ann-notes"), "{html}");
     assert_eq!(
         a.body,
         "  <div class=\"entry-body\">\n    <p>Some <em>text</em>.</p>\n    \

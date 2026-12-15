@@ -7,7 +7,8 @@
 //! memory exhaustion. Entries at the 1 MiB source cap are checked apart
 //! (DEC-24): prose and every dense pattern measured fit the memory budget, Save
 //! included; dense markup over the cap is `E-BUDGET` before it is parsed;
-//! and annotations overlapping dense markup, a known limit, are pinned. The
+//! and annotations overlapping dense markup end in `E-MODEL` or, past the
+//! 16 MiB `main` cap on the article, `E-BUDGET`. The
 //! timings are printed (`--nocapture`) so a slow input shows before it
 //! reaches the deadline.
 
@@ -18,7 +19,6 @@ mod common;
 use std::time::Instant;
 
 use module_host::HostEngine;
-use module_host::codes::E_BUDGET_MEMORY;
 use module_host::limits::{DEFAULT_DEADLINE_MS, MAX_DEADLINE_MS};
 use module_host::rc::bindings::exports::site::module::content::Profile;
 use module_host::rc::{RenderCoreHost, TrapKind};
@@ -550,6 +550,12 @@ fn m9_dense_notes_over_the_cap_are_not_parsed() {
 /// An entry of about `size` bytes: `n` nested annotations around dense
 /// inline markup (`a*`), and their notes.
 fn nested_annotations(n: usize, size: usize) -> String {
+    let (body, notes) = nested_parts(n, size);
+    common::entry("d0", "t.echo@0", "T", &body) + &format!("::: notes\n{notes}:::\n")
+}
+
+/// The body and the notes part of [`nested_annotations`].
+fn nested_parts(n: usize, size: usize) -> (String, String) {
     let starts: String = (1..=n).map(|i| format!("[]{{ann-start=a{i}}}")).collect();
     let ends: String = (1..=n)
         .rev()
@@ -564,36 +570,46 @@ fn nested_annotations(n: usize, size: usize) -> String {
     let frame = common::entry("d0", "t.echo@0", "T", &format!("{starts}{ends}"))
         + &format!("::: notes\n{notes}:::\n");
     let room = size - frame.len();
-    common::entry(
-        "d0",
-        "t.echo@0",
-        "T",
-        &format!("{starts}{}{ends}", "a*".repeat(room / 2)),
-    ) + &format!("::: notes\n{notes}:::\n")
+    (format!("{starts}{}{ends}", "a*".repeat(room / 2)), notes)
 }
 
-/// 04 M9, DEC-24, a known limit: every inline item lists the annotations
-/// over it (`docs/dev/entry-model.md`), so annotations overlapping dense
-/// markup multiply the cost of each item. At the cap, 8 nested annotations
-/// around half a million items exhaust memory in `render-preview` and
-/// `parse-entry`; 4 fit, and their model is over the model cap. The trap
-/// is contained: the call fails, render-core is rebuilt from the snapshot,
-/// and the site, loaded beforehand, still answers. Pinned so that sharing
-/// the lists between items, a follow-up, shows here.
+/// 04 M9, DEC-24 and its follow-up: annotations overlapping dense markup.
+/// Model items share the lists of IDs over them, so the model costs the
+/// same however many annotations cover its items, and its JSON, which
+/// writes each item's IDs out, is refused as over the model cap
+/// (`E-MODEL`) before it is all written. Spec §3.2 gives every segment a
+/// `data-ann` naming each annotation over it, so the article grows with
+/// segments times annotations (about 40 MB at 8, gigabytes at 1,000):
+/// render-core stops writing it at 01 §4.3's 16 MiB `main` cap, and
+/// `render-preview` and `content.annotated` refuse it (`E-BUDGET`).
+/// Before, 8 nested annotations around half a million items at the source
+/// cap exhausted memory in `render-preview` and `parse-entry`. Every call
+/// ends in a result, never a trap, and the site, loaded beforehand, still
+/// answers. A quarter of the size, with 8 annotations, fits every call.
 #[test]
 fn m9_nested_annotations_over_dense_markup_at_the_cap() {
     let engine = HostEngine::new().unwrap();
     let component = common::render_core_component(&engine);
-    let code = |r: Result<String, String>| match r {
-        Ok(s) => s,
-        Err(e) => e.split(':').next().unwrap_or_default().to_owned(),
+    let codes = |ds: Vec<module_host::rc::bindings::exports::site::module::types::Diagnostic>| {
+        ds.into_iter().map(|d| d.code).collect::<Vec<_>>()
     };
-    for (n, preview, parse) in [
-        (4, "ok", "refused {\"E-MODEL\"}"),
-        (8, E_BUDGET_MEMORY, E_BUDGET_MEMORY),
+    let cap = MAX_SOURCE_BYTES - 1024;
+    let model = "refused {\"E-MODEL\"}";
+    for (n, size, preview, parse) in [
+        (8, cap / 4, "ok", "ok"),
+        (4, cap, E_BUDGET, model),
+        (8, cap, E_BUDGET, model),
+        (32, cap, E_BUDGET, model),
+        (1000, cap, E_BUDGET, model),
     ] {
-        let src = nested_annotations(n, MAX_SOURCE_BYTES - 1024);
-        assert!(src.len() <= MAX_SOURCE_BYTES && src.len() > MAX_SOURCE_BYTES - 2048);
+        let src = nested_annotations(n, size);
+        assert!(src.len() <= size && src.len() > size - 2048);
+        let (body, notes) = nested_parts(n, size);
+        let parts = vec![
+            ("title".to_owned(), "T".to_owned()),
+            ("body".to_owned(), body),
+            ("notes".to_owned(), notes),
+        ];
         let small = common::entry("d1", "t.echo@0", "Small", "B");
         let snapshot = common::snapshot(&[
             ("_source/blog/d0.md", src.clone()),
@@ -604,56 +620,92 @@ fn m9_nested_annotations_over_dense_markup_at_the_cap() {
         let preview_of = |rc: &mut RenderCoreHost, id: &str| {
             rc.start_top_level(MAX_DEADLINE_MS);
             let id = id.to_owned();
-            code(outcome(rc.invoke(|b, s| {
+            outcome(rc.invoke(|b, s| {
                 b.site_module_editor()
                     .call_render_preview(s, &id)
-                    .map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))
-            })))
+                    .map(|r| r.map_err(codes))
+            }))
         };
-        assert_eq!(preview_of(&mut rc, "d0"), preview, "{n} annotations");
+        let t = Instant::now();
+        let previewed = preview_of(&mut rc, "d0");
+        let preview_ms = t.elapsed().as_millis();
         rc.start_top_level(MAX_DEADLINE_MS);
-        let parsed = code(outcome(rc.invoke(|b, s| {
+        let t = Instant::now();
+        let parsed = outcome(rc.invoke(|b, s| {
             b.site_module_editor()
                 .call_parse_entry(s, &src)
-                .map(|r| r.map_err(|ds| ds.into_iter().map(|d| d.code).collect()))
-        })));
-        assert_eq!(parsed, parse, "{n} annotations");
-        // Contained: the site still answers.
+                .map(|r| r.map_err(codes))
+        }));
+        let parse_ms = t.elapsed().as_millis();
+        rc.start_top_level(MAX_DEADLINE_MS);
+        let t = Instant::now();
+        let annotated = outcome(rc.invoke(|b, s| {
+            b.site_module_content()
+                .call_annotated(s, &parts, None)
+                .map(|r| r.map_err(codes))
+        }));
+        println!(
+            "{n:5} annotations, {size:7} bytes: render-preview {previewed:?} {preview_ms} ms, \
+             parse-entry {parsed:?} {parse_ms} ms, annotated {annotated:?} {} ms",
+            t.elapsed().as_millis()
+        );
+        assert_eq!(previewed, Ok(preview.to_owned()), "{n} annotations");
+        assert_eq!(parsed, Ok(parse.to_owned()), "{n} annotations");
+        assert_eq!(annotated, Ok(preview.to_owned()), "{n} annotations");
+        // Contained: no trap, and the site still answers.
         assert!(!rc.lost());
-        assert_eq!(preview_of(&mut rc, "d1"), "ok", "{n} annotations");
+        assert_eq!(preview_of(&mut rc, "d1"), Ok("ok".to_owned()), "{n}");
     }
 }
 
-/// 04 M9, DEC-24: an annotated dense entry whose model is just under the
-/// model cap goes through `parse-entry` and Save. Every item carries the
-/// annotation's ID, so its lists must be trimmed as they are read
-/// (security review of DEC-24, second pass).
+/// 04 M9, DEC-24: annotated dense entries whose model is just under the
+/// model cap go through `parse-entry` and Save. Every item carries the IDs
+/// over it, so its lists must be trimmed as they are read (security review
+/// of DEC-24, second pass). Save reads each item's lists afresh, not
+/// shared, so many nested annotations with short IDs cost it the most
+/// memory per byte of model (security review of the shared lists). With
+/// more than one annotation the entry isn't canonical (its end markers are
+/// in reverse order), so Save rewrites it, and what it writes must read
+/// back canonical.
 #[test]
 fn m9_an_annotated_dense_entry_saves() {
     let engine = HostEngine::new().unwrap();
     let component = common::render_core_component(&engine);
-    let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
-    let src = nested_annotations(1, 860 * 1024);
-    let snapshot = common::snapshot(&[("_source/blog/d0.md", src.clone())]);
-    assert!(matches!(rc.load_snapshot(&snapshot), Ok(Ok(()))));
-    rc.start_top_level(MAX_DEADLINE_MS);
-    let parsed = rc.invoke(|b, s| b.site_module_editor().call_parse_entry(s, &src));
-    let Ok(Ok(json)) = parsed else {
-        panic!("parse-entry: {:?}", parsed.map(|r| r.map(|_| ())));
-    };
-    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let model = v["model"].to_string();
-    assert!(
-        model.len() > 12 << 20 && model.len() <= MAX_MODEL_BYTES,
-        "model of {} bytes",
-        model.len()
-    );
-    rc.start_top_level(MAX_DEADLINE_MS);
-    let t = Instant::now();
-    let saved = rc.invoke(|b, s| b.site_module_editor().call_serialize_entry(s, &model));
-    println!("annotated dense Save {} ms", t.elapsed().as_millis());
-    let Ok(Ok(written)) = saved else {
-        panic!("serialize-entry: {:?}", saved.map(|r| r.map(|_| ())));
-    };
-    assert_eq!(written, src);
+    for (n, size) in [(1, 860 * 1024), (8, 440 * 1024), (32, 140 * 1024)] {
+        let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+        let src = nested_annotations(n, size);
+        let snapshot = common::snapshot(&[("_source/blog/d0.md", src.clone())]);
+        assert!(matches!(rc.load_snapshot(&snapshot), Ok(Ok(()))));
+        let parse = |rc: &mut RenderCoreHost, src: &str| {
+            rc.start_top_level(MAX_DEADLINE_MS);
+            let parsed = rc.invoke(|b, s| b.site_module_editor().call_parse_entry(s, src));
+            let Ok(Ok(json)) = parsed else {
+                panic!("{n}: parse-entry: {:?}", parsed.map(|r| r.map(|_| ())));
+            };
+            serde_json::from_str::<serde_json::Value>(&json).unwrap()
+        };
+        let model = parse(&mut rc, &src)["model"].to_string();
+        assert!(
+            model.len() > 12 << 20 && model.len() <= MAX_MODEL_BYTES,
+            "{n}: model of {} bytes",
+            model.len()
+        );
+        rc.start_top_level(MAX_DEADLINE_MS);
+        let t = Instant::now();
+        let saved = rc.invoke(|b, s| b.site_module_editor().call_serialize_entry(s, &model));
+        println!(
+            "{n:2} annotations: Save of a {} byte model {} ms",
+            model.len(),
+            t.elapsed().as_millis()
+        );
+        let Ok(Ok(written)) = saved else {
+            panic!("{n}: serialize-entry: {:?}", saved.map(|r| r.map(|_| ())));
+        };
+        if n == 1 {
+            assert_eq!(written, src);
+        } else {
+            let again = parse(&mut rc, &written);
+            assert_eq!(again["diagnostics"], serde_json::json!([]), "{n}");
+        }
+    }
 }

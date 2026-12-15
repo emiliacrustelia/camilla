@@ -5,8 +5,11 @@
 //! nesting and count caps in module-host's `budget_corpus`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::BTreeSet;
+
 use render_core::annotate::{self, E_BUDGET, MAX_MODEL_BYTES, MAX_SOURCE_BYTES};
 use render_core::editor;
+use render_core::entry::{self, Block, BlockKindJson};
 
 fn codes(ds: &[render_core::Diagnostic]) -> Vec<&str> {
     ds.iter().map(|d| d.code.as_str()).collect()
@@ -79,6 +82,57 @@ fn rt4_parse_entry_refuses_a_model_over_the_cap() {
     let model = json["model"].to_string();
     assert!(model.len() < MAX_MODEL_BYTES);
     editor::serialize_entry(&model).unwrap();
+}
+
+/// 04 M9, DEC-24: the model's items share the lists of IDs over them, one
+/// per cover set, so the model costs the same however many annotations
+/// cover its items; only its JSON writes each item's IDs out. When every
+/// item had its own lists, 8 nested annotations over a dense entry at the
+/// source cap exhausted `parse-entry`'s memory (module-host's
+/// `budget_corpus`).
+#[test]
+fn m9_model_items_share_their_cover_lists() {
+    let n = 50;
+    let starts: String = (1..=n).map(|i| format!("[]{{ann-start=a{i}}}")).collect();
+    let ends: String = (1..=n)
+        .rev()
+        .map(|i| format!("[]{{ann-end=a{i}}}"))
+        .collect();
+    let notes: String = (1..=n).map(|i| format!("[^a{i}]: n\n\n")).collect();
+    // `a*a*…` alternates plain and italic items; `a\` and a line feed is a
+    // hard break, whose item stands for two atoms (their lists' union).
+    for (dense, min_items) in [("a*", 200), ("a\\\n", 200)] {
+        let src = format!(
+            "::: title\nT\n:::\n::: body\n{starts}{}x{ends}\n:::\n::: notes\n{notes}:::\n",
+            dense.repeat(200)
+        );
+        let doc = annotate::analyse(&src);
+        assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+        let model = entry::from_doc(&doc);
+        let Some(Block {
+            kind: BlockKindJson::Paragraph { content },
+            ..
+        }) = model.body.first()
+        else {
+            panic!("a paragraph: {model:?}");
+        };
+        assert!(
+            content.len() >= min_items,
+            "{dense:?}: {} items",
+            content.len()
+        );
+        assert!(
+            content.iter().all(|i| i.common().ann.len() == n),
+            "{dense:?}"
+        );
+        let lists: BTreeSet<*const String> =
+            content.iter().map(|i| i.common().ann.as_ptr()).collect();
+        assert_eq!(
+            lists.len(),
+            1,
+            "{dense:?}: every item holds the one shared list"
+        );
+    }
 }
 
 /// The editor calls refuse a source over the cap before reading it, with

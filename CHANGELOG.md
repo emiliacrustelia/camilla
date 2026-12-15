@@ -29,4 +29,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An entry whose model would be over 16 MiB is refused when opened (`E-MODEL`), since it couldn't be saved (RT4, DEC-24).
 - The publish view fails with `E-BUDGET` on a published entry over a budget, naming the file; a draft over the cap stays local (04 M12(a), DEC-24).
 - Internal: the site index no longer reads the notes of an entry over the source cap, which could stop the site loading (04 M9, DEC-24).
+- Many annotations overlapping very dense Markdown no longer exhaust memory when the entry is previewed or opened. An entry's rendered HTML may be at most 16 MiB, the cap on a page's `main`: past it, the preview and `content.annotated` fail with `E-BUDGET`, and opening the entry fails with `E-MODEL` once its model would be over 16 MiB (04 M9, DEC-24 follow-up).
 - Internal: a note's body id is `ann-note-ID_body`, so it never equals the id of a note whose ID ends in `-body` (spec §3.2, DEC-23).

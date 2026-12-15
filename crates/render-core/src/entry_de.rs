@@ -28,7 +28,7 @@ use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::entry::{
-    Atom, Block, BlockKindJson, ColumnAlign, Common, Cover, Inline, Link, Mark, Text,
+    Atom, Block, BlockKindJson, ColumnAlign, Common, Cover, Ids, Inline, Link, Mark, Text,
 };
 
 /// Fills a slot once; a second value for the key is an error.
@@ -283,15 +283,15 @@ impl Slots {
         Common {
             marks: tight(self.marks.take().unwrap_or_default()),
             link: self.link.take().flatten(),
-            ann: tight(self.ann.take().unwrap_or_default()),
-            anchors: tight(self.anchors.take().unwrap_or_default()),
+            ann: Ids::from(self.ann.take().unwrap_or_default()),
+            anchors: Ids::from(self.anchors.take().unwrap_or_default()),
         }
     }
 
     fn cover(&mut self) -> Cover {
         Cover {
-            ann: tight(self.ann.take().unwrap_or_default()),
-            anchors: tight(self.anchors.take().unwrap_or_default()),
+            ann: Ids::from(self.ann.take().unwrap_or_default()),
+            anchors: Ids::from(self.anchors.take().unwrap_or_default()),
         }
     }
 
@@ -676,12 +676,14 @@ mod tests {
         };
         assert_eq!(content.capacity(), 1);
         // And an item's own lists (security review of DEC-24, second pass).
+        // `ann` and `anchors` are `Ids`, slices that hold exactly their IDs
+        // (no spare room to trim): their lengths are checked instead.
         let item = inline(r#"{"text":"a","marks":["bold"],"ann":["n1"],"anchors":["r1"]}"#);
         let Ok(Inline::Text(t)) = item else {
             panic!("a text item");
         };
         let c = &t.common;
-        let caps = (c.marks.capacity(), c.ann.capacity(), c.anchors.capacity());
+        let caps = (c.marks.capacity(), c.ann.len(), c.anchors.len());
         assert_eq!(caps, (1, 1, 1));
         let Ok(Block {
             kind: BlockKindJson::Rule { cover },
@@ -690,6 +692,6 @@ mod tests {
         else {
             panic!("a rule");
         };
-        assert_eq!(cover.ann.capacity(), 1);
+        assert_eq!(cover.ann.len(), 1);
     }
 }

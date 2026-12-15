@@ -9,13 +9,16 @@
 //! plain HTML: no segment wrappers, no `data-ann-in`, no notes list (spec
 //! §3.1). Citations and excerpts come with phase 10.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::ops::Range;
+use std::rc::Rc;
 
 use model::Diagnostic;
 
 use crate::annotate::segments::{self, Leaf, Segment};
-use crate::annotate::{BlockRef, Covers, Doc, PartDoc, ex_dest, tx_dest};
+use crate::annotate::{BlockRef, Covers, Doc, E_BUDGET, MAX_MAIN_BYTES, PartDoc, ex_dest, tx_dest};
 use crate::editor::HeadMeta;
 use crate::envelope::PartName;
 use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
@@ -28,6 +31,12 @@ const CITATIONS_PHASE: u8 = 10;
 /// `html.escape(t, quote=True)`.
 pub fn esc(t: &str) -> String {
     let mut out = String::with_capacity(t.len());
+    esc_into(&mut out, t);
+    out
+}
+
+/// [`esc`], written at the end of `out`.
+fn esc_into(out: &mut String, t: &str) {
     for c in t.chars() {
         match c {
             '&' => out.push_str("&amp;"),
@@ -38,7 +47,6 @@ pub fn esc(t: &str) -> String {
             _ => out.push(c),
         }
     }
-    out
 }
 
 /// A note number (spec §3.2). Its `aria-describedby` names the note's
@@ -58,17 +66,142 @@ fn anchor_span(id: &str) -> String {
 }
 
 /// `class="ann-seg"` plus `data-ann` when covered (spec §3.2).
-fn seg_attrs(cover: &[&str]) -> String {
-    if cover.is_empty() {
-        " class=\"ann-seg\"".to_owned()
-    } else {
-        format!(" class=\"ann-seg\" data-ann=\"{}\"", cover.join(" "))
+fn seg_attrs<'a>(mut cover: impl Iterator<Item = &'a str>) -> String {
+    let mut s = " class=\"ann-seg\"".to_owned();
+    if let Some(first) = cover.next() {
+        s.push_str(" data-ann=\"");
+        s.push_str(first);
+        for id in cover {
+            s.push(' ');
+            s.push_str(id);
+        }
+        s.push('"');
+    }
+    s
+}
+
+/// Each cover set's segment attributes ([`seg_attrs`]), built once per
+/// set of the part's [`Covers`], which it holds: a segment under many
+/// annotations copies its attributes rather than joining its IDs again
+/// (04 M9, DEC-24).
+struct SegAttrs<'a> {
+    cover: &'a Covers,
+    of_set: RefCell<BTreeMap<u32, Rc<str>>>,
+}
+
+impl<'a> SegAttrs<'a> {
+    fn new(cover: &'a Covers) -> Self {
+        Self {
+            cover,
+            of_set: RefCell::default(),
+        }
+    }
+
+    /// The attributes of the segment that starts at `atom`.
+    fn of(&self, atom: usize) -> Rc<str> {
+        let k = self.cover.set_of(atom);
+        self.of_set
+            .borrow_mut()
+            .entry(k)
+            .or_insert_with(|| seg_attrs(self.cover.set(k)).into())
+            .clone()
     }
 }
 
-/// The rendered entry: the parts `content.annotated` returns and the whole
-/// article `render-preview` returns.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// HTML lines written into one buffer with a line feed between them, as
+/// joining a list of lines gave, without holding the lines and their
+/// joined copy at once (04 M9, DEC-24).
+struct Lines<'a> {
+    buf: &'a mut String,
+    first: bool,
+}
+
+impl<'a> Lines<'a> {
+    fn new(buf: &'a mut String) -> Self {
+        let first = buf.is_empty();
+        Self { buf, first }
+    }
+
+    /// The buffer, at the start of a new line.
+    fn line(&mut self) -> &mut String {
+        if !self.first {
+            self.buf.push('\n');
+        }
+        self.first = false;
+        self.buf
+    }
+
+    /// The bytes written so far.
+    fn len(&self) -> usize {
+        self.buf.len()
+    }
+}
+
+/// An article's byte budget, [`MAX_MAIN_BYTES`] (01 §4.3; 04 M9, DEC-24
+/// follow-up). It counts what earlier buffers hold, so that a check sees
+/// the whole article, and remembers being passed. The writer checks it per
+/// segment, block, table row, table cell and note and stops once it is
+/// passed, so a buffer grows past the cap by at most one such unit (a few
+/// MiB: one segment's or block's text, escaped), and the call is then
+/// `E-BUDGET`.
+struct Budget {
+    cap: usize,
+    /// Bytes in the buffers already written.
+    before: Cell<usize>,
+    passed: Cell<bool>,
+}
+
+impl Budget {
+    fn new(cap: usize) -> Self {
+        Self {
+            cap,
+            before: Cell::new(0),
+            passed: Cell::new(false),
+        }
+    }
+
+    /// No cap: `content.markdown` and notes, whose HTML is bounded by
+    /// their source.
+    fn unlimited() -> Self {
+        Self::new(usize::MAX)
+    }
+
+    /// Whether the article is over the cap with `len` bytes in the
+    /// buffer being written (and stays so once it is).
+    fn passed(&self, len: usize) -> bool {
+        if self.before.get().saturating_add(len) > self.cap {
+            self.passed.set(true);
+        }
+        self.passed.get()
+    }
+
+    /// A buffer of `len` bytes is done.
+    fn done(&self, len: usize) {
+        self.before.set(self.before.get().saturating_add(len));
+    }
+
+    /// `E-BUDGET` if the article went over the cap.
+    fn check(&self) -> Result<(), Vec<Diagnostic>> {
+        if self.passed(0) {
+            return Err(vec![crate::diag::rc_error(
+                E_BUDGET,
+                format!(
+                    "the entry's HTML is over {} bytes, the most a page may hold",
+                    self.cap
+                ),
+            )]);
+        }
+        Ok(())
+    }
+}
+
+/// The opening tag of the article.
+const ARTICLE_OPEN: &str = "<article class=\"ann-entry\" data-ann-entry data-requires-js>";
+
+/// The rendered entry: the parts `content.annotated` returns.
+/// `render-preview` takes the whole article from [`render_html`], which
+/// writes the same lines in one buffer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Article {
     /// `<header>` with the title and subtitle.
     pub header: String,
@@ -76,8 +209,6 @@ pub struct Article {
     pub body: String,
     /// `<aside class="ann-notes">`, empty without annotations.
     pub notes: String,
-    /// The whole `<article>`.
-    pub html: String,
 }
 
 /// The atoms of an entry that phase 10 renders (citations, excerpts).
@@ -92,80 +223,131 @@ pub fn unimplemented_atoms(md: &Markdown) -> Option<Diagnostic> {
     pending.then(|| crate::unimplemented_in("rendering citations and excerpts", CITATIONS_PHASE))
 }
 
-/// Renders a valid entry (spec §3.2). Citations and excerpts are
+/// Renders a valid entry (spec §3.2): its parts, `E-BUDGET` when they are
+/// over [`MAX_MAIN_BYTES`] together. Citations and excerpts are
 /// E-UNIMPLEMENTED until phase 10.
 pub fn render(doc: &Doc) -> Result<Article, Vec<Diagnostic>> {
+    render_capped(doc, MAX_MAIN_BYTES)
+}
+
+fn render_capped(doc: &Doc, cap: usize) -> Result<Article, Vec<Diagnostic>> {
+    let budget = Budget::new(cap);
+    let views = views(doc, &budget)?;
+    let mut a = Article::default();
+    write_header(&views, &mut Lines::new(&mut a.header));
+    budget.done(a.header.len());
+    write_body(&views, &mut Lines::new(&mut a.body));
+    budget.done(a.body.len());
+    write_notes(doc, &budget, &mut Lines::new(&mut a.notes));
+    budget.done(a.notes.len());
+    budget.check()?;
+    Ok(a)
+}
+
+/// Renders a valid entry (spec §3.2): the whole `<article>`, its parts'
+/// lines in one buffer, `E-BUDGET` when it is over [`MAX_MAIN_BYTES`].
+/// Citations and excerpts are E-UNIMPLEMENTED until phase 10.
+pub fn render_html(doc: &Doc) -> Result<String, Vec<Diagnostic>> {
+    render_html_capped(doc, MAX_MAIN_BYTES)
+}
+
+fn render_html_capped(doc: &Doc, cap: usize) -> Result<String, Vec<Diagnostic>> {
+    let budget = Budget::new(cap);
+    let views = views(doc, &budget)?;
+    let mut html = String::new();
+    let mut out = Lines::new(&mut html);
+    out.line().push_str(ARTICLE_OPEN);
+    write_header(&views, &mut out);
+    write_body(&views, &mut out);
+    write_notes(doc, &budget, &mut out);
+    out.line().push_str("</article>");
+    budget.done(html.len());
+    budget.check()?;
+    Ok(html)
+}
+
+/// Each part ready to render, or the phase 10 error.
+fn views<'a>(doc: &'a Doc, budget: &'a Budget) -> Result<Vec<View<'a>>, Vec<Diagnostic>> {
     if let Some(d) = doc.parts.iter().find_map(|p| unimplemented_atoms(&p.md)) {
         return Err(vec![d]);
     }
     let annotated = !doc.ann.is_empty();
-    let views: Vec<View<'_>> = doc
+    Ok(doc
         .parts
         .iter()
-        .map(|p| View::new(p, doc, annotated))
-        .collect();
-    let view = |name: PartName| views.iter().find(|v| v.part.name == name);
+        .map(|p| View::new(p, doc, annotated, budget))
+        .collect())
+}
 
-    let mut header = vec!["  <header>".to_owned()];
-    if let Some(v) = view(PartName::Title) {
-        header.push(v.heading("h1", "entry-title"));
-    }
-    if let Some(v) = view(PartName::Subtitle).filter(|v| !v.part.md.atoms.is_empty()) {
-        header.push(v.heading("p", "entry-subtitle"));
-    }
-    header.push("  </header>".to_owned());
+fn view<'v, 'a>(views: &'v [View<'a>], name: PartName) -> Option<&'v View<'a>> {
+    views.iter().find(|v| v.part.name == name)
+}
 
-    let mut body = vec!["  <div class=\"entry-body\">".to_owned()];
-    if let Some(v) = view(PartName::Body) {
-        v.children(&mut body, None, 4);
+/// `<header>` with the title and subtitle.
+fn write_header(views: &[View<'_>], out: &mut Lines<'_>) {
+    out.line().push_str("  <header>");
+    if let Some(v) = view(views, PartName::Title) {
+        v.heading(out.line(), "h1", "entry-title");
     }
-    body.push("  </div>".to_owned());
+    if let Some(v) = view(views, PartName::Subtitle).filter(|v| !v.part.md.atoms.is_empty()) {
+        v.heading(out.line(), "p", "entry-subtitle");
+    }
+    out.line().push_str("  </header>");
+}
 
-    let mut notes = Vec::new();
-    if annotated {
-        notes.push("  <aside class=\"ann-notes\" aria-label=\"Notes\">".to_owned());
-        notes.push("    <ol>".to_owned());
-        for id in doc.ann_order() {
-            let n = doc.numbers.get(&id).copied().unwrap_or_default();
-            let note = doc
-                .note(&id)
-                .map(|x| note_html(&x.md, &x.content))
-                .unwrap_or_default();
-            notes.extend([
-                format!("      <li class=\"ann-note\" id=\"ann-note-{id}\" data-ann-note=\"{id}\">"),
-                format!(
-                    "        <button type=\"button\" class=\"ann-note-toggle\" aria-pressed=\"false\" \
-                     aria-label=\"Note {n}: highlight annotated text\">{n}</button>"
-                ),
-                format!(
-                    "        <span class=\"ann-note-body\" id=\"ann-note-{id}_body\">{note}</span>"
-                ),
-                format!(
-                    "        <span class=\"ann-sr-only\">Annotates: \u{201c}{}\u{201d}</span>",
-                    esc(&excerpt(doc, &id))
-                ),
-                format!(
-                    "        <a class=\"ann-backref\" href=\"#ann-ref-{id}\" \
-                     aria-label=\"Back to note {n} in the text\">\u{21a9}</a>"
-                ),
-                "      </li>".to_owned(),
-            ]);
+/// `<div class="entry-body">`.
+fn write_body(views: &[View<'_>], out: &mut Lines<'_>) {
+    out.line().push_str("  <div class=\"entry-body\">");
+    if let Some(v) = view(views, PartName::Body) {
+        v.children(out, None, 4);
+    }
+    out.line().push_str("  </div>");
+}
+
+/// `<aside class="ann-notes">`; nothing without annotations.
+fn write_notes(doc: &Doc, budget: &Budget, out: &mut Lines<'_>) {
+    if doc.ann.is_empty() {
+        return;
+    }
+    out.line()
+        .push_str("  <aside class=\"ann-notes\" aria-label=\"Notes\">");
+    out.line().push_str("    <ol>");
+    for id in doc.ann_order() {
+        if budget.passed(out.len()) {
+            return;
         }
-        notes.push("    </ol>".to_owned());
-        notes.push("  </aside>".to_owned());
+        let n = doc.numbers.get(&id).copied().unwrap_or_default();
+        let note = doc
+            .note(&id)
+            .map(|x| note_html(&x.md, &x.content))
+            .unwrap_or_default();
+        let _ = write!(
+            out.line(),
+            "      <li class=\"ann-note\" id=\"ann-note-{id}\" data-ann-note=\"{id}\">"
+        );
+        let _ = write!(
+            out.line(),
+            "        <button type=\"button\" class=\"ann-note-toggle\" aria-pressed=\"false\" \
+             aria-label=\"Note {n}: highlight annotated text\">{n}</button>"
+        );
+        let _ = write!(
+            out.line(),
+            "        <span class=\"ann-note-body\" id=\"ann-note-{id}_body\">{note}</span>"
+        );
+        let _ = write!(
+            out.line(),
+            "        <span class=\"ann-sr-only\">Annotates: \u{201c}{}\u{201d}</span>",
+            esc(&excerpt(doc, &id))
+        );
+        let _ = write!(
+            out.line(),
+            "        <a class=\"ann-backref\" href=\"#ann-ref-{id}\" \
+             aria-label=\"Back to note {n} in the text\">\u{21a9}</a>"
+        );
+        out.line().push_str("      </li>");
     }
-
-    let mut all = vec!["<article class=\"ann-entry\" data-ann-entry data-requires-js>".to_owned()];
-    all.extend(header.iter().cloned());
-    all.extend(body.iter().cloned());
-    all.extend(notes.iter().cloned());
-    all.push("</article>".to_owned());
-    Ok(Article {
-        header: header.join("\n"),
-        body: body.join("\n"),
-        notes: notes.join("\n"),
-        html: all.join("\n"),
-    })
+    out.line().push_str("    </ol>");
+    out.line().push_str("  </aside>");
 }
 
 /// A note's rich text (spec §1.5, §3.2): inline elements, no segments.
@@ -180,17 +362,22 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
         .collect();
     let empty = BTreeMap::new();
     let no_cover = Covers::default();
+    let no_attrs = SegAttrs::new(&no_cover);
+    let unlimited = Budget::unlimited();
     let r = Inline {
         md,
         clean: text,
         segs: &segs,
-        cover: &no_cover,
+        attrs: &no_attrs,
+        budget: &unlimited,
         anchor_starts: &empty,
         ends_after: &empty,
         numbers: &BTreeMap::new(),
         annotated: false,
     };
-    r.run(0..segs.len())
+    let mut out = String::new();
+    r.run(&mut out, 0..segs.len());
+    out
 }
 
 /// Plain HTML of one Markdown profile, without annotations (WIT
@@ -198,13 +385,15 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
 pub fn plain_html(md: Markdown, text: &str, inline: bool) -> String {
     let part = PartDoc::plain(PartName::Body, text, md);
     let doc_numbers = BTreeMap::new();
-    let v = View::bare(&part, &doc_numbers);
+    let unlimited = Budget::unlimited();
+    let v = View::bare(&part, &doc_numbers, &unlimited);
+    let mut out = String::new();
     if inline {
-        return v.inline_all();
+        v.inline_all(&mut out);
+    } else {
+        v.children(&mut Lines::new(&mut out), None, 0);
     }
-    let mut out = Vec::new();
-    v.children(&mut out, None, 0);
-    out.join("\n")
+    out
 }
 
 /// A child of a block container, in document order.
@@ -228,11 +417,15 @@ struct View<'a> {
     block_ids: BTreeMap<BlockRef, &'a str>,
     derived: BTreeMap<usize, BlockKind>,
     kids: BTreeMap<Option<usize>, Vec<(usize, Child)>>,
+    /// Segment attributes, one per cover set.
+    attrs: SegAttrs<'a>,
+    /// The article's byte budget.
+    budget: &'a Budget,
 }
 
 impl<'a> View<'a> {
-    fn new(part: &'a PartDoc, doc: &'a Doc, annotated: bool) -> Self {
-        let mut v = Self::bare(part, &doc.numbers);
+    fn new(part: &'a PartDoc, doc: &'a Doc, annotated: bool, budget: &'a Budget) -> Self {
+        let mut v = Self::bare(part, &doc.numbers, budget);
         v.annotated = annotated;
         for (id, x) in &doc.anchors {
             if x.part == part.name
@@ -244,7 +437,7 @@ impl<'a> View<'a> {
         v
     }
 
-    fn bare(part: &'a PartDoc, numbers: &'a BTreeMap<String, usize>) -> Self {
+    fn bare(part: &'a PartDoc, numbers: &'a BTreeMap<String, usize>, budget: &'a Budget) -> Self {
         let md = &part.md;
         let segs = segments::build(part);
         let mut seg_of = vec![0; md.atoms.len()];
@@ -292,6 +485,8 @@ impl<'a> View<'a> {
             block_ids: BTreeMap::new(),
             derived,
             kids,
+            attrs: SegAttrs::new(&part.cover),
+            budget,
         }
     }
 
@@ -304,7 +499,8 @@ impl<'a> View<'a> {
             md: &self.part.md,
             clean: self.part.clean(),
             segs: &self.segs,
-            cover: &self.part.cover,
+            attrs: &self.attrs,
+            budget: self.budget,
             anchor_starts: &self.part.anchor_starts,
             ends_after: &self.part.ends_after,
             numbers: self.numbers,
@@ -312,8 +508,8 @@ impl<'a> View<'a> {
         }
     }
 
-    fn inline_all(&self) -> String {
-        self.inline().run(0..self.segs.len())
+    fn inline_all(&self, out: &mut String) {
+        self.inline().run(out, 0..self.segs.len());
     }
 
     fn id_attr(&self, b: BlockRef) -> String {
@@ -353,23 +549,30 @@ impl<'a> View<'a> {
         self.part.block_atoms(BlockRef::Node(n))
     }
 
-    /// The title (`h1.entry-title`) or subtitle (`p.entry-subtitle`).
-    fn heading(&self, tag: &str, class: &str) -> String {
+    /// The title (`h1.entry-title`) or subtitle (`p.entry-subtitle`), on
+    /// the line `out` is at.
+    fn heading(&self, out: &mut String, tag: &str, class: &str) {
         let id = self.id_attr(BlockRef::Node(0));
         let ann_in = self.ann_in(0..self.md().atoms.len());
-        format!(
-            "    <{tag} class=\"{class}\"{id}{ann_in}>{}</{tag}>",
-            self.inline_all()
-        )
+        let _ = write!(out, "    <{tag} class=\"{class}\"{id}{ann_in}>");
+        self.inline_all(out);
+        let _ = write!(out, "</{tag}>");
     }
 
-    fn children(&self, out: &mut Vec<String>, of: Option<usize>, indent: usize) {
+    fn children(&self, out: &mut Lines<'_>, of: Option<usize>, indent: usize) {
         let pad = " ".repeat(indent);
         for (_, kid) in self.kids.get(&of).into_iter().flatten() {
+            if self.budget.passed(out.len()) {
+                return;
+            }
             match kid {
                 Child::Node(n) => self.node(out, *n, indent),
                 Child::Atom(a) => self.atom_block(out, *a, Some(BlockRef::Atom(*a)), indent),
-                Child::Inline(r) => out.push(format!("{pad}{}", self.inline().run(r.clone()))),
+                Child::Inline(r) => {
+                    let line = out.line();
+                    line.push_str(&pad);
+                    self.inline().run(line, r.clone());
+                }
             }
         }
     }
@@ -381,7 +584,10 @@ impl<'a> View<'a> {
             .is_none_or(|k| k.iter().all(|(_, c)| matches!(c, Child::Inline(_))))
     }
 
-    fn node(&self, out: &mut Vec<String>, n: usize, indent: usize) {
+    fn node(&self, out: &mut Lines<'_>, n: usize, indent: usize) {
+        if self.budget.passed(out.len()) {
+            return;
+        }
         let Some(node) = self.md().nodes.get(n) else {
             return;
         };
@@ -428,36 +634,36 @@ impl<'a> View<'a> {
 
     fn container(
         &self,
-        out: &mut Vec<String>,
+        out: &mut Lines<'_>,
         tag: &str,
         attrs: &str,
         n: usize,
         indent: usize,
         prefix: &str,
     ) {
-        let pad = " ".repeat(indent);
-        if self.all_inline(n) {
-            let inner: String = self
-                .kids
-                .get(&Some(n))
-                .into_iter()
-                .flatten()
-                .map(|(_, c)| match c {
-                    Child::Inline(r) => self.inline().run(r.clone()),
-                    _ => String::new(),
-                })
-                .collect();
-            out.push(format!("{pad}<{tag}{attrs}>{prefix}{inner}</{tag}>"));
+        if self.budget.passed(out.len()) {
             return;
         }
-        out.push(format!("{pad}<{tag}{attrs}>{prefix}"));
+        let pad = " ".repeat(indent);
+        if self.all_inline(n) {
+            let line = out.line();
+            let _ = write!(line, "{pad}<{tag}{attrs}>{prefix}");
+            for (_, c) in self.kids.get(&Some(n)).into_iter().flatten() {
+                if let Child::Inline(r) = c {
+                    self.inline().run(line, r.clone());
+                }
+            }
+            let _ = write!(line, "</{tag}>");
+            return;
+        }
+        let _ = write!(out.line(), "{pad}<{tag}{attrs}>{prefix}");
         self.children(out, Some(n), indent + 2);
-        out.push(format!("{pad}</{tag}>"));
+        let _ = write!(out.line(), "{pad}</{tag}>");
     }
 
-    fn table(&self, out: &mut Vec<String>, n: usize, align: &[Align], attrs: &str, indent: usize) {
+    fn table(&self, out: &mut Lines<'_>, n: usize, align: &[Align], attrs: &str, indent: usize) {
         let pad = " ".repeat(indent);
-        out.push(format!("{pad}<table{attrs}>"));
+        let _ = write!(out.line(), "{pad}<table{attrs}>");
         let rows: Vec<usize> = self
             .kids
             .get(&Some(n))
@@ -470,20 +676,28 @@ impl<'a> View<'a> {
             .collect();
         let mut body_open = false;
         for r in rows {
+            if self.budget.passed(out.len()) {
+                return;
+            }
             let Some(row) = self.md().nodes.get(r) else {
                 continue;
             };
             let head = row.kind == NodeKind::TableHead;
             if head {
-                out.push(format!("{pad}  <thead>"));
+                let _ = write!(out.line(), "{pad}  <thead>");
             } else if !body_open {
-                out.push(format!("{pad}  <tbody>"));
+                let _ = write!(out.line(), "{pad}  <tbody>");
                 body_open = true;
             }
             let tr_attrs = self.ann_in(self.node_atoms(r));
-            out.push(format!("{pad}    <tr{tr_attrs}>"));
+            let _ = write!(out.line(), "{pad}    <tr{tr_attrs}>");
             let cells = self.kids.get(&Some(r)).into_iter().flatten();
             for (col, (_, c)) in cells.enumerate() {
+                // A row may hold a quarter of a million cells (pulldown-cmark
+                // pads short rows), each naming every annotation over it.
+                if self.budget.passed(out.len()) {
+                    break;
+                }
                 let Child::Node(cell) = c else { continue };
                 let style = match align.get(col) {
                     Some(Align::Left) => " style=\"text-align: left\"",
@@ -499,21 +713,24 @@ impl<'a> View<'a> {
                 let tag = if head { "th" } else { "td" };
                 self.container(out, tag, &cell_attrs, *cell, indent + 6, "");
             }
-            out.push(format!("{pad}    </tr>"));
+            let _ = write!(out.line(), "{pad}    </tr>");
             if head {
-                out.push(format!("{pad}  </thead>"));
+                let _ = write!(out.line(), "{pad}  </thead>");
             }
         }
         if body_open {
-            out.push(format!("{pad}  </tbody>"));
+            let _ = write!(out.line(), "{pad}  </tbody>");
         }
-        out.push(format!("{pad}</table>"));
+        let _ = write!(out.line(), "{pad}</table>");
     }
 
     /// A block atom, or a paragraph that is only a picture, a display
     /// formula or an embed (spec §3.4, §7.2): `div.ann-blk` holding one
     /// segment and the numbers that end there.
-    fn atom_block(&self, out: &mut Vec<String>, a: usize, b: Option<BlockRef>, indent: usize) {
+    fn atom_block(&self, out: &mut Lines<'_>, a: usize, b: Option<BlockRef>, indent: usize) {
+        if self.budget.passed(out.len()) {
+            return;
+        }
         let pad = " ".repeat(indent);
         let md = self.md();
         let Some(atom) = md.atoms.get(a) else {
@@ -526,7 +743,7 @@ impl<'a> View<'a> {
         // The segment's own attributes: annotated, `class="ann-seg"` and
         // `data-ann`; plain, the block anchor's `id`.
         let head = if self.annotated {
-            seg_attrs(&cover)
+            seg_attrs(cover.iter().copied())
         } else {
             id.clone()
         };
@@ -596,7 +813,7 @@ impl<'a> View<'a> {
             .map(|x| anchor_span(x))
             .collect();
         if !self.annotated {
-            out.push(format!("{pad}{spans}{inner}"));
+            let _ = write!(out.line(), "{pad}{spans}{inner}");
             return;
         }
         let marks: String = self
@@ -608,9 +825,10 @@ impl<'a> View<'a> {
             .map(|x| marker_html(x, self.numbers.get(x).copied().unwrap_or_default()))
             .collect();
         let ann_in = self.ann_in(self.seg_atoms(a));
-        out.push(format!(
+        let _ = write!(
+            out.line(),
             "{pad}<div class=\"ann-blk\"{id}{ann_in}>{spans}{inner}{marks}</div>"
-        ));
+        );
     }
 
     fn seg_atoms(&self, a: usize) -> Range<usize> {
@@ -668,7 +886,10 @@ struct Inline<'a> {
     md: &'a Markdown,
     clean: &'a str,
     segs: &'a [Segment],
-    cover: &'a Covers,
+    /// Segment attributes, from the part's cover sets.
+    attrs: &'a SegAttrs<'a>,
+    /// The article's byte budget.
+    budget: &'a Budget,
     anchor_starts: &'a BTreeMap<usize, Vec<String>>,
     ends_after: &'a BTreeMap<usize, Vec<String>>,
     numbers: &'a BTreeMap<String, usize>,
@@ -676,10 +897,13 @@ struct Inline<'a> {
 }
 
 impl Inline<'_> {
-    fn run(&self, segs: Range<usize>) -> String {
-        let mut out = String::new();
+    /// Writes segments `segs` at the end of `out`.
+    fn run(&self, out: &mut String, segs: Range<usize>) {
         let mut cur: &[usize] = &[];
         for sg in self.segs.get(segs).into_iter().flatten() {
+            if self.budget.passed(out.len()) {
+                return;
+            }
             let path = sg.path.as_slice();
             let common = cur.iter().zip(path).take_while(|(a, b)| a == b).count();
             for &el in cur.get(common..).unwrap_or_default().iter().rev() {
@@ -697,12 +921,16 @@ impl Inline<'_> {
             {
                 out.push_str(&anchor_span(x));
             }
-            let inner: String = sg.atoms.clone().map(|a| self.atom(a)).collect();
             if self.annotated {
-                let cover: Vec<&str> = self.cover.of(sg.atoms.start).collect();
-                out.push_str(&format!("<span{}>{inner}</span>", seg_attrs(&cover)));
-            } else {
-                out.push_str(&inner);
+                out.push_str("<span");
+                out.push_str(&self.attrs.of(sg.atoms.start));
+                out.push('>');
+            }
+            for a in sg.atoms.clone() {
+                self.atom(out, a);
+            }
+            if self.annotated {
+                out.push_str("</span>");
             }
             let last = sg.atoms.end.saturating_sub(1);
             for x in self.ends_after.get(&last).into_iter().flatten() {
@@ -715,7 +943,6 @@ impl Inline<'_> {
         for &el in cur.iter().rev() {
             out.push_str(&self.close_tag(el));
         }
-        out
     }
 
     fn open_tag(&self, n: usize) -> String {
@@ -745,7 +972,23 @@ impl Inline<'_> {
         }
     }
 
-    fn atom(&self, i: usize) -> String {
+    /// Writes atom `i` at the end of `out`: text straight in, the rest
+    /// through [`Inline::atom_html`].
+    fn atom(&self, out: &mut String, i: usize) {
+        let Some(a) = self.md.atoms.get(i) else {
+            return;
+        };
+        let slice = self.clean.get(a.start..a.end).unwrap_or_default();
+        match a.kind {
+            AtomKind::Char if self.md.hard_breaks.contains(&a.start) => {}
+            AtomKind::Char => esc_into(out, slice),
+            AtomKind::Escape => esc_into(out, slice.get(1..).unwrap_or_default()),
+            AtomKind::Entity => esc_into(out, self.md.entity_text(a.start).unwrap_or(slice)),
+            _ => out.push_str(&self.atom_html(i)),
+        }
+    }
+
+    fn atom_html(&self, i: usize) -> String {
         let Some(a) = self.md.atoms.get(i) else {
             return String::new();
         };
