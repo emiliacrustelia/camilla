@@ -113,6 +113,22 @@ pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
             format!("the model can't be written as JSON: {e}"),
         )]
     })?;
+    // RT4: a model that `serialize-entry` would refuse is not handed out.
+    // A model is up to about 16 times its source for dense markup, and more
+    // where annotations overlap, so an entry under the source cap can have
+    // one over the model cap (04 M9, DEC-24).
+    if model_json.len() > annotate::MAX_MODEL_BYTES {
+        return Err(vec![rc_error(
+            E_MODEL,
+            format!(
+                "the entry is valid but can't be written back unchanged ({}: its model is {} \
+                 bytes; at most {} are allowed)",
+                annotate::E_BUDGET,
+                model_json.len(),
+                annotate::MAX_MODEL_BYTES
+            ),
+        )]);
+    }
     let canonical = write::serialize(model).map_err(|errs| {
         let detail: Vec<String> = errs
             .iter()
@@ -149,13 +165,13 @@ pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
 /// `editor.serialize-entry` (spec §1.9, §4.6): a model's canonical source.
 /// JSON that isn't a model gives E-MODEL.
 pub fn serialize_entry(model: &str) -> Result<String, Vec<Diagnostic>> {
-    if model.len() > annotate::MAX_SOURCE_BYTES * 4 {
+    if model.len() > annotate::MAX_MODEL_BYTES {
         return Err(vec![rc_error(
             annotate::E_BUDGET,
             format!(
                 "the model is {} bytes; at most {} are allowed",
                 model.len(),
-                annotate::MAX_SOURCE_BYTES * 4
+                annotate::MAX_MODEL_BYTES
             ),
         )]);
     }

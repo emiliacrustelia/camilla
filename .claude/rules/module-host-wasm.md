@@ -34,7 +34,7 @@ Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC
 - **One budget, enforced by both hosts:** `limits.deadline-ms` (default 2000, at most 10000) per top-level call, and 256 MiB per linear memory.
 - **Server:** epoch deadline and `StoreLimits` on the module's Store **and** on render-core's Store.
 - **Worker:** a watchdog with the same deadline terminates and respawns the worker; after each call, check memory size against the limit (`E-BUDGET-MEMORY`).
-- **Input caps:** source ≤ 4 MiB; ≤ 5,000 query results; `main` and each aux file ≤ 16 MiB; nesting depth and annotations per entry capped (`E-BUDGET`); bytes returned to the guest capped per call; a time limit per build.
+- **Input caps:** source ≤ 1 MiB (DEC-24); ≤ 5,000 query results; `main` and each aux file ≤ 16 MiB; nesting depth and annotations per entry capped (`E-BUDGET`); bytes returned to the guest capped per call; a time limit per build.
 - **On a trap:** return `Err`, drop the Store, and emit a diagnostic that names the module and the instance. The build fails. There is no "last good page".
 - Each top-level call gets a **fresh module instance**. No state carries between calls.
 

@@ -50,12 +50,13 @@ Phase 08 adds the annotation layer. Feature doc: `docs/features/annotations.md`;
 |---|---|
 | `annotate` | `lex` finds the `[]{…}` tokens (L2); `analyse` maps them to gaps between atoms, applies every rule of spec §2, numbers annotations (N-ORDER, N-TIE) and builds cover sets; `segments` cuts the text into segments. It follows the reference checker `annref.py`. |
 | `entry` | The entry model JSON and its conversion to and from an analysed document. |
+| `entry_de` | Reads the model's inline items and blocks from JSON without buffering, so Save fits the memory budget at the source cap (04 M9, DEC-24). |
 | `write` | The canonical writer: model to source. |
 | `render` | Article markup, the notes list and the page head values. |
 | `editor` | `editor.parse-entry`, `editor.serialize-entry` and `editor.render-preview`, and the `content.markdown`, `content.annotated` and `content.plain-text` functions. |
 | `selfcheck` (feature `selfcheck`) | One check for any input: no panic, and for a valid entry, AN12, RT2 and RT3. Used by render-core's own proptest and by the fuzz target; never in `render-core.wasm`. |
 
-- Entry budgets (04 M9): source 4 MiB, 1,000 annotations, 1,000 anchors, block and inline nesting 32 each, all `E-BUDGET`.
+- Entry budgets (04 M9): source 1 MiB (DEC-24), 1,000 annotations, 1,000 anchors, block and inline nesting 32 each, all `E-BUDGET`.
 - Citations and excerpts render as `E-UNIMPLEMENTED` until phase 10.
 - `fuzz/` is a separate crate outside the workspace, with its own `Cargo.lock`. Its one target, `entry`, runs `selfcheck::check`. CI only builds it. See `fuzz/README.md`.
 - The module host caps the deltas kept between snapshot loads at 256 or 32 MiB (`E-SNAPSHOT`), and runs every top-level module call on the call pool (DEC-22).

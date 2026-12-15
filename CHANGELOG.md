@@ -24,4 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: a render-core property test and fuzz target (04 T4.6).
 - Internal: Markdown golden tests beyond the reference checker's subset (spec §5.7).
 - Internal: the annotation oracle runs on a pinned Python 3.11 whose Unicode version must match render-core's tables (04 M15).
+- An entry's source may be at most 1 MiB, down from 4 MiB; a larger entry is refused with `E-BUDGET`. At 4 MiB, one entry of dense Markdown could exhaust render-core's memory and stop the editor loading the site (04 M9, DEC-24).
+- Saving an entry of dense Markdown at the 1 MiB cap no longer runs out of memory: the entry model is read without buffering, in the same JSON format. Model JSON with a block where an inline item belongs is now refused with `E-MODEL` (04 M9, DEC-24).
+- An entry whose model would be over 16 MiB is refused when opened (`E-MODEL`), since it couldn't be saved (RT4, DEC-24).
+- The publish view fails with `E-BUDGET` on a published entry over a budget, naming the file; a draft over the cap stays local (04 M12(a), DEC-24).
+- Internal: the site index no longer reads the notes of an entry over the source cap, which could stop the site loading (04 M9, DEC-24).
 - Internal: a note's body id is `ann-note-ID_body`, so it never equals the id of a note whose ID ends in `-body` (spec §3.2, DEC-23).

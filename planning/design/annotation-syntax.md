@@ -351,7 +351,7 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
 
 **Entry budget and model refusals (DEC-23, 2026-12-14).** render-core also reports two errors the reference checker doesn't model:
 
-- **E-BUDGET** (04 M9): an entry source over 4 MiB, more than 1,000 annotations or more than 1,000 anchors, or block or inline nesting deeper than 32 levels. The envelope is read before the size check, so a malformed or wrongly typed oversized entry still fails the publish view closed (04 M12(a)); the editor calls refuse an oversized source without reading it.
+- **E-BUDGET** (04 M9): an entry source over 1 MiB, more than 1,000 annotations or more than 1,000 anchors, or block or inline nesting deeper than 32 levels. The envelope is read before the size check, so a malformed or wrongly typed oversized entry still fails the publish view closed (04 M12(a)); the editor calls refuse an oversized source without reading it. *Amended by DEC-24 (2026-12-14): 1 MiB, down from 4 MiB. At 4 MiB, the Markdown parser's first pass and the per-line structures could exhaust render-core's 256 MiB memory budget on one entry of dense markup before any element was counted, so no cap on elements could prevent it; at 1 MiB every dense pattern measured fits.*
 - **E-MODEL** (RT4, §4.7): `serialize-entry` refuses a model it can't write so that the file reads back to the same model, and `parse-entry` refuses a valid entry the writer couldn't save, so the editor shows the raw source. Cases: a span or anchor that ends inside a hard break where moving it past the break changes the numbering, and an empty link whose removal leaves a line break that can't be written (§4.6).
 
 **Draft 3: anchors under the existing rules.** The pairing rules (E-UNMATCHED-START, E-UNMATCHED-END, E-END-BEFORE-START, E-DUP-ID, E-CROSS-PART, E-EMPTY) and the atom rules (E-MATH, E-CODE, E-ATOM) also apply to anchors. Anchor IDs form their own namespace, separate from annotation IDs, and an anchor marker in the notes part is E-NOTE-MARKER. Cases e25–e32.
@@ -2463,3 +2463,9 @@ After phase 08 (render-core: annotations and anchors; the conformance port), acc
 - §7.1: where a block anchor is E-ANCHOR-BLOCK.
 - §7.3: a bibliography item's text is `reftext-KEY` (CONFLICT raised by the DEC-23 security review, resolved by the user; case v45). §6.3 updated to match.
 - `browser_check.mjs` changed one line (the reference-text lookup). Its 74/74 result (top of this document, §3.6) was measured before that change and hasn't been re-run; the browser checks run again in phase 18.
+
+## Revision 2026-12-14 (DEC-24)
+
+After the phase 08 follow-up on entry budgets, accepted by the user. The source syntax, the reference checker and its cases are unchanged.
+
+- §2: E-BUDGET's source cap is 1 MiB, down from 4 MiB; there is no cap on elements.

@@ -1257,6 +1257,22 @@ impl Written {
 }
 
 fn finish_part(mut w: PartW, name: PartName, profile: Profile) -> Result<Written, Box<Diagnostic>> {
+    // A part whose pieces already pass the source cap can't be saved:
+    // refuse it before `repair` parses it back, at many times its size.
+    // Escapes and line prefixes only add bytes, so this counts the syntax
+    // between items that `written_at_least` leaves out (04 M9, DEC-24;
+    // security review of DEC-24, second pass).
+    let least: usize = w.pieces.iter().map(|p| w.piece_len(p)).sum();
+    if least > annotate::MAX_SOURCE_BYTES {
+        return Err(Box::new(err(
+            annotate::E_BUDGET,
+            format!(
+                "the {} part alone would be at least {least} bytes; an entry holds at most {}",
+                name.as_str(),
+                annotate::MAX_SOURCE_BYTES
+            ),
+        )));
+    }
     w.respell_italics();
     w.repair(profile)?;
     let clean = w.layout(0..w.pieces.len());
@@ -1384,6 +1400,20 @@ fn trunc(s: &str) -> &str {
 /// The source is checked by reading it back. Takes the model, so that it is
 /// freed before the check reads the source again.
 pub fn serialize(mut model: Model) -> Result<String, Vec<Diagnostic>> {
+    // A model whose content alone passes the source cap is refused before
+    // it is written: the writer parses each unit back as it goes, so a
+    // model under the model cap could otherwise cost many times the source
+    // cap first (04 M9, DEC-24; security review of DEC-24).
+    let least = written_at_least(&model);
+    if least > annotate::MAX_SOURCE_BYTES {
+        return Err(vec![err(
+            annotate::E_BUDGET,
+            format!(
+                "the model's content alone is {least} bytes; an entry holds at most {}",
+                annotate::MAX_SOURCE_BYTES
+            ),
+        )]);
+    }
     drop_empty_paragraphs(&mut model.body);
     let src = write(&model)?;
     // Keep what the check needs, then free the model before the file is
@@ -1417,6 +1447,65 @@ pub fn serialize(mut model: Model) -> Result<String, Vec<Diagnostic>> {
         )]);
     }
     Ok(src)
+}
+
+/// A lower bound on the size of a model's written source: the bytes of
+/// each item's own text, which the writer writes once, escaped or as is,
+/// never shorter. A link's `href` and `title` are left out, as items share
+/// them, and so are IDs and the markup between items.
+fn written_at_least(m: &Model) -> usize {
+    fn inline(items: &[Inline]) -> usize {
+        items
+            .iter()
+            .map(|i| match i {
+                Inline::Text(t) => t.text.len(),
+                Inline::Atom(a) => match a.as_ref() {
+                    Atom::Math { tex, .. } => tex.len(),
+                    Atom::Code { text, .. } => text.len(),
+                    Atom::Image {
+                        src, alt, title, ..
+                    } => src.len() + alt.len() + title.len(),
+                    Atom::Citation { key, locator, .. } => key.len() + locator.len(),
+                    Atom::HardBreak { .. } => 0,
+                    Atom::Html { raw, .. } | Atom::Autolink { raw, .. } => raw.len(),
+                },
+            })
+            .sum()
+    }
+    fn blocks(bs: &[Block]) -> usize {
+        bs.iter()
+            .map(|b| match &b.kind {
+                BlockKindJson::Paragraph { content } | BlockKindJson::Heading { content, .. } => {
+                    inline(content)
+                }
+                BlockKindJson::BulletList { items, .. }
+                | BlockKindJson::OrderedList { items, .. } => items.iter().map(|i| blocks(i)).sum(),
+                BlockKindJson::Blockquote { content } => blocks(content),
+                BlockKindJson::Table { rows, .. } => rows.iter().flatten().map(|c| inline(c)).sum(),
+                BlockKindJson::CodeBlock { info, text, .. } => info.len() + text.len(),
+                BlockKindJson::DisplayMath { tex, .. } => tex.len(),
+                BlockKindJson::Picture {
+                    src, alt, title, ..
+                } => src.len() + alt.len() + title.len(),
+                BlockKindJson::Rule { .. } => 0,
+                BlockKindJson::HtmlBlock { raw, .. } => raw.len(),
+                BlockKindJson::Transclusion {
+                    entry, anchor_ref, ..
+                } => entry.len() + anchor_ref.len(),
+                BlockKindJson::Excerpt { capture, .. } => capture.len(),
+            })
+            .sum()
+    }
+    let verbatim = [&m.front_matter, &m.references, &m.excerpts]
+        .into_iter()
+        .flatten()
+        .map(String::len)
+        .sum::<usize>();
+    verbatim
+        + inline(&m.title)
+        + inline(&m.subtitle)
+        + blocks(&m.body)
+        + m.notes.values().map(|n| inline(n)).sum::<usize>()
 }
 
 /// A model's content (all but the derived `numbers` and `anchors`) as

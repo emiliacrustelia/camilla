@@ -7,15 +7,22 @@ The JSON that render-core and the editor exchange (spec §4.6, §7.7; DEC-8, DEC
 - `parse-entry(source)`:
   - On success it returns `Ok(json)` with `{"model": Model, "diagnostics": [Diagnostic]}`. The diagnostics are warnings and info only. `W-NONCANON` is among them when the canonical form differs from the source (after dropping a leading BOM and turning CRLF into LF).
   - If the entry has any error, it returns `Err(diagnostics)`, and the editor shows the raw source (RT4).
-  - A valid entry that the canonical writer can't write back to the same model gives `Err([E-MODEL])`, so the editor never opens what it couldn't save.
+  - A valid entry that the canonical writer can't write back to the same model gives `Err([E-MODEL])`, so the editor never opens what it couldn't save. So does one whose model JSON would be over 16 MiB, which `serialize-entry` would refuse; the message names `E-BUDGET` (DEC-24).
 - `serialize-entry(model)`:
   - On success it returns `Ok(source)` in canonical form (spec §1.9 plus the Markdown spellings below).
-  - Otherwise it returns `Err(diagnostics)`: `E-DISCONTIGUOUS`, `E-EMPTY`, `E-CROSS-PART`, `E-DUP-ID`, `E-NOTE-…`, `E-ANCHOR-BLOCK`, or `E-MODEL`. `E-MODEL` covers JSON that doesn't fit the shapes below, and a model that can't be written so that it parses back to itself.
+  - Otherwise it returns `Err(diagnostics)`: `E-DISCONTIGUOUS`, `E-EMPTY`, `E-CROSS-PART`, `E-DUP-ID`, `E-NOTE-…`, `E-ANCHOR-BLOCK`, `E-BUDGET` or `E-MODEL`. `E-MODEL` covers JSON that doesn't fit the shapes below, and a model that can't be written so that it parses back to itself. `E-BUDGET` covers model JSON over 16 MiB, a model whose items' own text is over 1 MiB (checked before writing), a part whose written pieces are over 1 MiB (checked before it is parsed back), and a model that writes out over 1 MiB (04 M9, DEC-24).
   - `serialize-entry` ignores `numbers` and `anchors`, which are derived.
 
 A diagnostic is the `model::Diagnostic` JSON: `code`, `severity`, `message`, and optionally `part`, `range` and `origin`.
 
 ## Model
+
+Reading the JSON (`render-core/src/entry_de.rs`, 04 M9, DEC-24):
+
+- Keys may come in any order, and unknown keys are ignored. A repeated key is an error.
+- An inline object whose `type` isn't an atom's, or that lacks the atom's fields, is a text item if it has a `text`.
+- An object whose `type` names a block is an error where an inline item belongs, and an inline item is an error where a block belongs.
+- A key that the item doesn't use must still have its JSON type (for example `level` a number).
 
 ```json
 {

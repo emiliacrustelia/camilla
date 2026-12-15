@@ -496,7 +496,7 @@ One budget comes from the effective manifest and is enforced the same way on bot
 |---|---|---|---|
 | Runaway CPU | deadline per top-level call: `limits.deadline-ms` (default 2 s, at most 10 s) | epoch deadline on the module's Store **and** on render-core's Store, so render-core's own loops are interrupted too (D1); both deadlines are reset at the start of each top-level call, and epoch ticks come from a monotonic clock so the budget matches the worker's watchdog (DEC-16, S04) | the watchdog terminates the worker at the same deadline and respawns it (§7.3) |
 | Memory | 256 MiB per linear memory | `StoreLimits`, through a limiter that records "memory limit hit", so the host reports `E-BUDGET-MEMORY` instead of a generic trap (DEC-16, S04) | linear memory size checked after each call; over the limit → `E-BUDGET-MEMORY`; a real OOM kills the worker |
-| Host-side inputs | source ≤ 4 MiB, ≤ 5,000 query results, `main` and aux files ≤ 16 MiB each, nesting depth and annotations per entry capped (04 M9) | same render-core code | same |
+| Host-side inputs | source ≤ 1 MiB (DEC-24), ≤ 5,000 query results, `main` and aux files ≤ 16 MiB each, nesting depth and annotations per entry capped (04 M9) | same render-core code | same |
 | Crash | trap → `Err`; Store dropped; diagnostic names module + instance. The build fails, and any E- diagnostic blocks the push (§8); there is no "last good page" | a trap inside render-core poisons render-core's Store and the calling module's Store (every later call fails with `CannotEnterComponent`), so the host drops **both** and rebuilds render-core's Store and reloads the snapshot before the next call (DEC-16, S04) | `onTrap` discards the instance; error panel |
 | Ambient authority | no WASI; only linked imports | — | glue receives only render-core exports |
 | Bad output / content | `module` sanitizer profile, URL policy, ID uniqueness, reserved names, asset checks; no write import during `render`; the host writes all output | same | same |
@@ -511,7 +511,7 @@ One budget comes from the effective manifest and is enforced the same way on bot
 
 *Amended by DEC-23 (2026-12-14)* (04 M9):
 
-- **Entry caps** ("nesting depth and annotations per entry capped" above): an entry source over 4 MiB, more than 1,000 annotations or 1,000 anchors, or block or inline nesting deeper than 32 is `E-BUDGET` (spec §2). Not yet capped: inline elements per entry; one entry of dense markup near 4 MiB ends in `E-BUDGET-MEMORY` at `snapshot.load` (a follow-up to phase 08).
+- **Entry caps** ("nesting depth and annotations per entry capped" above): an entry source over 1 MiB, more than 1,000 annotations or 1,000 anchors, or block or inline nesting deeper than 32 is `E-BUDGET` (spec §2). *Amended by DEC-24 (2026-12-14):* the source cap is 1 MiB, down from 4. In render-core.wasm, pulldown-cmark's first pass (which builds its tree before render-core sees an element) and the analysis's per-line structures need up to 709 MiB to load one 4 MiB entry of dense markup, against a 256 MiB budget, so no cap on elements could keep one such entry from stopping the site's load. At 1 MiB every dense pattern of the budget corpus fits every editor call (at most 179 MiB at `snapshot.load`), Save included once models are read without buffering, and there is no element cap. A model's JSON may still be at most 16 MiB, and `parse-entry` refuses (`E-MODEL`) an entry whose model is larger. The publish view fails closed on `E-BUDGET` of an entry that isn't a draft (04 M12(a)). Annotations overlapping dense markup can still exhaust memory in one editor call, a contained trap (DEC-24, known limit).
 - **Kept deltas:** render-core's host keeps at most 256 deltas or 32 MiB of them since the last full load; past that, `apply-delta` is refused with `E-SNAPSHOT` and nothing changes. The cap is sized so that a replay of dense deltas at the cap measured 3.7 s of its 10 s deadline (release build on Apple silicon, an ignored timing test); a replay that misses its deadline fails closed (Crash, above).
 - **Call pool:** every top-level module call (`render`, `validate`, `describe`, and `describe()` at install) runs on the pool. A full queue refuses at once; at install that is `E-HOST-BUSY` (origin host), not `E-MODULE-TRAP`. A pool worker never waits for a busy host: its call is refused at once, so the pool can't deadlock.
 
@@ -883,3 +883,9 @@ Applies the phase 08 decisions (DEC-23), accepted by the user.
 
 - §3.5: `render-preview(id)`, `E-MODEL`, the `content.*` functions, and the conformance cases in both builds.
 - §4.3: the entry caps (`E-BUDGET`), the kept-delta cap, the call pool and `E-HOST-BUSY`; the inline-element cap left for a follow-up.
+
+## Revision 2026-12-14 (DEC-24)
+
+Applies the phase 08 follow-up on entry budgets (DEC-24), accepted by the user.
+
+- §4.3: the entry source cap is 1 MiB, down from 4 MiB; the inline-element cap left open by DEC-23 is dropped, since no cap on elements could close the gap. The model cap stays 16 MiB, and `parse-entry` refuses a larger model; the publish view fails closed on `E-BUDGET` of a published entry.
