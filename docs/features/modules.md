@@ -140,9 +140,16 @@ M2, M5, M6, SEC5, S2 (partly), DEC-4, DEC-9, DEC-14 D8, DEC-16, DEC-20; 01 §2.1
 - 04 M9: per-call deadline, memory, return-size, diagnostic and build limits. Each Store also holds at most 32 instances, 2 memories and 8 tables, so the memory limit bounds the whole Store.
 - 04 M11: packages are stored unchanged, hashed at every load, and recorded in the site lock. `core.*` is reserved.
 - 04 M14: wasmtime configuration and no WASI. A test checks every disabled proposal.
+- 04 M6: render-core's `module` sanitizer profile defines what a module's HTML may contain. It allows:
+  - standard HTML, form controls and inline SVG;
+  - the manifest's `custom-elements` and `<site-slot>`;
+  - `data-*` attributes and, in iteration 1, render-core's reserved vocabulary.
+
+  It removes scripts, styles, event handlers, embedded documents and MathML. The host doesn't apply it to module output yet; page assembly does from phase 12. Details: [the sanitizer](../dev/sanitizer.md).
 
 ## Changelog
 
 | Date | Version | Change | PR |
 |---|---|---|---|
 | 2026-12-14 | Unreleased | In progress: module host with packages, install checks, capabilities, limits, inheritance, site lock, and the determinism corpus. | — |
+| 2026-12-15 | Unreleased | The `module` sanitizer profile, not yet applied to module output (04 M6). | — |

@@ -22,3 +22,8 @@ The toolchain is pinned in `rust-toolchain.toml`. Dev runs of `site-editor` use 
 ## Crates
 
 [crates.md](crates.md) lists the workspace crates, their responsibilities and layering, and the data folder layout.
+
+## render-core
+
+- [entry-model.md](entry-model.md): the entry model JSON.
+- [sanitizer.md](sanitizer.md): the sanitizer's profiles, reserved vocabulary, canonical form and budgets.

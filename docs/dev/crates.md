@@ -6,7 +6,7 @@ The Rust workspace, from 01 §1.2. Each phase that adds or changes a crate updat
 |---|---|---|---|
 | `model` | Shared data types: entry IDs and paths, `SafePath`, module ids, the entry header, diagnostics, the module manifest and its pure validation, the site lock and site config. No I/O. | native, wasm32 | phase 05 |
 | `store` | The `Store` trait (E4) and `LocalFs`: path confinement (04 M8), atomic writes, sha256 ETags, preconditions, `watch`, the per-user data folder. | native | phase 05 |
-| `render-core` | Parsing, the annotation spec, sanitizing, page assembly. No I/O, clock or randomness. Built so far: the envelope (spec L1), Markdown and math atoms (L3), the site index loaded from a snapshot (queries, headers, deltas), module diagnostic attribution, the publish view, and (phase 08) the annotation layer, entry rendering, the entry model and the canonical writer. | wasm32 (shipped), native for tests | phase 06, 08 (base); 10–13 |
+| `render-core` | Parsing, the annotation spec, sanitizing, page assembly. No I/O, clock or randomness. Built so far: the envelope (spec L1), Markdown and math atoms (L3), the site index loaded from a snapshot (queries, headers, deltas), module diagnostic attribution, the publish view, (phase 08) the annotation layer, entry rendering, the entry model and the canonical writer, and (phase 09) the sanitizer. | wasm32 (shipped), native for tests | phase 06, 08 (base); 10–13 |
 | `render-core-wasm` | Wraps `render-core` as the component `render-core.wasm` (WIT world `site:module/render-core`), which imports nothing. Functions later phases build return `E-UNIMPLEMENTED` naming the phase. | wasm32 component, native for tests | phase 06 |
 | `module-sdk` | Guest crate for content modules: bindings for the WIT world `content-module`, the `Renderer` trait and `export_module!`, host-call wrappers, typed fields, and a native `MockHost` for `cargo test`. | wasm32, native (tests) | phase 07 |
 | `tests/modules/*` | The test modules `t.echo`, `t.child`, `t.loop`, `t.alloc`, `t.badimport`, `t.rcimport`, `t.badaux` and `t.deep-1` to `t.deep-9`, one `cdylib` crate each (`t-echo` …; `t-deep` serves all nine `t.deep` manifests). Built by `cargo xtask test-modules`. | wasm32 component, native for tests | phase 07 |
@@ -22,7 +22,7 @@ The Rust workspace, from 01 §1.2. Each phase that adds or changes a crate updat
 
 ## Layering
 
-- `render-core` depends only on `model`, `pulldown-cmark`, `serde` and `serde_json`. `model` and `render-core` have no I/O and must keep building for `wasm32-unknown-unknown`; CI checks this with `cargo build -p model -p render-core --target wasm32-unknown-unknown --locked`.
+- `render-core` depends only on `model`, `pulldown-cmark`, `serde`, `serde_json`, and the sanitizer's parsers `html5ever` and `roxmltree`. `model` and `render-core` have no I/O and must keep building for `wasm32-unknown-unknown`; CI checks this with `cargo build -p model -p render-core --target wasm32-unknown-unknown --locked`.
 - Every path that names a file the editor reads or writes is a `model::SafePath`, never an OS path. `store` turns it into an OS path only inside `LocalFs`.
 - `store::Key` is a `SafePath` whose first segment is a namespace: `workspace/`, `modules/`, `cache/` or `state/` (01 §5.3).
 
@@ -58,8 +58,12 @@ Phase 08 adds the annotation layer. Feature doc: `docs/features/annotations.md`;
 
 - Entry budgets (04 M9): source 1 MiB (DEC-24), 1,000 annotations, 1,000 anchors, block and inline nesting 32 each, all `E-BUDGET`.
 - Citations and excerpts render as `E-UNIMPLEMENTED` until phase 10.
-- `fuzz/` is a separate crate outside the workspace, with its own `Cargo.lock`. Its one target, `entry`, runs `selfcheck::check`. CI only builds it. See `fuzz/README.md`.
+- `fuzz/` is a separate crate outside the workspace, with its own `Cargo.lock`. Its target `entry` runs `selfcheck::check`; `sanitize_module`, `sanitize_excerpt` and `sanitize_svg` (phase 09) check the sanitizer's fixed point. CI only builds it. See `fuzz/README.md`.
 - The module host caps the deltas kept between snapshot loads at 256 or 32 MiB (`E-SNAPSHOT`), and runs every top-level module call on the call pool (DEC-22).
+
+## render-core in phase 09
+
+Phase 09 adds `sanitize`: one HTML sanitizer with the `module`, `excerpt` and `svg` profiles, and `assert_policy` for render-core's own output (04 M6, M9). Nothing calls them yet: page assembly (phase 12), uploaded SVG files (phases 13 and 14) and excerpts (phase 41) do. See [the sanitizer](sanitizer.md).
 
 ## WIT and render-core.wasm
 

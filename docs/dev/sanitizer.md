@@ -36,7 +36,7 @@ One walk (`policy.rs`) judges every element by where it lands in the output, by 
 **In every profile:**
 
 - comments are dropped;
-- MathML is dropped (KaTeX output is render-core's own and is checked by `assert_policy`, not sanitized);
+- MathML is dropped: render-core's `.math` holds TeX, and KaTeX's output is added in the browser after the policy check (DEC-17's open question for phase 18 decides whether `module` needs a MathML subset);
 - `script`, `style`, `template`, `textarea`, `title`, `xmp`, `noscript`, `iframe`, `object`, `embed`, `frame`, `frameset`, `base`, `link` and `meta` go with their contents;
 - `form`, `select` and `option` are unwrapped;
 - the `style` attribute, event handlers and any attribute not on a list are removed.

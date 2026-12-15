@@ -143,6 +143,13 @@ Decisions the user made while answering checkpoints that the planning docs don't
 
 ## Notes
 
+- 2026-12-15, phase 09, for later phases:
+  - Phase 12 (01 §3.2 steps 1 and 7): call `sanitize::sanitize` with `Profile::Module { custom_elements }` on each module's `page.main`, and `sanitize::assert_policy` on the assembled page. Both take and return at most 16 MiB (`E-BUDGET`). `assert_policy` names the first change with its line; an `E-POLICY` there is a render-core bug, never patched. It also refuses duplicate `id`s, which `sanitize` resolves by keeping the first.
+  - Phases 13 and 14: `Profile::Svg` reads an uploaded SVG file as XML (`E-SVG` for one it can't read) and writes XML. Phase 13 applies it at render and phase 14 at upload. The WIT function for the upload pass is phase 13's to add, as the phase 09 plan recorded; until then the API is internal to render-core.
+  - Phase 18: no profile allows MathML. render-core's `.math` holds TeX, and KaTeX's output is added in the browser after the policy check. DEC-17's open question decides whether `module` needs a MathML subset (then a PROPOSAL, with gadget tests).
+  - Phase 29 (M6 sweep) and phase 30: the reparse differential in Chromium, Firefox and WebKit (`tests/sanitizer-differential/`, Playwright 1.66.0) needs downloaded browsers, so it isn't in `cargo xtask ci`; phase 30 adds it as a CI job. The sanitizer fuzz targets (`fuzz/`, `sanitize_module`, `sanitize_excerpt`, `sanitize_svg`) join the nightly fuzz run.
+  - Before third-party modules (RR6): `module` keeps the reserved vocabulary in iteration 1 (SEC5). It doesn't reserve the citation popup's `data-cite*` and `data-ex` attributes or `cite*` classes (phase 09 PR proposal).
+
 - 2026-12-14, phase 08, for later phases:
   - The phase 07 carry-overs (the kept-delta cap; every top-level module call on the `CallPool`) are done in phase 08.
   - Phase 10: the bibliography text id is `reftext-KEY` (DEC-23; case v45, deferred until citations render). Phase 10 removes v45's entries from `DEFERRED_CASES` with the rest. Also worth adding then: a `selfcheck` assertion that render-core's own ids in `render-preview` output are unique, so the property test catches collisions like this and CONFLICT 21 (render-core-only, a PROPOSAL from the same review).
