@@ -1,0 +1,21 @@
+# Phase 09: memory of render-core's sanitizer in wasm32 at the caps (04 M9;
+# phase 09 decision D). Measurement code, its own workspace and lockfile
+# (README.md). No new crates: wasmtime =48.0.11 is the version module-host
+# pins; render-core comes by path.
+[workspace]
+resolver = "3"
+members = ["probe", "runner"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# The same settings as render-core.wasm (`[profile.wasm]` in the root
+# Cargo.toml).
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false

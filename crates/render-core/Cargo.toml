@@ -21,6 +21,11 @@ model = { path = "../model" }
 pulldown-cmark = { version = "=0.13.6", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# The sanitizer (04 M6, phase 09 decision A, approved 2026-12-15, 04 M21):
+# html5ever parses HTML into render-core's own tree; roxmltree reads
+# uploaded SVG files as strict XML with the DTD off.
+html5ever = { version = "=0.40.1", default-features = false }
+roxmltree = { version = "=0.21.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 proptest = "1.12.0"

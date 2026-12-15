@@ -32,3 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Many annotations overlapping very dense Markdown no longer exhaust memory when the entry is previewed or opened. An entry's rendered HTML may be at most 16 MiB, the cap on a page's `main`: past it, the preview and `content.annotated` fail with `E-BUDGET`, and opening the entry fails with `E-MODEL` once its model would be over 16 MiB (04 M9, DEC-24 follow-up).
 - A body whose tables could hold more than 262,144 cells is refused with `E-BUDGET`, counted before it is parsed. Short table rows are padded to the header's columns, so a few padded tables of under 50 KiB could exhaust memory and stop the site loading (04 M9, DEC-24 follow-up).
 - Internal: a note's body id is `ann-note-ID_body`, so it never equals the id of a note whose ID ends in `-body` (spec §3.2, DEC-23).
+
+### Security
+
+- One HTML sanitizer with `module`, `excerpt` and `svg` profiles, each output its own fixed point, and budgets on input, output, depth, nodes and attributes (`E-BUDGET`). Later phases apply it to module output, uploaded SVG files and excerpts (04 M6, M9, EX4).

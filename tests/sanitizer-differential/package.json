@@ -1,0 +1,12 @@
+{
+  "name": "sanitizer-differential",
+  "private": true,
+  "type": "module",
+  "description": "Reparse differential for render-core's sanitizer (04 M6, T4.4; phase 09 task 7, decision F): parses every sanitized output in Chromium, Firefox and WebKit and compares the trees with render-core's own parse.",
+  "devDependencies": {
+    "playwright": "1.66.0"
+  },
+  "scripts": {
+    "test": "node run.mjs"
+  }
+}
