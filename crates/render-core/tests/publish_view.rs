@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! The publish view (D9, DEC-15, DEC-20 D10; 04 M12(a), T4.7, T6.9): what a
 //! save commit may carry, and that drafts and their media stay local. Fails
-//! closed on envelope and header errors.
+//! closed on envelope and header errors, and on a published entry over a
+//! budget (DEC-24).
 
 use render_core::{PublishFiles, RenderCore};
 use serde_json::json;
@@ -180,7 +181,7 @@ fn m12_fails_closed_on_a_wrongly_typed_draft() {
     assert!(RenderCore::new().publish_view().is_err());
 }
 
-/// An entry over the 4 MiB source cap still has its envelope and header
+/// An entry over the source cap still has its envelope and header
 /// checked, so the publish view fails closed on it as on any other entry
 /// (04 M12(a); phase 08 decision D; security review of phase 08).
 #[test]
@@ -194,9 +195,14 @@ fn m12_fails_closed_on_an_oversized_entry() {
     let err = core(&entries, Some(CONFIG), &files)
         .publish_view()
         .unwrap_err();
-    assert_eq!(err.len(), 1, "{err:?}");
-    assert_eq!(err[0].code, "E-HEADER-TYPE");
-    assert!(err[0].message.starts_with("_source/blog/draft.md: "));
+    // Its `draft` flag can't be read, so it isn't known to be a draft, and
+    // its size blocks too (DEC-24).
+    let codes: Vec<&str> = err.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["E-HEADER-TYPE", "E-BUDGET"], "{err:?}");
+    assert!(
+        err.iter()
+            .all(|d| d.message.starts_with("_source/blog/draft.md: "))
+    );
     // An unclosed front matter fails closed too.
     entries[1].1 = format!("+++\nid = \"draft\"\n::: title\nT\n:::\n::: body\n{pad}\n:::\n");
     let err = core(&entries, Some(CONFIG), &files)
@@ -214,6 +220,37 @@ fn m12_fails_closed_on_an_oversized_entry() {
         "{:?}",
         view.carry
     );
+}
+
+/// A published entry over a budget can't be rendered, and its parts,
+/// notes included, weren't read for media: the publish view fails closed
+/// on it, naming the file (04 M12(a); DEC-24). A draft over the cap stays
+/// local, as above.
+#[test]
+fn dec24_fails_closed_on_a_published_entry_over_a_budget() {
+    let pad = "x".repeat(render_core::annotate::MAX_SOURCE_BYTES);
+    let (mut entries, files) = fixture();
+    entries[0].1 = entries[0]
+        .1
+        .replace("::: body\n", &format!("::: body\n{pad}\n"));
+    let err = core(&entries, Some(CONFIG), &files)
+        .publish_view()
+        .unwrap_err();
+    assert_eq!(err.len(), 1, "{err:?}");
+    assert_eq!(err[0].code, "E-BUDGET");
+    assert!(
+        err[0].message.starts_with("_source/blog/live.md: "),
+        "{err:?}"
+    );
+    // Over the cap through its notes: the same.
+    let (mut entries, files) = fixture();
+    entries[0]
+        .1
+        .push_str(&format!("::: notes\n[^a]: {pad}\n:::\n"));
+    let err = core(&entries, Some(CONFIG), &files)
+        .publish_view()
+        .unwrap_err();
+    assert_eq!(err[0].code, "E-BUDGET", "{err:?}");
 }
 
 #[test]

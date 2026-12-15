@@ -88,7 +88,11 @@ impl IndexedEntry {
             .collect();
         let env = envelope::parse(&source);
         let mut media = Vec::new();
-        if env.header.is_some() {
+        // An entry over the source cap has only its envelope read: its
+        // parts aren't parsed, the notes included, and a published one
+        // blocks the publish view (04 M9, M12(a); DEC-24).
+        let oversized = annotate::source_too_big(source.len()).is_some();
+        if env.header.is_some() && !oversized {
             // The notes part is read whole, as before phase 08, so an image
             // on a line that isn't a note definition still counts: the
             // publish view keeps every file a published entry names
@@ -150,12 +154,18 @@ impl IndexedEntry {
         self.header.as_ref().and_then(|h| h.draft) == Some(true)
     }
 
-    /// Whether the envelope or the header has an error: the entry can't be
-    /// trusted, so the publish view fails closed on it (04 M12(a)).
+    /// The errors the publish view fails closed on (04 M12(a)): an
+    /// envelope or header error, as the entry can't be trusted, and, unless
+    /// the entry is a draft, `E-BUDGET`, as it can't be rendered and its
+    /// media weren't read (DEC-24).
     pub(crate) fn blocking_errors(&self) -> impl Iterator<Item = &Diagnostic> {
-        self.diagnostics
-            .iter()
-            .filter(|d| d.is_error() && (d.code == E_ENV || d.code == E_HEADER_TYPE))
+        let published = !self.is_draft();
+        self.diagnostics.iter().filter(move |d| {
+            d.is_error()
+                && (d.code == E_ENV
+                    || d.code == E_HEADER_TYPE
+                    || (published && d.code == annotate::E_BUDGET))
+        })
     }
 
     /// The entry as a query result (WIT `site.entry-summary`).
