@@ -1,4 +1,5 @@
-# The render-core fuzz target (04 T4.6; phase 08 decision F). Outside the
+# The render-core fuzz targets (04 T4.6; phase 08 decision F; the
+# sanitizer's, 04 M6, phase 09). Outside the
 # Cargo workspace, with its own lockfile. CI only checks that it builds;
 # the same check runs on every CI run as a proptest in render-core
 # (`selfcheck`). Running it needs cargo-fuzz and a nightly toolchain
@@ -20,6 +21,30 @@ render-core = { path = "../crates/render-core", features = ["selfcheck"] }
 [[bin]]
 name = "entry"
 path = "fuzz_targets/entry.rs"
+test = false
+doc = false
+bench = false
+
+# The sanitizer's module profile (04 M6, M9; phase 09).
+[[bin]]
+name = "sanitize_module"
+path = "fuzz_targets/sanitize_module.rs"
+test = false
+doc = false
+bench = false
+
+# The sanitizer's excerpt profile (04 M6, M9; phase 09).
+[[bin]]
+name = "sanitize_excerpt"
+path = "fuzz_targets/sanitize_excerpt.rs"
+test = false
+doc = false
+bench = false
+
+# The sanitizer's svg profile (04 M6, M9; phase 09).
+[[bin]]
+name = "sanitize_svg"
+path = "fuzz_targets/sanitize_svg.rs"
 test = false
 doc = false
 bench = false
