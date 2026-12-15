@@ -70,7 +70,7 @@ issued = {date-parts = [[2025]]}
   ]
  },
  "html_has": [
-  "<span class=\"cite-group\" data-cite-refs=\"doe2021 smith2020\">(<a class=\"cite\" href=\"#ref-doe2021\" id=\"cite-ref-2\" data-cite-ref=\"doe2021\" aria-describedby=\"ref-doe2021-text\">Doe, 2021, p. 4</a>; <a class=\"cite\" href=\"#ref-smith2020\" id=\"cite-ref-1\" data-cite-ref=\"smith2020\" aria-describedby=\"ref-smith2020-text\">Smith, 2020</a>)</span>",
+  "<span class=\"cite-group\" data-cite-refs=\"doe2021 smith2020\">(<a class=\"cite\" href=\"#ref-doe2021\" id=\"cite-ref-2\" data-cite-ref=\"doe2021\" aria-describedby=\"reftext-doe2021\">Doe, 2021, p. 4</a>; <a class=\"cite\" href=\"#ref-smith2020\" id=\"cite-ref-1\" data-cite-ref=\"smith2020\" aria-describedby=\"reftext-smith2020\">Smith, 2020</a>)</span>",
   ">(Rivera, 2025)</a>"
  ]
 }

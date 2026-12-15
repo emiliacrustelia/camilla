@@ -1042,7 +1042,7 @@ def math_html(a, tag="span"):
 def marker_html(aid, n):
     return ('<sup class="ann-mark"><a class="ann-ref" id="ann-ref-%s" href="#ann-note-%s" '
             'data-ann-ref="%s" role="doc-noteref" aria-label="Note %d" '
-            'aria-describedby="ann-note-%s-body">%d</a></sup>' % (aid, aid, aid, n, aid, n))
+            'aria-describedby="ann-note-%s_body">%d</a></sup>' % (aid, aid, aid, n, aid, n))
 
 
 def inline_html(segs, ends_after, num, with_segments=True, ctx=None):
@@ -1164,7 +1164,7 @@ def cite_html(ctx, a):
     occ = doc["cite_occ"][a["idx"]]
     if style == "apa":
         return ('<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" '
-                'aria-describedby="ref-%s-text">%s</a>' % (key, occ, key, key, esc(apa_intext(ref, loc))))
+                'aria-describedby="reftext-%s">%s</a>' % (key, occ, key, key, esc(apa_intext(ref, loc))))
     b = doc["cite_of"][a["idx"]]
     return ('<a class="cite" href="#cite-%s" id="cite-ref-%d" data-cite="%s" '
             'aria-describedby="cite-%s-text">[%s]</a>' % (b, occ, b, b, b))
@@ -1182,7 +1182,7 @@ def group_html(ctx, atoms):
     inner = [apa_intext(refs[a["src"][5:]], locator(a))[1:-1] for a in order]
     if ctx.get("fragment"):
         return "<cite>(%s)</cite>" % esc("; ".join(inner))
-    links = ['<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" aria-describedby="ref-%s-text">%s</a>'
+    links = ['<a class="cite" href="#ref-%s" id="cite-ref-%d" data-cite-ref="%s" aria-describedby="reftext-%s">%s</a>'
              % (a["src"][5:], ctx["doc"]["cite_occ"][a["idx"]], a["src"][5:], a["src"][5:], esc(t))
              for a, t in zip(order, inner)]
     return '<span class="cite-group" data-cite-refs="%s">(%s)</span>' % (
@@ -1367,7 +1367,7 @@ def render(doc, style="chicago"):
         out += ['      <li class="ann-note" id="ann-note-%s" data-ann-note="%s">' % (nid, nid),
                 '        <button type="button" class="ann-note-toggle" aria-pressed="false" '
                 'aria-label="Note %d: highlight annotated text">%d</button>' % (n, n),
-                '        <span class="ann-note-body" id="ann-note-%s-body">%s</span>' % (nid, note_html(doc, nid)),
+                '        <span class="ann-note-body" id="ann-note-%s_body">%s</span>' % (nid, note_html(doc, nid)),
                 '        <span class="ann-sr-only">Annotates: “%s”</span>' % esc(excerpt(doc, nid)),
                 '        <a class="ann-backref" href="#ann-ref-%s" aria-label="Back to note %d in the text">'
                 '↩</a>' % (nid, n),
@@ -1387,7 +1387,7 @@ def render(doc, style="chicago"):
         out += ['  <section class="bibliography" aria-labelledby="bib-h">',
                 '    <h2 id="bib-h">%s</h2>' % ("References" if style == "apa" else "Bibliography"), "    <ul>"]
         for key in bib_order(doc):
-            out.append('      <li id="ref-%s"><span id="ref-%s-text">%s</span></li>'
+            out.append('      <li id="ref-%s"><span id="reftext-%s">%s</span></li>'
                        % (key, key, esc(bib_entry(refs[key], style))))
         out += ["    </ul>", "  </section>"]
     if doc["citation_list"]:                               # one shared pop-up (B5, B6)

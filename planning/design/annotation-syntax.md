@@ -7,7 +7,7 @@ Status: **Draft 3, approved by the user 2026-12-11 (DEC-15).** Draft 2 was appro
 Verification (AN6): a reference checker lives in `design/annotation_ref/`.
 
 ```text
-python3 -I design/annotation_ref/annref.py test      ->  94/94 cases pass, every AN, rule and draft-3 requirement covered
+python3 -I design/annotation_ref/annref.py test      ->  96/96 cases pass, every AN, rule and draft-3 requirement covered
 node design/annotation_ref/browser_check.mjs         ->  74/74 checks pass in headless Chromium (optional):
                                                           focus, narrow screens, JavaScript on and off,
                                                           citation pop-ups, merged APA groups
@@ -184,7 +184,7 @@ Both escapes apply everywhere in a part, including inside code blocks and code s
 **Content atoms**, in document order, per part:
 
 - Each character of literal text in paragraphs, headings, list items and table cells. A backslash escape (`\*`) or an entity or character reference (`&amp;`) is one atom covering its whole sequence.
-- Each soft or hard line break: one atom. *Amended by DEC-21 (2026-12-13), following the reference checker:* a backslash before a line end is a text atom `\` followed by a soft break, and a line end after two spaces is a soft break whose spaces are syntax.
+- Each soft or hard line break: one atom. *Amended by DEC-21 (2026-12-13), following the reference checker:* a backslash before a line end is a text atom `\` followed by a soft break, and a line end after two spaces is a soft break whose spaces are syntax. *DEC-23 (2026-12-14):* in link text, a `\` and a line end right after an emphasis delimiter (`[*\` then a new line) is a hard break, as CommonMark reads it; pulldown-cmark reports it as text, and render-core follows CommonMark.
 - Each formula, inline `$…$` or display `$$…$$`: one atom, delimiters included.
 - Each inline code span: one atom, backticks included (AN16).
 - Each code block: one block atom. For a fenced block it runs from the first character of the opening fence line to the end of the closing fence line; for an indented block, from its first to its last content character (AN16).
@@ -218,6 +218,9 @@ These rules apply to clean text outside code spans and code blocks. They are Pan
   - whitespace counts as content, so `$$ $$` is math;
   - math can't start inside a code span or code block, raw HTML, an autolink, or an image or link destination; link text is its own container;
   - render-core hides only a formula's interior from the Markdown parser, so the `$` delimiters stay visible to emphasis flanking: `a*$x$*b` keeps its `*`s literal.
+- *Amended by DEC-23 (2026-12-14):*
+  - the mask keeps backticks, and a backslash right before one, visible to the parser's second pass (S13 decision 1), so both passes agree on code spans and fences: a line such as ```` ```$`$x ```` stays a paragraph in both;
+  - a formula, code span, image alt text or raw HTML that runs over several lines inside a block quote or list item leaves out each line's container prefix (the `>` or the item's indentation), as Pandoc reads it. At the top level such text stays verbatim, as in the reference checker.
 
 Tiptap's own Markdown tokenizers use different patterns (inline math: `/^\$([^$]+)\$(?!\$)/`). That is one more reason loading and saving must go through render-core (DEC-8). The Markdown serializer must write each formula so that it tokenises back to the same atom; for example, it must never write `$x$` immediately followed by a digit.
 
@@ -234,6 +237,17 @@ The serializer writes exactly one form, and the editor only ever writes that for
 7. The data parts are written back verbatim. render-core never rewrites them; the editor's reference and excerpt forms write them in the canonical TOML form of §7.4.
 
 A valid but non-canonical source is accepted with W-NONCANON. It renders byte-identically to its canonical form and becomes canonical at the next save (v11, v20).
+
+*Amended by DEC-23 (2026-12-14).* The Markdown spellings, settled in phase 08 and listed in full in `docs/dev/entry-model.md`: `*em*`, `**strong**`, `~~strike~~`, the shortest code-span fence, ```` ``` ```` fences, ATX headings, `-` and `N.` lists, `>` quotes, `---` rules, GFM tables, inline links and images, raw HTML verbatim, one blank line between blocks, and escapes only where reading the block back shows a character would be syntax. W-NONCANON also flags other spellings. Where a spelling can't read back the same, the writer uses these instead:
+
+- a setext heading for a heading that holds a line feed (a hard break, or one inside a formula, alt text, raw HTML or a link title); a soft break in a heading reads and renders as a space;
+- `___` for a rule right after a bullet marker, or right under a paragraph in a tight list item;
+- markers that alternate (`-`/`*`, `.`/`)`) for lists of one kind in a row; a run of lists that starts a `-` item's content starts with `*`, since `- - -` is a rule;
+- in a tight list item, a blank line after a block quote before another quote, after a table before another table, and after an HTML block that only a blank line ends;
+- a `~~~` fence when the info string holds a backtick, with the info string's escapes kept;
+- entities for a backtick and a leading space, and `\|` for every `|` in a table cell. Where escaping can't help, the writer tries lazy lines for a formula over several lines in a container, then longer code-span fences, and writes an inline formula whose closing `$` would start a quote line after a bare `>`.
+
+A model the writer can't write so that it reads back the same is refused with E-MODEL (§2).
 
 ### 1.10 Formal grammar (PEG)
 
@@ -335,6 +349,11 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
 
 **Formula budget (DEC-17; limits by DEC-21, 2026-12-13).** render-core also reports **E-MATH-BUDGET**, an error, for a formula whose TeX source (without delimiters) is longer than 8,192 bytes or nests deeper than 64 levels. Nesting counts `{…}` groups, `\left…\right` and `\begin…\end` pairs; escaped braces and `%` comments don't count. The reference checker doesn't model it; render-core's own tests cover it (§5.7).
 
+**Entry budget and model refusals (DEC-23, 2026-12-14).** render-core also reports two errors the reference checker doesn't model:
+
+- **E-BUDGET** (04 M9): an entry source over 4 MiB, more than 1,000 annotations or more than 1,000 anchors, or block or inline nesting deeper than 32 levels. The envelope is read before the size check, so a malformed or wrongly typed oversized entry still fails the publish view closed (04 M12(a)); the editor calls refuse an oversized source without reading it.
+- **E-MODEL** (RT4, §4.7): `serialize-entry` refuses a model it can't write so that the file reads back to the same model, and `parse-entry` refuses a valid entry the writer couldn't save, so the editor shows the raw source. Cases: a span or anchor that ends inside a hard break where moving it past the break changes the numbering, and an empty link whose removal leaves a line break that can't be written (§4.6).
+
 **Draft 3: anchors under the existing rules.** The pairing rules (E-UNMATCHED-START, E-UNMATCHED-END, E-END-BEFORE-START, E-DUP-ID, E-CROSS-PART, E-EMPTY) and the atom rules (E-MATH, E-CODE, E-ATOM) also apply to anchors. Anchor IDs form their own namespace, separate from annotation IDs, and an anchor marker in the notes part is E-NOTE-MARKER. Cases e25–e32.
 
 **Empty spans: not allowed.** An empty span has nothing to keep bright (AN10 and AN11 would have no effect). Its "end", where the number goes, would be the same gap as its start. And it can't exist in the editor, because ProseMirror marks live on content (§4.5, I3).
@@ -380,8 +399,10 @@ An entry with at least one annotation uses the markup below. An entry without an
 | Code block | `<div class="ann-blk" data-ann-in="…"><pre class="ann-seg" data-ann="…"><code>text</code></pre>NUMBERS</div>`: one segment, never split (AN16). |
 | Display formula | `<div class="ann-blk" data-ann-in="…"><div class="ann-seg" data-ann="…"><div class="math math-display">TeX</div></div>NUMBERS</div>` |
 | Picture | `<div class="ann-blk" data-ann-in="…"><figure class="ann-seg" data-ann="…"><img src alt></figure>NUMBERS</div>`. A caption, if any, goes inside the `figure`, so it is covered with the picture. |
-| Number (one per annotation) | `<sup class="ann-mark"><a class="ann-ref" id="ann-ref-ID" href="#ann-note-ID" data-ann-ref="ID" role="doc-noteref" aria-label="Note N" aria-describedby="ann-note-ID-body">N</a></sup>` |
-| Note list | `<aside class="ann-notes" aria-label="Notes"><ol>`, then one `<li class="ann-note" id="ann-note-ID" data-ann-note="ID">` per note, in number order. The script adds `data-ann-active` to the focused note. Each `li` contains `<button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note N: highlight annotated text">N</button>`, `<span class="ann-note-body" id="ann-note-ID-body">rich text</span>`, `<span class="ann-sr-only">Annotates: “excerpt”</span>` and `<a class="ann-backref" href="#ann-ref-ID" aria-label="Back to note N in the text">↩</a>`. |
+| Number (one per annotation) | `<sup class="ann-mark"><a class="ann-ref" id="ann-ref-ID" href="#ann-note-ID" data-ann-ref="ID" role="doc-noteref" aria-label="Note N" aria-describedby="ann-note-ID_body">N</a></sup>` |
+| Note list | `<aside class="ann-notes" aria-label="Notes"><ol>`, then one `<li class="ann-note" id="ann-note-ID" data-ann-note="ID">` per note, in number order. The script adds `data-ann-active` to the focused note. Each `li` contains `<button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note N: highlight annotated text">N</button>`, `<span class="ann-note-body" id="ann-note-ID_body">rich text</span>`, `<span class="ann-sr-only">Annotates: “excerpt”</span>` and `<a class="ann-backref" href="#ann-ref-ID" aria-label="Back to note N in the text">↩</a>`. |
+
+*Amended by DEC-23 (2026-12-14):* a note's body is `ann-note-ID_body`; it was `ann-note-ID-body`, which equals the item id `ann-note-ID` of a note whose ID ends in `-body` (`x` and `x-body`), so one page could hold two equal ids. `_` can't occur in an ID, so the two never meet (v44). Heading levels: `#` renders as `h2`, each further `#` one level lower, and `#####` and `######` both as `h6`, since the title is the page's `h1`.
 
 - **Well-formed nesting.** Inline formatting elements (`strong`, `em`, `a`) are emitted around segments. Because segments split at element boundaries, each segment sits inside exactly one element path, and the HTML stays well-formed however spans cross formatting. In §6, `k3` is cut into `<strong>…lets them</strong>` plus `choose how` and `deep to go`.
 - **DOM order: header, body, notes.** Linear reading (screen readers, no CSS, reader modes) gets the text and then the notes. Putting the notes in the side margin (AN7, AN9) is CSS from Figma. Numbers and notes are cross-linked by `id`, so a layout can align each note with its number without changing the markup.
@@ -751,6 +772,8 @@ render-core is one WASM artifact (DEC-14 D1). Its `editor` interface uses the na
 - `serialize-entry(model) -> { source } | { diagnostics }`: always canonical, and it refuses invalid models (E-DISCONTIGUOUS, E-NOTE-…, E-EMPTY, E-CROSS-PART, E-REF-…, E-EX-…).
 - `render-preview(model) -> html`: the preview (DEC-10).
 
+*Amended by DEC-23 (2026-12-14):* `render-preview(id)` renders the snapshot's entry with that id as render-core's article and N-META head, calling no module; an id that isn't in the snapshot is E-SNAPSHOT. `parse-entry` returns `{model, diagnostics}`, and an entry with errors is an `Err` with its diagnostics (RT4). `serialize-entry` and `parse-entry` also refuse with E-MODEL (§2).
+
 Draft 2's `page()` is dropped (05 B8). The full page (head metadata, noscript treatment, scripts) is assembled by the site build (01 §3.2) from the same render-core code. The round-trip formulas in §4.7 abbreviate these names as `parse`, `serialize` and `render`.
 
 The model JSON is neutral and mark-based (a cover set per run), which keeps it close to ProseMirror JSON:
@@ -773,16 +796,17 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 
 (Abbreviated; the code items are illustrative and not part of example 1.) Draft 3 adds an `anchors` map (`{"defn": {"kind": "range"}}`, carried as marks and node attributes, §7.7) and atoms `{"type": "citation", "key": "smith2020", "locator": "p. 45", "ann": […]}`, `{"type": "transclusion", "entry": "01jf…", "anchor_ref": "margins", "ann": […]}` and `{"type": "excerpt", "capture": "q1", "ann": […]}`. It also adds `references` and `excerpts`, the parsed TOML of the data parts, with the raw text kept for the verbatim round trip. Formulas, inline code and code blocks are atoms with one `ann` list each, so the model can't express a boundary inside them (AN8, AN16). `numbers` is derived and read-only, and `serialize` ignores it. A thin TypeScript adapter maps the model to and from Tiptap JSON: `ann` becomes `annotation` marks, or node marks on block atoms. The adapter knows no syntax; all syntax lives in render-core.
 
-**Amended 2026-12-12 (DEC-17).** A transclusion's target is `anchor_ref` (the example above used `anchor`, which clashed with the block anchor). A block anchor is carried as `"anchor_block": id` on its block, and range anchors as `"anchors": [ids]` on text items and atoms. The remaining shapes (display formulas, rules, headings, lists, links) are settled with render-core's WIT `editor` interface (01 §3.5) in phase 06, starting from the shapes in `spikes/S03-tiptap-shadow-dom.md`. *Amended by DEC-21 (2026-12-13): they are settled in phase 08, with `parse-entry` and `serialize-entry`; the model travels as `json`, so the WIT doesn't change.*
+**Amended 2026-12-12 (DEC-17).** A transclusion's target is `anchor_ref` (the example above used `anchor`, which clashed with the block anchor). A block anchor is carried as `"anchor_block": id` on its block, and range anchors as `"anchors": [ids]` on text items and atoms. The remaining shapes (display formulas, rules, headings, lists, links) are settled with render-core's WIT `editor` interface (01 §3.5) in phase 06, starting from the shapes in `spikes/S03-tiptap-shadow-dom.md`. *Amended by DEC-21 (2026-12-13): they are settled in phase 08, with `parse-entry` and `serialize-entry`; the model travels as `json`, so the WIT doesn't change.* *Amended by DEC-23 (2026-12-14):* settled, and documented in `docs/dev/entry-model.md`: S03's shapes plus `link`, `strike`, `hard_break`, `html`, `blockquote`, `table`, `html_block`, `transclusion` and `excerpt`. `marks` holds `link` alongside the `link` object, and nested elements of one kind count once (`*_a_*` is one italic), as the editor's mark sets hold each mark once. A hard break is one item for its two atoms; a span or anchor that ends between them is moved past the break on save. An empty link (`[](…)`) has no atoms and isn't in the model; a paragraph left empty is dropped, and `serialize-entry` drops empty paragraphs that carry no block anchor.
 
 ### 4.7 Round-trip guarantee
 
 - **RT1 (editor → source → editor).** For every editor document D that satisfies I1–I4 and stays inside the Markdown profile, `toPM(parse(serialize(fromPM(D)))) = D`. The only differences allowed are (a) the order of notes inside `entryNotes` and (b) the order of same-type marks within a mark set.
 - **RT2 (canonical fixed point).** For every canonical source S, `serialize(parse(S)) = S` byte for byte. Opening an entry and saving it without edits produces no git diff.
 - **RT3 (normalisation).** For a valid non-canonical S, `C = serialize(parse(S))` is canonical, `parse(C)` has the same model as `parse(S)`, `render(C) = render(S)`, and `serialize(parse(C)) = C`.
+  - *Amended by DEC-23 (2026-12-14):* `render(C) = render(S)` holds except where the model, like the editor, merges what Markdown keeps apart: adjacent elements of one kind (`*a*_b_` becomes `*ab*`), nested elements of one kind (`*_a_*`), two adjacent links to the same place, an empty link, and a span or anchor that ends inside a hard break (§4.6). Everything else in RT3 holds without exception.
 - **RT4 (no silent repair).** A source with errors is never loaded into the WYSIWYG view. The editor shows the diagnostics and the raw source.
 
-**Verified now.** The checker checks RT2 and RT3 on every valid case, for the annotation and envelope layers. Model cases m01, m04 and m05 check the serializer side from coverage to canonical source.
+**Verified now.** The checker checks RT2 and RT3 on every valid case, for the annotation and envelope layers. Model cases m01, m04 and m05 check the serializer side from coverage to canonical source. *DEC-23 (2026-12-14):* render-core checks RT2 and RT3 on every valid case it doesn't defer, natively and in render-core.wasm, and on six Markdown goldens beyond the checker's subset (§5.7); a property test checks them on generated entries, up to the RT3 exceptions above.
 
 **Verified by S03 (DEC-17).** The adapter half of RT1, `toPM(fromPM(D)) = D`, holds exactly on v02, v03, v14, v18 (cover and snapped), v24, v39 and a draft-3 fixture, in Chromium, Firefox and WebKit, and the editor's cover sets match the checker's.
 
@@ -797,15 +821,15 @@ The model JSON is neutral and mark-based (a cover set per run), which keeps it c
 ```text
 design/annotation_ref/
   annref.py             reference checker (stdlib only): test | check | render | canon | page FILE
-  cases/*.case          94 cases: v* valid, e* invalid, m* model-to-source (serializer);
-                        draft 3 added v28-v43 and e25-e46
+  cases/*.case          96 cases: v* valid, e* invalid, m* model-to-source (serializer);
+                        draft 3 added v28-v43 and e25-e46; DEC-23 added v44 and v45
   examples/*.md         worked examples (ex1 is case v24, ex3 is case v39)
   ann-focus.js          the focus script quoted in §3.6
   cite-popup.js         the citation pop-up script quoted in §7.3 (draft 3)
   browser_check.mjs     optional: drives both scripts in headless Chromium (Playwright)
 ```
 
-Run with `python3 -I design/annotation_ref/annref.py test`. The output ends with the coverage matrix and `94/94 cases pass`.
+Run with `python3 -I design/annotation_ref/annref.py test`. The output ends with the coverage matrix and `96/96 cases pass`.
 
 ### 5.2 Case format and what a case asserts
 
@@ -1426,7 +1450,7 @@ title:    APA groups
 body:     Margins help ![](cite:smith2020) ![p. 4](cite:doe2021) and also ![](cite:essay2025).
 (+ references part: doe2021, essay2025, smith2020)
 groups:   [smith2020 doe2021]
-html has: <span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2" data-cite-ref="doe2021" aria-describedby="ref-doe2021-text">Doe, 2021, p. 4</a>; <a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">Smith, 2020</a>)</span>
+html has: <span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2" data-cite-ref="doe2021" aria-describedby="reftext-doe2021">Doe, 2021, p. 4</a>; <a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="reftext-smith2020">Smith, 2020</a>)</span>
 html has: >(Rivera, 2025)</a>
 ````
 
@@ -1480,6 +1504,40 @@ bright:   a → "[@smith2020]⏎[@doe2021] [@essay2025]"
 fragment: p = <p>See <cite>(Doe, 2021; Rivera, 2025; Smith, 2020)</cite>.</p>
 groups:   [smith2020 doe2021 essay2025]
 html has: <span class="ann-seg" data-ann="a"><span class="cite-group" data-cite-refs="doe2021 essay2025 smith2020">(
+````
+
+**v44_note_body_ids_distinct** (AN7; DEC-23)
+
+````text
+title:    Note ids
+body:     []{ann-start=x}One[]{ann-end=x} and []{ann-start=x-body}two[]{ann-end=x-body}.
+notes:    [^x]: First.
+          [^x-body]: Second.
+numbers:  x=1  x-body=2
+markers:  body: One[1] and two[2].
+bright:   x → "One"
+bright:   x-body → "two"
+html has: aria-describedby="ann-note-x_body"
+html has: <span class="ann-note-body" id="ann-note-x_body">First.</span>
+html has: aria-describedby="ann-note-x-body_body"
+html has: <span class="ann-note-body" id="ann-note-x-body_body">Second.</span>
+html has: <li class="ann-note" id="ann-note-x-body" data-ann-note="x-body">
+html lacks: aria-describedby="ann-note-x-body"
+html lacks: id="ann-note-x-body">First.
+````
+
+**v45_reference_text_ids_distinct** (B4; style: apa; DEC-23)
+
+````text
+title:    Reference ids
+body:     One work ![](cite:smith) and another ![](cite:smith-text).
+(+ references part: smith, smith-text)
+html has: aria-describedby="reftext-smith"
+html has: aria-describedby="reftext-smith-text"
+html has: <li id="ref-smith"><span id="reftext-smith">
+html has: <li id="ref-smith-text"><span id="reftext-smith-text">
+html lacks: <span id="ref-smith-text">
+html lacks: aria-describedby="ref-smith-text"
 ````
 
 ### 5.4 Model cases (editor to source, serializer)
@@ -1616,7 +1674,7 @@ Coverage: 31 requirement IDs, 42 rules; uncovered: none
   AN3                  v01_single_span v09_title_annotation v10_part_order v11_same_start_tie v13_out_of_order_numbers v24_worked_example_1
   AN4                  e16_note_disallowed_content e37_citation_in_note v16_note_rich_text v24_worked_example_1
   AN5                  m01_serialize_cross_bold m04_serialize_picture v20_noncanonical_accepted
-  AN7                  e03_missing_note v01_single_span v16_note_rich_text
+  AN7                  e03_missing_note v01_single_span v16_note_rich_text v44_note_body_ids_distinct
   AN8                  e01_boundary_inside_formula e02_boundary_inside_display_formula e20_marker_splits_dollar_delimiter e25_anchor_inside_math v07_cover_inline_formula v08_cover_display_formula v19_dollar_not_math v21_formula_edges v24_worked_example_1 v28_anchor_range
   AN9                  v01_single_span v16_note_rich_text
   AN10                 v01_single_span v02_crossing_ab
@@ -1633,7 +1691,7 @@ Coverage: 31 requirement IDs, 42 rules; uncovered: none
   TR5                  v28_anchor_range v29_anchor_block v31_transclusion_embed v39_worked_example_3 v43_apa_group_three_annotated
   TR6                  e25_anchor_inside_math e26_anchor_inside_code e27_anchor_duplicate_id e28_block_anchor_not_at_block_start e29_anchor_cross_part e30_anchor_in_notes e31_anchor_unmatched e32_anchor_empty v28_anchor_range v29_anchor_block v30_anchor_marker_order v39_worked_example_3 v42_apa_no_merge_across_boundaries
   B1                   e36_citation_key_missing e39_references_invalid v32_citations_chicago v35_unused_reference_warning v36_excerpt v39_worked_example_3
-  B4                   v32_citations_chicago v34_citations_apa v39_worked_example_3
+  B4                   v32_citations_chicago v34_citations_apa v39_worked_example_3 v45_reference_text_ids_distinct
   B5                   e38_citation_in_title e40_citation_bad_key v32_citations_chicago v33_citation_locator_normalized v39_worked_example_3 v41_chicago_adjacent_unchanged
   B6                   v34_citations_apa v40_apa_adjacent_merge v42_apa_no_merge_across_boundaries v43_apa_group_three_annotated
   EX1                  e41_excerpt_missing e44_excerpt_ref_missing v36_excerpt v39_worked_example_3
@@ -1712,6 +1770,8 @@ The `.case` files are the golden tests for render-core. Since DEC-14 D1 there is
 
 The test fails on any byte difference. It replaces draft 2's native-versus-WASM comparison. Formatted citation text is the exception: it is Hayagriva's CSL output, so render-core's own tests check it against the CSL test suite rather than these placeholders (§7.3). Cases added for real Markdown constructs (lists, block quotes, tables) should be added here first and run through the checker, so the spec, the checker and render-core stay in step.
 
+*Amended by DEC-23 (2026-12-14):* the port exists. The runner in `crates/render-core/tests/conformance/` reads every `.case` in place and checks what `annref.py` checks, plus RT2, RT3 and the canonical form on every valid case. It runs natively (`cargo test -p render-core --test conformance`, for tests only) and on render-core.wasm in wasmtime (`cargo xtask conformance`), and the two must agree byte for byte; the jco half comes with the editor preview. Expectations for features a later phase builds are deferred by key (`DEFERRED_KEYS`) and by case (`DEFERRED_CASES`), naming the phase: citations, the citation list, the bibliography and excerpts in phase 10, fragments in phase 11. A deferred check must still fail, so a stale deferral is caught. Markdown beyond the checker's subset is tested by render-core's own goldens in `crates/render-core/tests/golden/markdown/` (§5.7).
+
 ---
 
 ## 6. Worked examples
@@ -1754,50 +1814,50 @@ Bold marks the two segments inside `<strong>`. The numbers appear in the text in
 ```html
 <article class="ann-entry" data-ann-entry data-requires-js>
   <header>
-    <h1 class="entry-title" data-ann-in="t7"><span class="ann-seg">On </span><span class="ann-seg" data-ann="t7">margins</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-t7" href="#ann-note-t7" data-ann-ref="t7" role="doc-noteref" aria-label="Note 1" aria-describedby="ann-note-t7-body">1</a></sup></h1>
-    <p class="entry-subtitle" data-ann-in="s2"><span class="ann-seg">Why notes belong </span><span class="ann-seg" data-ann="s2">beside the text</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-s2" href="#ann-note-s2" data-ann-ref="s2" role="doc-noteref" aria-label="Note 2" aria-describedby="ann-note-s2-body">2</a></sup></p>
+    <h1 class="entry-title" data-ann-in="t7"><span class="ann-seg">On </span><span class="ann-seg" data-ann="t7">margins</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-t7" href="#ann-note-t7" data-ann-ref="t7" role="doc-noteref" aria-label="Note 1" aria-describedby="ann-note-t7_body">1</a></sup></h1>
+    <p class="entry-subtitle" data-ann-in="s2"><span class="ann-seg">Why notes belong </span><span class="ann-seg" data-ann="s2">beside the text</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-s2" href="#ann-note-s2" data-ann-ref="s2" role="doc-noteref" aria-label="Note 2" aria-describedby="ann-note-s2_body">2</a></sup></p>
   </header>
   <div class="entry-body">
-    <p data-ann-in="k3 q9"><span class="ann-seg">Readers skim. A </span><strong><span class="ann-seg">margin note </span><span class="ann-seg" data-ann="k3">lets them</span></strong><span class="ann-seg" data-ann="k3"> choose how </span><span class="ann-seg" data-ann="k3 q9">deep to go</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-k3" href="#ann-note-k3" data-ann-ref="k3" role="doc-noteref" aria-label="Note 3" aria-describedby="ann-note-k3-body">3</a></sup><span class="ann-seg" data-ann="q9">, and </span><span class="ann-seg" data-ann="q9"><span class="math math-inline">e^{i\pi}+1=0</span></span><span class="ann-seg" data-ann="q9"> stays whole</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-q9" href="#ann-note-q9" data-ann-ref="q9" role="doc-noteref" aria-label="Note 4" aria-describedby="ann-note-q9-body">4</a></sup><span class="ann-seg">.</span></p>
+    <p data-ann-in="k3 q9"><span class="ann-seg">Readers skim. A </span><strong><span class="ann-seg">margin note </span><span class="ann-seg" data-ann="k3">lets them</span></strong><span class="ann-seg" data-ann="k3"> choose how </span><span class="ann-seg" data-ann="k3 q9">deep to go</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-k3" href="#ann-note-k3" data-ann-ref="k3" role="doc-noteref" aria-label="Note 3" aria-describedby="ann-note-k3_body">3</a></sup><span class="ann-seg" data-ann="q9">, and </span><span class="ann-seg" data-ann="q9"><span class="math math-inline">e^{i\pi}+1=0</span></span><span class="ann-seg" data-ann="q9"> stays whole</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-q9" href="#ann-note-q9" data-ann-ref="q9" role="doc-noteref" aria-label="Note 4" aria-describedby="ann-note-q9_body">4</a></sup><span class="ann-seg">.</span></p>
     <p data-ann-in="n5"><span class="ann-seg" data-ann="n5">A second paragraph</span></p>
-    <div class="ann-blk" data-ann-in="n5 p4"><figure class="ann-seg" data-ann="n5 p4"><img src="margin.png" alt="A page with notes in the margin"></figure><sup class="ann-mark"><a class="ann-ref" id="ann-ref-p4" href="#ann-note-p4" data-ann-ref="p4" role="doc-noteref" aria-label="Note 6" aria-describedby="ann-note-p4-body">6</a></sup></div>
-    <p data-ann-in="n5"><span class="ann-seg" data-ann="n5">ends here</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-n5" href="#ann-note-n5" data-ann-ref="n5" role="doc-noteref" aria-label="Note 5" aria-describedby="ann-note-n5-body">5</a></sup><span class="ann-seg">.</span></p>
+    <div class="ann-blk" data-ann-in="n5 p4"><figure class="ann-seg" data-ann="n5 p4"><img src="margin.png" alt="A page with notes in the margin"></figure><sup class="ann-mark"><a class="ann-ref" id="ann-ref-p4" href="#ann-note-p4" data-ann-ref="p4" role="doc-noteref" aria-label="Note 6" aria-describedby="ann-note-p4_body">6</a></sup></div>
+    <p data-ann-in="n5"><span class="ann-seg" data-ann="n5">ends here</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-n5" href="#ann-note-n5" data-ann-ref="n5" role="doc-noteref" aria-label="Note 5" aria-describedby="ann-note-n5_body">5</a></sup><span class="ann-seg">.</span></p>
   </div>
   <aside class="ann-notes" aria-label="Notes">
     <ol>
       <li class="ann-note" id="ann-note-t7" data-ann-note="t7">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 1: highlight annotated text">1</button>
-        <span class="ann-note-body" id="ann-note-t7-body">From Latin <em>margo</em>, &quot;edge&quot;.</span>
+        <span class="ann-note-body" id="ann-note-t7_body">From Latin <em>margo</em>, &quot;edge&quot;.</span>
         <span class="ann-sr-only">Annotates: “margins”</span>
         <a class="ann-backref" href="#ann-ref-t7" aria-label="Back to note 1 in the text">↩</a>
       </li>
       <li class="ann-note" id="ann-note-s2" data-ann-note="s2">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 2: highlight annotated text">2</button>
-        <span class="ann-note-body" id="ann-note-s2-body">Tufte popularised this layout.</span>
+        <span class="ann-note-body" id="ann-note-s2_body">Tufte popularised this layout.</span>
         <span class="ann-sr-only">Annotates: “beside the text”</span>
         <a class="ann-backref" href="#ann-ref-s2" aria-label="Back to note 2 in the text">↩</a>
       </li>
       <li class="ann-note" id="ann-note-k3" data-ann-note="k3">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 3: highlight annotated text">3</button>
-        <span class="ann-note-body" id="ann-note-k3-body">Starts inside <strong>bold</strong> and ends after it.</span>
+        <span class="ann-note-body" id="ann-note-k3_body">Starts inside <strong>bold</strong> and ends after it.</span>
         <span class="ann-sr-only">Annotates: “lets them choose how deep to go”</span>
         <a class="ann-backref" href="#ann-ref-k3" aria-label="Back to note 3 in the text">↩</a>
       </li>
       <li class="ann-note" id="ann-note-q9" data-ann-note="q9">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 4: highlight annotated text">4</button>
-        <span class="ann-note-body" id="ann-note-q9-body">Crosses note 3 and covers <span class="math math-inline">e^{i\pi}+1=0</span> whole.</span>
+        <span class="ann-note-body" id="ann-note-q9_body">Crosses note 3 and covers <span class="math math-inline">e^{i\pi}+1=0</span> whole.</span>
         <span class="ann-sr-only">Annotates: “deep to go, and e^{i\pi}+1=0 stays whole”</span>
         <a class="ann-backref" href="#ann-ref-q9" aria-label="Back to note 4 in the text">↩</a>
       </li>
       <li class="ann-note" id="ann-note-n5" data-ann-note="n5">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 5: highlight annotated text">5</button>
-        <span class="ann-note-body" id="ann-note-n5-body">Runs across a picture into the next paragraph.</span>
+        <span class="ann-note-body" id="ann-note-n5_body">Runs across a picture into the next paragraph.</span>
         <span class="ann-sr-only">Annotates: “A second paragraph A page with notes in the margin ends here”</span>
         <a class="ann-backref" href="#ann-ref-n5" aria-label="Back to note 5 in the text">↩</a>
       </li>
       <li class="ann-note" id="ann-note-p4" data-ann-note="p4">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 6: highlight annotated text">6</button>
-        <span class="ann-note-body" id="ann-note-p4-body">Covers the picture only.</span>
+        <span class="ann-note-body" id="ann-note-p4_body">Covers the picture only.</span>
         <span class="ann-sr-only">Annotates: “A page with notes in the margin”</span>
         <a class="ann-backref" href="#ann-ref-p4" aria-label="Back to note 6 in the text">↩</a>
       </li>
@@ -1875,11 +1935,11 @@ And one essay puts it this way:
 ```html
 <article class="ann-entry" data-ann-entry data-requires-js>
   <header>
-    <h1 class="entry-title" data-ann-in="t1"><span class="ann-seg">Margins and </span><span class="ann-seg" data-ann="t1">sources</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-t1" href="#ann-note-t1" data-ann-ref="t1" role="doc-noteref" aria-label="Note 1" aria-describedby="ann-note-t1-body">1</a></sup></h1>
+    <h1 class="entry-title" data-ann-in="t1"><span class="ann-seg">Margins and </span><span class="ann-seg" data-ann="t1">sources</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-t1" href="#ann-note-t1" data-ann-ref="t1" role="doc-noteref" aria-label="Note 1" aria-describedby="ann-note-t1_body">1</a></sup></h1>
   </header>
   <div class="entry-body">
-    <p id="anchor-claim" data-ann-in="n1"><span class="ann-seg">Margin notes help readers </span><span class="ann-seg"><a class="cite" href="#cite-b1" id="cite-ref-1" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a></span><span class="ann-seg">, though </span><span class="ann-seg" data-ann="n1">some disagree </span><span class="ann-seg" data-ann="n1"><a class="cite" href="#cite-b2" id="cite-ref-2" data-cite="b2" aria-describedby="cite-b2-text">[b2]</a></span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-n1" href="#ann-note-n1" data-ann-ref="n1" role="doc-noteref" aria-label="Note 2" aria-describedby="ann-note-n1-body">2</a></sup><span class="ann-seg">.</span></p>
-    <p data-ann-in="n2"><span class="anchor" id="anchor-defn"></span><span class="ann-seg">A margin is the space </span><span class="ann-seg" data-ann="n2">beside the text, where notes live</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-n2" href="#ann-note-n2" data-ann-ref="n2" role="doc-noteref" aria-label="Note 3" aria-describedby="ann-note-n2-body">3</a></sup><span class="ann-seg"> </span><span class="ann-seg"><a class="cite" href="#cite-b1" id="cite-ref-3" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a></span><span class="ann-seg">.</span></p>
+    <p id="anchor-claim" data-ann-in="n1"><span class="ann-seg">Margin notes help readers </span><span class="ann-seg"><a class="cite" href="#cite-b1" id="cite-ref-1" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a></span><span class="ann-seg">, though </span><span class="ann-seg" data-ann="n1">some disagree </span><span class="ann-seg" data-ann="n1"><a class="cite" href="#cite-b2" id="cite-ref-2" data-cite="b2" aria-describedby="cite-b2-text">[b2]</a></span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-n1" href="#ann-note-n1" data-ann-ref="n1" role="doc-noteref" aria-label="Note 2" aria-describedby="ann-note-n1_body">2</a></sup><span class="ann-seg">.</span></p>
+    <p data-ann-in="n2"><span class="anchor" id="anchor-defn"></span><span class="ann-seg">A margin is the space </span><span class="ann-seg" data-ann="n2">beside the text, where notes live</span><sup class="ann-mark"><a class="ann-ref" id="ann-ref-n2" href="#ann-note-n2" data-ann-ref="n2" role="doc-noteref" aria-label="Note 3" aria-describedby="ann-note-n2_body">3</a></sup><span class="ann-seg"> </span><span class="ann-seg"><a class="cite" href="#cite-b1" id="cite-ref-3" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a></span><span class="ann-seg">.</span></p>
     <p data-ann-in=""><span class="ann-seg">An earlier post said it best:</span></p>
     <div class="ann-blk" data-ann-in=""><div class="ann-seg tx" data-tx-entry="01jfz3k2q8m4v7x9b2c5d8e1f9" data-tx-anchor="margins"><!-- build adds data-tx-src, data-tx-hash and the fallback copy (TR5) --></div></div>
     <p data-ann-in=""><span class="ann-seg">And one essay puts it this way:</span></p>
@@ -1889,19 +1949,19 @@ And one essay puts it this way:
     <ol>
       <li class="ann-note" id="ann-note-t1" data-ann-note="t1">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 1: highlight annotated text">1</button>
-        <span class="ann-note-body" id="ann-note-t1-body">Each source is listed at the end.</span>
+        <span class="ann-note-body" id="ann-note-t1_body">Each source is listed at the end.</span>
         <span class="ann-sr-only">Annotates: “sources”</span>
         <a class="ann-backref" href="#ann-ref-t1" aria-label="Back to note 1 in the text">↩</a>
       </li>
       <li class="ann-note" id="ann-note-n1" data-ann-note="n1">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 2: highlight annotated text">2</button>
-        <span class="ann-note-body" id="ann-note-n1-body">Covers a citation whole.</span>
+        <span class="ann-note-body" id="ann-note-n1_body">Covers a citation whole.</span>
         <span class="ann-sr-only">Annotates: “some disagree”</span>
         <a class="ann-backref" href="#ann-ref-n1" aria-label="Back to note 2 in the text">↩</a>
       </li>
       <li class="ann-note" id="ann-note-n2" data-ann-note="n2">
         <button type="button" class="ann-note-toggle" aria-pressed="false" aria-label="Note 3: highlight annotated text">3</button>
-        <span class="ann-note-body" id="ann-note-n2-body">Crossed by the anchor <code>defn</code>.</span>
+        <span class="ann-note-body" id="ann-note-n2_body">Crossed by the anchor <code>defn</code>.</span>
         <span class="ann-sr-only">Annotates: “beside the text, where notes live”</span>
         <a class="ann-backref" href="#ann-ref-n2" aria-label="Back to note 3 in the text">↩</a>
       </li>
@@ -1917,9 +1977,9 @@ And one essay puts it this way:
   <section class="bibliography" aria-labelledby="bib-h">
     <h2 id="bib-h">Bibliography</h2>
     <ul>
-      <li id="ref-doe2021"><span id="ref-doe2021-text">Doe, John. Notes on Notes. 2021.</span></li>
-      <li id="ref-essay2025"><span id="ref-essay2025-text">Rivera, Ana. Thinking in the Margin. 2025. https://example.org/essay</span></li>
-      <li id="ref-smith2020"><span id="ref-smith2020-text">Smith, Jane. Margins and Meaning. 2020.</span></li>
+      <li id="ref-doe2021"><span id="reftext-doe2021">Doe, John. Notes on Notes. 2021.</span></li>
+      <li id="ref-essay2025"><span id="reftext-essay2025">Rivera, Ana. Thinking in the Margin. 2025. https://example.org/essay</span></li>
+      <li id="ref-smith2020"><span id="reftext-smith2020">Smith, Jane. Margins and Meaning. 2020.</span></li>
     </ul>
   </section>
   <div class="cite-pop" id="cite-pop" role="tooltip" aria-hidden="true" hidden></div>
@@ -1967,6 +2027,7 @@ Example line: `[]{anchor-start=defn}A margin is the space beside the text[]{anch
 
 - A block anchor's offset must equal a block's **start offset**: the first character of the block's first line, after any container prefixes (such as a block quote's `>` or a list item's `-`, with the space after them) and indentation. Examples: the `#` of a heading, the opening fence of a code block, the `!` of a picture paragraph, the first character of a paragraph. Any other offset is E-ANCHOR-BLOCK.
 - The anchor names the **outermost** block that starts at that offset. For a list that is the list itself, not its first item; to anchor a single item, use a range anchor.
+- *Amended by DEC-23 (2026-12-14), as the reference checker reports:* a block anchor at a list item other than a list's first, at a table cell, or at the first paragraph of a tight list item is E-ANCHOR-BLOCK. The editor doesn't offer a block anchor there.
 - In the editor a block anchor stays attached to its block as the block is edited (§7.7), which is why it is a separate form from "a range around the block".
 
 **Interaction with annotations.**
@@ -2082,8 +2143,8 @@ Citations that are not adjacent render separately, each with its own parentheses
 
 ```html
 <span class="cite-group" data-cite-refs="doe2021 smith2020">(<a class="cite" href="#ref-doe2021" id="cite-ref-2"
-  data-cite-ref="doe2021" aria-describedby="ref-doe2021-text">Doe, 2021, p. 4</a>; <a class="cite"
-  href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">Smith, 2020</a>)</span>
+  data-cite-ref="doe2021" aria-describedby="reftext-doe2021">Doe, 2021, p. 4</a>; <a class="cite"
+  href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="reftext-smith2020">Smith, 2020</a>)</span>
 ```
 
 - The parentheses and the semicolon separators are text outside the links.
@@ -2099,14 +2160,15 @@ Citations that are not adjacent render separately, each with its own parentheses
 | Thing | Markup |
 |---|---|
 | Chicago marker | `<a class="cite" href="#cite-b1" id="cite-ref-1" data-cite="b1" aria-describedby="cite-b1-text">[b1]</a>`, inside its segment span. `cite-ref-N` counts citation atoms in body order, so a repeated b-number still has a unique `id`. |
-| APA marker | `<a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="ref-smith2020-text">(Smith, 2020, p. 45)</a>` |
+| APA marker | `<a class="cite" href="#ref-smith2020" id="cite-ref-1" data-cite-ref="smith2020" aria-describedby="reftext-smith2020">(Smith, 2020, p. 45)</a>` |
 | Citation list (Chicago only) | `<section class="cite-list" aria-labelledby="cite-list-h"><h2 id="cite-list-h">Citations</h2><ol>`, then per b-number `<li id="cite-b1" data-cite="b1"><span class="cite-label">b1.</span> <span class="cite-text" id="cite-b1-text">NOTE</span> <a class="cite-back" href="#cite-ref-1" aria-label="Back to citation b1 in the text">↩</a></li>`. The list is labelled "Citations", not "Notes" (05 B31). |
-| Bibliography (both styles) | `<section class="bibliography" aria-labelledby="bib-h"><h2 id="bib-h">Bibliography</h2><ul>` (APA: "References"), then per item `<li id="ref-KEY"><span id="ref-KEY-text">ENTRY</span></li>`. It lists every item in the `references` part, in the style's order; the checker sorts by family name, year and title. |
+| Bibliography (both styles) | `<section class="bibliography" aria-labelledby="bib-h"><h2 id="bib-h">Bibliography</h2><ul>` (APA: "References"), then per item `<li id="ref-KEY"><span id="reftext-KEY">ENTRY</span></li>`. It lists every item in the `references` part, in the style's order; the checker sorts by family name, year and title. |
 | Pop-up | one per entry: `<div class="cite-pop" id="cite-pop" role="tooltip" aria-hidden="true" hidden></div>` |
 
 - **DOM order:** header, body, notes aside, citation list, bibliography, pop-up. So the list and the bibliography sit at the bottom of the entry (B5).
 - **Copy:** "Citations", "Bibliography", "References" and "↩" are placeholder copy.
 - **Screen readers.** The marker's `aria-describedby` gives screen readers the citation text on focus. The visual pop-up is therefore `aria-hidden`, so nothing is read twice.
+- *Amended by DEC-23 (2026-12-14):* a bibliography item's text is `reftext-KEY`; it was `ref-KEY-text`, which equals the item id `ref-KEY` of a key ending in `-text` (keys `smith` and `smith-text`), since a RefKey may hold `-` and `_`. `ref-` and `reftext-` differ at their fourth character, so no pair of keys can make two ids equal (v45). Case v40 and `browser_check.mjs` were updated to match, with the user's approval.
 
 **Pop-up behaviour (B5, B6).** `cite-popup.js` (below) copies the text of the element named by the marker's `aria-describedby` (the list entry in Chicago, the bibliography entry in APA) into the shared pop-up.
 
@@ -2384,3 +2446,20 @@ After phase 06 (render-core base), accepted by the user. Where the spec, spike S
 - §2: E-ENV reports a missing title and a missing body together; the formula budget (E-MATH-BUDGET).
 - §3.5: a formula over budget never reaches KaTeX.
 - §4.6: the remaining model shapes are settled in phase 08, not phase 06.
+
+## Revision 2026-12-14 (DEC-23)
+
+After phase 08 (render-core: annotations and anchors; the conformance port), accepted by the user. The source syntax is unchanged. The reference checker changes two id spellings and gains cases v44 and v45 (96/96 pass). For the second spelling, case v40 and `browser_check.mjs` were updated, with the user's approval; no other case changed.
+
+- §1.7: a `\` and a line end after a delimiter in link text is a hard break.
+- §1.8: the math mask keeps backticks; container prefixes are left out of multi-line atoms in quotes and list items.
+- §1.9: the canonical Markdown spellings and their exceptions (`docs/dev/entry-model.md`).
+- §2: E-BUDGET (entry source, annotation, anchor and nesting caps) and E-MODEL.
+- §3.2: a note's body is `ann-note-ID_body` (CONFLICT resolved by the user, case v44); heading levels. §6.1 and §6.3 updated to match.
+- §4.6: `render-preview(id)`; the remaining model shapes, marks, hard breaks and empty links.
+- §4.7: RT3's render equality holds up to the merges the model makes; what render-core verifies.
+- §5.1, §5.3, §5.6: 96 cases; v44 and v45 listed and in the coverage matrix; v40's listing respelled.
+- §5.8: the port, its deferrals and the Markdown goldens.
+- §7.1: where a block anchor is E-ANCHOR-BLOCK.
+- §7.3: a bibliography item's text is `reftext-KEY` (CONFLICT raised by the DEC-23 security review, resolved by the user; case v45). §6.3 updated to match.
+- `browser_check.mjs` changed one line (the reference-text lookup). Its 74/74 result (top of this document, §3.6) was measured before that change and hasn't been re-run; the browser checks run again in phase 18.

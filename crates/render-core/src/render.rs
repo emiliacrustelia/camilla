@@ -41,12 +41,14 @@ pub fn esc(t: &str) -> String {
     out
 }
 
-/// A note number (spec §3.2).
+/// A note number (spec §3.2). Its `aria-describedby` names the note's
+/// body as `ann-note-ID_body`: `_` can't occur in an ID, so it never
+/// equals another note's `ann-note-ID` (DEC-23, case v44).
 fn marker_html(id: &str, n: usize) -> String {
     format!(
         "<sup class=\"ann-mark\"><a class=\"ann-ref\" id=\"ann-ref-{id}\" href=\"#ann-note-{id}\" \
          data-ann-ref=\"{id}\" role=\"doc-noteref\" aria-label=\"Note {n}\" \
-         aria-describedby=\"ann-note-{id}-body\">{n}</a></sup>"
+         aria-describedby=\"ann-note-{id}_body\">{n}</a></sup>"
     )
 }
 
@@ -136,7 +138,7 @@ pub fn render(doc: &Doc) -> Result<Article, Vec<Diagnostic>> {
                      aria-label=\"Note {n}: highlight annotated text\">{n}</button>"
                 ),
                 format!(
-                    "        <span class=\"ann-note-body\" id=\"ann-note-{id}-body\">{note}</span>"
+                    "        <span class=\"ann-note-body\" id=\"ann-note-{id}_body\">{note}</span>"
                 ),
                 format!(
                     "        <span class=\"ann-sr-only\">Annotates: \u{201c}{}\u{201d}</span>",
