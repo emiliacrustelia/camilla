@@ -20,9 +20,11 @@
 //! the result is still unstable, the call fails closed with `E-POLICY`.
 //! So `sanitize(sanitize(x)) == sanitize(x)` holds by construction.
 //!
-//! **Budgets (04 M9, phase 09 decision D).** At most [`MAX_INPUT_BYTES`],
-//! [`MAX_DEPTH`] levels of elements and [`MAX_NODES`] nodes; over a cap,
-//! `E-BUDGET` and no output.
+//! **Budgets (04 M9, phase 09 decision D).** At most [`MAX_INPUT_BYTES`]
+//! in and out, [`MAX_DEPTH`] levels of elements, [`MAX_NODES`] nodes and
+//! attributes, and [`MAX_ATTRS_PER_TAG`]; over a cap, `E-BUDGET` and no
+//! output. A pre-scan ([`scan`]) counts tags and attributes before a
+//! parser runs.
 //!
 //! **Pre-3P (04 M6, RR6).** In iteration 1 the `module` profile keeps the
 //! [`RESERVED_VOCABULARY`], because module output embeds render-core's own
@@ -57,7 +59,10 @@ pub const E_POLICY: &str = "E-POLICY";
 /// (01 §3.4; phase 09 decision H).
 pub const E_SVG: &str = "E-SVG";
 
-/// The most bytes one call takes: the `main` cap (01 §4.3; DEC-24).
+/// The most bytes one call takes, and the most it returns: the `main` cap
+/// (01 §4.3; DEC-24). Escaping can make output longer than its input, so
+/// output over the cap is `E-BUDGET` too, and `assert_policy` can always
+/// read what [`sanitize`] returns.
 pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 
 /// The deepest element nesting a call takes (04 M9). Chromium's parser
@@ -66,7 +71,8 @@ pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_DEPTH: u32 = 128;
 
 /// The most nodes one parse builds, counting each attribute as a node
-/// (04 M9; phase 09 decision D, set by the measurement recorded in
+/// (04 M9; phase 09 decision D). Measured in wasm32 at 256 MiB: the worst
+/// case peaks at 114 MiB (`spikes/09-sanitizer-memory/`,
 /// `docs/dev/sanitizer.md`).
 pub const MAX_NODES: usize = 500_000;
 
@@ -89,8 +95,8 @@ const MAX_PASSES: usize = 3;
 
 /// The runtime vocabulary that render-core's page scripts act on (04 M6,
 /// T4.5; 01 §3.1). `excerpt` and `svg` strip it; `module` keeps it in
-/// iteration 1 (SEC5). One constant, listed in
-/// `docs/dev/page-runtime.md` (checked by a test).
+/// iteration 1 (SEC5). One constant, listed in `docs/dev/sanitizer.md`
+/// (a test keeps the two in step).
 #[derive(Debug, Clone, Copy)]
 pub struct ReservedVocabulary {
     /// Attributes with these prefixes (`data-tx-*`, `data-ann*`).
@@ -207,13 +213,15 @@ fn parse_html(input: &str, limits: Limits) -> Result<(Tree, NodeId), Box<Diagnos
     Ok((tree, root))
 }
 
-/// One parse and walk.
+/// One parse and walk. The input and the output both fit the byte cap, so
+/// whatever `sanitize` returns, `assert_policy` can read (04 M9).
 fn pass(
     input: &str,
     profile: &Profile<'_>,
     limits: Limits,
     mode: Mode,
 ) -> Result<Walked, Box<Diagnostic>> {
+    check_size(input, limits)?;
     let walked = match profile {
         Profile::Svg => {
             let caps = Caps {
@@ -224,7 +232,8 @@ fn pass(
                 svg::ReadError::Refused(why) => Box::new(rc_error(E_SVG, why)),
                 svg::ReadError::Budget => too_many_nodes(limits),
             })?;
-            let mut walked = Walk::new(profile, mode, Syntax::Xml).run(&tree, DOCUMENT, Ctx::Html);
+            let mut walked =
+                Walk::new(profile, mode, Syntax::Xml, limits.bytes).run(&tree, DOCUMENT, Ctx::Html);
             if mode == Mode::Clean {
                 // The root is always kept: `svg::read` checked it.
                 if let Some(rest) = walked.out.strip_prefix("<svg") {
@@ -235,11 +244,17 @@ fn pass(
         }
         Profile::Module { .. } | Profile::Excerpt => {
             let (tree, root) = parse_html(input, limits)?;
-            Walk::new(profile, mode, Syntax::Html).run(&tree, root, Ctx::Html)
+            Walk::new(profile, mode, Syntax::Html, limits.bytes).run(&tree, root, Ctx::Html)
         }
     };
     if walked.max_depth > limits.depth {
         return Err(too_many_nodes(limits));
+    }
+    if walked.over_bytes || walked.out.len() > limits.bytes {
+        return Err(budget(format!(
+            "the sanitized markup would be more than {} bytes (escaping makes it longer)",
+            limits.bytes
+        )));
     }
     Ok(walked)
 }
@@ -271,7 +286,6 @@ pub(crate) fn sanitize_with(
     profile: &Profile<'_>,
     limits: Limits,
 ) -> Result<String, Box<Diagnostic>> {
-    check_size(input, limits)?;
     let mut current = pass(input, profile, limits, Mode::Clean)?.out;
     for _ in 1..MAX_PASSES {
         let next = pass(&current, profile, limits, Mode::Clean)?.out;
@@ -297,7 +311,6 @@ pub(crate) fn assert_policy_with(
     profile: &Profile<'_>,
     limits: Limits,
 ) -> Result<(), Box<Diagnostic>> {
-    check_size(input, limits)?;
     let walked = pass(input, profile, limits, Mode::Check)?;
     if let Some(v) = walked.violation {
         let at = if v.line > 0 {

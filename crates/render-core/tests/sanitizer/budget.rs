@@ -1,8 +1,8 @@
-//! The sanitizer's budgets (04 M9; phase 09 decision D): the input cap,
-//! the depth cap, the node cap (attributes count as nodes) and the
-//! per-tag attribute cap. Each worst case below ends in a result, never a
-//! trap; their memory in render-core.wasm at 256 MiB was measured with
-//! `spikes/09-sanitizer-memory/` and is recorded in
+//! The sanitizer's budgets (04 M9; phase 09 decision D): the input and
+//! output byte cap, the depth cap, the node cap (attributes count as
+//! nodes) and the per-tag attribute cap. Each worst case below ends in a
+//! result, never a trap; their memory in render-core.wasm at 256 MiB was
+//! measured with `spikes/09-sanitizer-memory/` and is summarized in
 //! `docs/dev/sanitizer.md`.
 
 use render_core::annotate::E_BUDGET;
@@ -108,6 +108,19 @@ fn m9_worst_cases_end_in_a_result() {
         ("text, 16 MiB", fill("a", MAX_INPUT_BYTES), &m, "ok"),
         ("entities, 16 MiB", fill("&amp;", MAX_INPUT_BYTES), &m, "ok"),
         ("<p> to 16 MiB", fill("<p>", MAX_INPUT_BYTES), &m, E_BUDGET),
+        // Escaping makes these longer than the cap on the way out.
+        (
+            "quotes in one attribute (6x)",
+            format!("<img alt='{}'>", fill("\"", MAX_INPUT_BYTES - 16)),
+            &m,
+            E_BUDGET,
+        ),
+        (
+            "no-break spaces (3x)",
+            fill("\u{a0}", MAX_INPUT_BYTES),
+            &m,
+            E_BUDGET,
+        ),
         (
             "one tag, distinct attributes",
             format!(

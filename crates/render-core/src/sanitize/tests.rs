@@ -228,3 +228,57 @@ mod over_the_caps {
         }
     }
 }
+
+#[test]
+fn m9_output_over_the_byte_cap_is_e_budget() {
+    let limits = Limits {
+        bytes: 64,
+        nodes: 100,
+        depth: 8,
+    };
+    let p = Profile::Module {
+        custom_elements: &[],
+    };
+    // 40 bytes in; each quote is six bytes out, so 240 would come out.
+    let quotes = format!("<img alt='{}'>", "\"".repeat(25));
+    let r = sanitize_with(&quotes, &p, limits);
+    assert_eq!(r.map_err(|d| d.code), Err(E_BUDGET.to_owned()));
+    let nbsp = "\u{a0}".repeat(20);
+    let r = sanitize_with(&nbsp, &p, limits);
+    assert_eq!(r.map_err(|d| d.code), Err(E_BUDGET.to_owned()));
+    // What fits is returned, and reads back under the same cap.
+    let fits = sanitize_with("\u{a0}".repeat(10).as_str(), &p, limits).expect("60 bytes fit");
+    assert_eq!(fits.len(), 60);
+    assert!(assert_policy_with(&fits, &p, limits).is_ok());
+}
+
+/// `docs/dev/sanitizer.md` lists the reserved vocabulary; the list and
+/// the constant stay in step (04 M6, T4.5).
+#[test]
+fn t4_5_reserved_vocabulary_matches_the_dev_doc() {
+    use std::collections::BTreeSet;
+    let doc = include_str!("../../../../docs/dev/sanitizer.md");
+    let section = doc
+        .split("\n## Reserved vocabulary\n")
+        .nth(1)
+        .and_then(|s| s.split("\n## ").next())
+        .expect("the doc has a Reserved vocabulary section");
+    let listed: BTreeSet<String> = section
+        .lines()
+        .filter(|l| l.starts_with('|') && !l.starts_with("|---"))
+        .filter_map(|l| l.split('|').nth(2))
+        .flat_map(|items| items.split('`').skip(1).step_by(2))
+        .map(str::to_owned)
+        .collect();
+    let v = RESERVED_VOCABULARY;
+    let prefixed = |p: &&str| format!("{p}*");
+    let expected: BTreeSet<String> = v
+        .attribute_prefixes
+        .iter()
+        .map(prefixed)
+        .chain(v.attributes.iter().map(|a| (*a).to_owned()))
+        .chain(v.classes.iter().map(|c| (*c).to_owned()))
+        .chain(v.class_prefixes.iter().map(prefixed))
+        .collect();
+    assert_eq!(listed, expected);
+}

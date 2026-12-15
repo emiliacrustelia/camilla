@@ -563,6 +563,10 @@ pub(crate) struct Walked {
     /// Whether a kept attribute is in the XLink namespace (the XML writer
     /// declares the prefix).
     pub uses_xlink: bool,
+    /// Whether the output passed the byte cap, so the walk stopped (04 M9:
+    /// escaping can make output six times its input, and the next pass
+    /// reads it back).
+    pub over_bytes: bool,
 }
 
 enum Step {
@@ -575,16 +579,24 @@ pub(crate) struct Walk<'a> {
     profile: &'a Profile<'a>,
     mode: Mode,
     syntax: Syntax,
+    /// The most output bytes the walk writes.
+    max_out: usize,
     ids: BTreeSet<String>,
     walked: Walked,
 }
 
 impl<'a> Walk<'a> {
-    pub(crate) fn new(profile: &'a Profile<'a>, mode: Mode, syntax: Syntax) -> Self {
+    pub(crate) fn new(
+        profile: &'a Profile<'a>,
+        mode: Mode,
+        syntax: Syntax,
+        max_out: usize,
+    ) -> Self {
         Walk {
             profile,
             mode,
             syntax,
+            max_out,
             ids: BTreeSet::new(),
             walked: Walked::default(),
         }
@@ -801,7 +813,11 @@ impl<'a> Walk<'a> {
                 continue;
             };
             match &node.data {
-                Data::Text(t) => self.text(t, ctx),
+                Data::Text(t) => {
+                    if !self.text(t, ctx) {
+                        break;
+                    }
+                }
                 Data::Document | Data::Other => {
                     if self.violate(0, || "a comment or other non-element node".to_owned()) {
                         break;
@@ -900,6 +916,10 @@ impl<'a> Walk<'a> {
             out.push(' ');
             out.push_str(n);
             out.push_str("=\"");
+            if !fits(out, v, true, self.syntax, self.max_out) {
+                self.walked.over_bytes = true;
+                return false;
+            }
             escape(out, v, true, self.syntax);
             out.push('"');
         }
@@ -907,11 +927,17 @@ impl<'a> Walk<'a> {
         true
     }
 
-    fn text(&mut self, t: &str, ctx: Ctx) {
+    /// Writes text; returns false when the output would pass the byte cap.
+    fn text(&mut self, t: &str, ctx: Ctx) -> bool {
         let _ = ctx;
         if self.mode == Mode::Clean {
+            if !fits(&self.walked.out, t, false, self.syntax, self.max_out) {
+                self.walked.over_bytes = true;
+                return false;
+            }
             escape(&mut self.walked.out, t, false, self.syntax);
         }
+        true
     }
 }
 
@@ -946,19 +972,36 @@ fn starts_with_newline(tree: &Tree, children: &[NodeId]) -> bool {
         .is_some_and(|n| matches!(&n.data, Data::Text(t) if t.starts_with('\n')))
 }
 
+/// Whether `s`, escaped, still fits in `max_out` bytes after `out`.
+fn fits(out: &str, s: &str, attr: bool, syntax: Syntax, max_out: usize) -> bool {
+    let escaped = s
+        .chars()
+        .map(|c| escaped(c, attr, syntax).map_or(c.len_utf8(), str::len))
+        .fold(0usize, usize::saturating_add);
+    out.len().saturating_add(escaped) <= max_out
+}
+
+/// The entity `c` is written as, if any.
+fn escaped(c: char, attr: bool, syntax: Syntax) -> Option<&'static str> {
+    match c {
+        '&' => Some("&amp;"),
+        '<' => Some("&lt;"),
+        '>' => Some("&gt;"),
+        '"' if attr => Some("&quot;"),
+        '\u{a0}' if syntax == Syntax::Html => Some("&nbsp;"),
+        '\t' if attr && syntax == Syntax::Xml => Some("&#9;"),
+        '\n' if attr && syntax == Syntax::Xml => Some("&#10;"),
+        '\r' if syntax == Syntax::Xml => Some("&#13;"),
+        _ => None,
+    }
+}
+
 /// Escapes text or an attribute value for the output syntax.
 pub(crate) fn escape(out: &mut String, s: &str, attr: bool, syntax: Syntax) {
     for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' if attr => out.push_str("&quot;"),
-            '\u{a0}' if syntax == Syntax::Html => out.push_str("&nbsp;"),
-            '\t' if attr && syntax == Syntax::Xml => out.push_str("&#9;"),
-            '\n' if attr && syntax == Syntax::Xml => out.push_str("&#10;"),
-            '\r' if syntax == Syntax::Xml => out.push_str("&#13;"),
-            c => out.push(c),
+        match escaped(c, attr, syntax) {
+            Some(e) => out.push_str(e),
+            None => out.push(c),
         }
     }
 }
