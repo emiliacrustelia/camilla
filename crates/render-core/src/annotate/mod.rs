@@ -69,7 +69,8 @@ pub const E_EMBED_SYNTAX: &str = "E-EMBED-SYNTAX";
 /// `E-EMBED-PART` (B5).
 pub const E_EMBED_PART: &str = "E-EMBED-PART";
 /// `E-BUDGET`: an entry over the source, annotation, anchor or nesting caps
-/// (04 M9; phase 08 decision D).
+/// (04 M9; phase 08 decision D), or whose article is over the `main` cap
+/// ([`MAX_MAIN_BYTES`], DEC-24 follow-up).
 pub const E_BUDGET: &str = "E-BUDGET";
 
 /// The codes of the annotation rules (spec §2), which a whole-site index
@@ -112,8 +113,10 @@ pub fn is_rule_code(code: &str) -> bool {
 /// structures cost up to about 180 bytes of linear memory per source byte
 /// on dense markup, so at 4 MiB one entry could exhaust the 256 MiB budget
 /// of `snapshot.load` before render-core saw a single element. At 1 MiB
-/// every dense pattern of the budget corpus fits the memory budget, but
-/// for one known limit: annotations overlapping dense markup (DEC-24).
+/// every dense pattern of the budget corpus fits the memory budget.
+/// Annotations overlapping dense markup multiply the model and the article:
+/// the model is shared and its JSON capped ([`MAX_MODEL_BYTES`]), and the
+/// article is capped ([`MAX_MAIN_BYTES`]) (DEC-24 follow-up).
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 /// The largest model JSON `editor.serialize-entry` reads, in bytes (04 M9):
 /// 16 MiB, as before DEC-24. A model is up to about 16 times its source

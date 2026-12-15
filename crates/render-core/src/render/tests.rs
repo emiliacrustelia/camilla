@@ -57,6 +57,7 @@ fn m9_an_article_over_the_main_cap_is_e_budget() {
         let ds = r.expect_err("over the cap");
         assert_eq!(ds.len(), 1, "{ds:?}");
         assert_eq!(ds[0].code, E_BUDGET, "{ds:?}");
+        assert_eq!(ds[0].origin, model::Origin::RenderCore, "{ds:?}");
     };
     let html = render_html(&doc).expect("renders");
     assert_eq!(render_html_capped(&doc, html.len()).as_ref(), Ok(&html));
@@ -68,6 +69,76 @@ fn m9_an_article_over_the_main_cap_is_e_budget() {
     assert_eq!(render_capped(&doc, h + b + n).as_ref(), Ok(&a));
     for cap in [h - 1, h + b - 1, h + b + n - 1] {
         refused(render_capped(&doc, cap).map(|_| String::new()));
+    }
+}
+
+/// What the writer holds when it stops at `cap`, and the whole article's
+/// length.
+fn written_at_cap(doc: &Doc, cap: usize) -> (usize, usize) {
+    let whole = render_html(doc).expect("renders").len();
+    let budget = Budget::new(cap);
+    let views = views(doc, &budget).expect("views");
+    let mut html = String::new();
+    let mut out = Lines::new(&mut html);
+    write_header(&views, &mut out);
+    write_body(&views, &mut out);
+    write_notes(doc, &budget, &mut out);
+    budget.done(html.len());
+    assert!(budget.check().is_err(), "over the cap");
+    (html.len(), whole)
+}
+
+/// 04 M9 (DEC-24 follow-up): past the `main` cap the writer stops within
+/// one unit, whatever the article's shape: list items, table rows, the
+/// cells of one wide row under an annotation, and notes. Each case writes
+/// far more than the cap when whole, so a writer that went on past the cap
+/// fails here.
+#[test]
+fn m9_the_writer_stops_soon_after_the_cap() {
+    const CAP: usize = 4096;
+    const SLACK: usize = 1024;
+    let around = |blocks: &str| {
+        entry(
+            &format!("[]{{ann-start=a}}x\n\n{blocks}\nx[]{{ann-end=a}}\n"),
+            "[^a]: n\n",
+        )
+    };
+    let wide = format!("|{}\n|{}\n", "c|".repeat(3000), "-|".repeat(3000));
+    let notes = (0..400)
+        .map(|i| format!("[^a{i}]: note {i}\n\n"))
+        .collect::<String>();
+    let words = (0..400)
+        .map(|i| format!("[]{{ann-start=a{i}}}w[]{{ann-end=a{i}}}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let cases = [
+        ("list items", around(&"- item\n".repeat(3000)), None),
+        (
+            "table rows",
+            around(&format!("|h|\n|-|\n{}", "|x|\n".repeat(3000))),
+            None,
+        ),
+        ("one wide row", around(&wide), None),
+        ("notes", entry(&format!("{words}\n"), &notes), Some(())),
+    ];
+    for (name, src, in_notes) in cases {
+        let doc = analyse(&src);
+        assert!(!doc.has_errors(), "{name}: {:?}", doc.diagnostics);
+        let cap = match in_notes {
+            // Past the header and body, a quarter into the notes.
+            Some(()) => {
+                let a = render(&doc).expect("renders");
+                assert!(a.notes.len() > 16 * SLACK, "{name}: {}", a.notes.len());
+                a.header.len() + a.body.len() + a.notes.len() / 4
+            }
+            None => CAP,
+        };
+        let (written, whole) = written_at_cap(&doc, cap);
+        assert!(whole > cap + 16 * SLACK, "{name}: whole {whole}");
+        assert!(
+            written > cap && written <= cap + SLACK,
+            "{name}: {written} bytes written at a cap of {cap}"
+        );
     }
 }
 

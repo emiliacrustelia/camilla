@@ -140,8 +140,10 @@ impl<'a> Lines<'a> {
 /// An article's byte budget, [`MAX_MAIN_BYTES`] (01 §4.3; 04 M9, DEC-24
 /// follow-up). It counts what earlier buffers hold, so that a check sees
 /// the whole article, and remembers being passed. The writer checks it per
-/// segment, block and table row and stops once it is passed, so a buffer
-/// never grows much past the cap, and the call is then `E-BUDGET`.
+/// segment, block, table row, table cell and note and stops once it is
+/// passed, so a buffer grows past the cap by at most one such unit (a few
+/// MiB: one segment's or block's text, escaped), and the call is then
+/// `E-BUDGET`.
 struct Budget {
     cap: usize,
     /// Bytes in the buffers already written.
@@ -583,6 +585,9 @@ impl<'a> View<'a> {
     }
 
     fn node(&self, out: &mut Lines<'_>, n: usize, indent: usize) {
+        if self.budget.passed(out.len()) {
+            return;
+        }
         let Some(node) = self.md().nodes.get(n) else {
             return;
         };
@@ -636,6 +641,9 @@ impl<'a> View<'a> {
         indent: usize,
         prefix: &str,
     ) {
+        if self.budget.passed(out.len()) {
+            return;
+        }
         let pad = " ".repeat(indent);
         if self.all_inline(n) {
             let line = out.line();
@@ -685,6 +693,11 @@ impl<'a> View<'a> {
             let _ = write!(out.line(), "{pad}    <tr{tr_attrs}>");
             let cells = self.kids.get(&Some(r)).into_iter().flatten();
             for (col, (_, c)) in cells.enumerate() {
+                // A row may hold a quarter of a million cells (pulldown-cmark
+                // pads short rows), each naming every annotation over it.
+                if self.budget.passed(out.len()) {
+                    break;
+                }
                 let Child::Node(cell) = c else { continue };
                 let style = match align.get(col) {
                     Some(Align::Left) => " style=\"text-align: left\"",
@@ -715,6 +728,9 @@ impl<'a> View<'a> {
     /// formula or an embed (spec §3.4, §7.2): `div.ann-blk` holding one
     /// segment and the numbers that end there.
     fn atom_block(&self, out: &mut Lines<'_>, a: usize, b: Option<BlockRef>, indent: usize) {
+        if self.budget.passed(out.len()) {
+            return;
+        }
         let pad = " ".repeat(indent);
         let md = self.md();
         let Some(atom) = md.atoms.get(a) else {
