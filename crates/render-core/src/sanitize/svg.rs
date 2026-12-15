@@ -127,6 +127,7 @@ pub(crate) fn read(text: &str, caps: Caps) -> Result<Tree, ReadError> {
                 attrs,
                 template: None,
                 line: 0,
+                html_point: false,
             }
         } else if node.is_text() {
             Data::Text(StrTendril::from_slice(node.text().unwrap_or("")))

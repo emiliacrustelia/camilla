@@ -570,8 +570,37 @@ pub(crate) struct Walked {
 }
 
 enum Step {
-    Enter { id: NodeId, ctx: Ctx, depth: u32 },
+    Enter {
+        id: NodeId,
+        ctx: Ctx,
+        depth: u32,
+    },
     Close(String),
+    /// A node inside a dropped subtree: nothing is written, but its depth
+    /// counts, because the depth cap is the input's (04 M9).
+    Measure {
+        id: NodeId,
+        depth: u32,
+    },
+}
+
+/// The steps that measure a dropped element's children and template
+/// contents.
+fn measure(tree: &Tree, node: &super::tree::Node, depth: u32) -> Vec<Step> {
+    let template = match &node.data {
+        Data::Element {
+            template: Some(t), ..
+        } => tree.nodes.get(*t).map(|t| t.children.as_slice()),
+        _ => None,
+    };
+    node.children
+        .iter()
+        .chain(template.unwrap_or_default())
+        .map(|&id| Step::Measure {
+            id,
+            depth: depth + 1,
+        })
+        .collect()
 }
 
 /// The walk over one tree under one profile.
@@ -807,6 +836,15 @@ impl<'a> Walk<'a> {
                     self.walked.out.push_str(&tag);
                     continue;
                 }
+                Step::Measure { id, depth } => {
+                    if let Some(node) = tree.nodes.get(id)
+                        && matches!(node.data, Data::Element { .. })
+                    {
+                        self.walked.max_depth = self.walked.max_depth.max(depth);
+                        stack.extend(measure(tree, node, depth));
+                    }
+                    continue;
+                }
                 Step::Enter { id, ctx, depth } => (id, ctx, depth),
             };
             let Some(node) = tree.nodes.get(id) else {
@@ -844,6 +882,8 @@ impl<'a> Walk<'a> {
                                     ctx: inner,
                                     depth: depth + 1,
                                 }));
+                            } else {
+                                stack.extend(measure(tree, node, depth));
                             }
                         }
                         Verdict::Keep => {

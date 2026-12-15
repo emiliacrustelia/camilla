@@ -41,6 +41,10 @@ pub(crate) enum Data {
         template: Option<NodeId>,
         /// The input line the element starts on, for E-POLICY.
         line: u64,
+        /// A MathML `annotation-xml` whose `encoding` is `text/html` or
+        /// `application/xhtml+xml`: an HTML integration point, so its
+        /// content parses as HTML, as in browsers (04 T4.4).
+        html_point: bool,
     },
     Text(StrTendril),
     /// A comment, processing instruction, doctype or template contents:
@@ -170,11 +174,17 @@ impl Sink {
                 // html5ever needs a distinct handle with the right name
                 // for every element, or its stack of open elements goes
                 // wrong; the rest is dropped.
-                Data::Element { name, line, .. } => Data::Element {
+                Data::Element {
+                    name,
+                    line,
+                    html_point,
+                    ..
+                } => Data::Element {
                     name,
                     attrs: Vec::new(),
                     template: None,
                     line,
+                    html_point,
                 },
                 _ => return OVERFLOW,
             }
@@ -340,7 +350,18 @@ impl TreeSink for Sink {
             attrs,
             template,
             line: self.line.get(),
+            html_point: flags.mathml_annotation_xml_integration_point,
         })
+    }
+
+    fn is_mathml_annotation_xml_integration_point(&self, handle: &NodeId) -> bool {
+        matches!(
+            self.nodes.borrow().get(*handle).map(|n| &n.data),
+            Some(Data::Element {
+                html_point: true,
+                ..
+            })
+        )
     }
 
     fn create_comment(&self, _text: StrTendril) -> NodeId {
