@@ -18,8 +18,10 @@ use super::tree::{Caps, DOCUMENT, Data, NodeId, Tree};
 pub(crate) enum ReadError {
     /// Not something the `svg` profile accepts (E-SVG).
     Refused(String),
-    /// Over the node or depth cap (E-BUDGET).
+    /// Over the tree's node or depth cap (E-BUDGET).
     Budget,
+    /// Over roxmltree's own node limit, the same cap (E-BUDGET).
+    ParserNodes,
     /// More `xmlns` declarations than [`super::MAX_SVG_NAMESPACES`]
     /// (E-BUDGET).
     Namespaces,
@@ -101,7 +103,7 @@ pub(crate) fn read(text: &str, caps: Caps) -> Result<Tree, ReadError> {
     };
     let doc = Document::parse_with_options(text, opts).map_err(|e| {
         if matches!(e, roxmltree::Error::NodesLimitReached) {
-            ReadError::Budget
+            ReadError::ParserNodes
         } else {
             ReadError::Refused(format!("the file isn't well-formed XML: {e}"))
         }
@@ -169,5 +171,28 @@ mod tests {
             "<!-- <!DOCTYPE svg> --><!DOCTYPE svg [ ]><svg/>"
         ));
         assert!(internal_subset("<!DOCTYPE svg"));
+    }
+
+    /// roxmltree's own node limit is the tree's cap: comments and
+    /// processing instructions stop it before its memory passes the cap
+    /// (04 M9; phase 09 security review). The document node is the `+ 1`.
+    #[test]
+    fn m9_roxmltree_stops_at_the_node_cap() {
+        let caps = Caps {
+            nodes: 50,
+            depth: 16,
+        };
+        let file = |n: usize| {
+            format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\">{}</svg>",
+                "<?a?>".repeat(n)
+            )
+        };
+        // The `<svg>` and 49 processing instructions: 50 nodes.
+        assert!(!matches!(
+            read(&file(49), caps),
+            Err(ReadError::ParserNodes)
+        ));
+        assert!(matches!(read(&file(50), caps), Err(ReadError::ParserNodes)));
     }
 }

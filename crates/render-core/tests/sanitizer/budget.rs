@@ -187,3 +187,28 @@ fn m9_svg_namespace_and_node_floods_are_e_budget() {
     let pis = svg_file(&"<?a?>".repeat(2_000_000));
     assert_eq!(code(&sanitize(&pis, &Profile::Svg)), E_BUDGET);
 }
+
+/// Attribute names longer than 256 bytes are E-BUDGET before a parser
+/// runs: the duplicate checks compare names, so long names with a shared
+/// prefix made roxmltree's check cost about 8 billion byte comparisons
+/// on this input (04 M9; phase 09 security re-review).
+#[test]
+fn m9_long_attribute_names_are_e_budget() {
+    let names = |n: usize| {
+        (0..999)
+            .map(|i| format!(" {}{i:03}=\"\"", "a".repeat(n)))
+            .collect::<String>()
+    };
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"{}/>",
+        names(16_000)
+    );
+    assert!(svg.len() <= 16 << 20);
+    assert_eq!(code(&sanitize(&svg, &Profile::Svg)), E_BUDGET);
+    let html = format!("<b{}>", names(16_000));
+    assert_eq!(code(&sanitize(&html, &module())), E_BUDGET);
+    let just = format!("<b {}=\"\">", "a".repeat(256));
+    assert!(sanitize(&just, &module()).is_ok());
+    let over = format!("<b {}=\"\">", "a".repeat(257));
+    assert_eq!(code(&sanitize(&over, &module())), E_BUDGET);
+}

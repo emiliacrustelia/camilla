@@ -24,7 +24,7 @@
 //! refuse more. The rules are HTML's; for well-formed XML they read the
 //! same attributes.
 
-use super::MAX_ATTRS_PER_TAG;
+use super::{MAX_ATTR_NAME_BYTES, MAX_ATTRS_PER_TAG};
 
 /// What the scan counted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -33,6 +33,8 @@ pub(crate) struct Counts {
     pub units: usize,
     /// The most attributes on one tag.
     pub max_attrs: usize,
+    /// The longest attribute name, in bytes.
+    pub max_name: usize,
 }
 
 fn tag_name_start(b: u8) -> bool {
@@ -139,10 +141,13 @@ fn step(st: St, c: u8) -> (Option<St>, bool) {
 struct Path {
     attrs: usize,
     tags: usize,
+    /// The length of the attribute name being read, in bytes.
+    name: usize,
 }
 
 /// Counts tags and attributes; stops early once more than `stop` units,
-/// or more than [`MAX_ATTRS_PER_TAG`] attributes on one tag, are counted.
+/// more than [`MAX_ATTRS_PER_TAG`] attributes on one tag, or an attribute
+/// name longer than [`MAX_ATTR_NAME_BYTES`] are counted.
 pub(crate) fn count(input: &str, stop: usize) -> Counts {
     let b = input.as_bytes();
     let at = |i: usize| b.get(i).copied();
@@ -169,9 +174,13 @@ pub(crate) fn count(input: &str, stop: usize) -> Counts {
                 let (to, starts) = step(*s, c);
                 if starts {
                     p.attrs = p.attrs.saturating_add(1);
+                    p.name = 1;
                     counts.units = counts.units.saturating_add(p.tags);
                     counts.max_attrs = counts.max_attrs.max(p.attrs);
+                } else if *s == St::Name && to == Some(St::Name) {
+                    p.name = p.name.saturating_add(1);
                 }
+                counts.max_name = counts.max_name.max(p.name);
                 if let Some(to) = to
                     && let Some(n) = next.get_mut(to.index())
                 {
@@ -179,6 +188,7 @@ pub(crate) fn count(input: &str, stop: usize) -> Counts {
                         Some(q) => Path {
                             attrs: q.attrs.max(p.attrs),
                             tags: q.tags.saturating_add(p.tags),
+                            name: q.name.max(p.name),
                         },
                         None => p,
                     });
@@ -203,15 +213,22 @@ pub(crate) fn count(input: &str, stop: usize) -> Counts {
             if let Some(slot) = state.and_then(|st| paths.get_mut(st.index())) {
                 *slot = Some(match *slot {
                     Some(q) => Path {
-                        attrs: q.attrs,
                         tags: q.tags.saturating_add(1),
+                        ..q
                     },
-                    None => Path { attrs: 0, tags: 1 },
+                    None => Path {
+                        attrs: 0,
+                        tags: 1,
+                        name: 0,
+                    },
                 });
             }
         }
         live = paths.iter().filter(|p| p.is_some()).count();
-        if counts.units > stop || counts.max_attrs > MAX_ATTRS_PER_TAG {
+        if counts.units > stop
+            || counts.max_attrs > MAX_ATTRS_PER_TAG
+            || counts.max_name > MAX_ATTR_NAME_BYTES
+        {
             return counts;
         }
         i += 1;
@@ -287,6 +304,19 @@ mod tests {
         let k = count(&input, usize::MAX);
         assert_eq!(k.units, 500_000);
         assert_eq!(k.max_attrs, 0);
+    }
+
+    /// The duplicate checks compare names, so long names make them slower
+    /// (phase 09 security re-review); the longest name is counted.
+    #[test]
+    fn m9_counts_the_longest_attribute_name() {
+        assert_eq!(count("<b abc=1 de>", usize::MAX).max_name, 3);
+        assert_eq!(
+            count("<b a=\"xxxxxx\" b='yyyyyyy'>", usize::MAX).max_name,
+            1
+        );
+        let long = format!("<!-- <x {} -->", "n".repeat(300));
+        assert_eq!(count(&long, usize::MAX).max_name, MAX_ATTR_NAME_BYTES + 1);
     }
 
     #[test]

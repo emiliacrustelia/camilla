@@ -76,6 +76,11 @@ pub const MAX_DEPTH: u32 = 128;
 /// `docs/dev/sanitizer.md`).
 pub const MAX_NODES: usize = 500_000;
 
+/// The longest attribute name, in bytes (04 M9). The parsers' duplicate
+/// checks compare names, so their cost grows with name length; no HTML,
+/// SVG or custom-element attribute comes near it.
+pub const MAX_ATTR_NAME_BYTES: usize = 256;
+
 /// The most `xmlns` declarations an SVG file may carry (04 M9). roxmltree
 /// copies every namespace in scope into each element that declares one,
 /// so its memory grows with declarations times declaring elements; the
@@ -176,7 +181,7 @@ fn too_many_nodes(limits: Limits) -> Box<Diagnostic> {
 fn svg_error(e: svg::ReadError, limits: Limits) -> Box<Diagnostic> {
     match e {
         svg::ReadError::Refused(why) => Box::new(rc_error(E_SVG, why)),
-        svg::ReadError::Budget => too_many_nodes(limits),
+        svg::ReadError::Budget | svg::ReadError::ParserNodes => too_many_nodes(limits),
         svg::ReadError::Namespaces => budget(format!(
             "the SVG file declares more than {MAX_SVG_NAMESPACES} namespaces (`xmlns`)"
         )),
@@ -286,6 +291,11 @@ fn check_size(input: &str, limits: Limits) -> Result<(), Box<Diagnostic>> {
     if counts.max_attrs > MAX_ATTRS_PER_TAG {
         return Err(budget(format!(
             "an element has more than {MAX_ATTRS_PER_TAG} attributes"
+        )));
+    }
+    if counts.max_name > MAX_ATTR_NAME_BYTES {
+        return Err(budget(format!(
+            "an attribute name is longer than {MAX_ATTR_NAME_BYTES} bytes"
         )));
     }
     if counts.units > limits.nodes {
