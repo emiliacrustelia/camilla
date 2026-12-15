@@ -1257,6 +1257,22 @@ impl Written {
 }
 
 fn finish_part(mut w: PartW, name: PartName, profile: Profile) -> Result<Written, Box<Diagnostic>> {
+    // A part whose pieces already pass the source cap can't be saved:
+    // refuse it before `repair` parses it back, at many times its size.
+    // Escapes and line prefixes only add bytes, so this counts the syntax
+    // between items that `written_at_least` leaves out (04 M9, DEC-24;
+    // security review of DEC-24, second pass).
+    let least: usize = w.pieces.iter().map(|p| w.piece_len(p)).sum();
+    if least > annotate::MAX_SOURCE_BYTES {
+        return Err(Box::new(err(
+            annotate::E_BUDGET,
+            format!(
+                "the {} part alone would be at least {least} bytes; an entry holds at most {}",
+                name.as_str(),
+                annotate::MAX_SOURCE_BYTES
+            ),
+        )));
+    }
     w.respell_italics();
     w.repair(profile)?;
     let clean = w.layout(0..w.pieces.len());

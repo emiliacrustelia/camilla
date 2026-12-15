@@ -132,6 +132,38 @@ fn m9_serialize_entry_refuses_content_over_the_cap_unwritten() {
     assert!(err[0].message.contains("content alone"), "{err:?}");
 }
 
+/// Save refuses a part whose pieces pass the source cap before parsing it
+/// back, which the bound on text alone misses: 400,000 items of one letter
+/// and a hard break are 0.4 MB of text and 1.2 MB of source (security
+/// review of DEC-24, second pass).
+#[test]
+fn m9_serialize_entry_refuses_a_part_over_the_cap_unparsed() {
+    let model = editor::parse_entry("::: title\nT\n:::\n::: body\nQQQ\n:::\n").unwrap();
+    let model: serde_json::Value = serde_json::from_str(&model).unwrap();
+    let pairs = vec![r#"{"text":"a"},{"type":"hard_break"}"#; 400_000].join(",");
+    let crafted = model["model"]
+        .to_string()
+        .replace(r#"{"text":"QQQ"}"#, &pairs);
+    assert!(crafted.len() <= MAX_MODEL_BYTES);
+    let err = editor::serialize_entry(&crafted).unwrap_err();
+    assert_eq!(codes(&err), [E_BUDGET]);
+    assert!(err[0].message.contains("body part alone"), "{err:?}");
+}
+
+/// Model JSON nested past serde_json's limit, 128 levels, is `E-MODEL`,
+/// not a stack overflow (04 M9; security review of DEC-24).
+#[test]
+fn m9_deeply_nested_model_json_is_e_model() {
+    let open = r#"{"type":"blockquote","content":["#.repeat(200);
+    let close = "]}".repeat(200);
+    let model = format!(
+        r#"{{"front_matter":null,"title":[{{"text":"T"}}],"body":[{open}{{"type":"rule","ann":[]}}{close}]}}"#
+    );
+    let err = editor::serialize_entry(&model).unwrap_err();
+    assert_eq!(codes(&err), ["E-MODEL"]);
+    assert!(err[0].message.contains("recursion"), "{err:?}");
+}
+
 /// The bound counts what each item writes alone: the items of one link
 /// share its destination, which the source holds once, so its copies in
 /// the model don't count. 2,000 items under a 1,000-byte destination are

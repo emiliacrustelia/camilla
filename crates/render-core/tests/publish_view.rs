@@ -220,6 +220,13 @@ fn m12_fails_closed_on_an_oversized_entry() {
         "{:?}",
         view.carry
     );
+    // Its media weren't read, and stay local (security review of DEC-24).
+    assert!(
+        view.local_only
+            .contains(&"_source/blog/secret.png".to_owned()),
+        "{:?}",
+        view.local_only
+    );
 }
 
 /// A published entry over a budget can't be rendered, and its parts,
@@ -251,6 +258,21 @@ fn dec24_fails_closed_on_a_published_entry_over_a_budget() {
         .publish_view()
         .unwrap_err();
     assert_eq!(err[0].code, "E-BUDGET", "{err:?}");
+    // Over another budget, block nesting deeper than 32: the same.
+    let (mut entries, files) = fixture();
+    let deep = format!("{}a", "> ".repeat(33));
+    entries[0].1 = entries[0]
+        .1
+        .replace("::: body\n", &format!("::: body\n{deep}\n\n"));
+    let err = core(&entries, Some(CONFIG), &files)
+        .publish_view()
+        .unwrap_err();
+    let codes: Vec<&str> = err.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["E-BUDGET"], "{err:?}");
+    assert!(
+        err[0].message.starts_with("_source/blog/live.md: "),
+        "{err:?}"
+    );
 }
 
 #[test]

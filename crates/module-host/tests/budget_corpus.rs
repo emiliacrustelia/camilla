@@ -5,7 +5,7 @@
 //! with the default per-call deadline. Every call must end in a result,
 //! `E-BUDGET` or `E-BUDGET-DEADLINE`: never another trap, and never a
 //! memory exhaustion. Entries at the 1 MiB source cap are checked apart
-//! (DEC-24): prose and every dense pattern measured fit every budget, Save
+//! (DEC-24): prose and every dense pattern measured fit the memory budget, Save
 //! included; dense markup over the cap is `E-BUDGET` before it is parsed;
 //! and annotations overlapping dense markup, a known limit, are pinned. The
 //! timings are printed (`--nocapture`) so a slow input shows before it
@@ -428,8 +428,8 @@ fn editor_sequence(rc: &mut RenderCoreHost, title: &str, body: &str) -> (Vec<Ste
 /// refuses, as the writer refuses any model that writes out over the cap
 /// (04 M9; phase 08 proposal 1, `E-MODEL`).
 ///
-/// `serialize-entry` refuses a model over its own cap, 16 MiB, unread
-/// (DEC-24): a model is up to about 18 times its source.
+/// `parse-entry` refuses a model over the model cap, 16 MiB, so
+/// `serialize-entry` takes back every model it returns (RT4, DEC-24).
 fn at_the_cap_expected(pattern: &str, call: &str) -> &'static str {
     match (pattern, call) {
         // Canonical forms over the source cap (RT4).
@@ -547,18 +547,23 @@ fn m9_dense_notes_over_the_cap_are_not_parsed() {
     assert_eq!(codes(rc.apply_delta(&delta)), Ok("ok".to_owned()));
 }
 
-/// An entry at the cap: `n` nested annotations around dense inline markup
-/// (`a*`), and their notes.
-fn nested_annotations(n: usize) -> String {
+/// An entry of about `size` bytes: `n` nested annotations around dense
+/// inline markup (`a*`), and their notes.
+fn nested_annotations(n: usize, size: usize) -> String {
     let starts: String = (1..=n).map(|i| format!("[]{{ann-start=a{i}}}")).collect();
     let ends: String = (1..=n)
         .rev()
         .map(|i| format!("[]{{ann-end=a{i}}}"))
         .collect();
-    let notes: String = (1..=n).map(|i| format!("[^a{i}]: n\n\n")).collect();
+    // Canonical: notes apart by a blank line, none before the fence.
+    let notes = (1..=n)
+        .map(|i| format!("[^a{i}]: n"))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+        + "\n";
     let frame = common::entry("d0", "t.echo@0", "T", &format!("{starts}{ends}"))
         + &format!("::: notes\n{notes}:::\n");
-    let room = MAX_SOURCE_BYTES - 1024 - frame.len();
+    let room = size - frame.len();
     common::entry(
         "d0",
         "t.echo@0",
@@ -587,7 +592,7 @@ fn m9_nested_annotations_over_dense_markup_at_the_cap() {
         (4, "ok", "refused {\"E-MODEL\"}"),
         (8, E_BUDGET_MEMORY, E_BUDGET_MEMORY),
     ] {
-        let src = nested_annotations(n);
+        let src = nested_annotations(n, MAX_SOURCE_BYTES - 1024);
         assert!(src.len() <= MAX_SOURCE_BYTES && src.len() > MAX_SOURCE_BYTES - 2048);
         let small = common::entry("d1", "t.echo@0", "Small", "B");
         let snapshot = common::snapshot(&[
@@ -617,4 +622,38 @@ fn m9_nested_annotations_over_dense_markup_at_the_cap() {
         assert!(!rc.lost());
         assert_eq!(preview_of(&mut rc, "d1"), "ok", "{n} annotations");
     }
+}
+
+/// 04 M9, DEC-24: an annotated dense entry whose model is just under the
+/// model cap goes through `parse-entry` and Save. Every item carries the
+/// annotation's ID, so its lists must be trimmed as they are read
+/// (security review of DEC-24, second pass).
+#[test]
+fn m9_an_annotated_dense_entry_saves() {
+    let engine = HostEngine::new().unwrap();
+    let component = common::render_core_component(&engine);
+    let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+    let src = nested_annotations(1, 860 * 1024);
+    let snapshot = common::snapshot(&[("_source/blog/d0.md", src.clone())]);
+    assert!(matches!(rc.load_snapshot(&snapshot), Ok(Ok(()))));
+    rc.start_top_level(MAX_DEADLINE_MS);
+    let parsed = rc.invoke(|b, s| b.site_module_editor().call_parse_entry(s, &src));
+    let Ok(Ok(json)) = parsed else {
+        panic!("parse-entry: {:?}", parsed.map(|r| r.map(|_| ())));
+    };
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let model = v["model"].to_string();
+    assert!(
+        model.len() > 12 << 20 && model.len() <= MAX_MODEL_BYTES,
+        "model of {} bytes",
+        model.len()
+    );
+    rc.start_top_level(MAX_DEADLINE_MS);
+    let t = Instant::now();
+    let saved = rc.invoke(|b, s| b.site_module_editor().call_serialize_entry(s, &model));
+    println!("annotated dense Save {} ms", t.elapsed().as_millis());
+    let Ok(Ok(written)) = saved else {
+        panic!("serialize-entry: {:?}", saved.map(|r| r.map(|_| ())));
+    };
+    assert_eq!(written, src);
 }

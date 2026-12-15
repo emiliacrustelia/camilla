@@ -281,17 +281,17 @@ impl Slots {
 
     fn common(&mut self) -> Common {
         Common {
-            marks: self.marks.take().unwrap_or_default(),
+            marks: tight(self.marks.take().unwrap_or_default()),
             link: self.link.take().flatten(),
-            ann: self.ann.take().unwrap_or_default(),
-            anchors: self.anchors.take().unwrap_or_default(),
+            ann: tight(self.ann.take().unwrap_or_default()),
+            anchors: tight(self.anchors.take().unwrap_or_default()),
         }
     }
 
     fn cover(&mut self) -> Cover {
         Cover {
-            ann: self.ann.take().unwrap_or_default(),
-            anchors: self.anchors.take().unwrap_or_default(),
+            ann: tight(self.ann.take().unwrap_or_default()),
+            anchors: tight(self.anchors.take().unwrap_or_default()),
         }
     }
 
@@ -675,5 +675,21 @@ mod tests {
             panic!("a block quote");
         };
         assert_eq!(content.capacity(), 1);
+        // And an item's own lists (security review of DEC-24, second pass).
+        let item = inline(r#"{"text":"a","marks":["bold"],"ann":["n1"],"anchors":["r1"]}"#);
+        let Ok(Inline::Text(t)) = item else {
+            panic!("a text item");
+        };
+        let c = &t.common;
+        let caps = (c.marks.capacity(), c.ann.capacity(), c.anchors.capacity());
+        assert_eq!(caps, (1, 1, 1));
+        let Ok(Block {
+            kind: BlockKindJson::Rule { cover },
+            ..
+        }) = block(r#"{"type":"rule","ann":["n1"]}"#)
+        else {
+            panic!("a rule");
+        };
+        assert_eq!(cover.ann.capacity(), 1);
     }
 }

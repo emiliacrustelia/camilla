@@ -111,8 +111,9 @@ pub fn is_rule_code(code: &str) -> bool {
 /// 1 MiB, not 4 (DEC-24): pulldown-cmark's first pass and the per-line
 /// structures cost up to about 180 bytes of linear memory per source byte
 /// on dense markup, so at 4 MiB one entry could exhaust the 256 MiB budget
-/// of `snapshot.load` before render-core saw a single element. Every dense
-/// pattern measured in the budget corpus fits at 1 MiB.
+/// of `snapshot.load` before render-core saw a single element. At 1 MiB
+/// every dense pattern of the budget corpus fits the memory budget, but
+/// for one known limit: annotations overlapping dense markup (DEC-24).
 pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 /// The largest model JSON `editor.serialize-entry` reads, in bytes (04 M9):
 /// 16 MiB, as before DEC-24. A model is up to about 16 times its source

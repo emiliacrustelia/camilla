@@ -114,8 +114,9 @@ pub fn parse_entry(source: &str) -> Result<String, Vec<Diagnostic>> {
         )]
     })?;
     // RT4: a model that `serialize-entry` would refuse is not handed out.
-    // A model is up to about 18 times its source, so a dense entry under
-    // the source cap can have one over the model cap (04 M9, DEC-24).
+    // A model is up to about 16 times its source for dense markup, and more
+    // where annotations overlap, so an entry under the source cap can have
+    // one over the model cap (04 M9, DEC-24).
     if model_json.len() > annotate::MAX_MODEL_BYTES {
         return Err(vec![rc_error(
             E_MODEL,
