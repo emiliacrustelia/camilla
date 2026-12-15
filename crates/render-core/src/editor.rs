@@ -254,11 +254,19 @@ fn parse_profile(src: &str, profile: Profile) -> Markdown {
     markdown::parse(src, p)
 }
 
+/// `E-BUDGET` for a block or fragment text whose tables could hold more
+/// than the cap, checked before it is parsed (04 M9, DEC-24 follow-up).
+fn tables_too_big(src: &str, profile: Profile) -> Option<Diagnostic> {
+    matches!(profile, Profile::Block | Profile::Fragment)
+        .then(|| annotate::tables_too_big(src))
+        .flatten()
+}
+
 /// `content.markdown` (01 §4.1): Markdown in a profile as HTML, without
 /// annotation markup. A fragment parses as a body. Citations are
 /// E-UNIMPLEMENTED until phase 10; formulas over budget are E-MATH-BUDGET.
 pub fn markdown_html(src: &str, profile: Profile) -> Result<String, Vec<Diagnostic>> {
-    if let Some(d) = too_big(src.len()) {
+    if let Some(d) = too_big(src.len()).or_else(|| tables_too_big(src, profile)) {
         return Err(vec![d]);
     }
     let md = parse_profile(src, profile);
@@ -316,6 +324,9 @@ pub fn plain_text(src: &str, profile: Profile) -> String {
         return String::new();
     }
     let lexed = lex::lex(src);
+    if tables_too_big(&lexed.clean, profile).is_some() {
+        return String::new();
+    }
     let md = parse_profile(&lexed.clean, profile);
     render::plain_text(&md, &lexed.clean, 0..md.atoms.len())
 }
@@ -324,7 +335,29 @@ pub fn plain_text(src: &str, profile: Profile) -> String {
 mod tests {
     use std::io::Write;
 
-    use super::CappedBuf;
+    use super::{CappedBuf, markdown_html, plain_text};
+    use crate::Profile;
+    use crate::annotate::{E_BUDGET, MAX_TABLE_CELLS};
+
+    /// 04 M9, DEC-24 follow-up: `content.markdown` and `content.plain-text`
+    /// refuse, unparsed, a body or fragment whose tables could hold more
+    /// than `MAX_TABLE_CELLS` cells. The same text in an inline profile
+    /// holds no table and parses.
+    #[test]
+    fn m9_markdown_refuses_tables_over_the_cap() {
+        let rows = MAX_TABLE_CELLS - 1;
+        let over = format!("|h|\n|-|\n{}", "x\n".repeat(rows));
+        let at = format!("|h|\n|-|\n{}", "x\n".repeat(rows - 1));
+        for p in [Profile::Block, Profile::Fragment] {
+            let ds = markdown_html(&over, p).expect_err("over the cap");
+            assert_eq!(ds.len(), 1, "{ds:?}");
+            assert_eq!(ds[0].code, E_BUDGET, "{ds:?}");
+            assert_eq!(plain_text(&over, p), "");
+        }
+        assert!(markdown_html(&at, Profile::Block).is_ok());
+        assert!(!plain_text(&at, Profile::Block).is_empty());
+        assert!(markdown_html(&over, Profile::Inline).is_ok());
+    }
 
     /// 04 M9, DEC-24: the model's JSON buffer takes writes up to its cap
     /// exactly, refuses the one that would pass it whole, and says so, so

@@ -1274,6 +1274,14 @@ fn finish_part(mut w: PartW, name: PartName, profile: Profile) -> Result<Written
         )));
     }
     w.respell_italics();
+    // A body whose tables pass the cap is refused before `repair` parses
+    // it back (04 M9, DEC-24 follow-up); reading the entry would refuse it
+    // anyway.
+    if profile == Profile::Block
+        && let Some(d) = annotate::tables_too_big(&w.layout(0..w.pieces.len()))
+    {
+        return Err(Box::new(d));
+    }
     w.repair(profile)?;
     let clean = w.layout(0..w.pieces.len());
     let mut atoms = vec![(0, 0); w.atoms.len()];

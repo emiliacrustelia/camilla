@@ -156,6 +156,27 @@ fn a1_cross_part_coverage_is_refused() {
     assert_eq!(codes, [E_CROSS_PART]);
 }
 
+/// 04 M9, DEC-24 follow-up: Save refuses a model whose body tables pass
+/// the table-cell cap, before it parses the body back.
+#[test]
+fn m9_save_refuses_tables_over_the_cell_cap() {
+    let doc = analyse(&entry("|a|\n|-|\n|x|\n", ""));
+    let mut m = entry::from_doc(&doc);
+    let BlockKindJson::Table { align, rows } = &mut m.body[0].kind else {
+        panic!("a table: {:?}", m.body[0]);
+    };
+    let (cols, body_rows) = (1024, 256);
+    let header = rows[0][0].clone();
+    *align = vec![None; cols];
+    *rows = std::iter::once(vec![header; cols])
+        .chain(std::iter::repeat_n(vec![Vec::new(); cols], body_rows))
+        .collect();
+    assert!(cols * (body_rows + 1) > annotate::MAX_TABLE_CELLS);
+    let ds = serialize(m).expect_err("refused");
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].code, annotate::E_BUDGET, "{ds:?}");
+}
+
 #[test]
 fn e_model_for_json_that_cannot_read_back() {
     let doc = analyse(&entry("x\n", ""));

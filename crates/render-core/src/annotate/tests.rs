@@ -112,6 +112,48 @@ fn m9_budget_caps_nesting() {
     assert!(!analyse(&entry(&ok, "")).has_errors());
 }
 
+/// 04 M9, DEC-24 follow-up: a body whose tables could hold more than
+/// `MAX_TABLE_CELLS` cells is `E-BUDGET`, unparsed; at the cap it parses.
+/// A padded table of 64 columns: each line without pipes is a row.
+#[test]
+fn m9_budget_caps_table_cells() {
+    assert_eq!(MAX_TABLE_CELLS, 1 << 18);
+    let table = |lines: usize| {
+        format!(
+            "|{}\n|{}\n{}",
+            "a|".repeat(64),
+            "-|".repeat(64),
+            "x\n".repeat(lines - 2)
+        )
+    };
+    let at = analyse(&entry(&table(4096), ""));
+    assert!(!at.has_errors(), "{:?}", at.diagnostics);
+    let cells = at
+        .part(PartName::Body)
+        .expect("body")
+        .md
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::TableCell)
+        .count();
+    assert_eq!(cells, 64 * 4095);
+    let over = analyse(&entry(&table(4097), ""));
+    assert_eq!(codes(&over), [E_BUDGET]);
+    assert!(
+        over.diagnostics[0].message.contains("262208 cells"),
+        "{:?}",
+        over.diagnostics
+    );
+    let body = over.part(PartName::Body).expect("body");
+    assert!(
+        body.md.nodes.is_empty() && body.md.atoms.is_empty(),
+        "unparsed"
+    );
+    // content.annotated: the same.
+    let parts = [("body".to_owned(), table(4097))];
+    assert_eq!(codes(&analyse_parts(&parts)), [E_BUDGET]);
+}
+
 /// Inline elements nest at most `MAX_NESTING` deep (04 M9; phase 08
 /// decision D): `*a *a … x**…`, one emphasis per level.
 #[test]
