@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+// `Inline` and `Block` are read by hand-written code in `crate::entry_de`
+// (04 M9, DEC-24); the types inside them are never read on their own.
+
 use crate::annotate::segments::{self, Leaf};
 use crate::annotate::{BlockRef, Covers, Doc, PartDoc, ex_dest, is_block_atom, tx_dest};
 use crate::envelope::PartName;
@@ -51,7 +54,7 @@ pub struct Link {
 
 /// What every inline item may carry: its elements, its link, the
 /// annotations and range anchors that cover it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Common {
     /// Inline elements around the item, outermost first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -69,7 +72,7 @@ pub struct Common {
 }
 
 /// A run of characters (one atom each, decoded; `"\n"` is a soft break).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Text {
     /// The characters.
     pub text: String,
@@ -79,7 +82,7 @@ pub struct Text {
 }
 
 /// An inline atom other than text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Atom {
     /// `$…$` or `$$…$$`; `tex` is the text between the delimiters, verbatim.
@@ -149,7 +152,7 @@ pub enum Atom {
 }
 
 /// One inline item.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum Inline {
     /// Any atom but text (tried first: it has a `type`). Boxed, so that a
@@ -190,7 +193,7 @@ pub enum ColumnAlign {
 }
 
 /// Coverage of a block atom: the annotations and range anchors over it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Cover {
     /// Annotation IDs, in number order (always present on block atoms).
     #[serde(default)]
@@ -201,7 +204,7 @@ pub struct Cover {
 }
 
 /// The kinds of block.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BlockKindJson {
     /// A paragraph.
@@ -316,7 +319,7 @@ pub enum BlockKindJson {
 }
 
 /// A block and its block anchor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Block {
     /// The block.
     #[serde(flatten)]
