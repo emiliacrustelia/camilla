@@ -17,6 +17,7 @@ Nothing calls the sanitizer yet. Phase 12 applies `module` to module output and 
 ## Parsing
 
 - **HTML** (`module`, `excerpt`) is parsed with html5ever 0.40.1 as a fragment in a `<body>` context with scripting on, the way a page load parses it. html5ever builds render-core's own small tree (`tree.rs`). Declarative shadow roots are off, so `<template shadowrootmode>` stays a plain template, which every profile drops.
+- **A known difference from browsers** (accepted at the phase 09 sign-off; T4.4). Inside `<math><annotation-xml encoding="text/html">`, a breakout tag in nested SVG makes browsers stop at the `annotation-xml`, which is an HTML integration point. html5ever 0.40.1's breakout loop checks only SVG integration points, so it pops past it and the content leaves the `<math>`. The output is still sanitized and reparses the same in all three engines; only some content that browsers would drop with the `<math>` is kept. `t4_4_annotation_xml_breakout_stops_at_the_integration_point` is ignored until html5ever fixes it.
 - **SVG files** (`svg`) are parsed as strict XML with roxmltree 0.21.3. A DOCTYPE with an internal subset is refused (`E-SVG`), so no entity is ever expanded. The root must be `<svg>` in the SVG namespace. SVG elements carry no line numbers, so `assert_policy` messages for them have no line.
 
 ## Profiles

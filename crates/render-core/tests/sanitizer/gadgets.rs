@@ -826,17 +826,17 @@ fn t4_4_annotation_xml_text_html_is_an_html_integration_point() {
     ]);
 }
 
-/// FINDING, open (phase 09 PR proposal; T4.4): a breakout tag in SVG
+/// KNOWN DIFFERENCE, accepted (phase 09 Proposal 5 (a), signed off
+/// 2026-12-15; T4.4): a breakout tag in SVG
 /// inside such an `annotation-xml` makes browsers pop back to the
 /// `annotation-xml` (it is an HTML integration point), but html5ever
 /// 0.40.1's breakout loop checks only SVG integration points, so it pops
 /// past it and the `<img>` leaves the `<math>`. The sanitized output,
 /// `<img src="x">`, is neutralized and reparses identically in all three
-/// engines; the difference is in how the input is read. Ignored until the
-/// user decides between accepting it, refusing such input, or a patched
-/// html5ever.
+/// engines; the difference is in how the input is read. Ignored until an
+/// html5ever release fixes the loop; then un-ignore it.
 #[test]
-#[ignore = "html5ever 0.40.1 breakout loop; decision pending (phase 09 PR)"]
+#[ignore = "html5ever 0.40.1 breakout loop; accepted as a known difference (phase 09 Proposal 5)"]
 fn t4_4_annotation_xml_breakout_stops_at_the_integration_point() {
     annotation_xml_cases(&[(
         r#"<math><annotation-xml encoding="text/html"><svg><style><img src=x onerror=alert(1)></style></svg></annotation-xml></math>"#,
