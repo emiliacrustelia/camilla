@@ -77,8 +77,8 @@ pub fn path_of(md: &Markdown, atom: usize) -> Vec<usize> {
     path
 }
 
-/// The segments of a part whose cover sets and anchor starts are set
-/// ([`super::number`] ran).
+/// The segments of a part whose cover sets and anchor starts are set, as
+/// [`super::analyse`] leaves them.
 pub fn build(part: &PartDoc) -> Vec<Segment> {
     let md = &part.md;
     let mut segs: Vec<Segment> = Vec::new();

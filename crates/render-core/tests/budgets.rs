@@ -61,8 +61,10 @@ fn m9_editor_calls_refuse_an_oversized_source_unread() {
     );
 }
 
-/// `serialize-entry` refuses a model whose source would pass the cap
-/// before reading the written file back.
+/// `serialize-entry` refuses with E-BUDGET alone a model whose written
+/// source would pass the cap. The writer's file always has a valid
+/// envelope, so this pins the outcome, not that the size is checked
+/// before the file is read back.
 #[test]
 fn m9_serialize_entry_refuses_a_source_over_the_cap() {
     let model = editor::parse_entry("::: title\nT\n:::\n::: body\nQQQ\n:::\n").unwrap();

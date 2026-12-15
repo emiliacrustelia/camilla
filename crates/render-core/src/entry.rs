@@ -24,7 +24,7 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// An inline element around an item (outermost first in [`Marks`]).
+/// An inline element around an item (outermost first in its `marks`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mark {
