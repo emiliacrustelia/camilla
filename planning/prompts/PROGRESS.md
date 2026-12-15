@@ -16,7 +16,7 @@ Checkpoint legend: 🎨 Figma design · ✅ approval · 🔒 security review · 
 | 05 | Foundation: `model` and `store` crates | 01 | — | done | plan and installs approved 2026-12-13; doc review D1–D10 accepted 2026-12-13 (later-phase items L1–L11 in Notes); security review pass; PR proposals 1–11 approved by the user 2026-12-13; D1–D10 and the proposals folded into DEC-20 | [#14](https://github.com/emiliacrustelia/camilla/pull/14) | 2026-12-13 |
 | 06 | Foundation: render-core core and the WIT package | 05 | — | done | 🧪 S13 accepted 2026-12-12 (pulldown-cmark 0.13.6); plan, installs and the spec-vs-checker rule approved 2026-12-13; security review passed with findings, fixed or noted 2026-12-13; formula budget limits (DEC-17) and PR proposals 1–14 approved 2026-12-13; folded into DEC-21 | [#16](https://github.com/emiliacrustelia/camilla/pull/16) | 2026-12-13 |
 | 07 | Foundation: module host, render-core.wasm in wasmtime, determinism | 06 | 🔒 | done | plan, installs and decisions A–H approved 2026-12-14; 🔒 TB4 signed off 2026-12-14 (two security reviews: pass with findings, fixed or deferred as listed in the PR); PR proposals approved as proposed; folded into DEC-22 | [#18](https://github.com/emiliacrustelia/camilla/pull/18) | 2026-12-14 |
-| 08 | render-core: annotations and anchors; conformance port | 07 | — | in progress | plan and decisions A–H approved 2026-12-14 | | |
+| 08 | render-core: annotations and anchors; conformance port | 07 | — | in review | plan and decisions A–H approved 2026-12-14; security review passed with findings (one Medium, fixed; the rest fixed or open as PR proposals); PR proposals 1–20 and CONFLICT 21 await the user |  | |
 | 09 | render-core: sanitizer profiles | 06 | 🔒 | not started | | | |
 | 10 | render-core: references, citations (CSL, APA groups), excerpt storage | 08, 09, 01 | — | not started | | | |
 | 11 | render-core: transclusion embeds and fragments | 08 | — | not started | | | |
@@ -129,6 +129,16 @@ Decisions the user made while answering checkpoints that the planning docs don't
 | 2026-12-12 | 00 | Install cargo-deny 0.22.3, actionlint 1.7.12, zizmor 1.33.1 and the `gh-actions-lock` v0.5.1 extension locally (user approved, 04 M21). | dev tooling |
 
 ## Notes
+
+- 2026-12-14, phase 08, for later phases:
+  - The phase 07 carry-overs (the kept-delta cap; every top-level module call on the `CallPool`) are done in phase 08.
+  - Phase 10: remove the `DEFERRED_CASES` entries it makes pass (a stale deferral fails the run). RT2 and RT3 aren't checked yet on the 11 valid phase-10 cases.
+  - Phase 11: empty `DEFERRED_CASES` and drop `fragments` from `DEFERRED_KEYS`.
+  - Editor phases: don't offer a block anchor where render-core refuses it (`E-ANCHOR-BLOCK`): a list item other than a list's first, the first paragraph of a tight list item, a table part. Code text with `|` in a table cell can't be saved (E-MODEL).
+  - Phase 14 (security-editor-service.md): diagnostics quote up to 64 bytes of entry text (E-LEX 24, E-NOTE-SYNTAX 64). Never log diagnostic messages.
+  - Phases 09, 12, 15: render-core passes raw HTML through. Until the sanitizer (09) and the page policy check (12) run, render-preview's output relies on the preview's sandboxed frame (15).
+  - The phase that first runs builds on the pool (12): a call from a pool worker on a busy `ModuleHost` gets `PoolBusy` at once. Use one host per worker, or retry.
+  - Phase 30: nightly fuzzing of `fuzz/` (cargo-fuzz, nightly); `cargo deny` on `fuzz/` if Proposal 20 is accepted. The replay timing test `m9_replay_at_the_delta_cap_fits_the_deadline` is `#[ignore]`d; run it in release with `--ignored`.
 
 - 2026-12-14, phase 07 security reviews, for later phases:
   - Phase 08 (04 M9): cap the count and bytes of the deltas `RenderCoreHost` keeps between full loads, or fold them into a fresh snapshot after N. Today only the replay time is bounded, and a failed replay fails closed (`E-MODULE-TRAP` until the next load).
