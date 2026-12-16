@@ -441,11 +441,28 @@ pub(crate) fn fragments_json(
             serde_json::json!({ "hash": hash(&html), "html": html }),
         );
     }
-    let json = serde_json::Value::Object(map).to_string();
-    if json.len() > annotate::MAX_MAIN_BYTES {
-        return Err(over());
+    // Escapes can make the JSON longer than its HTML: the writer stops at
+    // the cap, so the file is never built past it.
+    let mut out = Capped(Vec::new());
+    serde_json::to_writer(&mut out, &serde_json::Value::Object(map)).map_err(|_| over())?;
+    String::from_utf8(out.0).map(Some).map_err(|_| over())
+}
+
+/// An in-memory buffer that refuses bytes past [`annotate::MAX_MAIN_BYTES`].
+struct Capped(Vec<u8>);
+
+impl std::io::Write for Capped {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.0.len().saturating_add(bytes.len()) > annotate::MAX_MAIN_BYTES {
+            return Err(std::io::Error::other("over the cap"));
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
     }
-    Ok(Some(json))
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
