@@ -8,7 +8,7 @@ An annotation attaches a note to a span of an entry's title, subtitle or body. T
 
 ## How to use it
 
-Not yet available to the site's author. There is no editor screen for annotations yet: no way to select text and add a note, and no reader view with focus and dimming. The editor UI comes in a later phase, and citations and excerpts come in phase 10 and fragments in phase 11. What follows describes what render-core does today, for the people who will build on it. The syntax is written by the editor, not by hand (AN5).
+Not yet available to the site's author. There is no editor screen for annotations yet: no way to select text and add a note, and no reader view with focus and dimming. The editor UI comes in a later phase. What follows describes what render-core does today, for the people who will build on it. The syntax is written by the editor, not by hand (AN5).
 
 An entry is a text file with parts. Annotation tokens go in the title, subtitle and body. The notes go in the `notes` part. In this example, `ab12` is the annotation's ID:
 
@@ -82,7 +82,7 @@ render-core reports every error it finds. The exception is `E-ENV`, which stops 
 | `E-NOTE-MARKER` | A marker inside the notes part. |
 | `E-NOTE-CONTENT` | Note content outside the allowed set (AN4), such as an image, raw HTML or display math. |
 | `E-ANCHOR-BLOCK` | A block anchor that isn't at the start of a block, or that would name a list item or a part of a table. |
-| `E-EMBED-INLINE`, `E-EMBED-SYNTAX`, `E-EMBED-PART` | Misuse of the reserved image destinations `tx:`, `ex:` and `cite:`. Citations (`cite:`) and excerpts (`ex:`) render now (see [citations](citations.md) and [excerpts](excerpts.md)). Fragments (`tx:`) don't render until phase 11. |
+| `E-EMBED-INLINE`, `E-EMBED-SYNTAX`, `E-EMBED-PART` | Misuse of the reserved image destinations `tx:`, `ex:` and `cite:`. Citations (`cite:`), excerpts (`ex:`) and transclusions (`tx:`) render now (see [citations](citations.md), [excerpts](excerpts.md) and [transclusion](transclusion.md)). |
 | `E-DISCONTIGUOUS` | Serializer input only: a model where one annotation covers separate runs (AN15). |
 | `E-MODEL` | Model JSON that doesn't fit, or that can't be written back to the same model. |
 | `E-BUDGET` | The entry is over a budget (below). |
@@ -137,8 +137,7 @@ None.
 ## Limitations
 
 - There is no editor UI for annotations, and no reader view. Selecting text to add a note, the focus and dimming of a span (AN10 to AN12, AN18), the narrow-screen behaviour (AN19) and the no-JavaScript notice (AN20) are not built. AN18 to AN20 are not covered: render-core emits the markup they need (segments, `data-ann`, `data-requires-js`) but no script, style or notice. They come with the editor and page work in later phases.
-- Citations and excerpts: `![](cite:…)`, `![](ex:…)` and the `references` and `excerpts` parts come in phase 10. An entry that uses them gets `E-UNIMPLEMENTED` when rendered. External excerpts: iteration 2 (DEC-15).
-- Fragments (`tx:` transclusion) come in phase 11. A transclusion block renders as a placeholder that the build fills in.
+- Citations, excerpts and transclusions render now; their own limits are in [citations](citations.md), [excerpts](excerpts.md) and [transclusion](transclusion.md).
 - Raw HTML in an entry is written through unchanged by render-core. The sanitizer and its policy check come in phase 09 and run on whole pages from phase 12. The preview's sandboxed frame comes in phase 15.
 - Entries that go over the budgets above are refused, not trimmed.
 

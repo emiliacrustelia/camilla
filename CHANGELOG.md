@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Annotation parsing, validation, numbering and canonical serialization in render-core (AN1–AN17, spec draft 3).
 - Citations and bibliographies in APA and Chicago notes-bibliography, with merged adjacent APA citations (B4–B6, DEC-15).
 - Render stored external excerpts; acquiring excerpts is planned for 0.2 (EX storage, DEC-15).
+- Same-site transclusion with build-time fallback copies (TR1, TR2, TR4–TR6).
 
 ### Changed
 
