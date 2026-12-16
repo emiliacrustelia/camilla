@@ -82,7 +82,7 @@ render-core reports every error it finds. The exception is `E-ENV`, which stops 
 | `E-NOTE-MARKER` | A marker inside the notes part. |
 | `E-NOTE-CONTENT` | Note content outside the allowed set (AN4), such as an image, raw HTML or display math. |
 | `E-ANCHOR-BLOCK` | A block anchor that isn't at the start of a block, or that would name a list item or a part of a table. |
-| `E-EMBED-INLINE`, `E-EMBED-SYNTAX`, `E-EMBED-PART` | Misuse of the reserved image destinations `tx:`, `ex:` and `cite:`. The codes exist, but citations and excerpts don't render until phase 10. |
+| `E-EMBED-INLINE`, `E-EMBED-SYNTAX`, `E-EMBED-PART` | Misuse of the reserved image destinations `tx:`, `ex:` and `cite:`. Citations (`cite:`) and excerpts (`ex:`) render now (see [citations](citations.md) and [excerpts](excerpts.md)). Fragments (`tx:`) don't render until phase 11. |
 | `E-DISCONTIGUOUS` | Serializer input only: a model where one annotation covers separate runs (AN15). |
 | `E-MODEL` | Model JSON that doesn't fit, or that can't be written back to the same model. |
 | `E-BUDGET` | The entry is over a budget (below). |
