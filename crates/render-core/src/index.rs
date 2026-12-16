@@ -28,7 +28,7 @@ use serde_json::Value;
 
 use crate::annotate::{self, lex};
 use crate::diag::{E_ENTRY_ID_DUP, E_SITE_FILE, E_SNAPSHOT, rc_error};
-use crate::envelope::{self, PartName};
+use crate::envelope::PartName;
 use crate::json::{self, header_json};
 use crate::markdown::{self, AtomKind, Markdown};
 use crate::render;
@@ -93,11 +93,12 @@ fn images<'a>(mds: impl Iterator<Item = &'a Markdown>) -> Vec<String> {
 
 impl IndexedEntry {
     /// Parses one entry file (spec §1.2 steps 1–4): the envelope, then L2
-    /// and L3 of each part through [`annotate::analyse`], so titles hold no
-    /// marker text. The source is moved in, not copied, so a snapshot's
-    /// sources are held once (04 M9).
+    /// and L3 of each part through [`annotate::analyse_with_rest`], so
+    /// titles hold no marker text. The envelope is read once, for the
+    /// analysis and the index alike, and the source is moved in, not
+    /// copied, so a snapshot's sources are held once (04 M9, DEC-24).
     pub(crate) fn parse(file: &str, path: EntryPath, source: String) -> IndexedEntry {
-        let doc = annotate::analyse(&source);
+        let (mut doc, rest) = annotate::analyse_with_rest(&source);
         let mut diagnostics: Vec<Diagnostic> = doc
             .diagnostics
             .iter()
@@ -118,27 +119,28 @@ impl IndexedEntry {
                 .filter(|p| p.name != PartName::Notes)
                 .map(|p| &p.md),
         );
-        // The analysis is dropped before the envelope is read again, so the
-        // two are never in memory together (04 M9, DEC-24).
+        let header = doc.header.take().or(rest.header);
+        // The analysis is dropped before the notes part is parsed again
+        // whole, so the two are never in memory together (04 M9, DEC-24).
         drop(doc);
-        let env = envelope::parse(&source);
         let mut media = Vec::new();
         // An entry over the source cap has only its envelope read: its
         // parts aren't parsed, the notes included, and a published one
         // blocks the publish view (04 M9, M12(a); DEC-24).
         let oversized = annotate::source_too_big(source.len()).is_some();
-        if env.header.is_some() && !oversized {
+        if header.is_some() && !oversized {
             // The notes part is read whole, as before phase 08, so an image
             // on a line that isn't a note definition still counts: the
             // publish view keeps every file a published entry names
             // (04 M12(a)). `references` and `excerpts` are TOML data.
-            let notes = env
-                .part(PartName::Notes)
-                .map(|p| markdown::parse(&lex::lex(&p.text).clean, Profile::Note));
+            let notes = rest
+                .notes
+                .as_deref()
+                .map(|text| markdown::parse(&lex::lex(text).clean, Profile::Note));
             media = span_media;
             media.extend(images(notes.iter()));
         }
-        let id = env.header.as_ref().and_then(|h| h.id.clone());
+        let id = header.as_ref().and_then(|h| h.id.clone());
         if let Some(id) = &id {
             for d in &mut diagnostics {
                 d.entry = Some(id.clone());
@@ -147,8 +149,8 @@ impl IndexedEntry {
         IndexedEntry {
             file: file.to_owned(),
             path,
-            header_json: env.header.as_ref().map(header_json),
-            header: env.header,
+            header_json: header.as_ref().map(header_json),
+            header,
             title,
             subtitle,
             media,
@@ -563,5 +565,67 @@ impl SiteIndex {
     pub(crate) fn by_id(&self, id: &str) -> Option<&IndexedEntry> {
         let key = self.by_id.get(id)?;
         self.entries.get(key).filter(|e| self.visible(e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::envelope;
+
+    /// Indexes `source` as `_source/blog/e1.md`, and counts the envelope
+    /// reads.
+    fn index_one(source: &str) -> (IndexedEntry, usize) {
+        let path = entry_path("_source/blog/e1.md").unwrap();
+        let before = envelope::READS.with(std::cell::Cell::get);
+        let e = IndexedEntry::parse("_source/blog/e1.md", path, source.to_owned());
+        (e, envelope::READS.with(std::cell::Cell::get) - before)
+    }
+
+    /// 04 M9 (DEC-24): the index reads an entry's envelope once, for the
+    /// analysis and its own header and notes alike, and still finds the
+    /// header, the title and the media of the body and the notes.
+    #[test]
+    fn m9_index_reads_each_envelope_once() {
+        let src = "+++\nid = \"e1\"\n+++\n::: title\nT\n:::\n::: body\n\
+                   B ![b](body.png) []{ann-start=a}x[]{ann-end=a}\n:::\n\
+                   ::: notes\n[^a]: See ![n](note.png).\n\n![m](more.png)\n:::\n";
+        let (e, reads) = index_one(src);
+        assert_eq!(reads, 1);
+        assert_eq!(e.id(), Some("e1"));
+        assert_eq!(e.title, "T");
+        assert_eq!(e.media, ["body.png", "note.png", "more.png"]);
+    }
+
+    /// 04 M9, M12(a) (DEC-24): with a BOM and CRLF line ends, the notes
+    /// part the index keeps from the analysis is the same clean text, so
+    /// its media are still found.
+    #[test]
+    fn m9_index_reads_a_crlf_entry_with_a_bom_once() {
+        let src = "\u{feff}+++\r\nid = \"e1\"\r\n+++\r\n::: title\r\nT\r\n:::\r\n\
+                   ::: body\r\nB []{ann-start=a}x[]{ann-end=a}\r\n:::\r\n\
+                   ::: notes\r\n[^a]: See ![n](note.png).\r\n\r\n![m](more.png)\r\n:::\r\n";
+        let (e, reads) = index_one(src);
+        assert_eq!(reads, 1);
+        assert_eq!(e.id(), Some("e1"));
+        assert_eq!(e.title, "T");
+        assert_eq!(e.media, ["note.png", "more.png"]);
+    }
+
+    /// 04 M9, M12(a) (DEC-24): an entry over the source cap is read once
+    /// too, and keeps its header, so the publish view can fail closed on it
+    /// or leave it local as a draft.
+    #[test]
+    fn m9_oversized_entry_reads_its_envelope_once() {
+        let body = "x".repeat(annotate::MAX_SOURCE_BYTES);
+        let src = format!(
+            "+++\nid = \"e1\"\ndraft = true\n+++\n::: title\nT\n:::\n::: body\n{body}\n:::\n"
+        );
+        let (e, reads) = index_one(&src);
+        assert_eq!(reads, 1);
+        assert_eq!(e.id(), Some("e1"));
+        assert!(e.is_draft());
+        assert!(e.media.is_empty());
+        assert!(e.diagnostics.iter().any(|d| d.code == annotate::E_BUDGET));
     }
 }

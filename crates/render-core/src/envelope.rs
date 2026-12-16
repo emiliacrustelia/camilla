@@ -219,8 +219,17 @@ fn env_error(message: String, start: usize, end: usize) -> Diagnostic {
     d
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many envelopes this thread has read: the site index reads each
+    /// entry's once (04 M9, DEC-24). Test builds only.
+    pub(crate) static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Parses an entry file's envelope (spec §1.3, §1.10 layer 1).
 pub fn parse(src: &str) -> Envelope {
+    #[cfg(test)]
+    READS.with(|n| n.set(n.get() + 1));
     let mut env = Envelope::default();
     let base = if src.starts_with('\u{feff}') { 3 } else { 0 };
     let lines = split_lines(src, base);
