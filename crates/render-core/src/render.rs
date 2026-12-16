@@ -7,7 +7,7 @@
 //! `data-ann-in`, text runs become `span.ann-seg`, block atoms sit in
 //! `div.ann-blk` with their numbers. An entry without annotations renders
 //! plain HTML: no segment wrappers, no `data-ann-in`, no notes list (spec
-//! §3.1). Citations and excerpts come with phase 10.
+//! §3.1). Citations follow spec §7.3 and stored excerpts §7.5.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,11 +22,9 @@ use crate::annotate::{BlockRef, Covers, Doc, E_BUDGET, MAX_MAIN_BYTES, PartDoc, 
 use crate::cite::{self, Markup};
 use crate::editor::HeadMeta;
 use crate::envelope::PartName;
+use crate::excerpt::Captures;
 use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
 use crate::unicode::{is_py_space, py_strip};
-
-/// The phase that renders citations and excerpts (phase 08 decision A).
-const CITATIONS_PHASE: u8 = 10;
 
 /// HTML-escapes text and attribute values: `& < > " '`, as the checker's
 /// `html.escape(t, quote=True)`.
@@ -217,17 +215,6 @@ pub struct Article {
     pub bibliography: String,
 }
 
-/// The atoms of an entry that the excerpt work of phase 10 renders.
-pub fn unimplemented_atoms(md: &Markdown) -> Option<Diagnostic> {
-    let pending = md.images.iter().any(|img| {
-        md.atoms.get(img.atom).is_some_and(|a| {
-            a.kind == AtomKind::Embed
-                && ex_dest(img.raw_dest.as_deref().unwrap_or(&img.dest)).is_some()
-        })
-    });
-    pending.then(|| crate::unimplemented_in("rendering excerpts", CITATIONS_PHASE))
-}
-
 /// The citation markup of a valid entry in `style` (spec §7.3, §7.4).
 fn cite_markup(doc: &Doc, style: CitationStyle) -> Result<Option<Markup>, Vec<Diagnostic>> {
     if doc.cites.is_empty() && doc.refs.is_empty() {
@@ -263,9 +250,9 @@ fn write_cites(m: Option<&Markup>, budget: &Budget, list: &mut Lines<'_>, bib: &
     }
 }
 
-/// Renders a valid entry (spec §3.2, §7.3): its parts, citations in
-/// `style`, `E-BUDGET` when they are over [`MAX_MAIN_BYTES`] together.
-/// Excerpts are E-UNIMPLEMENTED until the excerpt work of phase 10.
+/// Renders a valid entry (spec §3.2, §7.3, §7.5): its parts, citations in
+/// `style`, stored excerpts, `E-BUDGET` when they are over
+/// [`MAX_MAIN_BYTES`] together.
 pub fn render(doc: &Doc, style: CitationStyle) -> Result<Article, Vec<Diagnostic>> {
     render_capped(doc, style, MAX_MAIN_BYTES)
 }
@@ -273,7 +260,7 @@ pub fn render(doc: &Doc, style: CitationStyle) -> Result<Article, Vec<Diagnostic
 fn render_capped(doc: &Doc, style: CitationStyle, cap: usize) -> Result<Article, Vec<Diagnostic>> {
     let budget = Budget::new(cap);
     let markup = cite_markup(doc, style)?;
-    let views = views(doc, &budget, markup.as_ref())?;
+    let views = views(doc, &budget, markup.as_ref());
     let mut a = Article::default();
     write_header(&views, &mut Lines::new(&mut a.header));
     budget.done(a.header.len());
@@ -292,10 +279,9 @@ fn render_capped(doc: &Doc, style: CitationStyle, cap: usize) -> Result<Article,
     Ok(a)
 }
 
-/// Renders a valid entry (spec §3.2, §7.3): the whole `<article>`, its
-/// parts' lines in one buffer, citations in `style`, `E-BUDGET` when it is
-/// over [`MAX_MAIN_BYTES`]. Excerpts are E-UNIMPLEMENTED until the excerpt
-/// work of phase 10.
+/// Renders a valid entry (spec §3.2, §7.3, §7.5): the whole `<article>`,
+/// its parts' lines in one buffer, citations in `style`, stored excerpts,
+/// `E-BUDGET` when it is over [`MAX_MAIN_BYTES`].
 pub fn render_html(doc: &Doc, style: CitationStyle) -> Result<String, Vec<Diagnostic>> {
     render_html_capped(doc, style, MAX_MAIN_BYTES)
 }
@@ -307,7 +293,7 @@ fn render_html_capped(
 ) -> Result<String, Vec<Diagnostic>> {
     let budget = Budget::new(cap);
     let markup = cite_markup(doc, style)?;
-    let views = views(doc, &budget, markup.as_ref())?;
+    let views = views(doc, &budget, markup.as_ref());
     let mut html = String::new();
     let mut out = Lines::new(&mut html);
     out.line().push_str(ARTICLE_OPEN);
@@ -332,28 +318,21 @@ fn render_html_capped(
     Ok(html)
 }
 
-/// Each part ready to render, or the excerpt error.
-fn views<'a>(
-    doc: &'a Doc,
-    budget: &'a Budget,
-    cites: Option<&'a Markup>,
-) -> Result<Vec<View<'a>>, Vec<Diagnostic>> {
-    if let Some(d) = doc.parts.iter().find_map(|p| unimplemented_atoms(&p.md)) {
-        return Err(vec![d]);
-    }
+/// Each part ready to render.
+fn views<'a>(doc: &'a Doc, budget: &'a Budget, cites: Option<&'a Markup>) -> Vec<View<'a>> {
     let annotated = !doc.ann.is_empty();
-    Ok(doc
-        .parts
+    doc.parts
         .iter()
         .map(|p| {
             let mut v = View::new(p, doc, annotated, budget);
-            // Citations are only in the body (E-EMBED-PART).
+            // Citations and excerpts are only in the body (E-EMBED-PART).
             if p.name == PartName::Body {
                 v.cites = cites;
+                v.captures = Some(&doc.captures);
             }
             v
         })
-        .collect())
+        .collect()
 }
 
 fn view<'v, 'a>(views: &'v [View<'a>], name: PartName) -> Option<&'v View<'a>> {
@@ -511,6 +490,8 @@ struct View<'a> {
     budget: &'a Budget,
     /// The citations' markup (body only).
     cites: Option<&'a Markup>,
+    /// The entry's stored excerpts (body only; spec §7.5).
+    captures: Option<&'a Captures>,
 }
 
 impl<'a> View<'a> {
@@ -578,6 +559,7 @@ impl<'a> View<'a> {
             attrs: SegAttrs::new(&part.cover),
             budget,
             cites: None,
+            captures: None,
         }
     }
 
@@ -863,23 +845,40 @@ impl<'a> View<'a> {
                     .image(a)
                     .map(|i| i.raw_dest.clone().unwrap_or_else(|| i.dest.clone()))
                     .unwrap_or_default();
-                let (entry, anchor) = tx_dest(&src).unwrap_or_default();
-                let attrs = if self.annotated {
+                // The segment's attributes: annotated, `ann-seg` and
+                // `data-ann`; plain, the block anchor's `id` (spec §7.2,
+                // §7.5).
+                let (cls, rest) = if self.annotated {
                     let dann = if cover.is_empty() {
                         String::new()
                     } else {
                         format!(" data-ann=\"{}\"", cover.join(" "))
                     };
-                    format!(" class=\"ann-seg tx\"{dann}")
+                    ("ann-seg ", dann)
                 } else {
-                    format!(" class=\"tx\"{head}")
+                    ("", head.clone())
                 };
-                format!(
-                    "<div{attrs} data-tx-entry=\"{}\" data-tx-anchor=\"{}\"><!-- build adds \
-                     data-tx-src, data-tx-hash and the fallback copy (TR5) --></div>",
-                    esc(entry),
-                    esc(anchor)
-                )
+                match ex_dest(&src) {
+                    // A stored excerpt (spec §7.5): the figure's contents
+                    // were built and checked with the capture.
+                    Some(id) => format!(
+                        "<figure class=\"{cls}ex\"{rest} data-ex=\"{}\">{}</figure>",
+                        esc(id),
+                        self.captures
+                            .and_then(|c| c.get(id))
+                            .map_or("", |c| c.contents())
+                    ),
+                    None => {
+                        let (entry, anchor) = tx_dest(&src).unwrap_or_default();
+                        format!(
+                            "<div class=\"{cls}tx\"{rest} data-tx-entry=\"{}\" \
+                             data-tx-anchor=\"{}\"><!-- build adds data-tx-src, data-tx-hash \
+                             and the fallback copy (TR5) --></div>",
+                            esc(entry),
+                            esc(anchor)
+                        )
+                    }
+                }
             }
             AtomKind::CodeBlock => {
                 let text = md.code_block(a).map_or("", |c| c.text.as_str());

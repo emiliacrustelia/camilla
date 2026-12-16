@@ -7,8 +7,8 @@
 //! - [`DEFERRED_CASES`]: single checks, `(case, key)`, that wait for a later
 //!   phase. A deferred check must still **fail**: when it passes, the run
 //!   fails with "remove the deferral", so the table only shrinks. Phase 10
-//!   removes its rows and phase 11 empties the table. A row that names no
-//!   check the runner makes also fails the run.
+//!   emptied it. A row that names no check the runner makes also fails
+//!   the run.
 //!
 //! The keys of a check: `errors` (invalid cases), `valid`, `warnings`, every
 //! expectation key (`numbers`, `markers`, `focus`, `segments`,
@@ -39,37 +39,9 @@ pub const DEFERRED_KEYS: &[(&str, u8, &str)] = &[
     ("fragments", 11, "the fragment profile (TR5)"),
 ];
 
-const MARKUP: &str = "excerpt markup (render gives E-UNIMPLEMENTED until then)";
-
-const fn d(case: &'static str, key: &'static str, reason: &'static str) -> Deferral {
-    Deferral {
-        case,
-        key,
-        phase: 10,
-        reason,
-    }
-}
-
-/// Checks that wait for phase 10 (phase 08 decision A).
-pub const DEFERRED_CASES: &[Deferral] = &[
-    // Bodies with excerpt atoms: every view of the rendered HTML, and the
-    // automatic checks that render.
-    d("v36_excerpt", "bibliography", MARKUP),
-    d("v36_excerpt", "html_has", MARKUP),
-    d("v36_excerpt", "html_lacks", MARKUP),
-    d("v36_excerpt", "an12", MARKUP),
-    d("v36_excerpt", "annotated", MARKUP),
-    d("v36_excerpt", "rt", MARKUP),
-    d("v39_worked_example_3", "markers", MARKUP),
-    d("v39_worked_example_3", "focus", MARKUP),
-    d("v39_worked_example_3", "meta", MARKUP),
-    d("v39_worked_example_3", "cites", MARKUP),
-    d("v39_worked_example_3", "citation_list", MARKUP),
-    d("v39_worked_example_3", "bibliography", MARKUP),
-    d("v39_worked_example_3", "an12", MARKUP),
-    d("v39_worked_example_3", "annotated", MARKUP),
-    d("v39_worked_example_3", "rt", MARKUP),
-];
+/// Checks that wait for a later phase (phase 08 decision A). Phase 10
+/// emptied it.
+pub const DEFERRED_CASES: &[Deferral] = &[];
 
 /// The deferral of one check, if any.
 pub fn deferred(case: &str, key: &str) -> Option<&'static Deferral> {

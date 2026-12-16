@@ -57,13 +57,12 @@ Phase 08 adds the annotation layer. Feature doc: `docs/features/annotations.md`;
 | `selfcheck` (feature `selfcheck`) | One check for any input: no panic, and for a valid entry, AN12, RT2 and RT3. Used by render-core's own proptest and by the fuzz target; never in `render-core.wasm`. |
 
 - Entry budgets (04 M9): source 1 MiB (DEC-24), 1,000 annotations, 1,000 anchors, block and inline nesting 32 each, all `E-BUDGET`.
-- Citations and excerpts render as `E-UNIMPLEMENTED` until phase 10.
 - `fuzz/` is a separate crate outside the workspace, with its own `Cargo.lock`. Its target `entry` runs `selfcheck::check`; `sanitize_module`, `sanitize_excerpt` and `sanitize_svg` (phase 09) check the sanitizer's fixed point. CI only builds it. See `fuzz/README.md`.
 - The module host caps the deltas kept between snapshot loads at 256 or 32 MiB (`E-SNAPSHOT`), and runs every top-level module call on the call pool (DEC-22).
 
 ## render-core in phase 09
 
-Phase 09 adds `sanitize`: one HTML sanitizer with the `module`, `excerpt` and `svg` profiles, and `assert_policy` for render-core's own output (04 M6, M9). Nothing calls them yet: page assembly (phase 12), uploaded SVG files (phases 13 and 14) and excerpts (phase 41) do. See [the sanitizer](sanitizer.md).
+Phase 09 adds `sanitize`: one HTML sanitizer with the `module`, `excerpt` and `svg` profiles, and `assert_policy` for render-core's own output (04 M6, M9). Stored excerpts use `excerpt` since phase 10 (spec §7.5); page assembly (phase 12), uploaded SVG files (phases 13 and 14) and excerpt capture (phase 41) use the rest. See [the sanitizer](sanitizer.md).
 
 ## WIT and render-core.wasm
 
