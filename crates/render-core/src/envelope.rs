@@ -78,20 +78,18 @@ impl PartName {
     }
 }
 
-/// One content line of a part: where it starts in the clean text and in the
-/// stored file.
+/// A point where the map from a part's clean text to the stored file
+/// shifts: from `clean` up to the next shift, a clean offset `c` is at
+/// stored offset `stored + (c - clean)`. A part's first content line starts
+/// a shift, and so does a line after a CRLF terminator or one whose L1
+/// unescape dropped a byte. An LF part without escapes keeps one shift, not
+/// one entry per line (04 M9, DEC-24).
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct LineMap {
-    /// Offset of the line in the part's clean text.
+struct Shift {
+    /// Offset in the part's clean text.
     clean: usize,
-    /// Length of the line's clean content, without its `\n`.
-    len: usize,
-    /// Offset of the line's first byte in the stored file.
+    /// The stored offset it maps to.
     stored: usize,
-    /// Bytes dropped at the start by the L1 unescape (0 or 1).
-    dropped: usize,
-    /// Stored offset just after the line's terminator (`\n` or `\r\n`).
-    stored_after: usize,
 }
 
 /// A part's text after L1 (spec §1.10: the concatenation of its unescaped
@@ -105,7 +103,13 @@ pub struct Part {
     /// Stored offset of the part's first content byte (the line after the
     /// fence).
     stored_start: usize,
-    lines: Vec<LineMap>,
+    /// The map's shifts, in clean order; empty for a part without lines.
+    shifts: Vec<Shift>,
+    /// Clean offset of the last content line's `\n`.
+    clean_end: usize,
+    /// Stored offset after the last content line's terminator, where every
+    /// clean offset past that `\n` maps.
+    stored_end: usize,
 }
 
 impl Part {
@@ -118,16 +122,14 @@ impl Part {
     /// Maps an offset in [`Part::text`] to an offset in the stored file
     /// (from the start of the file). Offsets past the end clamp to the end.
     pub fn stored_offset(&self, clean: usize) -> usize {
-        let i = self.lines.partition_point(|l| l.clean <= clean);
-        let Some(line) = i.checked_sub(1).and_then(|k| self.lines.get(k)) else {
+        if clean > self.clean_end && !self.shifts.is_empty() {
+            return self.stored_end;
+        }
+        let i = self.shifts.partition_point(|s| s.clean <= clean);
+        let Some(shift) = i.checked_sub(1).and_then(|k| self.shifts.get(k)) else {
             return self.stored_start;
         };
-        let delta = clean.saturating_sub(line.clean);
-        if delta <= line.len {
-            line.stored + line.dropped + delta
-        } else {
-            line.stored_after
-        }
+        shift.stored + (clean - shift.clean)
     }
 
     /// Maps a range in [`Part::text`] to a [`ByteRange`] relative to the
@@ -298,7 +300,9 @@ pub fn parse(src: &str) -> Envelope {
             name,
             text: String::new(),
             stored_start: fence.after,
-            lines: Vec::new(),
+            shifts: Vec::new(),
+            clean_end: 0,
+            stored_end: 0,
         };
         let mut j = i + 1;
         let mut closed = false;
@@ -324,13 +328,19 @@ pub fn parse(src: &str) -> Envelope {
                 l.text.trim_start_matches('\\').starts_with(":::") && l.text.starts_with('\\');
             let dropped = usize::from(unescape);
             let content = l.text.get(dropped..).unwrap_or_default();
-            part.lines.push(LineMap {
-                clean: part.text.len(),
-                len: content.len(),
-                stored: l.start,
-                dropped,
-                stored_after: l.after,
-            });
+            let clean = part.text.len();
+            let stored = l.start + dropped;
+            // The last shift reaches this line unless a CRLF or an unescape
+            // moved it.
+            let reaches = part
+                .shifts
+                .last()
+                .is_some_and(|s| s.stored + (clean - s.clean) == stored);
+            if !reaches {
+                part.shifts.push(Shift { clean, stored });
+            }
+            part.clean_end = clean + content.len();
+            part.stored_end = l.after;
             part.text.push_str(content);
             part.text.push('\n');
             j += 1;
@@ -343,10 +353,10 @@ pub fn parse(src: &str) -> Envelope {
             ));
             return env;
         }
-        // Spare capacity is released: the body's text and line map stay in
+        // Spare capacity is released: the body's text and shifts stay in
         // memory while the body is parsed (04 M9, DEC-24).
         part.text.shrink_to_fit();
-        part.lines.shrink_to_fit();
+        part.shifts.shrink_to_fit();
         let close_after = lines.get(j).map_or(fence.after, |l| l.after);
         part_ends.push((name, close_after));
         let empty_subtitle = name == PartName::Subtitle && is_py_blank(&part.text);
@@ -416,7 +426,7 @@ mod tests {
         assert!(env.header.is_some());
     }
 
-    /// 04 M9 (DEC-24): a part's text and line map hold no spare capacity
+    /// 04 M9 (DEC-24): a part's text and shifts hold no spare capacity
     /// once parsed. The body's stay in memory while it is parsed, so the
     /// slack a doubling vector leaves would count against the module's
     /// memory.
@@ -428,8 +438,109 @@ mod tests {
         assert_eq!(env.parts.len(), 2);
         for p in &env.parts {
             assert_eq!(p.text.capacity(), p.text.len(), "{:?}", p.name);
-            assert_eq!(p.lines.capacity(), p.lines.len(), "{:?}", p.name);
+            assert_eq!(p.shifts.capacity(), p.shifts.len(), "{:?}", p.name);
         }
+    }
+
+    /// The stored offset of each clean offset `0..=text.len() + 2` as the
+    /// per-line map gave it before only its shifts were kept: one entry per
+    /// content line, from the part's first line to its closing fence.
+    fn per_line_offsets(src: &str, part: &Part) -> Vec<usize> {
+        let base = if src.starts_with('\u{feff}') { 3 } else { 0 };
+        let mut map = Vec::new();
+        let mut clean = 0;
+        for l in split_lines(src, base)
+            .iter()
+            .skip_while(|l| l.start < part.stored_start)
+            .take_while(|l| l.text != ":::")
+        {
+            let dropped = usize::from(
+                l.text.starts_with('\\') && l.text.trim_start_matches('\\').starts_with(":::"),
+            );
+            let len = l.text.len() - dropped;
+            map.push((clean, len, l.start + dropped, l.after));
+            clean += len + 1;
+        }
+        assert_eq!(clean, part.text.len());
+        (0..=part.text.len() + 2)
+            .map(|c| {
+                let i = map.partition_point(|m| m.0 <= c);
+                match i.checked_sub(1).and_then(|k| map.get(k)) {
+                    None => part.stored_start,
+                    Some(&(at, len, stored, after)) => {
+                        if c - at <= len {
+                            stored + c - at
+                        } else {
+                            after
+                        }
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// Content lines for [`m9_shifts_map_like_the_per_line_map`]: escapes,
+    /// a lone `\r`, blank and multi-byte lines.
+    const LINES: [&str; 9] = [
+        "a",
+        "",
+        "x y",
+        "\\::: e",
+        "\\\\::: f",
+        "\\:::",
+        "a\rb",
+        "é",
+        "  b",
+    ];
+
+    proptest::proptest! {
+        /// 04 M9, DEC-20 D2: keeping only the map's shifts maps every clean
+        /// offset, past the end too, where the per-line map did.
+        #[test]
+        fn m9_shifts_map_like_the_per_line_map(
+            bom in proptest::bool::ANY,
+            crlf_fences in proptest::bool::ANY,
+            body in proptest::collection::vec(
+                (
+                    proptest::sample::select(&LINES[..]),
+                    proptest::sample::select(&["\n", "\r\n"][..]),
+                ),
+                0..24,
+            ),
+        ) {
+            let nl = if crlf_fences { "\r\n" } else { "\n" };
+            let mut src = String::new();
+            if bom {
+                src.push('\u{feff}');
+            }
+            src.push_str(&format!("::: title{nl}T{nl}:::{nl}::: body{nl}"));
+            for (line, end) in &body {
+                src.push_str(line);
+                src.push_str(end);
+            }
+            src.push_str(&format!(":::{nl}"));
+            let env = parse(&src);
+            proptest::prop_assert!(!env.has_errors(), "{:?}", env.diagnostics);
+            proptest::prop_assert_eq!(env.parts.len(), 2);
+            for p in &env.parts {
+                let got: Vec<usize> = (0..=p.text.len() + 2).map(|c| p.stored_offset(c)).collect();
+                proptest::prop_assert_eq!(got, per_line_offsets(&src, p), "{:?} in {:?}", p.name, src);
+            }
+        }
+    }
+
+    /// 04 M9 (DEC-24): an LF part without escapes keeps one shift; an
+    /// escape adds one; a CRLF part keeps one per line.
+    #[test]
+    fn m9_lf_part_keeps_one_shift() {
+        let shifts = |body: &str| {
+            let env = parse(&format!("::: title\nT\n:::\n::: body\n{body}:::\n"));
+            assert!(!env.has_errors(), "{:?}", env.diagnostics);
+            env.part(PartName::Body).map_or(0, |p| p.shifts.len())
+        };
+        assert_eq!(shifts(&"a\n\n".repeat(1000)), 1);
+        assert_eq!(shifts(&format!("{0}\\::: x\n{0}", "a\n".repeat(500))), 2);
+        assert_eq!(shifts(&"a\r\n".repeat(1000)), 1000);
     }
 
     #[test]
