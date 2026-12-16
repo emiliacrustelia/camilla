@@ -26,6 +26,12 @@ serde_json = "1.0.157"
 # uploaded SVG files as strict XML with the DTD off.
 html5ever = { version = "=0.40.1", default-features = false }
 roxmltree = { version = "=0.21.3", default-features = false, features = ["std"] }
+# Citations and bibliographies (B4–B6, DEC-16, phase 10 decision A, approved
+# 2026-12-15, 04 M21): the CSL engine with the archived APA 7 and CMOS 18
+# styles and locales (CC-BY-SA 3.0, THIRD_PARTY_NOTICES.md); `biblatex` off.
+hayagriva = { version = "=0.10.1", default-features = false, features = ["archive", "csl-json"] }
+# The `references` and `excerpts` parts are TOML (spec §7.4, §7.5).
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
 
 [dev-dependencies]
 proptest = "1.12.0"

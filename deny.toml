@@ -11,7 +11,17 @@ all-features = true
 version = 2
 unmaintained = "all"
 yanked = "deny"
-ignore = []
+ignore = [
+    # Phase 10 (hayagriva, approved 2026-12-15; S14, DEC-16). render-core
+    # loads the archived CSL styles and locales from embedded CBOR and never
+    # calls `from_xml` or the YAML functions, so author input never reaches
+    # quick-xml or serde_yaml. Revisit when citationberg takes quick-xml
+    # >= 0.41 (phase 30 tracks it).
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml via citationberg: XML parsing is never called; styles load from embedded CBOR" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml via citationberg: NsReader is never called; styles load from embedded CBOR" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml via serde_yaml in hayagriva: its YAML input functions are never called" },
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained; a compile-time proc macro in hayagriva, nothing at run time" },
+]
 
 [licenses]
 version = 2
@@ -38,6 +48,9 @@ private = { ignore = false }
 # allowed for these two crates only, not globally.
 exceptions = [
     { crate = "notify", allow = ["CC0-1.0"] },
+    # Phase 10: roman-numerals-rs (via hayagriva) is "0BSD OR CC0-1.0", both
+    # permissive (public-domain style); allowed for this crate only.
+    { crate = "roman-numerals-rs", allow = ["0BSD"] },
     { crate = "xxhash-rust", allow = ["BSL-1.0"] },
 ]
 
