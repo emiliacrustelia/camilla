@@ -454,6 +454,30 @@ fn m9_fragments_json_is_capped() {
     assert_eq!(err[0].code, "E-BUDGET");
 }
 
+/// 04 M9 (phase 11 security re-review): JSON escapes can make
+/// `fragments.json` longer than its HTML; past 16 MiB of JSON it is
+/// `E-BUDGET` even when the HTML fits.
+#[test]
+fn m9_fragments_json_escapes_count_toward_the_cap() {
+    let starts: String = (0..14)
+        .map(|i| format!("[]{{anchor-start=a{i}}}"))
+        .collect();
+    let ends: String = (0..14).map(|i| format!("[]{{anchor-end=a{i}}}")).collect();
+    // Each tab is two bytes in JSON.
+    let body = format!("{starts}x{}{ends}", "a\t".repeat(450_000));
+    let entries = vec![(
+        "_source/blog/tabs.md",
+        entry("id = \"tabs\"\nmodule = \"core.blog@1\"\n", &body),
+    )];
+    let mut rc = core("editor", &entries);
+    let copy = rc.embed("tabs", "a0").unwrap();
+    assert!(copy.matches('\t').count() > 400_000, "tabs kept");
+    assert!(14 * copy.len() <= 16 * 1024 * 1024, "the HTML fits");
+    let err = rc.fragments_json("tabs").unwrap_err();
+    assert_eq!(err.len(), 1, "{err:?}");
+    assert_eq!(err[0].code, "E-BUDGET");
+}
+
 /// T4.7 (phase 11 security review): a draft has no `fragments.json` in
 /// any profile; in the publish profile, `content.annotated`'s body embed of
 /// a draft shows the generic message, and neither it nor `W-TX-MISSING`
