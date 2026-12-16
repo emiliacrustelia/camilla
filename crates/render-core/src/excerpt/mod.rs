@@ -132,6 +132,8 @@ pub struct Capture {
     pub quote: Quote,
     /// The media items, as written.
     pub media: Vec<Media>,
+    /// The `copy` files the stored HTML uses, in tag order, each once.
+    copied: Vec<String>,
     /// The stored HTML with its media handled, as the excerpt profile
     /// writes it.
     pub html: String,
@@ -151,13 +153,13 @@ impl Capture {
         &self.contents
     }
 
-    /// The local files of `copy` items, in item order: the files the
-    /// asset pipeline copies with the entry (01 §3.4; phase 13).
+    /// The local files the figure shows: those of `copy` items whose `src`
+    /// an element of the stored HTML has, in tag order, each once. The
+    /// publish view carries them and the asset pipeline copies them with
+    /// the entry (01 §3.4; 04 M12(a); phase 13). A `copy` item no element
+    /// uses names no file here, so it isn't published.
     pub fn copies(&self) -> impl Iterator<Item = &str> {
-        self.media.iter().filter_map(|m| match &m.choice {
-            Choice::Copy { file } => Some(file.as_str()),
-            Choice::Omit => None,
-        })
+        self.copied.iter().map(String::as_str)
     }
 }
 
@@ -422,7 +424,19 @@ fn figure_contents(f: &Fields, html: &str) -> String {
 
 /// Reads and checks one capture (spec §7.5): E-EX-SYNTAX, then
 /// E-EX-UNSAFE, then E-EX-MEDIA.
-fn capture(id: &str, value: &toml::Value) -> Result<Capture, Box<Diagnostic>> {
+/// How much of a capture to check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Checks {
+    /// Everything, for rendering and the editor.
+    Full,
+    /// The fields and media items, not the stored HTML: the site index
+    /// needs only [`Capture::copies`], and the sanitizer passes over every
+    /// capture of every entry would slow `snapshot.load` (04 M9, DEC-24).
+    /// The capture's HTML and figure are then empty; it is never rendered.
+    Index,
+}
+
+fn capture(id: &str, value: &toml::Value, checks: Checks) -> Result<Capture, Box<Diagnostic>> {
     let who = format!("excerpt '{}'", shown(id));
     if !lex::is_id(id) {
         return Err(bad(
@@ -442,10 +456,34 @@ fn capture(id: &str, value: &toml::Value) -> Result<Capture, Box<Diagnostic>> {
         None if tag.src.is_some() => Action::Omit,
         None => Action::Keep,
     });
+    let mut copied: Vec<String> = Vec::new();
     for tag in &tags {
-        if tag.src.is_some() && item_for(&f.media, tag).is_none() {
-            missing.push(tag.src_decoded().unwrap_or_default());
+        match item_for(&f.media, tag) {
+            Some(Media {
+                choice: Choice::Copy { file },
+                ..
+            }) if tag.src.is_some() => {
+                if !copied.iter().any(|c| c == file) {
+                    copied.push(file.clone());
+                }
+            }
+            None if tag.src.is_some() => missing.push(tag.src_decoded().unwrap_or_default()),
+            _ => {}
         }
+    }
+    if checks == Checks::Index {
+        return Ok(Capture {
+            reference: f.reference,
+            source: f.source,
+            as_of: f.as_of,
+            archive: f.archive,
+            title: f.title,
+            quote: f.quote,
+            media: f.media,
+            copied,
+            html: String::new(),
+            contents: String::new(),
+        });
     }
     let unsafe_html = |d: Box<Diagnostic>| {
         bad(
@@ -492,6 +530,7 @@ fn capture(id: &str, value: &toml::Value) -> Result<Capture, Box<Diagnostic>> {
         title: f.title,
         quote: f.quote,
         media: f.media,
+        copied,
         html,
         contents,
     })
@@ -510,6 +549,11 @@ impl Captures {
     /// Reads the `excerpts` part (spec §7.5). An absent or blank part has
     /// no captures. Returns them and one diagnostic per refused capture.
     pub fn from_toml(text: &str) -> (Self, Vec<Diagnostic>) {
+        Self::read(text, Checks::Full)
+    }
+
+    /// [`Self::from_toml`] with only `checks` done.
+    pub(crate) fn read(text: &str, checks: Checks) -> (Self, Vec<Diagnostic>) {
         let mut caps = Self::default();
         let mut diags = Vec::new();
         if text.trim().is_empty() {
@@ -526,7 +570,7 @@ impl Captures {
             }
         };
         for (id, value) in &table {
-            match capture(id, value) {
+            match capture(id, value, checks) {
                 Ok(c) => {
                     caps.valid.insert(id.clone(), c);
                 }

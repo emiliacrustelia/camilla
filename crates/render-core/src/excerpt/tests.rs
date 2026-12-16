@@ -504,3 +504,32 @@ fn ex1_placement_and_sources() {
     assert_eq!(d.diagnostics[0].part.as_deref(), Some("body"));
     assert!(d.diagnostics[0].range.is_some());
 }
+
+/// 04 M12(a) (phase 10 security review): only the `copy` files the stored
+/// HTML uses are the capture's files; a `copy` item no element uses
+/// names a file the page doesn't show, so it isn't published.
+#[test]
+fn m12_unused_copy_item_names_no_file() {
+    let extra = format!(
+        "{V36_MEDIA}\n[[q1.media]]\nsrc = \"https://example.org/old.png\"\n\
+         choice = \"copy\"\nfile = \"private.jpg\"\n"
+    );
+    let c = valid(&capture_toml(V36_HTML, &extra));
+    assert_eq!(c.copies().collect::<Vec<_>>(), ["q1-fig1.png"]);
+}
+
+/// 04 M9, DEC-24 (phase 10 security review): the site index reads a
+/// capture's files without the sanitizer passes; rendering and the editor
+/// still refuse unsafe HTML (E-EX-UNSAFE).
+#[test]
+fn m9_index_checks_skip_the_html() {
+    let html = format!("{V36_HTML}<script>x()</script>");
+    let toml = capture_toml(&html, V36_MEDIA);
+    let (_, ds) = Captures::from_toml(&toml);
+    assert_eq!(codes(&ds), [E_EX_UNSAFE]);
+    let (caps, ds) = Captures::read(&toml, Checks::Index);
+    assert!(ds.is_empty(), "{ds:?}");
+    let c = caps.get("q1").expect("q1");
+    assert_eq!(c.copies().collect::<Vec<_>>(), ["q1-fig1.png"]);
+    assert!(c.contents().is_empty() && c.html.is_empty());
+}
