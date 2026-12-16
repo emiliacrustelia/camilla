@@ -297,8 +297,10 @@ fn near_the_cap(unit: &str) -> String {
 }
 
 /// The dense patterns measured for DEC-24: a markup character every other
-/// byte, one-word lines, and blocks and inline elements of every kind.
-const DENSE: [(&str, &str); 16] = [
+/// byte, one-word lines, and blocks and inline elements of every kind. The
+/// last came later: CRLF lines keep a point of a part's offset map per line
+/// (04 M9, DEC-24 follow-up).
+const DENSE: [(&str, &str); 17] = [
     ("a*", "a*"),
     ("[a", "[a"),
     ("emphasis", "a *b* "),
@@ -315,6 +317,7 @@ const DENSE: [(&str, &str); 16] = [
     ("rules", "***\n"),
     ("table rows", "|a|b|\n"),
     ("title lines", "a\n"),
+    ("CRLF lines", "a\r\n"),
 ];
 
 /// (name, title, body) of prose and of each [`DENSE`] pattern at the cap.
@@ -450,7 +453,7 @@ fn at_the_cap_expected(pattern: &str, call: &str) -> &'static str {
 /// and no trap, and no returned model is over the model cap (RT4). Before
 /// the model's hand-written decoders, Save of `a*`, code spans and hard
 /// breaks exhausted memory in serde's derived decoding. At 4 MiB, 13
-/// of the 16 dense patterns exhausted memory at `snapshot.load`, in
+/// of the first 16 dense patterns exhausted memory at `snapshot.load`, in
 /// pulldown-cmark's first pass or the per-line structures, even with a cap
 /// of 100,000 elements in render-core's walk.
 /// (Times are printed, not checked, so the calls run at the largest
