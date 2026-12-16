@@ -51,6 +51,7 @@ A range anchor that starts or ends in the middle of a paragraph copies only the 
 | The entry has no such anchor | "This passage is no longer on its page.", with a link to the source page | Same |
 | The source entry is a draft | "This passage is from a draft, which won't be published." | "This passage is no longer available." |
 | The source entry has errors | "This passage can't be shown: its page has errors." | "This passage is no longer available." |
+| The passage itself can't be copied: its citations or its raw HTML are over a limit, such as raw HTML nested more than 128 levels deep | "This passage can't be shown." The source's other anchors still embed. | "This passage is no longer available." |
 
 Each of these also gives the warning `W-TX-MISSING` for the embedding entry when a module renders it. The editor doesn't list it yet. The wording is placeholder copy until the design gives it (phase 11 decision H).
 

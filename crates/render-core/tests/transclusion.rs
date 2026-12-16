@@ -341,6 +341,38 @@ fn tr5_fragments_json_shape() {
     assert!(core("publish", &site()).fragments_json("c").is_err());
 }
 
+/// A copy that can't be made (raw HTML deeper than the sanitizer takes)
+/// gives its own TR2 message, and the source's other anchors still embed,
+/// whichever comes first in the call (04 M6, M9).
+#[test]
+fn tr2_one_failed_copy_leaves_the_other_anchors() {
+    let deep = format!(
+        "[]{{anchor-start=deep}}Start.\n\n<div>{}x{}</div>\n\nEnd[]{{anchor-end=deep}}.\n\n\
+         []{{anchor-block=ok}}Fine.",
+        "<span>".repeat(200),
+        "</span>".repeat(200)
+    );
+    let entries = vec![(
+        "_source/blog/deep.md",
+        entry("id = \"deep\"\nmodule = \"core.blog@1\"\n", &deep),
+    )];
+    let mut rc = core("editor", &entries);
+    rc.enter_call(caller("b"));
+    let failed = rc.embed("deep", "deep").unwrap();
+    let ok = rc.embed("deep", "ok").unwrap();
+    let ds = rc.exit_call();
+    assert!(
+        failed.contains(render_core::transclude::COPY_TEXT),
+        "{failed}"
+    );
+    assert!(!failed.contains("<span"), "{failed}");
+    assert!(ok.contains("<p>Fine.</p>"), "{ok}");
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert!(ds[0].message.contains("can't be made"), "{:?}", ds[0]);
+    let err = rc.fragments_json("deep").unwrap_err();
+    assert!(err[0].message.starts_with("anchor 'deep': "), "{err:?}");
+}
+
 /// Phase 11 security review (TB8): a copy whose range splits raw HTML is
 /// balanced on its own, so it can't leave `div.tx` open or close it early,
 /// in `embed`, in body embeds and in `fragments.json`; script and handlers

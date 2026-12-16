@@ -46,6 +46,9 @@ pub const MISSING_ANCHOR_LINK: &str = "its page";
 pub const DRAFT_TEXT: &str = "This passage is from a draft, which won't be published.";
 /// A source with errors, in the editor.
 pub const ERRORS_TEXT: &str = "This passage can't be shown: its page has errors.";
+/// An anchor whose copy can't be made, in the editor (its citations or its
+/// raw HTML are over a limit).
+pub const COPY_TEXT: &str = "This passage can't be shown.";
 
 /// The most bytes of fragment HTML kept during one top-level call (04 M9;
 /// phase 11 decision G); past it, fragments are rendered again.
@@ -105,8 +108,10 @@ enum Why {
     Anchor,
     /// The entry is a draft.
     Draft,
-    /// The entry has errors, or its fragment couldn't be rendered.
+    /// The entry has errors.
     Errors,
+    /// The anchor's copy couldn't be made.
+    Copy,
 }
 
 /// A copy: the source page and the fragment.
@@ -231,6 +236,7 @@ impl<'a> Site<'a> {
             ),
             (Why::Draft, _) if !publish => DRAFT_TEXT.to_owned(),
             (Why::Errors, _) if !publish => ERRORS_TEXT.to_owned(),
+            (Why::Copy, _) if !publish => COPY_TEXT.to_owned(),
             _ => MISSING_TEXT.to_owned(),
         };
         // Plain text; `entry` and `anchor` passed `tx_dest`'s ID checks.
@@ -239,9 +245,13 @@ impl<'a> Site<'a> {
             Why::Anchor => format!("entry '{entry}' has no anchor '{anchor}'"),
             // A build's diagnostics may reach a public report: they don't
             // say that a draft exists (T4.7).
-            Why::Draft | Why::Errors if publish => {
+            Why::Draft | Why::Errors | Why::Copy if publish => {
                 format!("tx:{entry}#{anchor} has no copy on the published site")
             }
+            Why::Copy => format!(
+                "the copy of tx:{entry}#{anchor} can't be made: its citations or raw HTML are \
+                 over a limit"
+            ),
             Why::Draft => format!(
                 "entry '{entry}' is a draft, so tx:{entry}#{anchor} has no copy on the \
                  published site"
@@ -285,18 +295,19 @@ impl<'a> Site<'a> {
             return Err((Why::Errors, Some(e)));
         }
         let doc = self.doc(e);
-        let html = match render::fragment_html(&doc, anchor, self.style) {
-            _ if doc.has_errors() => None,
-            Ok(Some(html)) => Some(html),
-            Ok(None) => return Err((Why::Anchor, Some(e))),
-            Err(_) => None,
-        };
-        let Some(html) = html else {
+        if doc.has_errors() {
             self.cache
                 .borrow_mut()
                 .broken
                 .insert(e.path.as_str().to_owned());
             return Err((Why::Errors, Some(e)));
+        }
+        // A per-anchor failure (a citation or sanitizer limit) leaves the
+        // source's other anchors alone.
+        let html = match render::fragment_html(&doc, anchor, self.style) {
+            Ok(Some(html)) => html,
+            Ok(None) => return Err((Why::Anchor, Some(e))),
+            Err(_) => return Err((Why::Copy, Some(e))),
         };
         let c = Found {
             path: e.path.as_str().to_owned(),
@@ -411,7 +422,16 @@ pub(crate) fn fragments_json(
     let mut bytes = 0usize;
     let mut map = serde_json::Map::new();
     for id in doc.anchors.keys() {
-        let html = render::fragment_html(doc, id, style)?.unwrap_or_default();
+        let html = render::fragment_html(doc, id, style)
+            .map_err(|ds| {
+                ds.into_iter()
+                    .map(|mut d| {
+                        d.message = format!("anchor '{id}': {}", d.message);
+                        d
+                    })
+                    .collect::<Vec<_>>()
+            })?
+            .unwrap_or_default();
         bytes = bytes.saturating_add(html.len());
         if bytes > annotate::MAX_MAIN_BYTES {
             return Err(over());
