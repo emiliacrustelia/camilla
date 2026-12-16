@@ -334,6 +334,10 @@ pub fn parse(src: &str) -> Envelope {
             ));
             return env;
         }
+        // Spare capacity is released: the body's text and line map stay in
+        // memory while the body is parsed (04 M9, DEC-24).
+        part.text.shrink_to_fit();
+        part.lines.shrink_to_fit();
         let close_after = lines.get(j).map_or(fence.after, |l| l.after);
         part_ends.push((name, close_after));
         let empty_subtitle = name == PartName::Subtitle && is_py_blank(&part.text);
@@ -401,6 +405,22 @@ mod tests {
             Some("B\n")
         );
         assert!(env.header.is_some());
+    }
+
+    /// 04 M9 (DEC-24): a part's text and line map hold no spare capacity
+    /// once parsed. The body's stay in memory while it is parsed, so the
+    /// slack a doubling vector leaves would count against the module's
+    /// memory.
+    #[test]
+    fn m9_parts_keep_no_spare_capacity() {
+        let body = "a\n\n".repeat(1000) + "\\:::\r\n";
+        let env = parse(&format!("::: title\nT\n:::\n::: body\n{body}:::\n"));
+        assert!(env.diagnostics.is_empty(), "{:?}", env.diagnostics);
+        assert_eq!(env.parts.len(), 2);
+        for p in &env.parts {
+            assert_eq!(p.text.capacity(), p.text.len(), "{:?}", p.name);
+            assert_eq!(p.lines.capacity(), p.lines.len(), "{:?}", p.name);
+        }
     }
 
     #[test]
