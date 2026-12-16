@@ -22,7 +22,7 @@
         "code": "W-TX-MISSING",
         "entry": "page",
         "field": null,
-        "message": "entry 'd' is a draft, so tx:d#q has no copy on the published site",
+        "message": "tx:d#q has no copy on the published site",
         "part": null,
         "range": null,
         "severity": "warning"
