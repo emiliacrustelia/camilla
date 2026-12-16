@@ -1068,6 +1068,61 @@ struct RawCode {
     text: String,
 }
 
+/// How many nodes a full [`NodeChunks`] chunk holds: 1 MiB on wasm32.
+const NODE_CHUNK: usize = 1 << 15;
+
+/// The nodes a walk collects while pulldown-cmark's tree is alive. A body
+/// near the cap has hundreds of thousands of nodes, and one vector doubling
+/// beside the tree needs a free gap twice its size: where the tree's own
+/// growth had left one decided the module's peak memory (04 M9, DEC-24).
+/// Past the first chunk, nodes go into chunks of one size, which fit any
+/// gap the tree left, and [`NodeChunks::into_vec`] copies them into one
+/// vector once the tree is freed.
+#[derive(Debug, Default)]
+struct NodeChunks {
+    /// Full chunks of [`NODE_CHUNK`] nodes each.
+    full: Vec<Vec<Node>>,
+    /// The chunk being filled: the only one for a part with fewer nodes.
+    last: Vec<Node>,
+}
+
+impl NodeChunks {
+    fn push(&mut self, node: Node) {
+        if self.last.len() == NODE_CHUNK {
+            let full = std::mem::replace(&mut self.last, Vec::with_capacity(NODE_CHUNK));
+            self.full.push(full);
+        }
+        self.last.push(node);
+    }
+
+    fn len(&self) -> usize {
+        self.full.len() * NODE_CHUNK + self.last.len()
+    }
+
+    fn get_mut(&mut self, i: usize) -> Option<&mut Node> {
+        let (chunk, k) = (i / NODE_CHUNK, i % NODE_CHUNK);
+        match chunk.cmp(&self.full.len()) {
+            std::cmp::Ordering::Less => self.full.get_mut(chunk)?.get_mut(k),
+            std::cmp::Ordering::Equal => self.last.get_mut(k),
+            std::cmp::Ordering::Greater => None,
+        }
+    }
+
+    /// The nodes in one vector. A part with one chunk keeps it uncopied; a
+    /// chunked part's vector has no spare capacity.
+    fn into_vec(self) -> Vec<Node> {
+        if self.full.is_empty() {
+            return self.last;
+        }
+        let mut nodes = Vec::with_capacity(self.len());
+        for chunk in self.full {
+            nodes.extend(chunk);
+        }
+        nodes.extend(self.last);
+        nodes
+    }
+}
+
 #[derive(Debug, Default)]
 struct Walk {
     atoms: Vec<Atom>,
@@ -1208,6 +1263,7 @@ fn image_kind(dest: &str) -> AtomKind {
 
 fn walk(input: &str) -> Walk {
     let mut w = Walk::default();
+    let mut nodes = NodeChunks::default();
     let mut opaque = 0usize;
     let mut collecting = false;
     let mut blocks: Vec<Block> = Vec::new();
@@ -1241,13 +1297,13 @@ fn walk(input: &str) -> Walk {
                                 .get(r.start..r.end)
                                 .map_or(0, |s| s.len() - s.trim_start_matches([' ', '\t']).len())
                     };
-                    w.nodes.push(Node {
+                    nodes.push(Node {
                         kind,
                         start,
                         end: r.end,
                         parent: open.last().copied(),
                     });
-                    open.push(w.nodes.len() - 1);
+                    open.push(nodes.len() - 1);
                 }
             }
             Event::End(tag) if closes_node(tag) => {
@@ -1255,11 +1311,11 @@ fn walk(input: &str) -> Walk {
             }
             Event::TaskListMarker(checked) => {
                 if let Some(item) = open.iter().rev().find_map(|&i| {
-                    w.nodes
+                    nodes
                         .get_mut(i)
                         .filter(|n| matches!(n.kind, NodeKind::Item { .. }))
                         .map(|_| i)
-                }) && let Some(n) = w.nodes.get_mut(item)
+                }) && let Some(n) = nodes.get_mut(item)
                 {
                     n.kind = NodeKind::Item {
                         task: Some(*checked),
@@ -1427,6 +1483,8 @@ fn walk(input: &str) -> Walk {
             Event::TaskListMarker(_) | Event::FootnoteReference(_) => {}
         }
     }
+    // The loop consumed the parser, so its tree is freed (04 M9, DEC-24).
+    w.nodes = nodes.into_vec();
     w
 }
 
@@ -1641,6 +1699,55 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    /// 04 M9 (DEC-24): nodes collected in chunks read back, by index and
+    /// as one vector, as they were pushed, across chunk boundaries.
+    #[test]
+    fn m9_node_chunks_keep_their_order() {
+        let node = |i: usize| Node {
+            kind: NodeKind::Paragraph,
+            start: i,
+            end: i + 1,
+            parent: i.checked_sub(1),
+        };
+        for n in [0, 1, NODE_CHUNK, NODE_CHUNK + 1, 2 * NODE_CHUNK + 3] {
+            let mut chunks = NodeChunks::default();
+            for i in 0..n {
+                chunks.push(node(i));
+            }
+            assert_eq!(chunks.len(), n);
+            for i in [0, NODE_CHUNK - 1, NODE_CHUNK, n.saturating_sub(1)] {
+                assert_eq!(chunks.get_mut(i).map(|x| x.start), (i < n).then_some(i));
+            }
+            assert!(chunks.get_mut(n).is_none());
+            let v = chunks.into_vec();
+            assert!(v.iter().enumerate().all(|(i, x)| *x == node(i)), "{n}");
+            assert_eq!(v.len(), n);
+            if n > NODE_CHUNK {
+                assert_eq!(v.capacity(), n);
+            }
+        }
+    }
+
+    /// 04 M9 (DEC-24): a body with more nodes than a chunk keeps every
+    /// node, with its parent and its task marker, past the first chunk.
+    #[test]
+    fn m9_chunked_body_keeps_its_nodes() {
+        let items = NODE_CHUNK + 100;
+        let md = parse(&"- [x] a\n".repeat(items), Profile::Block);
+        assert_eq!(md.nodes.len(), items + 1, "one list and its items");
+        assert_eq!(
+            md.nodes.first().map(|n| &n.kind),
+            Some(&NodeKind::List(None))
+        );
+        let done = md
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Item { task: Some(true) } && n.parent == Some(0))
+            .count();
+        assert_eq!(done, items);
+        assert_eq!(md.nodes.last().map(|n| n.start), Some(8 * (items - 1)));
     }
 
     /// 04 M9 (DEC-24): a node is at most seven words on a 64-bit host
