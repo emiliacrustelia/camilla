@@ -4,6 +4,9 @@
 use super::*;
 use crate::annotate::analyse;
 
+/// The style when a test doesn't depend on it.
+const C: CitationStyle = CitationStyle::Chicago;
+
 const SPEC: &str = include_str!("../../../../planning/design/annotation-syntax.md");
 const EX1: &str =
     include_str!("../../../../planning/design/annotation_ref/examples/ex1-on-margins.md");
@@ -20,7 +23,7 @@ fn entry(body: &str, notes: &str) -> String {
 fn body_html(src: &str) -> String {
     let doc = analyse(src);
     assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
-    render(&doc).expect("renders").body
+    render(&doc, C).expect("renders").body
 }
 
 /// The HTML block that follows `**HTML** (output of `annref.py render`,
@@ -40,7 +43,7 @@ fn spec_example_1_html() -> &'static str {
 fn spec_6_1_worked_example_1_renders_exactly() {
     let doc = analyse(EX1);
     assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
-    let got = render_html(&doc).expect("renders");
+    let got = render_html(&doc, C).expect("renders");
     assert_eq!(got, spec_example_1_html());
 }
 
@@ -59,25 +62,25 @@ fn m9_an_article_over_the_main_cap_is_e_budget() {
         assert_eq!(ds[0].code, E_BUDGET, "{ds:?}");
         assert_eq!(ds[0].origin, model::Origin::RenderCore, "{ds:?}");
     };
-    let html = render_html(&doc).expect("renders");
-    assert_eq!(render_html_capped(&doc, html.len()).as_ref(), Ok(&html));
-    refused(render_html_capped(&doc, html.len() - 1));
-    refused(render_html_capped(&doc, 10));
-    let a = render(&doc).expect("renders");
+    let html = render_html(&doc, C).expect("renders");
+    assert_eq!(render_html_capped(&doc, C, html.len()).as_ref(), Ok(&html));
+    refused(render_html_capped(&doc, C, html.len() - 1));
+    refused(render_html_capped(&doc, C, 10));
+    let a = render(&doc, C).expect("renders");
     let (h, b, n) = (a.header.len(), a.body.len(), a.notes.len());
     assert!(h > 0 && b > 0 && n > 0);
-    assert_eq!(render_capped(&doc, h + b + n).as_ref(), Ok(&a));
+    assert_eq!(render_capped(&doc, C, h + b + n).as_ref(), Ok(&a));
     for cap in [h - 1, h + b - 1, h + b + n - 1] {
-        refused(render_capped(&doc, cap).map(|_| String::new()));
+        refused(render_capped(&doc, C, cap).map(|_| String::new()));
     }
 }
 
 /// What the writer holds when it stops at `cap`, and the whole article's
 /// length.
 fn written_at_cap(doc: &Doc, cap: usize) -> (usize, usize) {
-    let whole = render_html(doc).expect("renders").len();
+    let whole = render_html(doc, C).expect("renders").len();
     let budget = Budget::new(cap);
-    let views = views(doc, &budget).expect("views");
+    let views = views(doc, &budget, None).expect("views");
     let mut html = String::new();
     let mut out = Lines::new(&mut html);
     write_header(&views, &mut out);
@@ -127,7 +130,7 @@ fn m9_the_writer_stops_soon_after_the_cap() {
         let cap = match in_notes {
             // Past the header and body, a quarter into the notes.
             Some(()) => {
-                let a = render(&doc).expect("renders");
+                let a = render(&doc, C).expect("renders");
                 assert!(a.notes.len() > 16 * SLACK, "{name}: {}", a.notes.len());
                 a.header.len() + a.body.len() + a.notes.len() / 4
             }
@@ -157,13 +160,15 @@ fn m9_the_whole_article_is_its_parts() {
     ] {
         let doc = analyse(&src);
         assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
-        let a = render(&doc).expect("renders");
+        let a = render(&doc, C).expect("renders");
         let mut lines = vec![ARTICLE_OPEN, &a.header, &a.body];
-        if !a.notes.is_empty() {
-            lines.push(&a.notes);
+        for part in [&a.notes, &a.citations, &a.bibliography] {
+            if !part.is_empty() {
+                lines.push(part);
+            }
         }
         lines.push("</article>");
-        assert_eq!(render_html(&doc).expect("renders"), lines.join("\n"));
+        assert_eq!(render_html(&doc, C).expect("renders"), lines.join("\n"));
     }
 }
 
@@ -197,8 +202,8 @@ fn n_meta_description_is_clipped_at_a_word_boundary() {
 #[test]
 fn spec_3_1_entry_without_annotations_renders_plain_html() {
     let doc = analyse(&entry("Some *text*.\n\n```sh\nls\n```\n", ""));
-    let a = render(&doc).expect("renders");
-    let html = render_html(&doc).expect("renders");
+    let a = render(&doc, C).expect("renders");
+    let html = render_html(&doc, C).expect("renders");
     assert!(!html.contains("ann-seg"), "{html}");
     assert!(!html.contains("data-ann-in"), "{html}");
     assert!(!html.contains("ann-notes"), "{html}");
@@ -305,12 +310,9 @@ fn spec_7_2_transclusion_placeholder_with_cover() {
 }
 
 #[test]
-fn phase_10_citations_and_excerpts_are_unimplemented() {
-    let doc = analyse(&format!(
-        "{}::: references\n[smith2020]\ntype = \"book\"\ntitle = \"M\"\n:::\n",
-        entry("See ![](cite:smith2020).\n", "")
-    ));
-    let err = render(&doc).expect_err("phase 10");
+fn phase_10_excerpts_are_unimplemented() {
+    let doc = analyse(&entry("![](ex:q1)\n", ""));
+    let err = render(&doc, C).expect_err("phase 10");
     assert_eq!(
         err.first().map(|d| d.code.as_str()),
         Some(crate::E_UNIMPLEMENTED)

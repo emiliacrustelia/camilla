@@ -15,10 +15,11 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::rc::Rc;
 
-use model::Diagnostic;
+use model::{CitationStyle, Diagnostic};
 
 use crate::annotate::segments::{self, Leaf, Segment};
 use crate::annotate::{BlockRef, Covers, Doc, E_BUDGET, MAX_MAIN_BYTES, PartDoc, ex_dest, tx_dest};
+use crate::cite::{self, Markup};
 use crate::editor::HeadMeta;
 use crate::envelope::PartName;
 use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
@@ -209,30 +210,70 @@ pub struct Article {
     pub body: String,
     /// `<aside class="ann-notes">`, empty without annotations.
     pub notes: String,
+    /// `<section class="cite-list">` (Chicago, with citations), else empty.
+    pub citations: String,
+    /// `<section class="bibliography">` (with references), then the
+    /// citation pop-up (with citations), else empty.
+    pub bibliography: String,
 }
 
-/// The atoms of an entry that phase 10 renders (citations, excerpts).
+/// The atoms of an entry that the excerpt work of phase 10 renders.
 pub fn unimplemented_atoms(md: &Markdown) -> Option<Diagnostic> {
     let pending = md.images.iter().any(|img| {
-        md.atoms.get(img.atom).is_some_and(|a| match a.kind {
-            AtomKind::Cite => true,
-            AtomKind::Embed => ex_dest(img.raw_dest.as_deref().unwrap_or(&img.dest)).is_some(),
-            _ => false,
+        md.atoms.get(img.atom).is_some_and(|a| {
+            a.kind == AtomKind::Embed
+                && ex_dest(img.raw_dest.as_deref().unwrap_or(&img.dest)).is_some()
         })
     });
-    pending.then(|| crate::unimplemented_in("rendering citations and excerpts", CITATIONS_PHASE))
+    pending.then(|| crate::unimplemented_in("rendering excerpts", CITATIONS_PHASE))
 }
 
-/// Renders a valid entry (spec §3.2): its parts, `E-BUDGET` when they are
-/// over [`MAX_MAIN_BYTES`] together. Citations and excerpts are
-/// E-UNIMPLEMENTED until phase 10.
-pub fn render(doc: &Doc) -> Result<Article, Vec<Diagnostic>> {
-    render_capped(doc, MAX_MAIN_BYTES)
+/// The citation markup of a valid entry in `style` (spec §7.3, §7.4).
+fn cite_markup(doc: &Doc, style: CitationStyle) -> Result<Option<Markup>, Vec<Diagnostic>> {
+    if doc.cites.is_empty() && doc.refs.is_empty() {
+        return Ok(None);
+    }
+    let groups = doc
+        .part(PartName::Body)
+        .map(|p| &p.cite_groups)
+        .cloned()
+        .unwrap_or_default();
+    cite::markup(style, &doc.refs, &doc.cites, &groups).map(Some)
 }
 
-fn render_capped(doc: &Doc, cap: usize) -> Result<Article, Vec<Diagnostic>> {
+/// Writes the citation list, the bibliography and the pop-up (spec §7.3:
+/// after the notes, in this order).
+fn write_cites(m: Option<&Markup>, budget: &Budget, list: &mut Lines<'_>, bib: &mut Lines<'_>) {
+    let Some(m) = m else { return };
+    for l in &m.list {
+        if budget.passed(list.len()) {
+            return;
+        }
+        list.line().push_str(l);
+    }
+    for l in &m.bibliography {
+        if budget.passed(bib.len()) {
+            return;
+        }
+        bib.line().push_str(l);
+    }
+    if m.popup {
+        bib.line().push_str("  ");
+        bib.buf.push_str(cite::POPUP);
+    }
+}
+
+/// Renders a valid entry (spec §3.2, §7.3): its parts, citations in
+/// `style`, `E-BUDGET` when they are over [`MAX_MAIN_BYTES`] together.
+/// Excerpts are E-UNIMPLEMENTED until the excerpt work of phase 10.
+pub fn render(doc: &Doc, style: CitationStyle) -> Result<Article, Vec<Diagnostic>> {
+    render_capped(doc, style, MAX_MAIN_BYTES)
+}
+
+fn render_capped(doc: &Doc, style: CitationStyle, cap: usize) -> Result<Article, Vec<Diagnostic>> {
     let budget = Budget::new(cap);
-    let views = views(doc, &budget)?;
+    let markup = cite_markup(doc, style)?;
+    let views = views(doc, &budget, markup.as_ref())?;
     let mut a = Article::default();
     write_header(&views, &mut Lines::new(&mut a.header));
     budget.done(a.header.len());
@@ -240,34 +281,63 @@ fn render_capped(doc: &Doc, cap: usize) -> Result<Article, Vec<Diagnostic>> {
     budget.done(a.body.len());
     write_notes(doc, &budget, &mut Lines::new(&mut a.notes));
     budget.done(a.notes.len());
+    write_cites(
+        markup.as_ref(),
+        &budget,
+        &mut Lines::new(&mut a.citations),
+        &mut Lines::new(&mut a.bibliography),
+    );
+    budget.done(a.citations.len() + a.bibliography.len());
     budget.check()?;
     Ok(a)
 }
 
-/// Renders a valid entry (spec §3.2): the whole `<article>`, its parts'
-/// lines in one buffer, `E-BUDGET` when it is over [`MAX_MAIN_BYTES`].
-/// Citations and excerpts are E-UNIMPLEMENTED until phase 10.
-pub fn render_html(doc: &Doc) -> Result<String, Vec<Diagnostic>> {
-    render_html_capped(doc, MAX_MAIN_BYTES)
+/// Renders a valid entry (spec §3.2, §7.3): the whole `<article>`, its
+/// parts' lines in one buffer, citations in `style`, `E-BUDGET` when it is
+/// over [`MAX_MAIN_BYTES`]. Excerpts are E-UNIMPLEMENTED until the excerpt
+/// work of phase 10.
+pub fn render_html(doc: &Doc, style: CitationStyle) -> Result<String, Vec<Diagnostic>> {
+    render_html_capped(doc, style, MAX_MAIN_BYTES)
 }
 
-fn render_html_capped(doc: &Doc, cap: usize) -> Result<String, Vec<Diagnostic>> {
+fn render_html_capped(
+    doc: &Doc,
+    style: CitationStyle,
+    cap: usize,
+) -> Result<String, Vec<Diagnostic>> {
     let budget = Budget::new(cap);
-    let views = views(doc, &budget)?;
+    let markup = cite_markup(doc, style)?;
+    let views = views(doc, &budget, markup.as_ref())?;
     let mut html = String::new();
     let mut out = Lines::new(&mut html);
     out.line().push_str(ARTICLE_OPEN);
     write_header(&views, &mut out);
     write_body(&views, &mut out);
     write_notes(doc, &budget, &mut out);
+    if let Some(m) = &markup {
+        for l in m.list.iter().chain(&m.bibliography) {
+            if budget.passed(out.len()) {
+                break;
+            }
+            out.line().push_str(l);
+        }
+        if m.popup {
+            out.line().push_str("  ");
+            out.buf.push_str(cite::POPUP);
+        }
+    }
     out.line().push_str("</article>");
     budget.done(html.len());
     budget.check()?;
     Ok(html)
 }
 
-/// Each part ready to render, or the phase 10 error.
-fn views<'a>(doc: &'a Doc, budget: &'a Budget) -> Result<Vec<View<'a>>, Vec<Diagnostic>> {
+/// Each part ready to render, or the excerpt error.
+fn views<'a>(
+    doc: &'a Doc,
+    budget: &'a Budget,
+    cites: Option<&'a Markup>,
+) -> Result<Vec<View<'a>>, Vec<Diagnostic>> {
     if let Some(d) = doc.parts.iter().find_map(|p| unimplemented_atoms(&p.md)) {
         return Err(vec![d]);
     }
@@ -275,7 +345,14 @@ fn views<'a>(doc: &'a Doc, budget: &'a Budget) -> Result<Vec<View<'a>>, Vec<Diag
     Ok(doc
         .parts
         .iter()
-        .map(|p| View::new(p, doc, annotated, budget))
+        .map(|p| {
+            let mut v = View::new(p, doc, annotated, budget);
+            // Citations are only in the body (E-EMBED-PART).
+            if p.name == PartName::Body {
+                v.cites = cites;
+            }
+            v
+        })
         .collect())
 }
 
@@ -319,7 +396,7 @@ fn write_notes(doc: &Doc, budget: &Budget, out: &mut Lines<'_>) {
         let n = doc.numbers.get(&id).copied().unwrap_or_default();
         let note = doc
             .note(&id)
-            .map(|x| note_html(&x.md, &x.content))
+            .map(|x| note_html(&x.md, &x.content, None, &BTreeMap::new()))
             .unwrap_or_default();
         let _ = write!(
             out.line(),
@@ -351,15 +428,25 @@ fn write_notes(doc: &Doc, budget: &Budget, out: &mut Lines<'_>) {
 }
 
 /// A note's rich text (spec §1.5, §3.2): inline elements, no segments.
-pub fn note_html(md: &Markdown, text: &str) -> String {
-    let segs: Vec<Segment> = (0..md.atoms.len())
-        .map(|i| Segment {
-            atoms: i..i + 1,
+/// `content.markdown` passes its citations' markup and groups.
+pub fn note_html(
+    md: &Markdown,
+    text: &str,
+    cites: Option<&Markup>,
+    groups: &BTreeMap<usize, usize>,
+) -> String {
+    let mut segs: Vec<Segment> = Vec::new();
+    let mut i = 0;
+    while i < md.atoms.len() {
+        let end = groups.get(&i).map_or(i + 1, |&last| last + 1);
+        segs.push(Segment {
+            atoms: i..end,
             leaf: segments::leaf_of(md, i),
             path: segments::path_of(md, i),
             solo: true,
-        })
-        .collect();
+        });
+        i = end;
+    }
     let empty = BTreeMap::new();
     let no_cover = Covers::default();
     let no_attrs = SegAttrs::new(&no_cover);
@@ -374,6 +461,7 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
         ends_after: &empty,
         numbers: &BTreeMap::new(),
         annotated: false,
+        cites,
     };
     let mut out = String::new();
     r.run(&mut out, 0..segs.len());
@@ -381,12 +469,12 @@ pub fn note_html(md: &Markdown, text: &str) -> String {
 }
 
 /// Plain HTML of one Markdown profile, without annotations (WIT
-/// `content.markdown`).
-pub fn plain_html(md: Markdown, text: &str, inline: bool) -> String {
-    let part = PartDoc::plain(PartName::Body, text, md);
+/// `content.markdown`), with its citations' markup.
+pub fn plain_html(part: &PartDoc, inline: bool, cites: Option<&Markup>) -> String {
     let doc_numbers = BTreeMap::new();
     let unlimited = Budget::unlimited();
-    let v = View::bare(&part, &doc_numbers, &unlimited);
+    let mut v = View::bare(part, &doc_numbers, &unlimited);
+    v.cites = cites;
     let mut out = String::new();
     if inline {
         v.inline_all(&mut out);
@@ -421,6 +509,8 @@ struct View<'a> {
     attrs: SegAttrs<'a>,
     /// The article's byte budget.
     budget: &'a Budget,
+    /// The citations' markup (body only).
+    cites: Option<&'a Markup>,
 }
 
 impl<'a> View<'a> {
@@ -487,6 +577,7 @@ impl<'a> View<'a> {
             kids,
             attrs: SegAttrs::new(&part.cover),
             budget,
+            cites: None,
         }
     }
 
@@ -505,6 +596,7 @@ impl<'a> View<'a> {
             ends_after: &self.part.ends_after,
             numbers: self.numbers,
             annotated: self.annotated,
+            cites: self.cites,
         }
     }
 
@@ -894,6 +986,8 @@ struct Inline<'a> {
     ends_after: &'a BTreeMap<usize, Vec<String>>,
     numbers: &'a BTreeMap<String, usize>,
     annotated: bool,
+    /// The citations' markup: markers, and APA groups by first atom.
+    cites: Option<&'a Markup>,
 }
 
 impl Inline<'_> {
@@ -926,8 +1020,15 @@ impl Inline<'_> {
                 out.push_str(&self.attrs.of(sg.atoms.start));
                 out.push('>');
             }
-            for a in sg.atoms.clone() {
-                self.atom(out, a);
+            // An APA group is one parenthetical (N-CITE-GROUP, DEC-15);
+            // a Chicago group keeps its markers and the whitespace.
+            match self.cites.and_then(|c| c.groups.get(&sg.atoms.start)) {
+                Some(group) if sg.atoms.len() > 1 => out.push_str(group),
+                _ => {
+                    for a in sg.atoms.clone() {
+                        self.atom(out, a);
+                    }
+                }
             }
             if self.annotated {
                 out.push_str("</span>");
@@ -1025,6 +1126,13 @@ impl Inline<'_> {
                 let (src, title) = img.map_or(("", ""), |x| (x.dest.as_str(), x.title.as_str()));
                 img_html(src, &self.md.image_alt(self.clean, i), title)
             }
+            // A marker (spec §7.3); a citation in an APA group is written
+            // with its group.
+            AtomKind::Cite => self
+                .cites
+                .and_then(|c| c.markers.get(&i))
+                .cloned()
+                .unwrap_or_default(),
             AtomKind::Autolink => {
                 let url = slice
                     .get(1..slice.len().saturating_sub(1))

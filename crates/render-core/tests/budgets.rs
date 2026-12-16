@@ -25,9 +25,9 @@ fn m9_annotated_parts_share_the_source_cap() {
             ("body".to_owned(), "x".repeat(body)),
         ]
     };
-    let at_cap = annotate::analyse_parts(&parts(MAX_SOURCE_BYTES - half));
+    let at_cap = annotate::analyse_parts(&parts(MAX_SOURCE_BYTES - half), None);
     assert!(!codes(&at_cap.diagnostics).contains(&E_BUDGET));
-    let over = annotate::analyse_parts(&parts(MAX_SOURCE_BYTES - half + 1));
+    let over = annotate::analyse_parts(&parts(MAX_SOURCE_BYTES - half + 1), None);
     assert_eq!(codes(&over.diagnostics), [E_BUDGET]);
 }
 
@@ -143,7 +143,10 @@ fn m9_model_items_share_their_cover_lists() {
 fn m9_editor_calls_refuse_an_oversized_source_unread() {
     let paste = format!("::: body\n{}:::\n", "a\n".repeat(MAX_SOURCE_BYTES));
     assert_eq!(codes(&editor::parse_entry(&paste).unwrap_err()), [E_BUDGET]);
-    assert_eq!(codes(&editor::preview(&paste).unwrap_err()), [E_BUDGET]);
+    assert_eq!(
+        codes(&editor::preview(&paste, render_core::CitationStyle::Chicago).unwrap_err()),
+        [E_BUDGET]
+    );
     // The paste has an envelope error (no title part), reported under the
     // cap: E-BUDGET alone over it shows its envelope wasn't read.
     assert_eq!(

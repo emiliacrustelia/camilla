@@ -151,3 +151,102 @@ proptest! {
         }
     }
 }
+
+const ENTRY_REFS: &str = "[smith2020]\ntype = \"book\"\ntitle = \"Margins\"\n\
+                          author = [{family = \"Smith\", given = \"Jane\"}]\n\
+                          issued = {date-parts = [[2020]]}\n\n\
+                          [doe2021]\ntype = \"article-journal\"\ntitle = \"Notes\"\n\
+                          author = [{family = \"Doe\", given = \"John\"}]\n\
+                          issued = {date-parts = [[2021]]}\n\n\
+                          [essay2025]\ntype = \"webpage\"\ntitle = \"Thinking\"\n\
+                          author = [{family = \"Rivera\", given = \"Ana\"}]\n\
+                          issued = {date-parts = [[2025]]}\n";
+
+const TOKENS: [&str; 9] = [
+    "![](cite:smith2020)",
+    "![p. 4](cite:doe2021)",
+    "![](cite:essay2025)",
+    " ",
+    "\n",
+    ", ",
+    "word",
+    "*em ![](cite:doe2021)*",
+    "\n\n",
+];
+
+/// The `ann-seg` spans' attributes, in order: the segments and their
+/// focus sets as the page shows them.
+fn segment_attrs(html: &str) -> Vec<&str> {
+    html.match_indices("<span class=\"ann-seg\"")
+        .filter_map(|(i, _)| {
+            let rest = html.get(i..)?;
+            rest.find('>').and_then(|end| rest.get(..end))
+        })
+        .collect()
+}
+
+fn entry(tokens: &[usize], a: (usize, usize), b: (usize, usize)) -> String {
+    let mut body = String::from("Start ");
+    for (k, &t) in tokens.iter().enumerate() {
+        for (id, (s, e)) in [("a", a), ("b", b)] {
+            if k == e {
+                body.push_str(&format!("[]{{ann-end={id}}}"));
+            }
+            if k == s {
+                body.push_str(&format!("[]{{ann-start={id}}}"));
+            }
+        }
+        body.push_str(TOKENS.get(t).copied().unwrap_or(" "));
+    }
+    for (id, (_, e)) in [("a", a), ("b", b)] {
+        if e == tokens.len() {
+            body.push_str(&format!("[]{{ann-end={id}}}"));
+        }
+    }
+    body.push_str(".\n");
+    format!(
+        "+++\nformat = \"blog-entry/1\"\n+++\n::: title\nT\n:::\n::: body\n{body}:::\n\
+         ::: notes\n[^a]: A.\n[^b]: B.\n:::\n::: references\n{ENTRY_REFS}:::\n"
+    )
+}
+
+fn span(n: usize) -> impl Strategy<Value = (usize, usize)> {
+    (0..n).prop_flat_map(move |s| (Just(s), s + 1..=n))
+}
+
+fn body() -> impl Strategy<Value = (Vec<usize>, (usize, usize), (usize, usize))> {
+    prop::collection::vec(0..TOKENS.len(), 2..10).prop_flat_map(|t| {
+        let n = t.len();
+        (Just(t), span(n), span(n))
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
+
+    /// N-CITE-GROUP, DEC-15: segments and focus sets are the same in APA
+    /// and Chicago; only the markup inside a group differs.
+    #[test]
+    fn n_cite_group_segments_same_in_both_styles((tokens, a, b) in body()) {
+        let src = entry(&tokens, a, b);
+        let apa = render_core::editor::preview(&src, CitationStyle::Apa);
+        let chicago = render_core::editor::preview(&src, CitationStyle::Chicago);
+        match (apa, chicago) {
+            (Ok(apa), Ok(chicago)) => {
+                let apa = apa.page.map(|p| p.main).unwrap_or_default();
+                let chicago = chicago.page.map(|p| p.main).unwrap_or_default();
+                prop_assert!(!segment_attrs(&apa).is_empty());
+                prop_assert_eq!(segment_attrs(&apa), segment_attrs(&chicago), "{}", src);
+                prop_assert_eq!(
+                    apa.matches("class=\"cite\"").count(),
+                    chicago.matches("class=\"cite\"").count()
+                );
+            }
+            (Err(x), Err(y)) => {
+                let codes = |d: &[model::Diagnostic]| d.iter().map(|d| d.code.clone()).collect::<Vec<_>>();
+                prop_assert_eq!(codes(&x), codes(&y));
+            }
+            (x, y) => prop_assert!(false, "{}: {:?} vs {:?}", src, x.err(), y.err()),
+        }
+    }
+}

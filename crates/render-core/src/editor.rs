@@ -6,13 +6,14 @@
 
 use std::collections::BTreeMap;
 
-use model::{Diagnostic, Origin};
+use model::{CitationStyle, Diagnostic, Origin};
 
-use crate::annotate::{self, lex};
-use crate::diag::rc_error;
+use crate::annotate::{self, PartDoc, lex};
+use crate::cite::{self, References};
+use crate::diag::{byte_range, rc_error};
 use crate::entry::{self, E_MODEL, Model};
 use crate::envelope::PartName;
-use crate::markdown::{self, Markdown};
+use crate::markdown::{self, AtomKind, Markdown};
 use crate::{Profile, Query, render, write};
 
 /// Page-head values derived from an entry (WIT `types.head-meta`; spec §3.9
@@ -187,8 +188,9 @@ pub fn serialize_entry(model: &str) -> Result<String, Vec<Diagnostic>> {
 }
 
 /// An entry's article and head values (`editor.render-preview` and the
-/// conformance runner; phase 08 decision C). Calls no module.
-pub fn preview(source: &str) -> Result<Output, Vec<Diagnostic>> {
+/// conformance runner; phase 08 decision C), citations in the site's
+/// `style` (B4). Calls no module.
+pub fn preview(source: &str, style: CitationStyle) -> Result<Output, Vec<Diagnostic>> {
     if let Some(d) = too_big(source.len()) {
         return Err(vec![d]);
     }
@@ -196,7 +198,7 @@ pub fn preview(source: &str) -> Result<Output, Vec<Diagnostic>> {
     if doc.has_errors() {
         return Err(doc.diagnostics);
     }
-    let main = render::render_html(&doc)?;
+    let main = render::render_html(&doc, style)?;
     Ok(Output {
         page: Some(Page {
             main,
@@ -263,9 +265,21 @@ fn tables_too_big(src: &str, profile: Profile) -> Option<Diagnostic> {
 }
 
 /// `content.markdown` (01 §4.1): Markdown in a profile as HTML, without
-/// annotation markup. A fragment parses as a body. Citations are
-/// E-UNIMPLEMENTED until phase 10; formulas over budget are E-MATH-BUDGET.
-pub fn markdown_html(src: &str, profile: Profile) -> Result<String, Vec<Diagnostic>> {
+/// annotation markup. A fragment parses as a body. Formulas over budget are
+/// E-MATH-BUDGET.
+///
+/// Citations (plan D1; spec §7.3) render as markers in `style`, APA groups
+/// as one parenthetical; their keys must be items of `refs` (a JSON array
+/// of CSL-JSON items, E-REF-SYNTAX), else E-REF-MISSING, and a bad target
+/// is E-EMBED-SYNTAX. No citation list or bibliography is written
+/// (`content.bibliography` gives the latter). In the fragment profile a
+/// citation is plain text (spec §7.3 "Fragments"), which phase 11 builds.
+pub fn markdown_html(
+    src: &str,
+    profile: Profile,
+    refs: Option<&str>,
+    style: CitationStyle,
+) -> Result<String, Vec<Diagnostic>> {
     if let Some(d) = too_big(src.len()).or_else(|| tables_too_big(src, profile)) {
         return Err(vec![d]);
     }
@@ -284,28 +298,102 @@ pub fn markdown_html(src: &str, profile: Profile) -> Result<String, Vec<Diagnost
     if !over.is_empty() {
         return Err(over);
     }
+    let part = PartDoc::plain(PartName::Body, src, md);
+    let cites = cite::Numbering::of(&part);
+    let markup = if cites.is_empty() && !has_cite_atoms(&part) {
+        None
+    } else {
+        if profile == Profile::Fragment {
+            return Err(vec![crate::unimplemented_in(
+                "citations in the fragment profile",
+                11,
+            )]);
+        }
+        let refs = check_markdown_cites(&part, refs)?;
+        Some(cite::markup(style, &refs, &cites, &part.cite_groups)?)
+    };
+    let m = markup.as_ref();
     Ok(match profile {
-        Profile::Note => render::note_html(&md, src),
-        Profile::Inline => render::plain_html(md, src, true),
-        Profile::Block | Profile::Fragment => render::plain_html(md, src, false),
+        Profile::Note => render::note_html(&part.md, src, m, &part.cite_groups),
+        Profile::Inline => render::plain_html(&part, true, m),
+        Profile::Block | Profile::Fragment => render::plain_html(&part, false, m),
     })
 }
 
+/// Whether a part has a `cite:` atom, valid or not.
+fn has_cite_atoms(part: &PartDoc) -> bool {
+    part.md.atoms.iter().any(|a| a.kind == AtomKind::Cite)
+}
+
+/// `content.markdown`'s citation checks (plan D1): `refs` read as CSL-JSON
+/// (E-REF-SYNTAX), each target a valid `cite:` key (E-EMBED-SYNTAX) that
+/// `refs` defines (E-REF-MISSING). Returns the items.
+fn check_markdown_cites(part: &PartDoc, refs: Option<&str>) -> Result<References, Vec<Diagnostic>> {
+    let (refs, mut found) = match refs {
+        Some(json) => References::from_json(json),
+        None => (References::default(), Vec::new()),
+    };
+    for img in &part.md.images {
+        let Some(a) = part
+            .md
+            .atoms
+            .get(img.atom)
+            .filter(|a| a.kind == AtomKind::Cite)
+        else {
+            continue;
+        };
+        let src = img.raw_dest.as_deref().unwrap_or(&img.dest);
+        let shown: String = src.chars().take(64).collect();
+        let d = match src.strip_prefix("cite:").filter(|k| cite::is_ref_key(k)) {
+            None => Some(rc_error(
+                annotate::E_EMBED_SYNTAX,
+                format!("bad citation target {shown:?}"),
+            )),
+            Some(key) => refs.missing(key, "a citation"),
+        };
+        if let Some(mut d) = d {
+            d.range = byte_range(a.start, a.end);
+            found.push(d);
+        }
+    }
+    if found.is_empty() {
+        Ok(refs)
+    } else {
+        Err(found)
+    }
+}
+
+/// `content.bibliography` (01 §4.1; plan D1): the bibliography section of
+/// `refs` (a JSON array of CSL-JSON items) in `style`; `""` for none.
+pub fn bibliography(refs: &str, style: CitationStyle) -> Result<String, Vec<Diagnostic>> {
+    let (refs, found) = References::from_json(refs);
+    if !found.is_empty() {
+        return Err(found);
+    }
+    cite::bibliography_html(style, &refs)
+}
+
 /// `content.annotated` (01 §4.1; spec §3.2): an entry's parts, as name and
-/// source pairs, rendered with its notes.
-pub fn annotated(parts: &[(String, String)]) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
-    let doc = annotate::analyse_parts(parts);
+/// source pairs, rendered with its notes, citations in `style`. `refs`
+/// items join the `references` part (plan D1). `citations` is the citation
+/// list, `bibliography` the bibliography and then the pop-up.
+pub fn annotated(
+    parts: &[(String, String)],
+    refs: Option<&str>,
+    style: CitationStyle,
+) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
+    let doc = annotate::analyse_parts(parts, refs);
     if doc.has_errors() {
         return Err(doc.diagnostics);
     }
-    let article = render::render(&doc)?;
+    let article = render::render(&doc, style)?;
     let numbers: BTreeMap<&String, usize> = doc.numbers.iter().map(|(k, v)| (k, *v)).collect();
     Ok(AnnotatedEntry {
         header: article.header,
         body: article.body,
         notes: article.notes,
-        citations: None,
-        bibliography: None,
+        citations: Some(article.citations).filter(|s| !s.is_empty()),
+        bibliography: Some(article.bibliography).filter(|s| !s.is_empty()),
         numbers: serde_json::to_string(&numbers).unwrap_or_else(|_| "{}".to_owned()),
         plain_title: doc
             .part(PartName::Title)
@@ -335,7 +423,7 @@ pub fn plain_text(src: &str, profile: Profile) -> String {
 mod tests {
     use std::io::Write;
 
-    use super::{CappedBuf, markdown_html, plain_text};
+    use super::{CappedBuf, CitationStyle, markdown_html, plain_text};
     use crate::Profile;
     use crate::annotate::{E_BUDGET, MAX_TABLE_CELLS};
 
@@ -349,14 +437,15 @@ mod tests {
         let over = format!("|h|\n|-|\n{}", "x\n".repeat(rows));
         let at = format!("|h|\n|-|\n{}", "x\n".repeat(rows - 1));
         for p in [Profile::Block, Profile::Fragment] {
-            let ds = markdown_html(&over, p).expect_err("over the cap");
+            let ds =
+                markdown_html(&over, p, None, CitationStyle::Chicago).expect_err("over the cap");
             assert_eq!(ds.len(), 1, "{ds:?}");
             assert_eq!(ds[0].code, E_BUDGET, "{ds:?}");
             assert_eq!(plain_text(&over, p), "");
         }
-        assert!(markdown_html(&at, Profile::Block).is_ok());
+        assert!(markdown_html(&at, Profile::Block, None, CitationStyle::Chicago).is_ok());
         assert!(!plain_text(&at, Profile::Block).is_empty());
-        assert!(markdown_html(&over, Profile::Inline).is_ok());
+        assert!(markdown_html(&over, Profile::Inline, None, CitationStyle::Chicago).is_ok());
     }
 
     /// 04 M9, DEC-24: the model's JSON buffer takes writes up to its cap
@@ -377,5 +466,133 @@ mod tests {
         let long = vec!["0123456789"; 4];
         assert!(serde_json::to_writer(&mut buf, &long).is_err());
         assert!(buf.over && buf.bytes.len() <= 16);
+    }
+
+    const SMITH: &str = r#"[{"id": "smith2020", "type": "book", "title": "Margins",
+        "author": [{"family": "Smith", "given": "Jane"}], "issued": {"date-parts": [[2020]]}},
+        {"id": "doe2021", "type": "book", "title": "Notes",
+        "author": [{"family": "Doe", "given": "John"}], "issued": {"date-parts": [[2021]]}}]"#;
+
+    fn codes(r: Result<String, Vec<model::Diagnostic>>) -> Vec<String> {
+        r.expect_err("refused")
+            .into_iter()
+            .map(|d| d.code)
+            .collect()
+    }
+
+    /// Plan D1: `content.markdown` renders citations as markers in the
+    /// site's style, its keys items of `refs`; E-REF-MISSING without them,
+    /// E-EMBED-SYNTAX for a bad target, E-REF-SYNTAX for bad `refs`.
+    #[test]
+    fn d1_markdown_renders_citations_from_refs() {
+        let src = "See ![p. 3](cite:smith2020) ![](cite:doe2021).";
+        let apa = markdown_html(src, Profile::Block, Some(SMITH), CitationStyle::Apa).unwrap();
+        assert!(
+            apa.contains("<span class=\"cite-group\" data-cite-refs=\"doe2021 smith2020\">(<a "),
+            "{apa}"
+        );
+        assert!(!apa.contains("bibliography"), "{apa}");
+        let chicago =
+            markdown_html(src, Profile::Inline, Some(SMITH), CitationStyle::Chicago).unwrap();
+        assert!(
+            chicago.contains("data-cite=\"b1\" aria-describedby=\"cite-b1-text\">[b1]</a> <a"),
+            "{chicago}"
+        );
+        let note = markdown_html(src, Profile::Note, Some(SMITH), CitationStyle::Apa).unwrap();
+        assert!(note.contains("class=\"cite-group\""), "{note}");
+        for p in [Profile::Block, Profile::Inline, Profile::Note] {
+            assert_eq!(
+                codes(markdown_html(src, p, None, CitationStyle::Apa)),
+                ["E-REF-MISSING", "E-REF-MISSING"]
+            );
+        }
+        assert_eq!(
+            codes(markdown_html(
+                "![](cite:_bad)",
+                Profile::Block,
+                Some(SMITH),
+                CitationStyle::Apa
+            )),
+            ["E-EMBED-SYNTAX"]
+        );
+        assert_eq!(
+            codes(markdown_html(
+                src,
+                Profile::Block,
+                Some("{}"),
+                CitationStyle::Apa
+            )),
+            ["E-REF-SYNTAX", "E-REF-MISSING", "E-REF-MISSING"]
+        );
+        // Spec §7.3 "Fragments": plain-text citations come with phase 11.
+        assert_eq!(
+            codes(markdown_html(
+                src,
+                Profile::Fragment,
+                Some(SMITH),
+                CitationStyle::Apa
+            )),
+            [crate::E_UNIMPLEMENTED]
+        );
+        // Without citations, `refs` isn't read.
+        assert!(markdown_html("Plain.", Profile::Block, Some("{}"), CitationStyle::Apa).is_ok());
+    }
+
+    /// Plan D1: `content.annotated`'s `refs` join the references part (a
+    /// key in both is E-REF-SYNTAX); the citation list and the bibliography
+    /// with the pop-up come back apart.
+    #[test]
+    fn d1_annotated_refs_join_the_part() {
+        let parts = |body: &str| {
+            vec![
+                ("title".to_owned(), "T".to_owned()),
+                ("body".to_owned(), body.to_owned()),
+            ]
+        };
+        let e = super::annotated(
+            &parts("See ![](cite:smith2020)."),
+            Some(SMITH),
+            CitationStyle::Chicago,
+        )
+        .unwrap();
+        let list = e.citations.unwrap_or_default();
+        assert!(list.starts_with("  <section class=\"cite-list\""), "{list}");
+        let bib = e.bibliography.unwrap_or_default();
+        assert!(
+            bib.starts_with("  <section class=\"bibliography\""),
+            "{bib}"
+        );
+        assert!(bib.contains("id=\"ref-doe2021\""), "{bib}");
+        assert!(
+            bib.ends_with(
+                "  <div class=\"cite-pop\" id=\"cite-pop\" role=\"tooltip\" \
+             aria-hidden=\"true\" hidden></div>"
+            ),
+            "{bib}"
+        );
+        let apa = super::annotated(&parts("No cites."), Some(SMITH), CitationStyle::Apa).unwrap();
+        assert!(apa.citations.is_none());
+        assert!(apa.bibliography.is_some_and(|b| !b.contains("cite-pop")));
+        let mut both = parts("See ![](cite:smith2020).");
+        both.push((
+            "references".to_owned(),
+            "[smith2020]\ntype = \"book\"\n".to_owned(),
+        ));
+        let ds = super::annotated(&both, Some(SMITH), CitationStyle::Apa)
+            .err()
+            .unwrap_or_default();
+        assert!(ds.iter().any(|d| d.code == "E-REF-SYNTAX"), "{ds:?}");
+    }
+
+    /// Plan D1: `content.bibliography` gives the section in the style, ""
+    /// for no items, E-REF-SYNTAX for bad `refs`.
+    #[test]
+    fn d1_bibliography() {
+        let apa = super::bibliography(SMITH, CitationStyle::Apa).unwrap();
+        assert!(apa.contains("<h2 id=\"bib-h\">References</h2>"), "{apa}");
+        assert!(apa.contains("<li id=\"ref-smith2020\"><span id=\"reftext-smith2020\">Smith, J. (2020). <i>Margins</i>.</span></li>"), "{apa}");
+        assert_eq!(super::bibliography("[]", CitationStyle::Apa).unwrap(), "");
+        let ds = super::bibliography("[{\"id\": \"x\"}]", CitationStyle::Chicago).unwrap_err();
+        assert_eq!(ds[0].code, "E-REF-SYNTAX");
     }
 }

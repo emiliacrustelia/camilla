@@ -39,7 +39,7 @@ pub mod write;
 pub use editor::{AnnotatedEntry, HeadMeta, Output, Page};
 pub use index::FileDiagnostic;
 
-pub use model::{ByteRange, Diagnostic, Origin, Severity};
+pub use model::{ByteRange, CitationStyle, Diagnostic, Origin, Severity};
 
 /// The diagnostic code for a function a later phase implements.
 pub const E_UNIMPLEMENTED: &str = "E-UNIMPLEMENTED";
@@ -284,7 +284,7 @@ impl RenderCore {
             )]
         })?;
         let eid = entry.header.as_ref().and_then(|h| h.id.clone());
-        editor::preview(&entry.source).map_err(|ds| {
+        editor::preview(&entry.source, self.citation_style()).map_err(|ds| {
             ds.into_iter()
                 .map(|mut d| {
                     if d.entry.is_none() {
@@ -296,25 +296,42 @@ impl RenderCore {
         })
     }
 
+    /// The site's `citation-style` (B4); Chicago, the reference checker's
+    /// default, before a snapshot with a site config is loaded.
+    pub fn citation_style(&self) -> CitationStyle {
+        self.index
+            .as_ref()
+            .and_then(|i| i.config.as_ref())
+            .map_or(CitationStyle::Chicago, |c| c.citation_style)
+    }
+
     /// `content.markdown` (01 §4.1; [`editor::markdown_html`]): Markdown in a
-    /// profile, as HTML. `refs` joins with citations in phase 10.
+    /// profile, as HTML; citations are markers in the site's style, their
+    /// keys items of `refs` (plan D1).
     pub fn markdown(
         &self,
         src: &str,
         profile: Profile,
-        _refs: Option<&str>,
+        refs: Option<&str>,
     ) -> Result<String, Vec<Diagnostic>> {
-        editor::markdown_html(src, profile)
+        editor::markdown_html(src, profile, refs, self.citation_style())
     }
 
-    /// `content.annotated` (01 §4.1; spec §3): an annotated entry's parts,
-    /// as name and source pairs, rendered. `refs` joins in phase 10.
+    /// `content.annotated` (01 §4.1; spec §3, §7.3): an annotated entry's
+    /// parts, as name and source pairs, rendered with its citations in the
+    /// site's style; `refs` items join the `references` part (plan D1).
     pub fn annotated(
         &self,
         parts: &[(String, String)],
-        _refs: Option<&str>,
+        refs: Option<&str>,
     ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
-        editor::annotated(parts)
+        editor::annotated(parts, refs, self.citation_style())
+    }
+
+    /// `content.bibliography` (01 §4.1; plan D1): the bibliography section
+    /// of `refs`, CSL-JSON items, in the site's style.
+    pub fn bibliography(&self, refs: &str) -> Result<String, Vec<Diagnostic>> {
+        editor::bibliography(refs, self.citation_style())
     }
 
     /// `content.plain-text` (01 §4.1; [`editor::plain_text`]): plain text,
