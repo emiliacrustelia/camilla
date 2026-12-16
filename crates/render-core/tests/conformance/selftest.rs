@@ -414,3 +414,86 @@ fn an6_transcript_is_deterministic() {
     );
     assert_eq!(a.cases, b.cases);
 }
+
+// --- Citation views ------------------------------------------------------------
+
+/// Spec §5.8 (phase 10): the citation views are compared structurally and
+/// cross-checked against the article, so a marker out of body order, a
+/// list item missing or a back link to the wrong citation fails.
+#[test]
+fn an6_citation_views_cross_check_the_article() {
+    use crate::runner::cites;
+    use crate::runner::model::{Cite, Flat};
+    use crate::runner::views::Views;
+    let marker = |n: usize, b: &str| {
+        format!(
+            "<a class=\"cite\" href=\"#cite-{b}\" id=\"cite-ref-{n}\" data-cite=\"{b}\" \
+             aria-describedby=\"cite-{b}-text\">[{b}]</a>"
+        )
+    };
+    let item = |b: &str, back: usize| {
+        format!(
+            "<li id=\"cite-{b}\" data-cite=\"{b}\"><span class=\"cite-label\">{b}.</span> \
+             <span class=\"cite-text\" id=\"cite-{b}-text\">N.</span> <a class=\"cite-back\" \
+             href=\"#cite-ref-{back}\" aria-label=\"Back\">\u{21a9}</a></li>"
+        )
+    };
+    let bib = "<li id=\"ref-doe2021\"><span id=\"reftext-doe2021\">D.</span></li>\
+               <li id=\"ref-smith2020\"><span id=\"reftext-smith2020\">S.</span></li>";
+    let mut flat = Flat::default();
+    flat.info.cites = ["smith2020", "doe2021", "smith2020"]
+        .iter()
+        .enumerate()
+        .map(|(atom, k)| Cite {
+            key: (*k).to_owned(),
+            atom,
+        })
+        .collect();
+    let model = json!({
+        "cites": ["b1", "b2", "b1"],
+        "list": [
+            {"b": "b1", "key": "smith2020", "locator": "p. 45", "form": "full"},
+            {"b": "b2", "key": "doe2021", "locator": "", "form": "full"},
+        ],
+        "groups": [],
+    });
+    let exp = json!({
+        "cites": ["b1", "b2", "b1"],
+        "citation_list": {"b1": ["smith2020", "p. 45", "full"], "b2": ["doe2021", "", "full"]},
+        "bibliography": ["doe2021", "smith2020"],
+        "cite_groups": [],
+    });
+    let exp = exp.as_object().unwrap();
+    let run = |html: &str| {
+        cites::check(html, &Views::default(), &flat, Some(&model), "chicago", exp)
+            .into_iter()
+            .map(|(k, r)| (k, r.is_ok()))
+            .collect::<Vec<_>>()
+    };
+    let good = format!(
+        "{}{}{}<ol>{}{}</ol>{bib}",
+        marker(1, "b1"),
+        marker(2, "b2"),
+        marker(3, "b1"),
+        item("b1", 1),
+        item("b2", 2)
+    );
+    assert_eq!(
+        run(&good),
+        [
+            ("cites", true),
+            ("citation_list", true),
+            ("bibliography", true),
+            ("cite_groups", true)
+        ]
+    );
+    let swapped = good.replace("id=\"cite-ref-2\"", "id=\"cite-ref-9\"");
+    assert_eq!(run(&swapped)[0], ("cites", false));
+    let wrong_back = good.replace("href=\"#cite-ref-2\"", "href=\"#cite-ref-3\"");
+    assert_eq!(run(&wrong_back)[1], ("citation_list", false));
+    let reordered = good.replace(bib, "");
+    assert_eq!(run(&reordered)[2], ("bibliography", false));
+    // APA: no list, and the markers carry keys.
+    let apa = cites::check(&good, &Views::default(), &flat, Some(&model), "apa", exp);
+    assert!(apa.iter().take(2).all(|(_, r)| r.is_err()), "{apa:?}");
+}
