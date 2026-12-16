@@ -159,10 +159,14 @@ impl Engine {
         }
         // Hayagriva groups cites only when the style sets a group delimiter
         // or `collapse` (`BibliographyDriver::finish`, step 3).
+        // The fallback run needs only the clusters: grouping never changes
+        // the bibliography, so the copy has none, which keeps the rerun's
+        // cost down (04 M9, phase 10 security review).
         let apa_ungrouped = apa.clone().map(|mut s| {
             s.citation.cite_group_delimiter = None;
             s.citation.collapse = None;
             s.citation.after_collapse_delimiter = None;
+            s.bibliography = None;
             s
         });
         Self {
@@ -484,6 +488,8 @@ mod tests {
             "{c:?}"
         );
         assert_eq!(c.html, "(Smith, n.d.; Smith, n.d.; Smith, 2020)");
+        // The bibliography comes from the first run; the rerun has none.
+        assert_eq!(out.bibliography.len(), 5, "{:?}", out.bibliography);
     }
     use hayagriva::ElemChildren;
     use hayagriva::citationberg::{FontVariant, TextDecoration};
