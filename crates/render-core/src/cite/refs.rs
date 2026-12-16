@@ -37,7 +37,7 @@ use hayagriva::citationberg::taxonomy::Kind;
 use model::{Diagnostic, Origin};
 use serde_json::{Map, Value};
 
-use crate::annotate::E_BUDGET;
+use crate::annotate::{E_BUDGET, MAX_SOURCE_BYTES};
 use crate::diag::rc_error;
 
 /// The `references` part or a `refs` value is invalid (spec §2).
@@ -124,6 +124,14 @@ fn syntax(message: String) -> Diagnostic {
     rc_error(E_REF_SYNTAX, message).with_part(PART)
 }
 
+/// E-BUDGET for `n` references, over [`MAX_REFERENCES`] (04 M9).
+fn too_many(n: usize) -> Diagnostic {
+    rc_error(
+        E_BUDGET,
+        format!("there are {n} references; an entry may have at most {MAX_REFERENCES}"),
+    )
+}
+
 impl References {
     /// Reads the `references` part (spec §7.4). An absent or blank part has
     /// no items. Returns the items and every E-REF-SYNTAX found.
@@ -143,6 +151,11 @@ impl References {
                 return (refs, diags);
             }
         };
+        // Counted before any item is checked (04 M9).
+        if table.len() > MAX_REFERENCES {
+            diags.push(too_many(table.len()).with_part(PART));
+            return (refs, diags);
+        }
         for (key, value) in table {
             let item = match value {
                 toml::Value::Table(t) => serde_json::to_value(t)
@@ -174,6 +187,18 @@ impl References {
     fn read_json(json: &str) -> (Self, Vec<Diagnostic>) {
         let mut refs = Self::default();
         let mut diags = Vec::new();
+        // A module's `refs` gets the entry source's cap, and its items are
+        // counted before any is checked (04 M9).
+        if json.len() > MAX_SOURCE_BYTES {
+            diags.push(rc_error(
+                E_BUDGET,
+                format!(
+                    "refs is {} bytes; it may be at most {MAX_SOURCE_BYTES}",
+                    json.len()
+                ),
+            ));
+            return (refs, diags);
+        }
         let items = match serde_json::from_str::<Value>(json) {
             Ok(Value::Array(items)) => items,
             Ok(_) => {
@@ -187,6 +212,10 @@ impl References {
                 return (refs, diags);
             }
         };
+        if items.len() > MAX_REFERENCES {
+            diags.push(too_many(items.len()));
+            return (refs, diags);
+        }
         for (n, value) in items.into_iter().enumerate() {
             let Value::Object(m) = value else {
                 diags.push(syntax(format!("refs item {n} is not an object")));
@@ -271,12 +300,7 @@ impl References {
     /// CSL engine must not run.
     pub fn over_budget(&self) -> Option<Diagnostic> {
         let n = self.items.len() + self.invalid.len();
-        (n > MAX_REFERENCES).then(|| {
-            rc_error(
-                E_BUDGET,
-                format!("there are {n} references; an entry may have at most {MAX_REFERENCES}"),
-            )
-        })
+        (n > MAX_REFERENCES).then(|| too_many(n))
     }
 
     /// The number of valid items.
@@ -466,18 +490,30 @@ mod tests {
         let (at, ds) = References::from_toml(&part(MAX_REFERENCES));
         assert!(ds.is_empty(), "{ds:?}");
         assert!(at.over_budget().is_none());
+        // Over the cap, nothing is checked: one E-BUDGET, no items
+        // (phase 10 security review).
         let (over, ds) = References::from_toml(&part(MAX_REFERENCES + 1));
-        assert!(ds.is_empty(), "{ds:?}");
-        assert_eq!(
-            over.over_budget().map(|d| d.code),
-            Some(E_BUDGET.to_owned())
-        );
-        // Invalid items count too: they're still read.
+        assert_eq!(codes(&ds), [E_BUDGET], "{ds:?}");
+        assert!(over.is_empty());
+        // Invalid items count too.
         let mut bad = part(MAX_REFERENCES);
         bad.push_str("[no_type]\ntitle = \"T\"\n");
-        let (bad, ds) = References::from_toml(&bad);
-        assert_eq!(codes(&ds), [E_REF_SYNTAX]);
-        assert!(bad.over_budget().is_some());
+        let (_, ds) = References::from_toml(&bad);
+        assert_eq!(codes(&ds), [E_BUDGET]);
+        // So do a `refs` value's items, junk included, and its bytes.
+        let junk = format!("[{}1]", "1,".repeat(MAX_REFERENCES));
+        let (_, ds) = References::from_json(&junk);
+        assert_eq!(codes(&ds), [E_BUDGET]);
+        let big = format!("[\"{}\"]", "x".repeat(MAX_SOURCE_BYTES));
+        let (_, ds) = References::from_json(&big);
+        assert_eq!(codes(&ds), [E_BUDGET]);
+        // The part and `refs` together are checked after the merge.
+        let (mut both, _) = References::from_toml(&part(MAX_REFERENCES));
+        let json = r#"[{"id": "extra", "type": "book", "title": "T"}]"#;
+        let (given, ds) = References::from_json(json);
+        assert!(ds.is_empty(), "{ds:?}");
+        assert!(both.merge(given).is_empty());
+        assert!(both.over_budget().is_some());
     }
 
     const SMITH: &str = "[smith2020]\ntype = \"book\"\ntitle = \"Margins and Meaning\"\n\
