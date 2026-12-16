@@ -626,9 +626,9 @@ fn analyse_in(src: &str, checks: excerpt::Checks) -> (Doc, EnvelopeRest) {
         .as_ref()
         .map(|f| f.strip_suffix('\n').unwrap_or(f).to_owned());
     doc.header = env.header.take();
-    // The parts are moved out of the envelope, not copied: a part's line
-    // map is as long as the part, and a copy of the body's would be live
-    // while the body is parsed (04 M9, DEC-24).
+    // The parts are moved out of the envelope, not copied: a part's text
+    // (and, for CRLF, its map's shifts) are as long as the part, and a copy
+    // of the body's would be live while the body is parsed (04 M9, DEC-24).
     let mut take = |name: PartName| -> Option<Part> {
         let i = env.parts.iter().position(|p| p.name == name)?;
         Some(env.parts.swap_remove(i))
