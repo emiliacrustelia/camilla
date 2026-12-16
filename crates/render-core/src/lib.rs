@@ -123,6 +123,18 @@ pub struct Caller {
     pub instance: Option<String>,
 }
 
+/// An entry whose body embeds an anchor (01 §5.1; TR6): what
+/// [`RenderCore::inbound`] returns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inbound {
+    /// The embedding entry's logical path (`blog/on-margins`).
+    pub path: String,
+    /// Its ID, if its header has one.
+    pub id: Option<String>,
+    /// The anchor it embeds.
+    pub anchor: String,
+}
+
 /// The `_source/` files a commit may carry and those that stay on this
 /// machine (WIT `build.publish-files`; D9, DEC-15, 04 M12).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -242,6 +254,27 @@ impl RenderCore {
             .as_ref()
             .and_then(|i| i.config.as_ref())
             .map_or_else(|| "{}".to_owned(), |c| json::config_json(c).to_string())
+    }
+
+    /// The entries whose body embeds entry `id`'s `anchor`, or any of its
+    /// anchors with `None`, in anchor then path order (01 §5.1; TR6):
+    /// before an anchor that other pages use is renamed or deleted the
+    /// editor warns (phase 28), and `move` and `delete` answer `409` with
+    /// them (phase 14). In the publish profile drafts are left out. Not a
+    /// WIT function yet (phase 11 decision F).
+    pub fn inbound(&self, id: &str, anchor: Option<&str>) -> Vec<Inbound> {
+        self.index
+            .as_ref()
+            .map(|i| {
+                i.inbound(id, anchor)
+                    .map(|(e, a)| Inbound {
+                        path: e.path.as_str().to_owned(),
+                        id: e.id().map(str::to_owned),
+                        anchor: a.to_owned(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// `build.publish-view` (D9, DEC-15, 04 M12(a), T4.7): the `_source/`
