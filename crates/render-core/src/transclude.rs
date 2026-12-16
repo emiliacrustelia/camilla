@@ -320,9 +320,9 @@ impl<'a> Site<'a> {
     /// two sources of 1 MiB took 9 s in wasm without it, 1,000 passed the
     /// deadline). Stops once the cache is full; the rest are found as they
     /// are written.
-    fn prefetch(&self, refs: &[(String, String)]) {
+    fn prefetch(&self, refs: &crate::index::TxRefs) {
         let mut by_entry: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for (entry, anchor) in refs {
+        for (entry, anchor) in refs.iter() {
             by_entry.entry(entry).or_default().push(anchor);
         }
         for (entry, anchors) in by_entry {
@@ -371,7 +371,7 @@ impl<'a> Site<'a> {
 impl Embeds for Site<'_> {
     fn prepare(&self, doc: &Doc) {
         if let Some(body) = doc.part(PartName::Body) {
-            self.prefetch(&crate::index::tx_refs(body));
+            self.prefetch(&crate::index::TxRefs::of(body));
         }
     }
 
