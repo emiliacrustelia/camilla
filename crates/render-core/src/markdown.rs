@@ -666,6 +666,18 @@ thread_local! {
     /// index parses a notes part again only if it holds `![` (04 M9,
     /// DEC-24). Test builds only.
     pub(crate) static NOTE_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many pulldown-cmark parsers this thread has built: a part
+    /// without caret definitions is parsed once, not once to look for them
+    /// and again to walk it (04 M9, DEC-24). Test builds only.
+    pub(crate) static PARSER_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A pulldown-cmark parser over `input` with [`options`]. Building it runs
+/// the parser's first pass, which holds the whole block tree.
+fn new_parser(input: &str) -> Parser<'_> {
+    #[cfg(test)]
+    PARSER_BUILDS.with(|n| n.set(n.get() + 1));
+    Parser::new_ext(input, options())
 }
 
 /// Parses a part's clean text with a profile (spec §1.2 step 4).
@@ -682,8 +694,18 @@ pub fn parse(text: &str, profile: Profile) -> Markdown {
 }
 
 fn parse_block(text: &str) -> Markdown {
-    let input = suppress_caret_definitions(text);
-    let walked = run(&input);
+    // The parse that looks for caret definitions is also the walk's first
+    // parse when it finds none, as in nearly every part. A near-cap body's
+    // parser tree is the largest thing in memory while it is parsed, so it
+    // is built once, not twice (04 M9, DEC-24).
+    let parser = new_parser(text);
+    let starts = caret_definition_starts(text, &parser);
+    let walked = if starts.is_empty() {
+        run_parsed(text, parser)
+    } else {
+        drop(parser);
+        run(&suppress_caret_definitions(text, starts))
+    };
     let mut md = Markdown {
         entities: walked.entities.into_iter().collect(),
         ..Markdown::default()
@@ -734,22 +756,12 @@ fn parse_block(text: &str) -> Markdown {
 /// Spec §1.6, decision 5: a link reference definition whose label starts
 /// with `^` is literal text in title, subtitle and body. Its `[` is replaced
 /// by `x` in the parser's input (same length, so offsets are unchanged); the
-/// replaced byte is still one character atom of the clean text.
-fn suppress_caret_definitions(text: &str) -> String {
+/// replaced byte is still one character atom of the clean text. `first`
+/// holds the definitions the first parse of `text` found.
+fn suppress_caret_definitions(text: &str, first: Vec<usize>) -> String {
     let mut input = text.to_owned();
-    for _ in 0..MAX_DEFINITION_ROUNDS {
-        let starts: Vec<usize> = {
-            let parser = Parser::new_ext(&input, options());
-            let mut v: Vec<usize> = parser
-                .reference_definitions()
-                .iter()
-                .filter(|(label, _)| label.starts_with('^'))
-                .map(|(_, def)| def.span.start)
-                .filter(|&s| input.as_bytes().get(s) == Some(&b'['))
-                .collect();
-            v.sort_unstable();
-            v
-        };
+    let mut starts = first;
+    for round in 1..=MAX_DEFINITION_ROUNDS {
         if starts.is_empty() {
             break;
         }
@@ -767,20 +779,44 @@ fn suppress_caret_definitions(text: &str) -> String {
                 break;
             }
         }
+        starts = if round < MAX_DEFINITION_ROUNDS {
+            caret_definition_starts(&input, &new_parser(&input))
+        } else {
+            Vec::new()
+        };
     }
     input
+}
+
+/// Where the `^` reference definitions `parser` found in `input` start,
+/// sorted (spec §1.6, decision 5).
+fn caret_definition_starts(input: &str, parser: &Parser<'_>) -> Vec<usize> {
+    let mut v: Vec<usize> = parser
+        .reference_definitions()
+        .iter()
+        .filter(|(label, _)| label.starts_with('^'))
+        .map(|(_, def)| def.span.start)
+        .filter(|&s| input.as_bytes().get(s) == Some(&b'['))
+        .collect();
+    v.sort_unstable();
+    v
 }
 
 /// Both passes of the mask (S13): parse with math off, tokenize, parse the
 /// masked copy, merge.
 fn run(input: &str) -> Walk {
-    let pass1 = walk(input);
+    run_parsed(input, new_parser(input))
+}
+
+/// [`run`], with the first pass's parser of `input` already built.
+fn run_parsed<'a>(input: &'a str, parser: Parser<'a>) -> Walk {
+    let pass1 = walk(input, parser);
     let formulas = math::tokenize(input, &pass1.shape);
     if formulas.is_empty() {
         return pass1;
     }
     let masked = math::mask(input, &formulas);
-    let mut pass2 = walk(&masked);
+    let mut pass2 = walk(&masked, new_parser(&masked));
     pass2.atoms = merge(pass2.atoms, &formulas);
     pass2
         .images
@@ -1261,7 +1297,7 @@ fn image_kind(dest: &str) -> AtomKind {
     }
 }
 
-fn walk(input: &str) -> Walk {
+fn walk<'a>(input: &'a str, parser: Parser<'a>) -> Walk {
     let mut w = Walk::default();
     let mut nodes = NodeChunks::default();
     let mut opaque = 0usize;
@@ -1269,7 +1305,7 @@ fn walk(input: &str) -> Walk {
     let mut blocks: Vec<Block> = Vec::new();
     let mut open: Vec<usize> = Vec::new();
     let bytes = input.as_bytes();
-    for (ev, r) in Parser::new_ext(input, options()).into_offset_iter() {
+    for (ev, r) in parser.into_offset_iter() {
         if opaque > 0 {
             match ev {
                 Event::Start(_) => opaque += 1,
@@ -1699,6 +1735,33 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    /// 04 M9 (DEC-24): a part without caret definitions is parsed once,
+    /// though it is searched for them; math adds the masked copy's parse,
+    /// and caret definitions a parse per round plus the walk's, for at most
+    /// eight rounds.
+    #[test]
+    fn m9_part_without_caret_definitions_is_parsed_once() {
+        let builds = |text: &str| {
+            let before = PARSER_BUILDS.with(std::cell::Cell::get);
+            let md = parse(text, Profile::Block);
+            (PARSER_BUILDS.with(std::cell::Cell::get) - before, md)
+        };
+        assert_eq!(builds(&"- a\n".repeat(100)).0, 1);
+        assert_eq!(builds("x^2 and [b]\n\n[b]: /c\n").0, 1);
+        let (n, md) = builds("a $x^2$ b\n");
+        assert!(
+            md.atoms.iter().any(|a| a.kind == AtomKind::InlineMath),
+            "{md:?}"
+        );
+        assert_eq!(n, 2);
+        let (n, md) = builds("[^a]: b\n\nc\n");
+        assert_eq!(n, 3);
+        assert_eq!(md.atoms.first().map(|a| a.start), Some(0), "{md:?}");
+        // pulldown-cmark keeps a label's first definition, so each round
+        // neutralises one of these: 8 rounds' parses and the walk's.
+        assert_eq!(builds(&"[^a]: b\n\n".repeat(20)).0, 9);
     }
 
     /// 04 M9 (DEC-24): nodes collected in chunks read back, by index and
