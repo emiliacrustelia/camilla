@@ -74,6 +74,11 @@ impl CallStack {
         });
     }
 
+    /// Whether no call is open: a call starting now is a top-level call.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
     pub(crate) fn exit(&mut self) -> Vec<Diagnostic> {
         match self.frames.pop() {
             Some(mut frame) => {
