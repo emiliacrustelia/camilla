@@ -42,6 +42,7 @@ pub const DEFERRED_KEYS: &[(&str, u8, &str)] = &[
 
 const REF_EX: &str = "references and excerpts validation (E-REF-*, E-EX-*, W-*-UNUSED)";
 const MARKUP: &str = "citation and excerpt markup (render gives E-UNIMPLEMENTED until then)";
+const EX_SOURCE: &str = "an excerpt's source is used (W-REF-UNUSED), once excerpts are read";
 const GROUPS: &str = "adjacent-citation groups (N-CITE-GROUP, DEC-15)";
 
 const fn d(case: &'static str, key: &'static str, reason: &'static str) -> Deferral {
@@ -56,16 +57,16 @@ const fn d(case: &'static str, key: &'static str, reason: &'static str) -> Defer
 /// Checks that wait for phase 10 (phase 08 decision A).
 pub const DEFERRED_CASES: &[Deferral] = &[
     // Invalid cases whose errors come from the references and excerpts parts.
-    d("e36_citation_key_missing", "errors", REF_EX),
-    d("e39_references_invalid", "errors", REF_EX),
     d("e41_excerpt_missing", "errors", REF_EX),
     d("e42_excerpt_media_unchosen", "errors", REF_EX),
     d("e43_excerpt_unsafe_html", "errors", REF_EX),
     d("e44_excerpt_ref_missing", "errors", REF_EX),
     d("e45_excerpt_missing_field", "errors", REF_EX),
-    // Unused-source warnings.
-    d("v35_unused_reference_warning", "warnings", REF_EX),
+    // Unused-source warnings. An excerpt's source counts as used once the
+    // excerpts part is read (W-REF-UNUSED, spec §7.4).
+    d("v36_excerpt", "warnings", EX_SOURCE),
     d("v37_excerpt_unused_warning", "warnings", REF_EX),
+    d("v39_worked_example_3", "warnings", EX_SOURCE),
     // Bodies with citation or excerpt atoms: every view of the rendered
     // HTML, and the automatic checks that render.
     d("v32_citations_chicago", "markers", MARKUP),

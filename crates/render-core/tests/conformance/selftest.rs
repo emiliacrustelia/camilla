@@ -337,10 +337,11 @@ fn an6_deferred_checks_must_still_fail() {
     );
     assert!(eval.text.contains("cases pass,"));
 
-    let eval = evaluate(&deferred_report(Some((
-        "v40_apa_adjacent_merge",
-        "segments",
-    ))));
+    // Any row will do; the table only shrinks.
+    let Some(row) = crate::runner::deferrals::DEFERRED_CASES.last() else {
+        return;
+    };
+    let eval = evaluate(&deferred_report(Some((row.case, row.key))));
     assert_eq!(eval.problems.len(), 1, "{:?}", eval.problems);
     assert!(
         eval.problems[0].contains("remove the deferral"),
@@ -350,19 +351,27 @@ fn an6_deferred_checks_must_still_fail() {
     assert!(
         eval.status
             .iter()
-            .any(|(n, s)| n == "v40_apa_adjacent_merge" && *s == Status::Fail)
+            .any(|(n, s)| n == row.case && *s == Status::Fail)
     );
 }
 
 #[test]
 fn an6_a_deferral_without_its_check_is_stale() {
+    // The first row's case, with every check of it gone.
+    let rows = crate::runner::deferrals::DEFERRED_CASES;
+    let Some(row) = rows.first() else {
+        return;
+    };
     let mut report = deferred_report(None);
-    report
-        .cases
-        .retain(|c| c.name != "e36_citation_key_missing");
+    report.cases.retain(|c| c.name != row.case);
     let eval = crate::runner::report::evaluate(&report);
-    assert_eq!(eval.problems.len(), 1, "{:?}", eval.problems);
-    assert!(eval.problems[0].starts_with("e36_citation_key_missing errors"));
+    let n = rows.iter().filter(|d| d.case == row.case).count();
+    assert_eq!(eval.problems.len(), n, "{:?}", eval.problems);
+    assert!(
+        eval.problems[0].starts_with(&format!("{} {}", row.case, row.key)),
+        "{:?}",
+        eval.problems
+    );
 }
 
 // --- Transcript ----------------------------------------------------------------

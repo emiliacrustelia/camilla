@@ -15,6 +15,7 @@ use std::ops::Range;
 use model::{ByteRange, Diagnostic, Header, Origin};
 
 use crate::Profile;
+use crate::cite::{self, References, Uses};
 use crate::diag::{byte_range, rc_error};
 use crate::envelope::{self, Part, PartName};
 use crate::markdown::{self, AtomKind, Markdown, NodeKind};
@@ -76,7 +77,7 @@ pub const E_BUDGET: &str = "E-BUDGET";
 
 /// The codes of the annotation rules (spec §2), which a whole-site index
 /// leaves to rendering.
-pub const RULE_CODES: [&str; 25] = [
+pub const RULE_CODES: [&str; 28] = [
     E_ENV,
     E_LEX,
     E_UNMATCHED_START,
@@ -102,6 +103,9 @@ pub const RULE_CODES: [&str; 25] = [
     E_EMBED_SYNTAX,
     E_EMBED_PART,
     E_BUDGET,
+    cite::E_REF_MISSING,
+    cite::E_REF_SYNTAX,
+    cite::W_REF_UNUSED,
 ];
 
 /// Whether a code is one of [`RULE_CODES`].
@@ -354,6 +358,8 @@ pub struct Doc {
     pub notes: Vec<NoteDoc>,
     /// The `references` part as written (spec §7.4).
     pub references: Option<String>,
+    /// Its valid items, read (spec §7.4; E-REF-SYNTAX).
+    pub refs: References,
     /// The `excerpts` part as written (spec §7.5).
     pub excerpts: Option<String>,
     /// Valid annotation spans, by ID.
@@ -550,6 +556,7 @@ pub(crate) fn analyse_with_rest(src: &str) -> (Doc, EnvelopeRest) {
         parts: Vec::new(),
         notes: Vec::new(),
         references: None,
+        refs: References::default(),
         excerpts: None,
         ann: BTreeMap::new(),
         anchors: BTreeMap::new(),
@@ -651,6 +658,7 @@ pub fn analyse_parts(given: &[(String, String)]) -> Doc {
         parts: Vec::new(),
         notes: Vec::new(),
         references: None,
+        refs: References::default(),
         excerpts: None,
         ann: BTreeMap::new(),
         anchors: BTreeMap::new(),
@@ -842,6 +850,7 @@ fn finish_analysis(doc: &mut Doc, inputs: Vec<(PartName, Input<'_>)>) -> Option<
         doc.diagnostics.push(d);
     }
     check_embeds(doc);
+    check_sources(doc);
     if !doc.has_errors() {
         number(doc);
     }
@@ -1099,13 +1108,39 @@ fn check_embeds(doc: &mut Doc) {
     doc.diagnostics.extend(found);
 }
 
-fn is_ref_key(s: &str) -> bool {
-    let b = s.as_bytes();
-    !b.is_empty()
-        && b.len() <= 64
-        && b.first().is_some_and(u8::is_ascii_alphanumeric)
-        && b.iter()
-            .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
+/// Spec §2 draft 3, §7.4 (B1, B4): the `references` part (E-REF-SYNTAX),
+/// each citation's key against it (E-REF-MISSING) and the items nothing
+/// uses (W-REF-UNUSED). The valid items stay on the doc for rendering.
+fn check_sources(doc: &mut Doc) {
+    let (refs, mut found) = References::from_toml(doc.references.as_deref().unwrap_or_default());
+    let mut uses = Uses::default();
+    // Citations are allowed only in the body (E-EMBED-PART).
+    if let Some(p) = doc.part(PartName::Body) {
+        for img in &p.md.images {
+            let Some(a) =
+                p.md.atoms
+                    .get(img.atom)
+                    .filter(|a| a.kind == AtomKind::Cite)
+            else {
+                continue;
+            };
+            let src = img.raw_dest.as_deref().unwrap_or(&img.dest);
+            let Some(key) = src.strip_prefix("cite:").filter(|k| cite::is_ref_key(k)) else {
+                continue;
+            };
+            uses.add(key);
+            if let Some(mut d) = refs.missing(key, "a citation") {
+                d.part = Some(PartName::Body.as_str().to_owned());
+                d.range = p.range(a.start, a.end);
+                found.push(d);
+            }
+        }
+    }
+    // Excerpts (spec §7.5): each capture's `ref` is added to `uses`, and
+    // checked with `refs.missing`, here, before the unused check.
+    found.extend(refs.unused(&uses));
+    doc.diagnostics.extend(found);
+    doc.refs = refs;
 }
 
 fn is_entry_id(s: &str) -> bool {
@@ -1120,7 +1155,7 @@ fn is_entry_id(s: &str) -> bool {
 
 /// `cite:KEY` (spec §1.10 `CiteDest`).
 pub fn is_cite_dest(src: &str) -> bool {
-    src.strip_prefix("cite:").is_some_and(is_ref_key)
+    src.strip_prefix("cite:").is_some_and(cite::is_ref_key)
 }
 
 /// `tx:ENTRY#ANCHOR` (spec §1.10 `TxDest`): the entry and the anchor.
