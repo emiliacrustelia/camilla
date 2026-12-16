@@ -73,9 +73,9 @@ Write tests together with the code. Every requirement or M-action you implement 
 ## Git workflow
 
 - One branch per phase, `phase/NN-<slug>`, made from an up-to-date `main`. Use sub-branches (`phase/NN-<slug>-<task>`) only when a subagent works in its own worktree.
-- Small commits, one logical change each, every one passing `cargo test` for the crates it touches.
+- Small commits, one logical change each, every one passing `cargo test` for the crates it touches. PRs merge by rebase, so each commit lands on `main` on its own.
 - Open a PR with `gh pr create` (body template in `.claude/skills/phase/SKILL.md`). **Never push to `main`, never force-push a shared branch, and never merge a PR directly** (`gh pr merge` stays denied).
-- **Auto-merge (user decision, 2026-12-12).** After opening a PR, turn on GitHub auto-merge for it through the app (merge method: squash, because `main` requires linear history), so GitHub merges it once the required checks on `main` pass. Two exceptions, where you leave auto-merge off and tell the user the PR waits for them:
+- **Auto-merge (user decision, 2026-12-12; rebase since 2026-12-15).** After opening a PR, turn on GitHub auto-merge for it through the app, so GitHub merges it once the required checks on `main` pass. The merge method is rebase: `main` requires linear history, which rules out merge commits, and rebase keeps each commit, so one change can be reverted on its own. (The published site's Save PRs still squash; that's 02 §2.4 and S16, not this repo.) Two exceptions, where you leave auto-merge off and tell the user the PR waits for them:
   - an open checkpoint: a 🔒 sign-off, a ✅ approval, or a PROPOSAL or CONFLICT awaiting an answer. Turn auto-merge on only after the user clears it in their own message;
   - GitHub refuses because nothing on `main` is required ("clean status"). Then the user merges.
 - Never commit secrets, `.env*`, `.claude/settings.local.json`, real tokens in test fixtures (use obvious fakes such as `ghu_TESTTESTTEST`), or the user's personal data.
