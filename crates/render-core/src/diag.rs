@@ -54,6 +54,11 @@ struct Frame {
     reported: Vec<Diagnostic>,
     /// Reports past [`MAX_REPORTS_PER_CALL`].
     dropped: usize,
+    /// render-core's own notes kept, and the code and count of those past
+    /// [`MAX_REPORTS_PER_CALL`]: counted apart from the module's reports,
+    /// so neither crowds out or is blamed for the other.
+    notes: usize,
+    notes_dropped: Option<(String, usize)>,
 }
 
 /// The host's call stack, as render-core sees it (01 §3.5 `snapshot`).
@@ -71,6 +76,8 @@ impl CallStack {
             caller,
             reported: Vec::new(),
             dropped: 0,
+            notes: 0,
+            notes_dropped: None,
         });
     }
 
@@ -92,6 +99,18 @@ impl CallStack {
                             frame.dropped
                         ),
                     );
+                    over.entry = instance(&frame.caller);
+                    frame.reported.push(over);
+                }
+                if let Some((code, n)) = frame.notes_dropped {
+                    let mut over = Diagnostic::warning(
+                        code.clone(),
+                        format!(
+                            "{n} more {code} diagnostics in this call than the \
+                             {MAX_REPORTS_PER_CALL} kept were dropped"
+                        ),
+                    )
+                    .with_origin(Origin::RenderCore);
                     over.entry = instance(&frame.caller);
                     frame.reported.push(over);
                 }
@@ -123,17 +142,22 @@ impl CallStack {
 
     /// Records render-core's own diagnostic in the innermost call, with the
     /// caller's instance as its entry unless it names one (phase 11
-    /// decision B: `W-TX-MISSING`). It counts towards
-    /// [`MAX_REPORTS_PER_CALL`]. Outside any call it is dropped: the
+    /// decision B: `W-TX-MISSING`). At most [`MAX_REPORTS_PER_CALL`] are
+    /// kept, apart from the module's reports; the rest become one summary
+    /// of the same code at `exit-call`. Outside any call it is dropped: the
     /// caller has the markup that says it.
     pub(crate) fn note(&mut self, diagnostic: Diagnostic) {
         let Some(frame) = self.frames.last_mut() else {
             return;
         };
-        if frame.reported.len() >= MAX_REPORTS_PER_CALL {
-            frame.dropped += 1;
+        if frame.notes >= MAX_REPORTS_PER_CALL {
+            let (_, n) = frame
+                .notes_dropped
+                .get_or_insert_with(|| (diagnostic.code.clone(), 0));
+            *n += 1;
             return;
         }
+        frame.notes += 1;
         let mut d = diagnostic.with_origin(Origin::RenderCore);
         if d.entry.is_none() {
             d.entry = instance(&frame.caller);
@@ -292,6 +316,33 @@ mod tests {
         }
         assert_eq!(stack.exit().len(), MAX_REPORTS_PER_CALL);
         assert_eq!(stack.exit().len(), 1);
+    }
+
+    /// Phase 11 security review: render-core's notes have their own cap,
+    /// so a module that fills its 100 reports doesn't silence
+    /// `W-TX-MISSING`, and the notes past the cap are summed up as
+    /// render-core's, never blamed on the module.
+    #[test]
+    fn tr2_notes_are_capped_apart_from_reports() {
+        let mut stack = CallStack::default();
+        stack.enter(caller("me.flood"));
+        for _ in 0..MAX_REPORTS_PER_CALL {
+            stack.report(Diagnostic::warning("W-FLOOD", "m"));
+        }
+        for _ in 0..MAX_REPORTS_PER_CALL + 3 {
+            stack.note(Diagnostic::warning(crate::transclude::W_TX_MISSING, "n"));
+        }
+        let out = stack.exit();
+        assert_eq!(out.len(), 2 * MAX_REPORTS_PER_CALL + 1);
+        assert!(!out.iter().any(|d| d.code == E_MODULE_DIAGNOSTIC));
+        let notes: Vec<_> = out
+            .iter()
+            .filter(|d| d.code == crate::transclude::W_TX_MISSING)
+            .collect();
+        assert_eq!(notes.len(), MAX_REPORTS_PER_CALL + 1);
+        assert!(notes.iter().all(|d| d.origin == Origin::RenderCore));
+        let last = out.last().map(|d| d.message.as_str()).unwrap_or_default();
+        assert!(last.starts_with("3 more W-TX-MISSING"), "{last}");
     }
 
     #[test]
