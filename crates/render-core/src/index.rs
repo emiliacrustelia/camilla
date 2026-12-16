@@ -104,7 +104,7 @@ fn images<'a>(mds: impl Iterator<Item = &'a Markdown>) -> Vec<String> {
 
 /// The valid `tx:` references of a body, `(entry ID, anchor)`, each once, in
 /// document order (spec §7.2).
-fn tx_refs(body: &annotate::PartDoc) -> Vec<(String, String)> {
+pub(crate) fn tx_refs(body: &annotate::PartDoc) -> Vec<(String, String)> {
     let md = &body.md;
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
