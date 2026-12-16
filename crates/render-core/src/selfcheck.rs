@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use model::Diagnostic;
+use model::{CitationStyle, Diagnostic};
 
 use crate::annotate::{self, Doc, segments};
 use crate::{Profile, editor, entry, write};
@@ -21,10 +21,10 @@ use crate::{Profile, editor, entry, write};
 /// Returns what failed, with the input, for the fuzzer or the proptest to
 /// report.
 pub fn check(src: &str) -> Result<(), String> {
-    let _ = editor::markdown_html(src, Profile::Block);
-    let _ = editor::markdown_html(src, Profile::Inline);
+    let _ = editor::markdown_html(src, Profile::Block, None, CitationStyle::Chicago);
+    let _ = editor::markdown_html(src, Profile::Inline, None, CitationStyle::Chicago);
     let _ = editor::plain_text(src, Profile::Block);
-    let rendered = editor::preview(src);
+    let rendered = editor::preview(src, CitationStyle::Chicago);
     let parsed = editor::parse_entry(src);
     let doc = annotate::analyse(src);
     if doc.has_errors() {
@@ -80,7 +80,9 @@ pub fn check(src: &str) -> Result<(), String> {
             "RT2: the canonical form isn't a fixed point: {canonical:?} became {twice:?}"
         ));
     }
-    if !split_break && merged(editor::preview(&canonical)) != merged(rendered) {
+    if !split_break
+        && merged(editor::preview(&canonical, CitationStyle::Chicago)) != merged(rendered)
+    {
         return Err(format!(
             "RT3: {src:?} and its canonical form {canonical:?} render differently"
         ));

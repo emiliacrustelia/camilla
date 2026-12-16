@@ -151,7 +151,7 @@ fn m9_budget_caps_table_cells() {
     );
     // content.annotated: the same.
     let parts = [("body".to_owned(), table(4097))];
-    assert_eq!(codes(&analyse_parts(&parts)), [E_BUDGET]);
+    assert_eq!(codes(&analyse_parts(&parts, None)), [E_BUDGET]);
 }
 
 /// Inline elements nest at most `MAX_NESTING` deep (04 M9; phase 08

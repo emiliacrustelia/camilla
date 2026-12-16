@@ -41,9 +41,10 @@ pub const DEFERRED_KEYS: &[(&str, u8, &str)] = &[
 ];
 
 const REF_EX: &str = "references and excerpts validation (E-REF-*, E-EX-*, W-*-UNUSED)";
-const MARKUP: &str = "citation and excerpt markup (render gives E-UNIMPLEMENTED until then)";
+const MARKUP: &str = "excerpt markup (render gives E-UNIMPLEMENTED until then)";
 const EX_SOURCE: &str = "an excerpt's source is used (W-REF-UNUSED), once excerpts are read";
-const GROUPS: &str = "adjacent-citation groups (N-CITE-GROUP, DEC-15)";
+const GROUPS: &str = "adjacent-citation groups (N-CITE-GROUP, DEC-15) in the model: a Chicago group shows no \
+     segment in HTML without annotations";
 
 const fn d(case: &'static str, key: &'static str, reason: &'static str) -> Deferral {
     Deferral {
@@ -67,25 +68,8 @@ pub const DEFERRED_CASES: &[Deferral] = &[
     d("v36_excerpt", "warnings", EX_SOURCE),
     d("v37_excerpt_unused_warning", "warnings", REF_EX),
     d("v39_worked_example_3", "warnings", EX_SOURCE),
-    // Bodies with citation or excerpt atoms: every view of the rendered
-    // HTML, and the automatic checks that render.
-    d("v32_citations_chicago", "markers", MARKUP),
-    d("v32_citations_chicago", "focus", MARKUP),
-    d("v32_citations_chicago", "html_has", MARKUP),
-    d("v32_citations_chicago", "an12", MARKUP),
-    d("v32_citations_chicago", "annotated", MARKUP),
-    d("v32_citations_chicago", "rt", MARKUP),
-    d("v33_citation_locator_normalized", "an12", MARKUP),
-    d("v33_citation_locator_normalized", "annotated", MARKUP),
-    d("v33_citation_locator_normalized", "rt", MARKUP),
-    d("v34_citations_apa", "html_has", MARKUP),
-    d("v34_citations_apa", "html_lacks", MARKUP),
-    d("v34_citations_apa", "an12", MARKUP),
-    d("v34_citations_apa", "annotated", MARKUP),
-    d("v34_citations_apa", "rt", MARKUP),
-    d("v35_unused_reference_warning", "an12", MARKUP),
-    d("v35_unused_reference_warning", "annotated", MARKUP),
-    d("v35_unused_reference_warning", "rt", MARKUP),
+    // Bodies with excerpt atoms: every view of the rendered HTML, and the
+    // automatic checks that render.
     d("v36_excerpt", "html_has", MARKUP),
     d("v36_excerpt", "html_lacks", MARKUP),
     d("v36_excerpt", "an12", MARKUP),
@@ -97,37 +81,7 @@ pub const DEFERRED_CASES: &[Deferral] = &[
     d("v39_worked_example_3", "an12", MARKUP),
     d("v39_worked_example_3", "annotated", MARKUP),
     d("v39_worked_example_3", "rt", MARKUP),
-    d("v40_apa_adjacent_merge", "cite_groups", GROUPS),
-    d("v40_apa_adjacent_merge", "segments", MARKUP),
-    d("v40_apa_adjacent_merge", "html_has", MARKUP),
-    d("v40_apa_adjacent_merge", "an12", MARKUP),
-    d("v40_apa_adjacent_merge", "annotated", MARKUP),
-    d("v40_apa_adjacent_merge", "rt", MARKUP),
     d("v41_chicago_adjacent_unchanged", "cite_groups", GROUPS),
-    d("v41_chicago_adjacent_unchanged", "html_has", MARKUP),
-    d("v41_chicago_adjacent_unchanged", "html_lacks", MARKUP),
-    d("v41_chicago_adjacent_unchanged", "an12", MARKUP),
-    d("v41_chicago_adjacent_unchanged", "annotated", MARKUP),
-    d("v41_chicago_adjacent_unchanged", "rt", MARKUP),
-    d("v42_apa_no_merge_across_boundaries", "cite_groups", GROUPS),
-    d("v42_apa_no_merge_across_boundaries", "focus", MARKUP),
-    d("v42_apa_no_merge_across_boundaries", "html_has", MARKUP),
-    d("v42_apa_no_merge_across_boundaries", "an12", MARKUP),
-    d("v42_apa_no_merge_across_boundaries", "annotated", MARKUP),
-    d("v42_apa_no_merge_across_boundaries", "rt", MARKUP),
-    d("v43_apa_group_three_annotated", "cite_groups", GROUPS),
-    d("v43_apa_group_three_annotated", "markers", MARKUP),
-    d("v43_apa_group_three_annotated", "focus", MARKUP),
-    d("v43_apa_group_three_annotated", "html_has", MARKUP),
-    d("v43_apa_group_three_annotated", "an12", MARKUP),
-    d("v43_apa_group_three_annotated", "annotated", MARKUP),
-    d("v43_apa_group_three_annotated", "rt", MARKUP),
-    // The reference-text ids `reftext-KEY` (DEC-23, spec §7.3).
-    d("v45_reference_text_ids_distinct", "html_has", MARKUP),
-    d("v45_reference_text_ids_distinct", "html_lacks", MARKUP),
-    d("v45_reference_text_ids_distinct", "an12", MARKUP),
-    d("v45_reference_text_ids_distinct", "annotated", MARKUP),
-    d("v45_reference_text_ids_distinct", "rt", MARKUP),
 ];
 
 /// The deferral of one check, if any.

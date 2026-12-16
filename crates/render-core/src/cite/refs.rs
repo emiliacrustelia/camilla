@@ -154,7 +154,16 @@ impl References {
     /// Reads a `refs` value (01 §4.1; plan D1): a JSON array of CSL-JSON
     /// items, each with a `RefKey` `id`, checked as [`Self::from_toml`]
     /// checks the part. A key given twice is E-REF-SYNTAX.
+    /// The diagnostics name no part: `refs` comes from the caller.
     pub fn from_json(json: &str) -> (Self, Vec<Diagnostic>) {
+        let (refs, mut diags) = Self::read_json(json);
+        for d in &mut diags {
+            d.part = None;
+        }
+        (refs, diags)
+    }
+
+    fn read_json(json: &str) -> (Self, Vec<Diagnostic>) {
         let mut refs = Self::default();
         let mut diags = Vec::new();
         let items = match serde_json::from_str::<Value>(json) {

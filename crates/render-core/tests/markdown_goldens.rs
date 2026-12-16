@@ -30,7 +30,8 @@ fn cases() -> Vec<PathBuf> {
 }
 
 fn main_html(src: &str) -> String {
-    let out = editor::preview(src).unwrap_or_else(|e| panic!("preview: {e:?}"));
+    let out = editor::preview(src, render_core::CitationStyle::Chicago)
+        .unwrap_or_else(|e| panic!("preview: {e:?}"));
     out.page.expect("a page").main
 }
 

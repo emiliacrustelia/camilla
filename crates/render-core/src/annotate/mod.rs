@@ -188,6 +188,9 @@ pub struct PartDoc {
     /// For each atom, the annotations whose last atom it is, in number order
     /// (N-MARKER: their numbers go right after it).
     pub ends_after: BTreeMap<usize, Vec<String>>,
+    /// Adjacent-citation groups, first atom to last atom (N-CITE-GROUP,
+    /// DEC-15): each is one segment.
+    pub cite_groups: BTreeMap<usize, usize>,
 }
 
 /// The cover sets of a part's atoms (spec §3.1): which annotations cover
@@ -358,8 +361,14 @@ pub struct Doc {
     pub notes: Vec<NoteDoc>,
     /// The `references` part as written (spec §7.4).
     pub references: Option<String>,
+    /// The `refs` value given to `content.annotated` (01 §4.1, plan D1):
+    /// CSL-JSON items that join the `references` part.
+    pub refs_arg: Option<String>,
     /// Its valid items, read (spec §7.4; E-REF-SYNTAX).
     pub refs: References,
+    /// The body's citations and their b-numbers (N-CITE), set with the
+    /// numbers.
+    pub cites: cite::Numbering,
     /// The `excerpts` part as written (spec §7.5).
     pub excerpts: Option<String>,
     /// Valid annotation spans, by ID.
@@ -407,7 +416,16 @@ impl PartDoc {
             cover: Covers::default(),
             anchor_starts: BTreeMap::new(),
             ends_after: BTreeMap::new(),
+            cite_groups: BTreeMap::new(),
         }
+        .with_cite_groups()
+    }
+
+    /// Sets [`PartDoc::cite_groups`] from the atoms, covers and range
+    /// anchors (N-CITE-GROUP); `plain` parts have no covers or anchors.
+    fn with_cite_groups(mut self) -> Self {
+        self.cite_groups = segments::cite_groups(&self, &BTreeSet::new());
+        self
     }
 
     /// The clean text.
@@ -556,7 +574,9 @@ pub(crate) fn analyse_with_rest(src: &str) -> (Doc, EnvelopeRest) {
         parts: Vec::new(),
         notes: Vec::new(),
         references: None,
+        refs_arg: None,
         refs: References::default(),
+        cites: cite::Numbering::default(),
         excerpts: None,
         ann: BTreeMap::new(),
         anchors: BTreeMap::new(),
@@ -651,14 +671,16 @@ pub fn tables_too_big(text: &str) -> Option<Diagnostic> {
 /// Analyses an entry given as parts (WIT `content.annotated`): name and L1
 /// text pairs. Ranges count in the given text. An unknown part name is
 /// E-ENV; a missing part is empty.
-pub fn analyse_parts(given: &[(String, String)]) -> Doc {
+pub fn analyse_parts(given: &[(String, String)], refs: Option<&str>) -> Doc {
     let mut doc = Doc {
         front_matter: None,
         header: None,
         parts: Vec::new(),
         notes: Vec::new(),
         references: None,
+        refs_arg: None,
         refs: References::default(),
+        cites: cite::Numbering::default(),
         excerpts: None,
         ann: BTreeMap::new(),
         anchors: BTreeMap::new(),
@@ -710,6 +732,7 @@ pub fn analyse_parts(given: &[(String, String)]) -> Doc {
     })
     .collect();
     doc.references = text_of(PartName::References).map(str::to_owned);
+    doc.refs_arg = refs.map(str::to_owned);
     doc.excerpts = text_of(PartName::Excerpts).map(str::to_owned);
     finish_analysis(&mut doc, parts);
     doc
@@ -894,6 +917,7 @@ fn lex_and_parse(doc: &mut Doc, name: PartName, input: Input<'_>) -> PartDoc {
         cover: Covers::default(),
         anchor_starts: BTreeMap::new(),
         ends_after: BTreeMap::new(),
+        cite_groups: BTreeMap::new(),
     };
     if let Some(blank) = part.md.blank_lines.first() {
         doc.diagnostics.push(err(
@@ -1112,7 +1136,13 @@ fn check_embeds(doc: &mut Doc) {
 /// each citation's key against it (E-REF-MISSING) and the items nothing
 /// uses (W-REF-UNUSED). The valid items stay on the doc for rendering.
 fn check_sources(doc: &mut Doc) {
-    let (refs, mut found) = References::from_toml(doc.references.as_deref().unwrap_or_default());
+    let (mut refs, mut found) =
+        References::from_toml(doc.references.as_deref().unwrap_or_default());
+    if let Some(json) = doc.refs_arg.as_deref() {
+        let (given, ds) = References::from_json(json);
+        found.extend(ds);
+        found.extend(refs.merge(given));
+    }
     let mut uses = Uses::default();
     // Citations are allowed only in the body (E-EMBED-PART).
     if let Some(p) = doc.part(PartName::Body) {
@@ -1430,11 +1460,20 @@ fn number(doc: &mut Doc) {
             p.ends_after.entry(s.ge - 1).or_default().push(id.clone());
         }
         p.cover = Covers::build(p.md.atoms.len(), names, &spans);
+        // A range anchor's first atom, and the atom after its last, bound
+        // a citation group (N-CITE-GROUP).
+        let mut bounds = BTreeSet::new();
         for (xid, x) in &doc.anchors {
             if x.part == p.name && x.block.is_none() {
                 p.anchor_starts.entry(x.gs).or_default().push(xid.clone());
+                bounds.insert(x.gs);
+                bounds.insert(x.ge);
             }
         }
+        p.cite_groups = segments::cite_groups(p, &bounds);
+    }
+    if let Some(body) = doc.part(PartName::Body) {
+        doc.cites = cite::Numbering::of(body);
     }
 }
 

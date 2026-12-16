@@ -4,9 +4,9 @@
 //! block, the same inline element path (the particular `strong`, `em`, `del`
 //! and `a` instances) and the same cover set. Every other atom is a segment
 //! of its own, and a range anchor's first atom starts a new segment (draft 3).
-//! Adjacent-citation groups (N-CITE-GROUP) come with phase 10.
+//! An adjacent-citation group is one segment (N-CITE-GROUP, DEC-15).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use super::{PartDoc, is_block_atom};
@@ -82,7 +82,21 @@ pub fn path_of(md: &Markdown, atom: usize) -> Vec<usize> {
 pub fn build(part: &PartDoc) -> Vec<Segment> {
     let md = &part.md;
     let mut segs: Vec<Segment> = Vec::new();
+    let mut skip_to = None;
     for (i, a) in md.atoms.iter().enumerate() {
+        if skip_to.is_some_and(|last| i <= last) {
+            continue;
+        }
+        if let Some(&last) = part.cite_groups.get(&i) {
+            skip_to = Some(last);
+            segs.push(Segment {
+                atoms: i..last + 1,
+                leaf: leaf_of(md, i),
+                path: path_of(md, i),
+                solo: true,
+            });
+            continue;
+        }
         let leaf = leaf_of(md, i);
         let path = path_of(md, i);
         let solo = !is_text(a.kind);
@@ -106,6 +120,69 @@ pub fn build(part: &PartDoc) -> Vec<Segment> {
         }
     }
     segs
+}
+
+/// Whether an atom is whitespace between citations: a soft break, or a
+/// space or tab character (the checker's `is_space`).
+fn is_space(md: &Markdown, text: &str, i: usize) -> bool {
+    md.atoms.get(i).is_some_and(|a| match a.kind {
+        AtomKind::SoftBreak => true,
+        AtomKind::Char => matches!(text.get(a.start..a.end), Some(" " | "\t")),
+        _ => false,
+    })
+}
+
+/// Adjacent-citation groups (N-CITE-GROUP, DEC-15), first atom to last
+/// atom: maximal runs of two or more citations in one leaf block with only
+/// whitespace atoms between them, the same inline element path and cover
+/// set throughout, and no range anchor boundary in `bounds` (a range
+/// anchor's first atom, or the atom after its last) after the first member
+/// up to the last. The same in every style.
+pub fn cite_groups(part: &PartDoc, bounds: &BTreeSet<usize>) -> BTreeMap<usize, usize> {
+    let md = &part.md;
+    let text = part.clean();
+    let key = |i: usize| (leaf_of(md, i), path_of(md, i), part.cover.set_of(i));
+    let mut groups = BTreeMap::new();
+    // The current run: its first and last citation, the last one's key.
+    let mut cur: Option<(usize, usize)> = None;
+    let mut last_key = None;
+    let mut pending: Vec<usize> = Vec::new();
+    let close = |cur: Option<(usize, usize)>, groups: &mut BTreeMap<usize, usize>| {
+        if let Some((first, last)) = cur
+            && last > first
+        {
+            groups.insert(first, last);
+        }
+    };
+    for (i, a) in md.atoms.iter().enumerate() {
+        if a.kind == AtomKind::Cite {
+            let k = key(i);
+            let ok = cur.is_some_and(|(_, last)| {
+                last_key.as_ref() == Some(&k)
+                    && pending.iter().all(|&w| key(w) == k)
+                    && bounds.range(last + 1..=i).next().is_none()
+            });
+            if ok {
+                if let Some((_, last)) = cur.as_mut() {
+                    *last = i;
+                }
+            } else {
+                close(cur, &mut groups);
+                cur = Some((i, i));
+            }
+            last_key = Some(k);
+            pending.clear();
+        } else if cur.is_some() && is_space(md, text, i) {
+            pending.push(i);
+        } else {
+            close(cur, &mut groups);
+            cur = None;
+            last_key = None;
+            pending.clear();
+        }
+    }
+    close(cur, &mut groups);
+    groups
 }
 
 /// The AN12 self-check (spec §3.1): for each annotation of the part, the
