@@ -536,9 +536,9 @@ pub(crate) struct EnvelopeRest {
     /// The header where the analysis stopped at the envelope, an entry over
     /// the source cap, and so left [`Doc::header`] empty.
     pub header: Option<Header>,
-    /// The notes part as written, where the analysis went past the
-    /// envelope.
-    pub notes: Option<String>,
+    /// The notes part's clean text (markers removed, spec §1.10), as the
+    /// analysis lexed it, where the analysis went past the envelope.
+    pub notes_clean: Option<String>,
 }
 
 /// [`analyse`], also returning the rest of the envelope that the site
@@ -570,7 +570,7 @@ pub(crate) fn analyse_with_rest(src: &str) -> (Doc, EnvelopeRest) {
         // an entry over the cap isn't parsed, and E-ENV leaves no header.
         let rest = EnvelopeRest {
             header: env.header.take(),
-            notes: None,
+            notes_clean: None,
         };
         return (doc, rest);
     }
@@ -605,10 +605,9 @@ pub(crate) fn analyse_with_rest(src: &str) -> (Doc, EnvelopeRest) {
     .collect();
     doc.references = take(PartName::References).map(|p| p.text);
     doc.excerpts = take(PartName::Excerpts).map(|p| p.text);
-    let notes = finish_analysis(&mut doc, parts);
     let rest = EnvelopeRest {
         header: None,
-        notes: notes.map(|p| p.text),
+        notes_clean: finish_analysis(&mut doc, parts),
     };
     (doc, rest)
 }
@@ -739,8 +738,8 @@ struct Ends {
     block: Vec<Placed>,
 }
 
-/// Returns the notes part, which the site index parses again whole.
-fn finish_analysis(doc: &mut Doc, inputs: Vec<(PartName, Input<'_>)>) -> Option<Part> {
+/// Returns the notes part's clean text, which the site index reads whole.
+fn finish_analysis(doc: &mut Doc, inputs: Vec<(PartName, Input<'_>)>) -> Option<String> {
     let mut notes_input = None;
     for (name, input) in inputs {
         if name == PartName::Notes {
@@ -750,10 +749,7 @@ fn finish_analysis(doc: &mut Doc, inputs: Vec<(PartName, Input<'_>)>) -> Option<
         let part = lex_and_parse(doc, name, input);
         doc.parts.push(part);
     }
-    if let Some(input) = &notes_input {
-        parse_notes(doc, input);
-    }
-    let notes = notes_input.and_then(|input| input.stored);
+    let notes = notes_input.map(|input| parse_notes(doc, &input));
     check_budget(doc);
     if doc.has_errors() && doc.diagnostics.iter().any(|d| d.code == E_BUDGET) {
         return notes;
@@ -931,7 +927,8 @@ fn note_def(line: &str) -> Option<(&str, Range<usize>)> {
     Some((id, after_colon + lead..line.len()))
 }
 
-fn parse_notes(doc: &mut Doc, input: &Input<'_>) {
+/// Returns the notes' clean text.
+fn parse_notes(doc: &mut Doc, input: &Input<'_>) -> String {
     let lexed = lex::lex(input.text());
     let stored = input.stored.as_ref();
     for bad in &lexed.bad {
@@ -1014,6 +1011,7 @@ fn parse_notes(doc: &mut Doc, input: &Input<'_>) {
             md,
         });
     }
+    lexed.clean
 }
 
 /// The first construct a note may not contain (spec §1.5, AN4).

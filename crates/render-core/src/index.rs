@@ -26,7 +26,7 @@ use model::header::{E_ENV, E_HEADER_TYPE};
 use model::{Diagnostic, EntryPath, Header, Manifest, ModulesLock, Origin, SafePath, SiteConfig};
 use serde_json::Value;
 
-use crate::annotate::{self, lex};
+use crate::annotate;
 use crate::diag::{E_ENTRY_ID_DUP, E_SITE_FILE, E_SNAPSHOT, rc_error};
 use crate::envelope::PartName;
 use crate::json::{self, header_json};
@@ -132,11 +132,16 @@ impl IndexedEntry {
             // The notes part is read whole, as before phase 08, so an image
             // on a line that isn't a note definition still counts: the
             // publish view keeps every file a published entry names
-            // (04 M12(a)). `references` and `excerpts` are TOML data.
+            // (04 M12(a)). `references` and `excerpts` are TOML data. The
+            // analysis has lexed it, and it is parsed again only if it holds
+            // `![`: every image starts so, and the note profile's input adds
+            // none. AN4 allows no image in a note, so a valid notes part is
+            // parsed once, note by note, in the analysis (04 M9, DEC-24).
             let notes = rest
-                .notes
+                .notes_clean
                 .as_deref()
-                .map(|text| markdown::parse(&lex::lex(text).clean, Profile::Note));
+                .filter(|clean| clean.contains("!["))
+                .map(|clean| markdown::parse(clean, Profile::Note));
             media = span_media;
             media.extend(images(notes.iter()));
         }
@@ -576,10 +581,45 @@ mod tests {
     /// Indexes `source` as `_source/blog/e1.md`, and counts the envelope
     /// reads.
     fn index_one(source: &str) -> (IndexedEntry, usize) {
+        let (e, reads, _) = index_counting(source);
+        (e, reads)
+    }
+
+    /// [`index_one`], also counting the texts parsed in the note profile.
+    fn index_counting(source: &str) -> (IndexedEntry, usize, usize) {
         let path = entry_path("_source/blog/e1.md").unwrap();
-        let before = envelope::READS.with(std::cell::Cell::get);
+        let reads = envelope::READS.with(std::cell::Cell::get);
+        let notes = markdown::NOTE_PARSES.with(std::cell::Cell::get);
         let e = IndexedEntry::parse("_source/blog/e1.md", path, source.to_owned());
-        (e, envelope::READS.with(std::cell::Cell::get) - before)
+        (
+            e,
+            envelope::READS.with(std::cell::Cell::get) - reads,
+            markdown::NOTE_PARSES.with(std::cell::Cell::get) - notes,
+        )
+    }
+
+    /// 04 M9 (DEC-24): a notes part without `![`, so without images (AN4
+    /// allows none), is parsed once, note by note, in the analysis: the
+    /// index doesn't parse it again whole.
+    #[test]
+    fn m9_index_parses_valid_notes_once() {
+        let src = "::: title\nT\n:::\n::: body\n\
+                   B []{ann-start=a}x[]{ann-end=a} []{ann-start=b}y[]{ann-end=b}\n:::\n\
+                   ::: notes\n[^a]: One *note*!\n\n[^b]: Two [links](https://example.org).\n:::\n";
+        let (e, reads, note_parses) = index_counting(src);
+        assert_eq!((reads, note_parses), (1, 2));
+        assert!(e.media.is_empty());
+    }
+
+    /// 04 M9, M12(a) (DEC-24): a notes part that holds `![` is still read
+    /// whole, so an image on a line that isn't a note definition counts.
+    #[test]
+    fn m12_index_reads_notes_with_an_image_whole() {
+        let src = "::: title\nT\n:::\n::: body\nB []{ann-start=a}x[]{ann-end=a}\n:::\n\
+                   ::: notes\n[^a]: A note.\n\nStray ![s](stray.png)\n:::\n";
+        let (e, reads, note_parses) = index_counting(src);
+        assert_eq!((reads, note_parses), (1, 2));
+        assert_eq!(e.media, ["stray.png"]);
     }
 
     /// 04 M9 (DEC-24): the index reads an entry's envelope once, for the
