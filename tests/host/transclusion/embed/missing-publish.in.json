@@ -1,0 +1,32 @@
+{
+  "snapshot": "transclusion-site-publish",
+  "calls": [
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.echo",
+          "instance": "page"
+        }
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "d",
+        "q"
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "gone",
+        "x"
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    }
+  ]
+}

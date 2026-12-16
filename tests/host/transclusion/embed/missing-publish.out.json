@@ -1,0 +1,41 @@
+[
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "ok": "<div class=\"tx\" data-tx-entry=\"d\" data-tx-anchor=\"q\"><p class=\"tx-missing\" role=\"note\">This passage is no longer available.</p></div>"
+    }
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "ok": "<div class=\"tx\" data-tx-entry=\"gone\" data-tx-anchor=\"x\"><p class=\"tx-missing\" role=\"note\">This passage is no longer available.</p></div>"
+    }
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": [
+      {
+        "code": "W-TX-MISSING",
+        "entry": "page",
+        "field": null,
+        "message": "entry 'd' is a draft, so tx:d#q has no copy on the published site",
+        "part": null,
+        "range": null,
+        "severity": "warning"
+      },
+      {
+        "code": "W-TX-MISSING",
+        "entry": "page",
+        "field": null,
+        "message": "no entry has the ID in tx:gone#x",
+        "part": null,
+        "range": null,
+        "severity": "warning"
+      }
+    ]
+  }
+]

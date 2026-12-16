@@ -306,11 +306,17 @@ mod assets_impl {
 mod transclusion_impl {
     use super::exports::site::module::transclusion::Guest;
     use super::exports::site::module::types::{Diagnostic, EntryId, Html};
-    use super::{Component, unimplemented};
+    use super::{Component, diagnostic_to_wit, with_core};
 
     impl Guest for Component {
-        fn embed(_source: EntryId, _anchor: String) -> Result<Html, Diagnostic> {
-            Err(unimplemented("transclusion.embed", 11))
+        /// TR1, TR2, TR4, TR5 (phase 11 task 3): the copy, or the TR2
+        /// message with `W-TX-MISSING` in the open call.
+        #[allow(
+            clippy::result_large_err,
+            reason = "the WIT signature returns one diagnostic by value"
+        )]
+        fn embed(source: EntryId, anchor: String) -> Result<Html, Diagnostic> {
+            with_core(|core| core.embed(&source, &anchor)).map_err(diagnostic_to_wit)
         }
     }
 }
@@ -590,11 +596,6 @@ mod tests {
         let s = String::new;
         let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
             (
-                "transclusion.embed",
-                11,
-                vec![<Component as transclusion::Guest>::embed(s(), s()).unwrap_err()],
-            ),
-            (
                 "build.assemble-page",
                 12,
                 <Component as build::Guest>::assemble_page(s()).unwrap_err(),
@@ -622,7 +623,7 @@ mod tests {
     #[test]
     fn dec10_content_functions_delegate_to_render_core() {
         reset_core();
-        let core = RenderCore::new();
+        let mut core = RenderCore::new();
         for (src, p, rp) in [
             ("# Title $x$", content::Profile::Inline, Profile::Inline),
             ("- a\n- b", content::Profile::Block, Profile::Block),
@@ -703,6 +704,14 @@ mod tests {
                 core.render_preview(id)
                     .map(output_to_wit)
                     .map_err(diagnostics_to_wit),
+            );
+        }
+        // `transclusion.embed` (phase 11 task 3): the TR2 message for a
+        // missing anchor, E-EMBED-SYNTAX for a malformed reference.
+        for (entry, anchor) in [("e1", "nope"), ("gone", "x"), ("E1", "x"), ("e1", "")] {
+            assert_eq!(
+                <Component as transclusion::Guest>::embed(entry.to_owned(), anchor.to_owned()),
+                core.embed(entry, anchor).map_err(diagnostic_to_wit),
             );
         }
     }

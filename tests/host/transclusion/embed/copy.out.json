@@ -1,0 +1,48 @@
+[
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "ok": "<div class=\"tx\" data-tx-entry=\"src\" data-tx-anchor=\"x\" data-tx-src=\"../src/\" data-tx-hash=\"sha256-00f97231addeced93eb7889f29cc8495df6299e5953c3e34e4a48fb69806bc06\"><p>Margins <em>hold</em> <span class=\"math math-inline\">x^2</span> notes.</p></div>"
+    }
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "ok": "<div class=\"tx\" data-tx-entry=\"src\" data-tx-anchor=\"y\" data-tx-src=\"../src/\" data-tx-hash=\"sha256-b02fa01259038b7b7361f6f2a651fcd5ff91ef0f35b146b035c076ee2f0a857e\"><h3>Setup</h3></div>"
+    }
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "ok": "<div class=\"tx\" data-tx-entry=\"src\" data-tx-anchor=\"z\" data-tx-src=\"../src/\" data-tx-hash=\"sha256-31a2af97989e2e9e08a1eb4921250b803178ea3c0f9420090d781e5927eae75c\"><p class=\"tx-ref\" data-tx-entry=\"page\" data-tx-anchor=\"w\"></p></div>"
+    }
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": []
+  },
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "ok": "<div class=\"tx\" data-tx-entry=\"src\" data-tx-anchor=\"x\" data-tx-src=\"blog/src/\" data-tx-hash=\"sha256-00f97231addeced93eb7889f29cc8495df6299e5953c3e34e4a48fb69806bc06\"><p>Margins <em>hold</em> <span class=\"math math-inline\">x^2</span> notes.</p></div>"
+    }
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": []
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "ok": "<div class=\"tx\" data-tx-entry=\"page\" data-tx-anchor=\"w\" data-tx-src=\"blog/page/\" data-tx-hash=\"sha256-8ca1a285ee2a3e6c0146e8bec3d43a05da9b2e7de1b299c41b9b4bd26c4ee34e\"><p>Before.</p></div>"
+    }
+  }
+]

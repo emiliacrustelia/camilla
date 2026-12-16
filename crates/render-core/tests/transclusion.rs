@@ -3,7 +3,8 @@
 //! SiteIndex's anchors and inbound references, `transclusion.embed`, body
 //! embeds and `fragments.json`.
 
-use render_core::{Inbound, RenderCore};
+use render_core::transclude::W_TX_MISSING;
+use render_core::{Caller, Inbound, Origin, RenderCore};
 use serde_json::json;
 
 fn entry(front: &str, body: &str) -> String {
@@ -97,4 +98,217 @@ fn tr6_inbound_references() {
     rc.apply_delta(&delta).unwrap();
     assert_eq!(inbound(&rc, "src", None), ["notes/c|c|x"]);
     assert!(RenderCore::new().inbound("src", None).is_empty());
+}
+
+fn caller(instance: &str) -> Caller {
+    Caller {
+        module_id: "t.echo".to_owned(),
+        instance: Some(instance.to_owned()),
+    }
+}
+
+fn hash_of(html: &str) -> String {
+    let start = html.find("data-tx-hash=\"").expect("a hash") + 14;
+    html[start..start + 71].to_owned()
+}
+
+/// TR5, 01 §3.3 (phase 11 task 3): `embed` returns `div.tx` with a
+/// page-relative `data-tx-src` (05 B9), the anchor, the hash and the copy
+/// in the fragment profile; the hash is the copy's.
+#[test]
+fn tr5_embed_returns_the_copy() {
+    let mut rc = core("editor", &site());
+    rc.enter_call(caller("b"));
+    let html = rc.embed("src", "x").unwrap();
+    assert_eq!(
+        html,
+        format!(
+            "<div class=\"tx\" data-tx-entry=\"src\" data-tx-anchor=\"x\" data-tx-src=\"../src/\" \
+             data-tx-hash=\"{}\"><p>One <em>two</em>.</p></div>",
+            render_core::transclude::hash("<p>One <em>two</em>.</p>")
+        )
+    );
+    assert_eq!(
+        rc.embed("src", "y").unwrap(),
+        format!(
+            "<div class=\"tx\" data-tx-entry=\"src\" data-tx-anchor=\"y\" data-tx-src=\"../src/\" \
+             data-tx-hash=\"{}\"><h3>Three</h3></div>",
+            render_core::transclude::hash("<h3>Three</h3>")
+        )
+    );
+    assert!(rc.exit_call().is_empty());
+    // Outside a call, or for a caller whose instance isn't an entry, the
+    // embedding page is the root.
+    assert!(
+        rc.embed("src", "x")
+            .unwrap()
+            .contains("data-tx-src=\"blog/src/\"")
+    );
+    rc.enter_call(caller("notes"));
+    assert!(
+        rc.embed("src", "x")
+            .unwrap()
+            .contains("data-tx-src=\"blog/src/\"")
+    );
+    rc.enter_call(caller("c"));
+    assert!(
+        rc.embed("src", "x")
+            .unwrap()
+            .contains("data-tx-src=\"../../blog/src/\"")
+    );
+    assert!(rc.exit_call().is_empty());
+    assert!(rc.exit_call().is_empty());
+}
+
+/// TR2, spec §7.2 (phase 11 decisions B, C): a missing entry or anchor, or
+/// a draft source, gives the TR2 message in `div.tx` and `W-TX-MISSING` in
+/// the open call, with the caller's instance as its entry; the message
+/// links to the source page when that page will exist. In the publish
+/// profile a draft reads as a missing entry (T4.7).
+#[test]
+fn tr2_missing_source_message_and_diagnostic() {
+    let mut entries = site();
+    entries.push((
+        "_source/drafts/dr.md",
+        entry(
+            "id = \"dr\"\nmodule = \"core.blog@1\"\ndraft = true\n",
+            "[]{anchor-block=q}Secret.",
+        ),
+    ));
+    let mut rc = core("editor", &entries);
+    rc.enter_call(caller("b"));
+    let gone = rc.embed("gone", "x").unwrap();
+    let no_anchor = rc.embed("src", "nope").unwrap();
+    let draft = rc.embed("dr", "q").unwrap();
+    assert_eq!(
+        gone,
+        "<div class=\"tx\" data-tx-entry=\"gone\" data-tx-anchor=\"x\"><p class=\"tx-missing\" \
+         role=\"note\">This passage is no longer available.</p></div>"
+    );
+    assert_eq!(
+        no_anchor,
+        "<div class=\"tx\" data-tx-entry=\"src\" data-tx-anchor=\"nope\" data-tx-src=\"../src/\">\
+         <p class=\"tx-missing\" role=\"note\">This passage is no longer on <a href=\"../src/\">\
+         its page</a>.</p></div>"
+    );
+    assert!(draft.contains("from a draft"), "{draft}");
+    assert!(!draft.contains("Secret"), "{draft}");
+    let ds = rc.exit_call();
+    assert_eq!(ds.len(), 3, "{ds:?}");
+    for d in &ds {
+        assert_eq!(d.code, W_TX_MISSING);
+        assert_eq!(d.severity, render_core::Severity::Warning);
+        assert_eq!(d.origin, Origin::RenderCore);
+        assert_eq!(d.entry.as_ref().map(|e| e.as_str()), Some("b"));
+    }
+    assert!(
+        ds[1].message.contains("has no anchor 'nope'"),
+        "{:?}",
+        ds[1]
+    );
+
+    let mut publish = core("publish", &entries);
+    publish.enter_call(caller("b"));
+    let draft = publish.embed("dr", "q").unwrap();
+    assert_eq!(draft.replace("dr", "gone").replace("\"q\"", "\"x\""), gone);
+    assert_eq!(publish.exit_call().len(), 1);
+}
+
+/// TR5 (phase 11 acceptance): the hash changes when the anchored text
+/// changes, and only then.
+#[test]
+fn tr5_hash_follows_the_source_text() {
+    let embed = |entries: &[(&str, String)]| {
+        let mut rc = core("editor", entries);
+        hash_of(&rc.embed("src", "x").unwrap())
+    };
+    let before = embed(&site());
+    let mut outside = site();
+    outside[0].1 = outside[0].1.replace("## Three", "## Four");
+    assert_eq!(embed(&outside), before);
+    let mut inside = site();
+    inside[0].1 = inside[0].1.replace("One *two*.", "One *two*!");
+    assert_ne!(embed(&inside), before);
+    // A delta changes it too: the cache is emptied with the snapshot.
+    let mut rc = core("editor", &site());
+    assert_eq!(hash_of(&rc.embed("src", "x").unwrap()), before);
+    let delta = serde_json::to_vec(&json!({"version": 1, "ops": [
+        {"op": "put-entry", "path": "_source/blog/src.md", "source": inside[0].1},
+    ]}))
+    .unwrap();
+    rc.apply_delta(&delta).unwrap();
+    assert_ne!(hash_of(&rc.embed("src", "x").unwrap()), before);
+}
+
+/// Spec §7.2 (phase 11 task 4): the preview's body embeds carry the copy,
+/// or the TR2 message, and keep the annotation attributes (v31).
+#[test]
+fn tr5_body_embeds_in_the_preview() {
+    let mut entries = site();
+    entries.push((
+        "_source/blog/ann.md",
+        String::from(
+            "+++\nid = \"ann\"\nmodule = \"core.blog@1\"\n+++\n::: title\nT\n:::\n::: body\n\
+             []{ann-start=a}![](tx:src#x)[]{ann-end=a}\n\n![](tx:src#gone)\n:::\n\
+             ::: notes\n[^a]: Covers it.\n:::\n",
+        ),
+    ));
+    let mut rc = core("editor", &entries);
+    let main = rc.render_preview("ann").unwrap().page.unwrap().main;
+    assert!(
+        main.contains(&format!(
+            "<div class=\"ann-seg tx\" data-ann=\"a\" data-tx-entry=\"src\" data-tx-anchor=\"x\" \
+             data-tx-src=\"../src/\" data-tx-hash=\"{}\"><p>One <em>two</em>.</p></div>",
+            render_core::transclude::hash("<p>One <em>two</em>.</p>")
+        )),
+        "{main}"
+    );
+    assert!(
+        main.contains(
+            "<div class=\"ann-seg tx\" data-tx-entry=\"src\" data-tx-anchor=\"gone\" \
+             data-tx-src=\"../src/\"><p class=\"tx-missing\" role=\"note\">"
+        ),
+        "{main}"
+    );
+    // In a call, the preview's W-TX-MISSING goes to it, about the entry.
+    rc.enter_call(caller("b"));
+    rc.render_preview("ann").unwrap();
+    let ds = rc.exit_call();
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].code, W_TX_MISSING);
+    assert_eq!(ds[0].part.as_deref(), Some("body"));
+    assert_eq!(ds[0].entry.as_ref().map(|e| e.as_str()), Some("ann"));
+}
+
+/// Spec §7.2 (phase 11 task 4): `content.annotated` completes body
+/// embeds relative to the caller's instance's page, and reports a missing
+/// source in the call; without a snapshot it keeps the placeholder.
+#[test]
+fn tr5_body_embeds_in_content_annotated() {
+    let parts = vec![
+        ("title".to_owned(), "T".to_owned()),
+        (
+            "body".to_owned(),
+            "![](tx:src#x)\n\n![](tx:gone#x)".to_owned(),
+        ),
+    ];
+    let mut rc = core("editor", &site());
+    rc.enter_call(caller("c"));
+    let a = rc.annotated(&parts, None).unwrap();
+    assert!(
+        a.body.contains("data-tx-src=\"../../blog/src/\""),
+        "{}",
+        a.body
+    );
+    assert!(a.body.contains("<p>One <em>two</em>.</p>"), "{}", a.body);
+    assert!(a.body.contains("tx-missing"), "{}", a.body);
+    let ds = rc.exit_call();
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].entry.as_ref().map(|e| e.as_str()), Some("c"));
+    let bare = RenderCore::new().annotated(&parts, None).unwrap();
+    assert!(
+        bare.body.contains(render_core::render::TX_PLACEHOLDER),
+        "{}",
+        bare.body
+    );
 }

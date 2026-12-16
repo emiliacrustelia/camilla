@@ -63,15 +63,18 @@ fn m9_an_article_over_the_main_cap_is_e_budget() {
         assert_eq!(ds[0].origin, model::Origin::RenderCore, "{ds:?}");
     };
     let html = render_html(&doc, C).expect("renders");
-    assert_eq!(render_html_capped(&doc, C, html.len()).as_ref(), Ok(&html));
-    refused(render_html_capped(&doc, C, html.len() - 1));
-    refused(render_html_capped(&doc, C, 10));
+    assert_eq!(
+        render_html_capped(&doc, C, html.len(), None).as_ref(),
+        Ok(&html)
+    );
+    refused(render_html_capped(&doc, C, html.len() - 1, None));
+    refused(render_html_capped(&doc, C, 10, None));
     let a = render(&doc, C).expect("renders");
     let (h, b, n) = (a.header.len(), a.body.len(), a.notes.len());
     assert!(h > 0 && b > 0 && n > 0);
-    assert_eq!(render_capped(&doc, C, h + b + n).as_ref(), Ok(&a));
+    assert_eq!(render_capped(&doc, C, h + b + n, None).as_ref(), Ok(&a));
     for cap in [h - 1, h + b - 1, h + b + n - 1] {
-        refused(render_capped(&doc, C, cap).map(|_| String::new()));
+        refused(render_capped(&doc, C, cap, None).map(|_| String::new()));
     }
 }
 
@@ -80,7 +83,7 @@ fn m9_an_article_over_the_main_cap_is_e_budget() {
 fn written_at_cap(doc: &Doc, cap: usize) -> (usize, usize) {
     let whole = render_html(doc, C).expect("renders").len();
     let budget = Budget::new(cap);
-    let views = views(doc, &budget, None);
+    let views = views(doc, &budget, None, None);
     let mut html = String::new();
     let mut out = Lines::new(&mut html);
     write_header(&views, &mut out);

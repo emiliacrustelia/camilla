@@ -194,6 +194,19 @@ impl Budget {
     }
 }
 
+/// A body transclusion's children before the build completes it (spec
+/// §7.2): without a loaded site there is no copy.
+pub const TX_PLACEHOLDER: &str =
+    "<!-- build adds data-tx-src, data-tx-hash and the fallback copy (TR5) -->";
+
+/// Completes a body transclusion (spec §7.2; TR2, TR5): the attributes
+/// after `data-tx-anchor` and the children of `div.tx`, from the loaded
+/// site ([`crate::transclude::Site`]).
+pub(crate) trait Embeds {
+    /// `(attributes, children)` for `tx:entry#anchor`.
+    fn complete(&self, entry: &str, anchor: &str) -> (String, String);
+}
+
 /// The opening tag of the article.
 const ARTICLE_OPEN: &str = "<article class=\"ann-entry\" data-ann-entry data-requires-js>";
 
@@ -254,13 +267,27 @@ fn write_cites(m: Option<&Markup>, budget: &Budget, list: &mut Lines<'_>, bib: &
 /// `style`, stored excerpts, `E-BUDGET` when they are over
 /// [`MAX_MAIN_BYTES`] together.
 pub fn render(doc: &Doc, style: CitationStyle) -> Result<Article, Vec<Diagnostic>> {
-    render_capped(doc, style, MAX_MAIN_BYTES)
+    render_capped(doc, style, MAX_MAIN_BYTES, None)
 }
 
-fn render_capped(doc: &Doc, style: CitationStyle, cap: usize) -> Result<Article, Vec<Diagnostic>> {
+/// [`render`], with body transclusions completed from `site` (spec §7.2).
+pub(crate) fn render_in(
+    doc: &Doc,
+    style: CitationStyle,
+    site: Option<&dyn Embeds>,
+) -> Result<Article, Vec<Diagnostic>> {
+    render_capped(doc, style, MAX_MAIN_BYTES, site)
+}
+
+fn render_capped(
+    doc: &Doc,
+    style: CitationStyle,
+    cap: usize,
+    site: Option<&dyn Embeds>,
+) -> Result<Article, Vec<Diagnostic>> {
     let budget = Budget::new(cap);
     let markup = cite_markup(doc, style)?;
-    let views = views(doc, &budget, markup.as_ref());
+    let views = views(doc, &budget, markup.as_ref(), site);
     let mut a = Article::default();
     write_header(&views, &mut Lines::new(&mut a.header));
     budget.done(a.header.len());
@@ -283,17 +310,28 @@ fn render_capped(doc: &Doc, style: CitationStyle, cap: usize) -> Result<Article,
 /// its parts' lines in one buffer, citations in `style`, stored excerpts,
 /// `E-BUDGET` when it is over [`MAX_MAIN_BYTES`].
 pub fn render_html(doc: &Doc, style: CitationStyle) -> Result<String, Vec<Diagnostic>> {
-    render_html_capped(doc, style, MAX_MAIN_BYTES)
+    render_html_capped(doc, style, MAX_MAIN_BYTES, None)
+}
+
+/// [`render_html`], with body transclusions completed from `site` (spec
+/// §7.2).
+pub(crate) fn render_html_in(
+    doc: &Doc,
+    style: CitationStyle,
+    site: Option<&dyn Embeds>,
+) -> Result<String, Vec<Diagnostic>> {
+    render_html_capped(doc, style, MAX_MAIN_BYTES, site)
 }
 
 fn render_html_capped(
     doc: &Doc,
     style: CitationStyle,
     cap: usize,
+    site: Option<&dyn Embeds>,
 ) -> Result<String, Vec<Diagnostic>> {
     let budget = Budget::new(cap);
     let markup = cite_markup(doc, style)?;
-    let views = views(doc, &budget, markup.as_ref());
+    let views = views(doc, &budget, markup.as_ref(), site);
     let mut html = String::new();
     let mut out = Lines::new(&mut html);
     out.line().push_str(ARTICLE_OPEN);
@@ -319,7 +357,12 @@ fn render_html_capped(
 }
 
 /// Each part ready to render.
-fn views<'a>(doc: &'a Doc, budget: &'a Budget, cites: Option<&'a Markup>) -> Vec<View<'a>> {
+fn views<'a>(
+    doc: &'a Doc,
+    budget: &'a Budget,
+    cites: Option<&'a Markup>,
+    site: Option<&'a dyn Embeds>,
+) -> Vec<View<'a>> {
     let annotated = !doc.ann.is_empty();
     doc.parts
         .iter()
@@ -329,6 +372,7 @@ fn views<'a>(doc: &'a Doc, budget: &'a Budget, cites: Option<&'a Markup>) -> Vec
             if p.name == PartName::Body {
                 v.cites = cites;
                 v.captures = Some(&doc.captures);
+                v.site = site;
             }
             v
         })
@@ -498,6 +542,9 @@ struct View<'a> {
     /// Whether a transclusion is `p.tx-ref` (the fragment profile, spec
     /// §7.1) rather than `div.tx`.
     tx_ref: bool,
+    /// The loaded site, which completes a body transclusion (body only;
+    /// spec §7.2).
+    site: Option<&'a dyn Embeds>,
 }
 
 impl<'a> View<'a> {
@@ -567,6 +614,7 @@ impl<'a> View<'a> {
             cites: None,
             captures: None,
             tx_ref: false,
+            site: None,
         }
     }
 
@@ -878,10 +926,15 @@ impl<'a> View<'a> {
                     None if self.tx_ref => fragment::tx_ref(&src),
                     None => {
                         let (entry, anchor) = tx_dest(&src).unwrap_or_default();
+                        // The build completes the placeholder from the
+                        // loaded site (spec §7.2; TR2, TR5).
+                        let (attrs, children) = match self.site {
+                            Some(site) => site.complete(entry, anchor),
+                            None => (String::new(), TX_PLACEHOLDER.to_owned()),
+                        };
                         format!(
                             "<div class=\"{cls}tx\"{rest} data-tx-entry=\"{}\" \
-                             data-tx-anchor=\"{}\"><!-- build adds data-tx-src, data-tx-hash \
-                             and the fallback copy (TR5) --></div>",
+                             data-tx-anchor=\"{}\"{attrs}>{children}</div>",
                             esc(entry),
                             esc(anchor)
                         )

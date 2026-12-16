@@ -1,0 +1,58 @@
+[
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "err": {
+        "code": "E-EMBED-SYNTAX",
+        "entry": null,
+        "field": null,
+        "message": "transclusion.embed: \"SRC\" and \"x\" are not an entry ID and an anchor ID",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "err": {
+        "code": "E-EMBED-SYNTAX",
+        "entry": null,
+        "field": null,
+        "message": "transclusion.embed: \"src\" and \"X\" are not an entry ID and an anchor ID",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "err": {
+        "code": "E-EMBED-SYNTAX",
+        "entry": null,
+        "field": null,
+        "message": "transclusion.embed: \"\" and \"\" are not an entry ID and an anchor ID",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "transclusion.embed",
+    "result": {
+      "err": {
+        "code": "E-EMBED-SYNTAX",
+        "entry": null,
+        "field": null,
+        "message": "transclusion.embed: \"src#x\" and \"y\" are not an entry ID and an anchor ID",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  }
+]

@@ -639,6 +639,13 @@ impl SiteIndex {
         self.entries.get(key).filter(|e| self.visible(e))
     }
 
+    /// The entry that holds `id`, in the profile's view or not: a
+    /// transclusion tells a draft from a missing entry (phase 11
+    /// decision C), and the page being rendered is found by its ID.
+    pub(crate) fn by_id_any(&self, id: &str) -> Option<&IndexedEntry> {
+        self.entries.get(self.by_id.get(id)?)
+    }
+
     /// The entries in the profile's view whose body embeds entry `id`'s
     /// `anchor`, or any of its anchors, with the anchor each embeds, in
     /// anchor then path order (01 §5.1; TR6). An entry is listed whether
