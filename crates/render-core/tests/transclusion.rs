@@ -338,3 +338,60 @@ fn tr5_fragments_json_shape() {
     // A draft has no fragments.json in the publish profile: it has no page.
     assert!(core("publish", &site()).fragments_json("c").is_err());
 }
+
+/// Phase 11 security review (TB8): a copy whose range splits raw HTML is
+/// balanced on its own, so it can't leave `div.tx` open or close it early,
+/// in `embed`, in body embeds and in `fragments.json`; script and handlers
+/// in raw HTML don't reach a copy (04 M6, M7).
+#[test]
+fn tr5_raw_html_in_a_copy_is_balanced() {
+    let entries = vec![
+        (
+            "_source/blog/raw.md",
+            entry(
+                "id = \"raw\"\nmodule = \"core.blog@1\"\n",
+                "[]{anchor-start=open}Before.\n\n<div class=\"note\">\n\nInside \
+                 []{anchor-end=open}text.\n\n</div>\n\n[]{anchor-block=close}</div>\n\n\
+                 A []{anchor-start=bold}<b>bold[]{anchor-end=bold} text</b> \
+                 <img src=\"x.png\" onerror=\"alert(1)\">.",
+            ),
+        ),
+        (
+            "_source/blog/page.md",
+            entry(
+                "id = \"page\"\nmodule = \"core.blog@1\"\n",
+                "![](tx:raw#open)\n\n![](tx:raw#close)\n\nAfter.",
+            ),
+        ),
+    ];
+    let mut rc = core("editor", &entries);
+    let open = rc.embed("raw", "open").unwrap();
+    assert!(open.ends_with("</div></div>"), "{open}");
+    assert_eq!(
+        open.matches("<div").count(),
+        open.matches("</div>").count(),
+        "{open}"
+    );
+    let close = rc.embed("raw", "close").unwrap();
+    assert_eq!(
+        close.matches("<div").count(),
+        close.matches("</div>").count(),
+        "{close}"
+    );
+    let bold = rc.embed("raw", "bold").unwrap();
+    assert!(bold.contains("<b>bold</b>"), "{bold}");
+    let main = rc.render_preview("page").unwrap().page.unwrap().main;
+    assert!(main.contains("<p>After.</p>"), "{main}");
+    let json = rc.fragments_json("raw").unwrap().expect("anchors");
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    for (anchor, f) in v.as_object().unwrap() {
+        let html = f["html"].as_str().unwrap();
+        assert_eq!(
+            html.matches("<div").count(),
+            html.matches("</div>").count(),
+            "{anchor}: {html}"
+        );
+        assert!(!html.contains("onerror"), "{anchor}: {html}");
+        assert_eq!(f["hash"], render_core::transclude::hash(html));
+    }
+}
