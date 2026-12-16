@@ -91,6 +91,24 @@ fn m6_svg_files_are_read_as_xml() {
     assert_eq!(html_root.map_err(|d| d.code), Err(E_SVG.to_owned()));
 }
 
+/// 04 T4.5 (phase 11 security action): an uploaded SVG can't forge a
+/// transclusion or annotation hook: the `svg` profile strips `data-tx-*`,
+/// `data-ann*` and the reserved classes, as `excerpt` does.
+#[test]
+fn t4_5_svg_strips_the_reserved_vocabulary() {
+    let out = svg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"><g class=\"tx keep\" data-tx-src=\"https://evil.example/\" \
+         data-tx-hash=\"sha256-0\" data-tx-entry=\"e\" data-tx-anchor=\"a\"><rect class=\"ann-seg math\" \
+         data-ann=\"a\" width=\"1\"/></g></svg>",
+    );
+    assert_eq!(
+        out.as_deref().ok(),
+        Some(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><g class=\"keep\"><rect width=\"1\"></rect></g></svg>"
+        )
+    );
+}
+
 #[test]
 fn m6_assert_policy_names_the_first_change() {
     let p = Profile::Module {
