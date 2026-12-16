@@ -15,7 +15,7 @@ One row per feature. Status moves from **planned** to **in progress** (partly bu
 | Blog editor (Markdown, LaTeX, pictures, code) | planned | 0.1 (target) | — | B1, B2, DEC-6, DEC-7, DEC-8 |
 | Annotations and margin notes | in progress | 0.1 (target) | [annotations](features/annotations.md) | AN1–AN20, B1, B3 |
 | Math (KaTeX) | planned | 0.1 (target) | — | B2, AN8, DEC-7 |
-| Citations and references (APA, Chicago) | planned | 0.1 (target) | — | B1, B4, B5, B6, DEC-15 |
+| Citations and references (APA, Chicago) | in progress | 0.1 (target) | [citations](features/citations.md) | B1, B4, B5, B6, DEC-15 |
 | Same-site transclusion and anchors | planned | 0.1 (target) | — | M1c, TR1–TR6 |
 | Pictures and media (sizes, lazy loading, large-file and location warnings) | planned | 0.1 (target) | — | R6, R7, DEC-14 D10, DEC-15 |
 | Pages without JavaScript | planned | 0.1 (target) | — | M7, AN20, DEC-14 D7 |
@@ -33,7 +33,7 @@ One row per feature. Status moves from **planned** to **in progress** (partly bu
 | Feature | Status | Version | Docs | Requirement IDs |
 |---|---|---|---|---|
 | Multi-part blog and minibook (composite modules) | planned | 0.2 (target) | — | M3, A6, A7, DEC-14 D4 |
-| External excerpts | planned | 0.2 (target) | — | EX1–EX4, EX6, DEC-15 |
+| External excerpts | in progress | 0.2 (target) | [excerpts](features/excerpts.md) | EX1–EX4, EX6, DEC-15 |
 | Browser capture extension | planned | 0.2 (target) | — | EX5, EX6 |
 | Incremental builds (only if measured as slow) | planned | 0.2 (target) | — | DEC-14 D5 |
 | Site-wide references library | planned | 0.2 (target) | — | B1, B4, DEC-15 |
