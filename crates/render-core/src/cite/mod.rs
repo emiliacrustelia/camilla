@@ -25,7 +25,8 @@ pub use refs::{
     E_REF_MISSING, E_REF_SYNTAX, MAX_REFERENCES, References, Uses, W_REF_UNUSED, is_ref_key,
 };
 
-use crate::annotate::PartDoc;
+use crate::annotate::{E_BUDGET, PartDoc};
+use crate::diag::rc_error;
 use crate::markdown::AtomKind;
 use crate::render::esc;
 use crate::unicode::is_py_space;
@@ -61,6 +62,18 @@ pub fn normalized_locator(alt: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+/// The most citations (`cite:` atoms) one entry or `content.markdown`
+/// call may hold (04 M9; phase 10 security review, the user, 2026-12-16).
+/// With 250 references, 500 citations take at most 1.08 s in
+/// render-core.wasm on an Apple M2 Max, which fits the 2 s default
+/// deadline on a machine twice as slow; 5,000 took 2.25 s
+/// (`crates/module-host/tests/cite_budget_wasm.rs`).
+pub const MAX_CITATIONS: usize = 500;
+/// The most citations in one group (N-CITE-GROUP; 04 M9; the same
+/// decision). An APA group is one CSL cluster, which Hayagriva groups in
+/// quadratic time: 100 take 0.74 s with 250 references, 1,000 take 2.41 s.
+pub const MAX_GROUP_CITATIONS: usize = 100;
 
 /// One citation atom, in body order (N-CITE).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,6 +175,35 @@ impl Numbering {
     /// Whether there is no citation.
     pub fn is_empty(&self) -> bool {
         self.atoms.is_empty()
+    }
+
+    /// `E-BUDGET` when there are more than [`MAX_CITATIONS`] citations, or
+    /// one of `groups` (first atom to last atom, N-CITE-GROUP) holds more
+    /// than [`MAX_GROUP_CITATIONS`] (04 M9). Counted before any is
+    /// formatted.
+    pub fn over_budget(&self, groups: &BTreeMap<usize, usize>) -> Option<Diagnostic> {
+        let n = self.atoms.len();
+        if n > MAX_CITATIONS {
+            return Some(rc_error(
+                E_BUDGET,
+                format!("there are {n} citations; an entry may have at most {MAX_CITATIONS}"),
+            ));
+        }
+        // `atoms` is in atom order.
+        groups.iter().find_map(|(&first, &last)| {
+            let lo = self.atoms.partition_point(|c| c.atom < first);
+            let hi = self.atoms.partition_point(|c| c.atom <= last);
+            let m = hi.saturating_sub(lo);
+            (m > MAX_GROUP_CITATIONS).then(|| {
+                rc_error(
+                    E_BUDGET,
+                    format!(
+                        "a citation group has {m} citations; a group may have at most \
+                         {MAX_GROUP_CITATIONS}"
+                    ),
+                )
+            })
+        })
     }
 }
 

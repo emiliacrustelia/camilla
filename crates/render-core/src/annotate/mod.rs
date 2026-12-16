@@ -1527,7 +1527,11 @@ fn number(doc: &mut Doc) {
         p.cite_groups = segments::cite_groups(p, &bounds);
     }
     if let Some(body) = doc.part(PartName::Body) {
-        doc.cites = cite::Numbering::of(body);
+        let cites = cite::Numbering::of(body);
+        let over = cites.over_budget(&body.cite_groups);
+        doc.cites = cites;
+        doc.diagnostics
+            .extend(over.map(|d| d.with_part(PartName::Body.as_str())));
     }
 }
 
