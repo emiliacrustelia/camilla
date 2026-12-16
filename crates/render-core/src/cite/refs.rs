@@ -37,6 +37,7 @@ use hayagriva::citationberg::taxonomy::Kind;
 use model::{Diagnostic, Origin};
 use serde_json::{Map, Value};
 
+use crate::annotate::E_BUDGET;
 use crate::diag::rc_error;
 
 /// The `references` part or a `refs` value is invalid (spec §2).
@@ -48,6 +49,13 @@ pub const W_REF_UNUSED: &str = "W-REF-UNUSED";
 
 /// The part name diagnostics about the data carry.
 const PART: &str = "references";
+
+/// The most references one entry, `refs` value or bibliography may hold
+/// (04 M9; phase 10 decision, the user, 2026-12-15). Hayagriva takes about
+/// 3 ms a reference in render-core.wasm, so 250 take about 0.9 s on an
+/// Apple M2 Max, which fits the 2 s default deadline on a machine twice as
+/// slow (`crates/module-host/tests/cite_budget_wasm.rs`).
+pub const MAX_REFERENCES: usize = 250;
 
 /// At most this many bytes of a key or message detail in a diagnostic.
 const SHOWN: usize = 64;
@@ -258,6 +266,19 @@ impl References {
         self.items.iter().map(|(k, v)| (k.as_str(), v))
     }
 
+    /// E-BUDGET when more than [`MAX_REFERENCES`] references are defined,
+    /// valid or not (04 M9). Check it before formatting: past the cap, the
+    /// CSL engine must not run.
+    pub fn over_budget(&self) -> Option<Diagnostic> {
+        let n = self.items.len() + self.invalid.len();
+        (n > MAX_REFERENCES).then(|| {
+            rc_error(
+                E_BUDGET,
+                format!("there are {n} references; an entry may have at most {MAX_REFERENCES}"),
+            )
+        })
+    }
+
     /// The number of valid items.
     pub fn len(&self) -> usize {
         self.items.len()
@@ -431,6 +452,32 @@ mod tests {
 
     fn codes(ds: &[Diagnostic]) -> Vec<&str> {
         ds.iter().map(|d| d.code.as_str()).collect()
+    }
+
+    /// 04 M9 (phase 10 decision): more than [`MAX_REFERENCES`] references,
+    /// valid or not, are E-BUDGET; exactly that many are not.
+    #[test]
+    fn m9_more_than_max_references_is_e_budget() {
+        let part = |n: usize| {
+            (0..n)
+                .map(|i| format!("[k{i}]\ntype = \"book\"\ntitle = \"T\"\n"))
+                .collect::<String>()
+        };
+        let (at, ds) = References::from_toml(&part(MAX_REFERENCES));
+        assert!(ds.is_empty(), "{ds:?}");
+        assert!(at.over_budget().is_none());
+        let (over, ds) = References::from_toml(&part(MAX_REFERENCES + 1));
+        assert!(ds.is_empty(), "{ds:?}");
+        assert_eq!(
+            over.over_budget().map(|d| d.code),
+            Some(E_BUDGET.to_owned())
+        );
+        // Invalid items count too: they're still read.
+        let mut bad = part(MAX_REFERENCES);
+        bad.push_str("[no_type]\ntitle = \"T\"\n");
+        let (bad, ds) = References::from_toml(&bad);
+        assert_eq!(codes(&ds), [E_REF_SYNTAX]);
+        assert!(bad.over_budget().is_some());
     }
 
     const SMITH: &str = "[smith2020]\ntype = \"book\"\ntitle = \"Margins and Meaning\"\n\
