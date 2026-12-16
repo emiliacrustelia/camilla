@@ -38,6 +38,7 @@ The copy is the anchor's content in a plain form (spec §7.1):
 - List items, table cells and quoted lines become plain paragraphs.
 - A citation becomes its short in-text form, such as "(Smith, 2020)" in APA or a short note in parentheses in Chicago.
 - An excerpt becomes a block quote of its stored copy.
+- Raw HTML is cleaned with the rules for module HTML, and its tags are closed within the copy. Custom elements (such as `<x-gallery>`) are left out.
 - A transclusion inside the passage is not expanded. It stays a reference to its own source.
 
 A range anchor that starts or ends in the middle of a paragraph copies only the part inside the range.
@@ -51,7 +52,7 @@ A range anchor that starts or ends in the middle of a paragraph copies only the 
 | The source entry is a draft | "This passage is from a draft, which won't be published." | "This passage is no longer available." |
 | The source entry has errors | "This passage can't be shown: its page has errors." | "This passage is no longer available." |
 
-Each of these also gives the warning `W-TX-MISSING` on the embedding entry. The wording is placeholder copy until the design gives it (phase 11 decision H).
+Each of these also gives the warning `W-TX-MISSING` for the embedding entry when a module renders it. The editor doesn't list it yet. The wording is placeholder copy until the design gives it (phase 11 decision H).
 
 ### Diagnostics
 
@@ -80,10 +81,11 @@ M1c (render-core side), TR1, TR2, TR4, TR5, TR6; spec draft 3 §7.1, §7.2; phas
 ## Security notes
 
 - A copy always comes from an entry of this site, and its link back (`data-tx-src`) is relative to the page, so it can't point to another site (TR4, 04 M7).
-- A draft's text never reaches the published site through a copy, and the published message doesn't say that the source is a draft (DEC-14 D9, 04 T4.7).
+- A draft's text never reaches the published site through a copy, and a draft has no `fragments.json`. In the publish profile, neither the message nor `W-TX-MISSING` says that the source is a draft (DEC-14 D9, 04 T4.7).
 - Uploaded SVG files and excerpts can't pretend to be a transclusion: the sanitizer removes the `data-tx-*` attributes and the `tx` class from them (04 T4.5).
 - Only render-core reports `W-TX-MISSING`; a module that reports it gets `E-MODULE-DIAGNOSTIC` instead.
-- Copies are bounded like the rest of a render: an entry has at most 1,000 anchors, and render-core keeps at most 16 MiB of copies until the site changes (04 M9).
+- A copy can't break the page around it: raw HTML in it is cleaned and its tags closed (04 M6).
+- Copies are bounded like the rest of a render: an entry has at most 1,000 anchors, render-core keeps at most 16 MiB of copies during one call, and a page's `fragments.json` is at most 16 MiB (`E-BUDGET`) (04 M9).
 
 ## Changelog
 
