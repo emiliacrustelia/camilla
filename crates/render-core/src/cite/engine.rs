@@ -18,6 +18,7 @@
 //! No clock, randomness or I/O; Hayagriva's own hash maps serve lookups only
 //! (S14), and `cargo xtask conformance` compares the output with wasmtime.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use hayagriva::archive::{ArchivedStyle, locales};
@@ -165,7 +166,7 @@ impl Engine {
     ///   cluster k is note k + 1, so it should be the citation of b-number
     ///   k + 1 (N-CITE).
     /// - Items no cluster cites still reach the bibliography (spec §7.4):
-    ///   they are cited once more, hidden, after the clusters.
+    ///   they are cited, hidden, after the clusters.
     ///
     /// A key that isn't a valid item of `refs` is E-REF-MISSING.
     pub fn format(
@@ -201,8 +202,12 @@ impl Engine {
                 notes.then_some(k + 1),
             ));
         }
+        // Only the items no cluster cites: Hayagriva groups one citation's
+        // items by author in quadratic time.
+        let cited: BTreeSet<&str> = clusters.iter().flatten().map(|c| c.key).collect();
         let hidden: Vec<CitationItem<'_, Item>> = refs
             .items()
+            .filter(|(k, _)| !cited.contains(k))
             .map(|(_, e)| CitationItem::new(e, None, None, true, None))
             .collect();
         if !hidden.is_empty() {
