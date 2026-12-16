@@ -1099,6 +1099,15 @@ pub fn note_content_problem(md: &Markdown) -> Option<&'static str> {
 fn check_embeds(doc: &mut Doc) {
     let mut found = Vec::new();
     for p in &doc.parts {
+        // The atoms that start an embed block, once per part: a scan of the
+        // blocks per embed made 55,000 `tx:` embeds take 1.1 s in wasm
+        // (04 M9; phase 11 measurement).
+        let alone: BTreeSet<usize> =
+            p.md.blocks
+                .iter()
+                .filter(|b| b.kind == markdown::BlockKind::Embed)
+                .map(|b| b.atom)
+                .collect();
         for img in &p.md.images {
             let Some(a) = p.md.atoms.get(img.atom) else {
                 continue;
@@ -1136,12 +1145,7 @@ fn check_embeds(doc: &mut Doc) {
                     p.name,
                     range,
                 ));
-            } else if !p
-                .md
-                .blocks
-                .iter()
-                .any(|b| b.atom == img.atom && b.kind == markdown::BlockKind::Embed)
-            {
+            } else if !alone.contains(&img.atom) {
                 found.push(err(
                     E_EMBED_INLINE,
                     format!("{:?} must be alone in its paragraph", truncate(src, 64)),
