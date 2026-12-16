@@ -515,6 +515,33 @@ mod tests {
         assert_eq!(count() - before, 8, "each broken source once");
     }
 
+    proptest::proptest! {
+        /// 04 M7 prep (phase 11 security review): for any two valid entry
+        /// paths, non-ASCII letters included, the URL is page-relative,
+        /// has no scheme or authority, and leads from `from`'s page folder
+        /// to `to`'s.
+        #[test]
+        fn m7_relative_url_resolves_on_the_site(
+            from in "([a-z0-9\u{e9}_-]{1,4}(/[a-z\u{df}0-9-]{1,4}){0,3})?",
+            to in "([a-z0-9\u{e9}_-]{1,4}(/[a-z\u{df}0-9-]{1,4}){0,3})?",
+        ) {
+            proptest::prop_assume!(model::EntryPath::parse(&from).is_ok());
+            proptest::prop_assume!(model::EntryPath::parse(&to).is_ok());
+            let url = relative_url(&from, &to);
+            proptest::prop_assert!(!url.starts_with('/'), "{}", url);
+            proptest::prop_assert!(!url.contains(':') && !url.contains("//"), "{}", url);
+            proptest::prop_assert!(url.ends_with('/'), "{}", url);
+            let mut dir: Vec<&str> = from.split('/').filter(|s| !s.is_empty()).collect();
+            for seg in url.split('/').filter(|s| !s.is_empty() && *s != ".") {
+                if seg == ".." {
+                    proptest::prop_assert!(dir.pop().is_some(), "{}", url);
+                } else {
+                    dir.push(seg);
+                }
+            }
+            let want: Vec<&str> = to.split('/').filter(|s| !s.is_empty()).collect();
+            proptest::prop_assert_eq!(dir, want);
+        }
     }
 
     #[test]
