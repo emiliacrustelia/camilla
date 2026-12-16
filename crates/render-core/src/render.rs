@@ -203,6 +203,8 @@ pub const TX_PLACEHOLDER: &str =
 /// after `data-tx-anchor` and the children of `div.tx`, from the loaded
 /// site ([`crate::transclude::Site`]).
 pub(crate) trait Embeds {
+    /// Readies the copies of `doc`'s body embeds before any is written.
+    fn prepare(&self, doc: &Doc);
     /// `(attributes, children)` for `tx:entry#anchor`.
     fn complete(&self, entry: &str, anchor: &str) -> (String, String);
 }
@@ -363,6 +365,9 @@ fn views<'a>(
     cites: Option<&'a Markup>,
     site: Option<&'a dyn Embeds>,
 ) -> Vec<View<'a>> {
+    if let Some(site) = site {
+        site.prepare(doc);
+    }
     let annotated = !doc.ann.is_empty();
     doc.parts
         .iter()

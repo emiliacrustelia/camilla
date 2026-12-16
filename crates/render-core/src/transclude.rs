@@ -47,7 +47,7 @@ pub const DRAFT_TEXT: &str = "This passage is from a draft, which won't be publi
 /// A source with errors, in the editor.
 pub const ERRORS_TEXT: &str = "This passage can't be shown: its page has errors.";
 
-/// The most bytes of fragment HTML kept between embeds of one call (04 M9;
+/// The most bytes of fragment HTML kept until the snapshot changes (04 M9;
 /// phase 11 decision G); past it, fragments are rendered again.
 pub const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -89,6 +89,13 @@ pub fn relative_url(from: &str, to: &str) -> String {
     out
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many source entries this thread has analysed for copies: a
+    /// render analyses each source once (04 M9). Test builds only.
+    static ANALYSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Why a source has no copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Why {
@@ -111,15 +118,17 @@ struct Found {
     hash: Rc<str>,
 }
 
-/// Fragments rendered during one top-level call (phase 11 decision G): the
-/// last source entry analysed, and the copies found, up to
-/// [`MAX_CACHE_BYTES`] of HTML. Missing sources aren't kept, so a module
+/// Fragments rendered since the snapshot was loaded or last changed (phase
+/// 11 decision G): the last source entry analysed, and the copies found, up
+/// to [`MAX_CACHE_BYTES`] of HTML. Missing sources aren't kept, so a module
 /// can't grow it with names that don't exist (04 M9).
 #[derive(Debug, Default)]
 pub(crate) struct Cache {
     doc: Option<(String, Rc<Doc>)>,
     copies: BTreeMap<(String, String), Found>,
     bytes: usize,
+    /// A copy didn't fit.
+    full: bool,
 }
 
 impl Cache {
@@ -281,8 +290,31 @@ impl<'a> Site<'a> {
         if bytes <= MAX_CACHE_BYTES {
             cache.bytes = bytes;
             cache.copies.insert(key, c.clone());
+        } else {
+            cache.full = true;
         }
         Ok(c)
+    }
+
+    /// Finds the copies of `refs` source by source, so that each source
+    /// entry is analysed once however a page's embeds alternate between
+    /// sources (04 M9; phase 11 decision G: 200 embeds alternating between
+    /// two sources of 1 MiB took 9 s in wasm without it, 1,000 passed the
+    /// deadline). Stops once the cache is full; the rest are found as they
+    /// are written.
+    fn prefetch(&self, refs: &[(String, String)]) {
+        let mut by_entry: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (entry, anchor) in refs {
+            by_entry.entry(entry).or_default().push(anchor);
+        }
+        for (entry, anchors) in by_entry {
+            for anchor in anchors {
+                if self.cache.borrow().full {
+                    return;
+                }
+                let _ = self.copy(entry, anchor);
+            }
+        }
     }
 
     /// The source entry's analysis, kept for the next embed of the same
@@ -294,6 +326,8 @@ impl<'a> Site<'a> {
         {
             return Rc::clone(doc);
         }
+        #[cfg(test)]
+        ANALYSES.with(|n| n.set(n.get() + 1));
         let doc = Rc::new(annotate::analyse(&e.source));
         self.cache.borrow_mut().doc = Some((path.to_owned(), Rc::clone(&doc)));
         doc
@@ -317,6 +351,12 @@ impl<'a> Site<'a> {
 }
 
 impl Embeds for Site<'_> {
+    fn prepare(&self, doc: &Doc) {
+        if let Some(body) = doc.part(PartName::Body) {
+            self.prefetch(&crate::index::tx_refs(body));
+        }
+    }
+
     fn complete(&self, entry: &str, anchor: &str) -> (String, String) {
         let r = self.resolve(entry, anchor);
         if let Some(d) = r.missing {
@@ -365,6 +405,47 @@ mod tests {
             "sha256-e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         assert_ne!(hash("<p>a</p>"), hash("<p>b</p>"));
+    }
+
+    /// 04 M9, phase 11 decision G: embeds that alternate between two
+    /// sources analyse each source once per render, not once per embed, and
+    /// a second render finds every copy in the cache.
+    #[test]
+    fn m9_a_render_analyses_each_source_once() {
+        let entry = |id: &str, body: &str| {
+            serde_json::json!({
+                "path": format!("_source/blog/{id}.md"),
+                "source": format!(
+                    "+++\nid = \"{id}\"\nmodule = \"core.blog@1\"\n+++\n::: title\nT\n:::\n::: body\n{body}\n:::\n"
+                ),
+            })
+        };
+        let anchors: String = (0..20)
+            .map(|i| format!("[]{{anchor-block=a{i}}}P{i}.\n\n"))
+            .collect();
+        let page: String = (0..20)
+            .map(|i| format!("![](tx:s{}#a{})\n\n", i % 2, i / 2))
+            .collect();
+        let snapshot = serde_json::json!({
+            "version": 1, "profile": "editor", "config": null, "lock": null,
+            "manifests": [], "files": [],
+            "entries": [entry("s0", &anchors), entry("s1", &anchors), entry("page", &page)],
+        });
+        let mut rc = crate::RenderCore::new();
+        assert!(
+            rc.load(&serde_json::to_vec(&snapshot).unwrap_or_default())
+                .is_ok()
+        );
+        let count = || ANALYSES.with(std::cell::Cell::get);
+        let before = count();
+        let out = rc
+            .render_preview("page")
+            .map(|o| o.page.map(|p| p.main).unwrap_or_default())
+            .unwrap_or_default();
+        assert_eq!(out.matches("data-tx-hash=").count(), 20, "{out}");
+        assert_eq!(count() - before, 2);
+        assert!(rc.render_preview("page").is_ok());
+        assert_eq!(count() - before, 2);
     }
 
     #[test]
