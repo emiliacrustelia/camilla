@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A body whose tables could hold more than 262,144 cells is refused with `E-BUDGET`, counted before it is parsed. Short table rows are padded to the header's columns, so a few padded tables of under 50 KiB could exhaust memory and stop the site loading (04 M9, DEC-24 follow-up).
 - Internal: a note's body id is `ann-note-ID_body`, so it never equals the id of a note whose ID ends in `-body` (spec §3.2, DEC-23).
 - Internal: render-core needs less memory to load an entry of dense Markdown near the 1 MiB cap, for example 79 MiB instead of 112 MiB for a body of quotes, so a site with such an entry has more room in the 256 MiB budget (04 M9, DEC-24 follow-up).
+- Internal: the site index reads each entry's envelope once instead of twice, so loading a site is 2–13% faster (04 M9, DEC-24 follow-up).
 
 ### Security
 
