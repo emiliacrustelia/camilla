@@ -8,7 +8,7 @@
 //!   `anchors`;
 //! - from `render-preview` (the article, spec §3.2): `markers`, `focus`,
 //!   `segments`, `notes_html`, `notes_order`, `html_has`, `html_lacks`,
-//!   `bibliography`, and `meta` from its head;
+//!   `bibliography`, `excerpts` ([`excerpts`]), and `meta` from its head;
 //! - from the model's derived citations, cross-checked against the article
 //!   ([`cites`]): `cites`, `citation_list` and `cite_groups`;
 //! - automatically on every valid case: the AN12 self-check (spec §3.1),
@@ -30,6 +30,8 @@ pub mod case;
 pub mod cites;
 #[path = "deferrals.rs"]
 pub mod deferrals;
+#[path = "excerpts.rs"]
+pub mod excerpts;
 #[path = "html.rs"]
 pub mod html;
 #[path = "model.rs"]
@@ -448,7 +450,7 @@ fn head_meta(p: &Page) -> Value {
 
 /// The keys a valid case gets, in report order; expectation keys only when
 /// the case has them.
-const VALID_KEYS: [&str; 20] = [
+const VALID_KEYS: [&str; 21] = [
     "valid",
     "warnings",
     "numbers",
@@ -465,6 +467,7 @@ const VALID_KEYS: [&str; 20] = [
     "citation_list",
     "bibliography",
     "cite_groups",
+    "excerpts",
     "an12",
     "annotated",
     "rt",
@@ -983,7 +986,7 @@ impl CaseRun<'_, '_, '_> {
 }
 
 /// The keys read from the page itself.
-const PAGE_KEYS: [&str; 3] = ["meta", "html_has", "html_lacks"];
+const PAGE_KEYS: [&str; 4] = ["meta", "html_has", "html_lacks", "excerpts"];
 
 /// The keys read from the HTML views.
 const VIEW_KEYS: [&str; 10] = [
@@ -1007,8 +1010,8 @@ fn joined_errors(errs: Vec<String>) -> Result<(), String> {
     }
 }
 
-/// `meta`, `html_has` and `html_lacks` against the rendered page (spec
-/// §3.9, §5.2), for the keys the case has.
+/// `meta`, `html_has`, `html_lacks` and `excerpts` against the rendered
+/// page (spec §3.9, §5.2, §7.5), for the keys the case has.
 pub fn check_page(
     page: &Page,
     exp: &Map<String, Value>,
@@ -1034,6 +1037,9 @@ pub fn check_page(
             }
         });
         out.push((key, res));
+    }
+    if let Some(res) = excerpts::check(&page.main, exp) {
+        out.push(("excerpts", res));
     }
     out
 }

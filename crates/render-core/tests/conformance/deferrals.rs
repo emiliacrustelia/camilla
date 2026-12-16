@@ -3,7 +3,7 @@
 //! - [`DEFERRED_KEYS`]: expectation keys a later phase implements. They are
 //!   skipped on every case and reported. Only keys of phase 08 task 9's
 //!   five (`cites`, `citation_list`, `bibliography`, `excerpts`,
-//!   `fragments`) may be here, and phase 10 removed the citation three.
+//!   `fragments`) may be here, and phase 10 removed all but `fragments`.
 //! - [`DEFERRED_CASES`]: single checks, `(case, key)`, that wait for a later
 //!   phase. A deferred check must still **fail**: when it passes, the run
 //!   fails with "remove the deferral", so the table only shrinks. Phase 10
@@ -13,10 +13,10 @@
 //! The keys of a check: `errors` (invalid cases), `valid`, `warnings`, every
 //! expectation key (`numbers`, `markers`, `focus`, `segments`,
 //! `notes_html`, `notes_order`, `meta`, `anchors`, `html_has`,
-//! `html_lacks`, `cites`, `citation_list`, `bibliography`, `cite_groups`),
-//! and the automatic checks: `an12` (the
-//! segment self-check, spec §3.1), `annotated` (`content.annotated` agrees
-//! with `render-preview`), `rt` (RT2 and RT3, spec §4.7), `canonical` (the
+//! `html_lacks`, `cites`, `citation_list`, `bibliography`, `cite_groups`,
+//! `excerpts`), and the automatic checks: `an12` (the segment self-check,
+//! spec §3.1), `annotated` (`content.annotated` agrees with
+//! `render-preview`), `rt` (RT2 and RT3, spec §4.7), `canonical` (the
 //! canonical form matches the case) and, for model cases, `model` and
 //! `serialize` (spec §5.4).
 
@@ -34,10 +34,7 @@ pub struct Deferral {
 }
 
 /// Expectation keys later phases implement: key, phase, reason.
-pub const DEFERRED_KEYS: &[(&str, u8, &str)] = &[
-    ("excerpts", 10, "excerpt attribution and media (EX1-EX6)"),
-    ("fragments", 11, "the fragment profile (TR5)"),
-];
+pub const DEFERRED_KEYS: &[(&str, u8, &str)] = &[("fragments", 11, "the fragment profile (TR5)")];
 
 /// Checks that wait for a later phase (phase 08 decision A). Phase 10
 /// emptied it.
