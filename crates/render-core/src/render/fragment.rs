@@ -12,6 +12,13 @@
 //! text ([`cite::fragment_markup`]); a transclusion becomes
 //! `p.tx-ref` (one level only, so there are no cycles) and an excerpt its
 //! `<blockquote>` copy.
+//!
+//! Raw HTML is clipped like any atom, so a copy could hold an opening tag
+//! without its end, or an end without its start, which would close or
+//! swallow the embedding page's `div.tx`. A copy that holds raw HTML is
+//! therefore passed through the `module` sanitizer profile, which parses
+//! it on its own and writes it back balanced, as the page's module HTML is
+//! (01 §3.2 step 1; phase 11 security review).
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -24,6 +31,7 @@ use crate::annotate::{Doc, PartDoc, ex_dest, tx_dest};
 use crate::cite::{self, Markup};
 use crate::envelope::PartName;
 use crate::markdown::{AtomKind, BlockKind, Markdown, NodeKind};
+use crate::sanitize;
 
 /// Anchor `id` of `doc` in the fragment profile (spec §7.1), or `None` when
 /// `doc` has no such anchor. `doc` must have no errors: citations are
@@ -48,11 +56,11 @@ pub fn fragment_html(
         .filter(|s| s.solo && s.atoms.len() > 1)
         .map(|s| (s.atoms.start, s.atoms.end.saturating_sub(1)))
         .collect();
-    let has_cites = part
-        .md
-        .atoms
-        .get(range.clone())
-        .is_some_and(|atoms| atoms.iter().any(|a| a.kind == AtomKind::Cite));
+    let atoms = part.md.atoms.get(range.clone()).unwrap_or_default();
+    let has_cites = atoms.iter().any(|a| a.kind == AtomKind::Cite);
+    let has_html = atoms
+        .iter()
+        .any(|a| matches!(a.kind, AtomKind::InlineHtml | AtomKind::HtmlBlock));
     let cites = if part.name == PartName::Body && has_cites {
         Some(cite::fragment_markup(
             style, &doc.refs, &doc.cites, range, &groups,
@@ -60,7 +68,16 @@ pub fn fragment_html(
     } else {
         None
     };
-    Ok(Some(write(doc, part, &segs, cites.as_ref())))
+    let html = write(doc, part, &segs, cites.as_ref());
+    if !has_html {
+        return Ok(Some(html));
+    }
+    let module = sanitize::Profile::Module {
+        custom_elements: &[],
+    };
+    sanitize::sanitize(&html, &module)
+        .map(Some)
+        .map_err(|d| vec![*d])
 }
 
 /// The fragment's segments (the checker's): runs of text atoms with the
@@ -75,7 +92,7 @@ fn segments(part: &PartDoc, range: Range<usize>) -> Vec<Segment> {
         let leaf = leaf_of(md, i);
         let path = path_of(md, i);
         if let Some(&last) = part.cite_groups.get(&i) {
-            let end = last.min(range.end.saturating_sub(1)) + 1;
+            let end = (last.min(range.end.saturating_sub(1)) + 1).max(i + 1);
             segs.push(Segment {
                 atoms: i..end,
                 leaf,
