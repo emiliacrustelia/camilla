@@ -23,7 +23,9 @@
 //!   §5.1; TR6), and the inverse: which entries embed which anchor
 //!   ([`SiteIndex::inbound`]), for the editor's warning before an anchor
 //!   that other pages use is renamed or deleted, and `409` on `move` and
-//!   `delete` (phases 14, 28).
+//!   `delete` (phases 14, 28). The references are kept compactly and the
+//!   inverse is found by a scan when asked, so a site of many references
+//!   costs about their bytes in memory (04 M9).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -74,9 +76,9 @@ pub(crate) struct IndexedEntry {
     pub media: Vec<String>,
     /// Its anchors by ID: part and gap range (spec §7.1; 01 §5.1 Anchor).
     pub anchors: BTreeMap<String, annotate::AnchorSpan>,
-    /// The `tx:` references in its body, `(entry ID, anchor)`, each once,
-    /// in document order (spec §7.2; 01 §3.3, TR6).
-    pub tx_refs: Vec<(String, String)>,
+    /// The `tx:` references in its body, each once, in document order
+    /// (spec §7.2; 01 §3.3, TR6).
+    pub tx_refs: TxRefs,
     /// Envelope, header, single-paragraph, formula-budget and source-size
     /// diagnostics. Annotation rules are checked when the entry renders.
     pub diagnostics: Vec<Diagnostic>,
@@ -102,25 +104,43 @@ fn images<'a>(mds: impl Iterator<Item = &'a Markdown>) -> Vec<String> {
     out
 }
 
-/// The valid `tx:` references of a body, `(entry ID, anchor)`, each once, in
-/// document order (spec §7.2).
-pub(crate) fn tx_refs(body: &annotate::PartDoc) -> Vec<(String, String)> {
-    let md = &body.md;
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    for img in &md.images {
-        if md.atoms.get(img.atom).map(|a| a.kind) != Some(AtomKind::Embed) {
-            continue;
-        }
-        let dest = img.raw_dest.as_deref().unwrap_or(&img.dest);
-        if let Some((entry, anchor)) = annotate::tx_dest(dest) {
-            let r = (entry.to_owned(), anchor.to_owned());
-            if seen.insert(r.clone()) {
-                out.push(r);
+/// The valid `tx:` references of a body, `(entry ID, anchor)`, each once,
+/// in document order (spec §7.2), kept as one string of `entry#anchor`
+/// lines: two strings per reference made 1.8 million references in 32
+/// entries exhaust render-core's memory (04 M9; phase 11 measurement).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TxRefs(String);
+
+impl TxRefs {
+    /// The references of `body`.
+    pub(crate) fn of(body: &annotate::PartDoc) -> Self {
+        let md = &body.md;
+        let mut seen = BTreeSet::new();
+        let mut out = String::new();
+        for img in &md.images {
+            if md.atoms.get(img.atom).map(|a| a.kind) != Some(AtomKind::Embed) {
+                continue;
+            }
+            let dest = img.raw_dest.as_deref().unwrap_or(&img.dest);
+            // `entry#anchor`: IDs hold no `#` or line break.
+            let Some(r) = dest
+                .strip_prefix("tx:")
+                .filter(|_| annotate::tx_dest(dest).is_some())
+            else {
+                continue;
+            };
+            if seen.insert(r) {
+                out.push_str(r);
+                out.push('\n');
             }
         }
+        Self(out)
     }
-    out
+
+    /// `(entry ID, anchor)` of each reference, in document order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.lines().filter_map(|l| l.split_once('#'))
+    }
 }
 
 impl IndexedEntry {
@@ -171,7 +191,7 @@ impl IndexedEntry {
             }
         }
         let anchors = std::mem::take(&mut doc.anchors);
-        let tx_refs = doc.part(PartName::Body).map(tx_refs).unwrap_or_default();
+        let tx_refs = doc.part(PartName::Body).map(TxRefs::of).unwrap_or_default();
         let header = doc.header.take().or(rest.header);
         // The analysis is dropped before the notes part is parsed again
         // whole, so the two are never in memory together (04 M9, DEC-24).
@@ -294,9 +314,6 @@ pub(crate) struct SiteIndex {
     // Derived by `rebuild`.
     /// ID -> logical path of the entry that keeps it.
     by_id: BTreeMap<String, String>,
-    /// `(entry ID, anchor)` -> the logical paths of the entries whose body
-    /// embeds it (01 §5.1; TR6).
-    inbound: BTreeMap<(String, String), BTreeSet<String>>,
     diagnostics: Vec<FileDiagnostic>,
 }
 
@@ -414,7 +431,6 @@ impl SiteIndex {
             manifests,
             files,
             by_id: BTreeMap::new(),
-            inbound: BTreeMap::new(),
             diagnostics: Vec::new(),
         };
         index.rebuild();
@@ -545,7 +561,6 @@ impl SiteIndex {
     /// Rebuilds the derived maps and the diagnostics from the entries.
     fn rebuild(&mut self) {
         self.by_id.clear();
-        self.inbound.clear();
         self.diagnostics.clear();
         let site = |d: &Option<Diagnostic>, file: &str| {
             d.clone().map(|diagnostic| FileDiagnostic {
@@ -570,12 +585,6 @@ impl SiteIndex {
             }
         }
         for (key, e) in &self.entries {
-            for r in &e.tx_refs {
-                self.inbound
-                    .entry(r.clone())
-                    .or_default()
-                    .insert(key.clone());
-            }
             for d in &e.diagnostics {
                 self.diagnostics.push(FileDiagnostic {
                     file: Some(e.file.clone()),
@@ -649,22 +658,27 @@ impl SiteIndex {
     /// The entries in the profile's view whose body embeds entry `id`'s
     /// `anchor`, or any of its anchors, with the anchor each embeds, in
     /// anchor then path order (01 §5.1; TR6). An entry is listed whether
-    /// or not `id` exists, so a dangling reference is found too.
+    /// or not `id` exists, so a dangling reference is found too. A scan of
+    /// every entry's references: asked before a rename, move or delete.
     pub(crate) fn inbound<'s>(
         &'s self,
         id: &'s str,
         anchor: Option<&'s str>,
     ) -> impl Iterator<Item = (&'s IndexedEntry, &'s str)> + 's {
-        let from = (id.to_owned(), anchor.unwrap_or_default().to_owned());
-        self.inbound
-            .range(from..)
-            .take_while(move |((e, a), _)| e == id && anchor.is_none_or(|x| x == a))
-            .flat_map(move |((_, a), keys)| {
-                keys.iter()
-                    .filter_map(|k| self.entries.get(k))
-                    .filter(|e| self.visible(e))
-                    .map(move |e| (e, a.as_str()))
+        let mut found: Vec<(&IndexedEntry, &str)> = self
+            .entries
+            .values()
+            .filter(|e| self.visible(e))
+            .flat_map(|e| {
+                e.tx_refs
+                    .iter()
+                    .filter(move |(i, a)| *i == id && anchor.is_none_or(|x| x == *a))
+                    .map(move |(_, a)| (e, a))
             })
+            .collect();
+        // Stable: entries stay in path order within an anchor.
+        found.sort_by(|x, y| x.1.cmp(y.1));
+        found.into_iter()
     }
 }
 
