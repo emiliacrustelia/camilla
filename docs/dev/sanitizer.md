@@ -12,7 +12,7 @@ One HTML sanitizer with three profiles, in `render-core` (`crates/render-core/sr
 
 **Where output goes.** Output is checked as a `<body>` fragment, so it is safe inserted as flow content: in a `<body>`, `<main>`, `<div>` or the like. Inserted inside a table, `<select>`, SVG, MathML or a raw-text element, a browser would parse it differently. `assert_policy` checks a fragment the same way, so run it on the body's contents (01 §3.2 step 7), not on a whole page with its `<head>`, and on any other fragment where it is inserted.
 
-Nothing calls the sanitizer yet. Phase 12 applies `module` to module output and `assert_policy` to the assembled page, phase 13 applies `svg` to uploaded SVG files at render, phase 14 at upload, and phase 41 applies `excerpt` at capture.
+Since phase 10, render-core checks each stored excerpt (spec §7.5) with `excerpt`: `assert_policy` on its HTML with the media handled (`E-EX-UNSAFE` otherwise), then `sanitize` for the canonical form it renders, and `assert_policy` on the attribution around it. Phase 12 applies `module` to module output and `assert_policy` to the assembled page, phase 13 applies `svg` to uploaded SVG files at render, phase 14 at upload, and phase 41 applies `excerpt` at capture.
 
 ## Parsing
 

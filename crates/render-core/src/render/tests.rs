@@ -80,7 +80,7 @@ fn m9_an_article_over_the_main_cap_is_e_budget() {
 fn written_at_cap(doc: &Doc, cap: usize) -> (usize, usize) {
     let whole = render_html(doc, C).expect("renders").len();
     let budget = Budget::new(cap);
-    let views = views(doc, &budget, None).expect("views");
+    let views = views(doc, &budget, None);
     let mut html = String::new();
     let mut out = Lines::new(&mut html);
     write_header(&views, &mut out);
@@ -309,15 +309,159 @@ fn spec_7_2_transclusion_placeholder_with_cover() {
     );
 }
 
+const EX3: &str =
+    include_str!("../../../../planning/design/annotation_ref/examples/ex3-margins-and-sources.md");
+
+/// An entry with `body`, `notes`, the source `essay2025` and the capture
+/// `q1` of case v36, its stored HTML and media items given.
+fn excerpt_entry(body: &str, notes: &str, html: &str, media: &str) -> String {
+    format!(
+        "{}::: references\n[essay2025]\ntype = \"webpage\"\ntitle = \"Thinking in the Margin\"\n\
+         :::\n::: excerpts\n[q1]\nref = \"essay2025\"\nsource = \"https://example.org/essay\"\n\
+         captured = 2026-12-10T14:03:00Z\nhtml = \'\'\'{html}\'\'\'\n\n[q1.selector.quote]\n\
+         exact = \"is where readers think\"\n{media}:::\n",
+        entry(body, notes)
+    )
+}
+
+/// Spec §7.5 markup, §3.1: a stored excerpt is a `figure.ex` holding its
+/// `blockquote` and attribution; annotated, a segment in `div.ann-blk`
+/// with its cover; plain, with the block anchor's `id`.
 #[test]
-fn phase_10_excerpts_are_unimplemented() {
-    let doc = analyse(&entry("![](ex:q1)\n", ""));
-    let err = render(&doc, C).expect_err("phase 10");
-    assert_eq!(
-        err.first().map(|d| d.code.as_str()),
-        Some(crate::E_UNIMPLEMENTED)
+fn ex1_excerpt_figure_plain_and_annotated() {
+    let contents = "<blockquote cite=\"https://example.org/essay\"><p>Hi</p></blockquote>\
+                    <figcaption class=\"ex-attr\">Source: <a href=\"https://example.org/essay\
+                    #:~:text=is%20where%20readers%20think\">https://example.org/essay</a>, as of \
+                    <time datetime=\"2026-12-10\">2026-12-10</time>.</figcaption>";
+    let plain = body_html(&excerpt_entry("![](ex:q1)\n", "", "<p>Hi</p>", ""));
+    assert!(
+        plain.contains(&format!(
+            "<figure class=\"ex\" data-ex=\"q1\">{contents}</figure>"
+        )),
+        "{plain}"
     );
-    assert!(err.first().is_some_and(|d| d.message.contains("phase 10")));
+    let anchored = body_html(&excerpt_entry(
+        "[]{anchor-block=x}![](ex:q1)\n",
+        "",
+        "<p>Hi</p>",
+        "",
+    ));
+    assert!(
+        anchored.contains("<figure class=\"ex\" id=\"anchor-x\" data-ex=\"q1\"><blockquote"),
+        "{anchored}"
+    );
+    let covered = body_html(&excerpt_entry(
+        "Text.\n\n[]{ann-start=a}![](ex:q1)[]{ann-end=a}\n",
+        "[^a]: A.\n",
+        "<p>Hi</p>",
+        "",
+    ));
+    assert!(
+        covered.contains(&format!(
+            "<div class=\"ann-blk\" data-ann-in=\"a\"><figure class=\"ann-seg ex\" \
+             data-ann=\"a\" data-ex=\"q1\">{contents}</figure><sup class=\"ann-mark\">"
+        )),
+        "{covered}"
+    );
+}
+
+/// The `figure` line of the HTML in spec §6.3, worked example 3.
+fn spec_example_3_figure() -> &'static str {
+    let at = SPEC.find("### 6.3 Example 3").expect("spec §6.3");
+    SPEC.get(at..)
+        .and_then(|rest| rest.lines().find(|l| l.contains("data-ex=\"q1\"")))
+        .expect("the figure line")
+        .trim()
+}
+
+/// Spec §6.3 (v39): worked example 3's excerpt renders as the spec prints
+/// it, link, title and "as of" date included.
+#[test]
+fn spec_6_3_worked_example_3_excerpt_exactly() {
+    let doc = analyse(EX3);
+    assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
+    for style in [CitationStyle::Chicago, CitationStyle::Apa] {
+        let html = render_html(&doc, style).expect("renders");
+        let line = html
+            .lines()
+            .find(|l| l.contains("data-ex=\"q1\""))
+            .expect("the figure");
+        assert_eq!(line.trim(), spec_example_3_figure());
+    }
+}
+
+/// The values of the attributes that load something, in `html` as a
+/// browser parses it.
+fn loading_attributes(html: &str) -> Vec<String> {
+    crate::sanitize::outline(
+        html,
+        &crate::sanitize::Profile::Module {
+            custom_elements: &[],
+        },
+    )
+    .expect("parses")
+    .into_iter()
+    .filter_map(|line| {
+        let mut words = line.splitn(4, ' ');
+        let (_, kind, name, value) = (words.next()?, words.next()?, words.next()?, words.next()?);
+        (kind == "attr" && matches!(name, "src" | "srcset" | "poster" | "data"))
+            .then(|| value.to_owned())
+    })
+    .collect()
+}
+
+/// T8.6, EX4, spec §7.5 "Media" (v36): a rendered excerpt never loads
+/// anything from its source's host, however the stored HTML writes its
+/// media. Each capture either renders with local media only or is refused
+/// (E-EX-UNSAFE, E-EX-MEDIA).
+#[test]
+fn t8_6_excerpts_never_hotlink() {
+    let items = "\n[[q1.media]]\nsrc = \"https://example.org/fig1.png\"\nchoice = \"copy\"\n\
+                 file = \"q1-fig1.png\"\n\n[[q1.media]]\nsrc = \"https://example.org/ad.png\"\n\
+                 choice = \"omit\"\n";
+    let mut rendered = 0;
+    for html in [
+        "<p>The margin.</p><img src=\"https://example.org/fig1.png\" alt=\"A margin\"><img \
+         src=\"https://example.org/ad.png\" alt=\"Ad\">",
+        "<IMG SRC=\"https://example.org/fig1.png\"><img src=https://example.org/ad.png>",
+        "<image src='https://example.org/fig1.png'>",
+        "<img src=\"https://example.org/fig1.png\" src=\"https://example.org/other.png\">",
+        "<img src=\"https&#58;//example.org/fig1.png\">",
+        "<img src=\" https://example.org/fig1.png\">",
+        "<video src=\"https://example.org/ad.png\" poster=\"https://example.org/p.png\"></video>",
+        "<video><source src=\"https://example.org/fig1.png\"><track \
+         src=\"https://example.org/t.vtt\"></video>",
+        "<img src=\"https://example.org/fig1.png\" srcset=\"https://example.org/f2.png 2x\">",
+        "<picture><source srcset=\"https://example.org/f.webp\"><img \
+         src=\"https://example.org/fig1.png\"></picture>",
+        "<object data=\"https://example.org/x.svg\"></object>",
+        "<embed src=\"https://example.org/x.svg\">",
+        "<iframe src=\"https://example.org/\"></iframe>",
+        "<input type=\"image\" src=\"https://example.org/fig1.png\">",
+        "<p style=\"background: url(https://example.org/x.png)\">x</p>",
+        "<svg><image href=\"https://example.org/x.png\"></image></svg>",
+        "<link rel=\"stylesheet\" href=\"https://example.org/x.css\">",
+        "<img srcset=\"https://example.org/f.png\">",
+        "<img src=\"//example.org/x.png\">",
+        "<a href=\"https://example.org/page\"><img src=\"https://example.org/ad.png\" alt=\"\"></a>",
+    ] {
+        let src = excerpt_entry("![](ex:q1)\n", "", html, items);
+        let doc = analyse(&src);
+        if doc.has_errors() {
+            let codes: Vec<&str> = doc.diagnostics.iter().map(|d| d.code.as_str()).collect();
+            assert!(
+                codes == ["E-EX-UNSAFE", "W-REF-UNUSED"] || codes == ["E-EX-MEDIA", "W-REF-UNUSED"],
+                "{html}: {codes:?}"
+            );
+            continue;
+        }
+        rendered += 1;
+        let page = render_html(&doc, C).expect("renders");
+        for value in loading_attributes(&page) {
+            assert!(!value.contains("example.org"), "{html}: {value}");
+        }
+    }
+    assert!(rendered >= 5, "{rendered}");
 }
 
 #[test]

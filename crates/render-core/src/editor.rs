@@ -13,6 +13,7 @@ use crate::cite::{self, References};
 use crate::diag::{byte_range, rc_error};
 use crate::entry::{self, E_MODEL, Model};
 use crate::envelope::PartName;
+use crate::excerpt;
 use crate::markdown::{self, AtomKind, Markdown};
 use crate::{Profile, Query, render, write};
 
@@ -274,6 +275,9 @@ fn tables_too_big(src: &str, profile: Profile) -> Option<Diagnostic> {
 /// is E-EMBED-SYNTAX. No citation list or bibliography is written
 /// (`content.bibliography` gives the latter). In the fragment profile a
 /// citation is plain text (spec §7.3 "Fragments"), which phase 11 builds.
+///
+/// The call has no `excerpts` part, so an `ex:` atom names no capture:
+/// E-EX-MISSING (spec §7.5).
 pub fn markdown_html(
     src: &str,
     profile: Profile,
@@ -287,8 +291,9 @@ pub fn markdown_html(
     if annotate::nests_too_deep(&md) {
         return Err(vec![annotate::nesting_error()]);
     }
-    if let Some(d) = render::unimplemented_atoms(&md) {
-        return Err(vec![d]);
+    let excerpts = excerpt_atoms(&md);
+    if !excerpts.is_empty() {
+        return Err(excerpts);
     }
     let over: Vec<Diagnostic> = md
         .over_budget(src)
@@ -318,6 +323,28 @@ pub fn markdown_html(
         Profile::Inline => render::plain_html(&part, true, m),
         Profile::Block | Profile::Fragment => render::plain_html(&part, false, m),
     })
+}
+
+/// E-EX-MISSING for each `ex:` atom of a text without an `excerpts` part
+/// (`content.markdown`; spec §7.5).
+fn excerpt_atoms(md: &Markdown) -> Vec<Diagnostic> {
+    md.images
+        .iter()
+        .filter(|img| {
+            md.atoms
+                .get(img.atom)
+                .is_some_and(|a| a.kind == AtomKind::Embed)
+        })
+        .filter_map(|img| annotate::ex_dest(img.raw_dest.as_deref().unwrap_or(&img.dest)))
+        .map(|id| {
+            rc_error(
+                excerpt::E_EX_MISSING,
+                format!(
+                    "excerpt '{id}' can't be placed here: content.markdown has no excerpts part"
+                ),
+            )
+        })
+        .collect()
 }
 
 /// Whether a part has a `cite:` atom, valid or not.
@@ -577,6 +604,28 @@ mod tests {
         );
         // Without citations, `refs` isn't read.
         assert!(markdown_html("Plain.", Profile::Block, Some("{}"), CitationStyle::Apa).is_ok());
+    }
+
+    /// Spec §7.5, §2: `content.markdown` has no `excerpts` part, so every
+    /// `ex:` atom is E-EX-MISSING, in any profile.
+    #[test]
+    fn ex1_markdown_has_no_excerpts() {
+        for p in [
+            Profile::Block,
+            Profile::Inline,
+            Profile::Note,
+            Profile::Fragment,
+        ] {
+            assert_eq!(
+                codes(markdown_html(
+                    "![](ex:q1)\n\nSee ![](ex:q2).",
+                    p,
+                    None,
+                    CitationStyle::Apa
+                )),
+                ["E-EX-MISSING", "E-EX-MISSING"]
+            );
+        }
     }
 
     /// Plan D1: `content.annotated`'s `refs` join the references part (a
