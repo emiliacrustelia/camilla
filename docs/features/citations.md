@@ -90,7 +90,7 @@ So `![45](cite:smith2020)` and `![p. 45](cite:smith2020)` give the same result, 
 | `E-REF-SYNTAX` | The `references` part isn't valid TOML, a key isn't a valid reference key, an item isn't a table, `type` is missing or isn't a CSL type, an `id` field differs from the key, or a field can't be read. Date ranges and malformed dates are refused here too (see Limitations). |
 | `E-REF-MISSING` | A citation (or an excerpt's `ref`) names a key that isn't in the `references` part. A key whose item is invalid counts as present, so it isn't reported twice. |
 | `W-REF-UNUSED` | A valid reference that no citation and no excerpt uses. It still appears in the bibliography. |
-| `E-BUDGET` | The entry has more than 250 references. |
+| `E-BUDGET` | The entry has more than 250 references, more than 500 citations, or more than 100 citations in one group. A module's `refs` value over 1 MiB is refused too. |
 
 Citation syntax errors use the embed codes, described in [annotations](annotations.md): `E-EMBED-SYNTAX` (a `cite:` destination that isn't `cite:KEY`) and `E-EMBED-PART` (a citation outside the body).
 
@@ -103,7 +103,7 @@ Citation syntax errors use the embed codes, described in [annotations](annotatio
 ## Limitations
 
 - **Later phases.** Reader pop-ups on citations: phase 18. The authoring UI (inserting citations, editing references): phase 20. Until then you edit the source text.
-- **Limits.** At most 250 references per entry (E-BUDGET).
+- **Limits.** At most 250 references, 500 citations, and 100 citations in one group of adjacent citations per entry (E-BUDGET). The same limits apply to each `content.markdown` call.
 - **Date ranges are refused.** A date with more than one `date-parts` entry, a `raw` date with `/`, a date with no part or more than three, a month outside 1–12 or a day outside 1–31 is E-REF-SYNTAX (DEC-16).
 - **Locators.** The labels above are the only ones. Other text is a page.
 - **Known limitations from Hayagriva 0.10.1.** Camilla formats with Hayagriva and the official APA 7 and CMOS 18 styles. This version differs from the style guides in the ways below. They are pinned by the `QUIRK` notes in `crates/render-core/tests/golden/csl/`. Hayagriva's main branch fixes some of them, so output may change when it is upgraded.
@@ -137,7 +137,7 @@ B1, B4, B5, B6, DEC-15 (adjacent APA citations), DEC-16 (Hayagriva, locators, da
 ## Security notes
 
 - Everything you write in a reference is escaped when printed. Text in titles doesn't become markup.
-- The 250-reference cap protects the editor from long builds (04 M9).
+- The reference and citation caps protect the editor from long builds: formatting time grows with references and citations, and an APA group costs more the longer it is (04 M9).
 
 ## Changelog
 

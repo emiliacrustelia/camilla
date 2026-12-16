@@ -75,7 +75,7 @@ file = "q1-figure.png"
 
 | `choice` | What happens |
 |---|---|
-| `copy` | The element points at the local `file`, stored next to the entry. `file` must be a plain relative path. Copied files are published with the entry. |
+| `copy` | The element points at the local `file`, stored next to the entry. `file` must be a plain relative path. The file is published with the entry when the excerpt is placed in the body. A `copy` item that no element of the `html` uses publishes nothing. |
 | `omit` | The element is replaced by the text "[ALT: not copied]", where ALT is the element's `alt` text, or "media" if it has none. |
 
 The page never loads media from the source site. A `src` can't be listed twice.
@@ -113,6 +113,8 @@ EX1, EX2, EX3, EX4, EX6, DEC-15; spec §7.5 (storage and rendering only).
 
 - Stored HTML must pass the excerpt sanitizer profile: no scripts, styles, frames, forms, event handlers or `javascript:` links (EX4, SEC5).
 - Media is never loaded from the source site, so a reader's browser doesn't contact it (04 T8.6).
+- Only the files a placed excerpt shows are published. An excerpt that isn't placed, an `omit` item, and a `copy` item no element uses keep their files local (04 M12).
+- The `file` name isn't checked against the names the site build writes (such as `index.html`) yet. That check comes with the asset copy plan in phase 13, for excerpt files and Markdown images alike.
 
 ## Changelog
 
