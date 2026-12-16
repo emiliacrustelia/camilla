@@ -1143,6 +1143,12 @@ fn check_sources(doc: &mut Doc) {
         found.extend(ds);
         found.extend(refs.merge(given));
     }
+    if let Some(mut d) = refs.over_budget() {
+        if doc.references.is_some() {
+            d.part = Some("references".to_owned());
+        }
+        found.push(d);
+    }
     let mut uses = Uses::default();
     // Citations are allowed only in the body (E-EMBED-PART).
     if let Some(p) = doc.part(PartName::Body) {

@@ -1,8 +1,12 @@
 //! Budget measurement for citations (phase 10 plan D7; 04 M9): an entry
 //! whose `references` part is near the 1 MiB source cap, every item cited
 //! once, many items sharing an author and a year (so APA disambiguates
-//! with year suffixes), rendered natively in APA and in Chicago. It only
-//! reports timings and sets no cap. Run it in release:
+//! with year suffixes), rendered natively in APA and in Chicago. It
+//! reports timings. Since the measurement, an entry with more than
+//! `MAX_REFERENCES` (250) references is E-BUDGET before the CSL engine
+//! runs (the user's decision, 2026-12-15), so larger sizes check that
+//! refusal, and the `Engine::format` line times the engine alone. Run it
+//! in release:
 //!
 //! ```sh
 //! cargo test -p render-core --release --test cite_budget -- --ignored --nocapture
@@ -13,7 +17,7 @@ use std::time::Instant;
 
 use render_core::CitationStyle;
 use render_core::annotate::MAX_SOURCE_BYTES;
-use render_core::cite::{Cite, References};
+use render_core::cite::{Cite, MAX_REFERENCES, References};
 use render_core::editor;
 
 /// The `references` part of an [`entry`].
@@ -78,11 +82,21 @@ fn d7_references_near_the_source_cap() {
                 src.len(),
                 if out.is_ok() { "ok" } else { "refused" }
             );
-            assert!(
-                out.is_ok(),
-                "{:?}",
-                out.err().map(|d| d.into_iter().take(3).collect::<Vec<_>>())
-            );
+            if n > MAX_REFERENCES {
+                let codes: Vec<String> = out
+                    .err()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|d| d.code)
+                    .collect();
+                assert!(codes.iter().any(|c| c == "E-BUDGET"), "{codes:?}");
+            } else {
+                assert!(
+                    out.is_ok(),
+                    "{:?}",
+                    out.err().map(|d| d.into_iter().take(3).collect::<Vec<_>>())
+                );
+            }
             // The CSL engine's share: the same clusters and bibliography
             // through `Engine::format` alone (Chicago: one per b-number).
             let refs = refs_part(&src);

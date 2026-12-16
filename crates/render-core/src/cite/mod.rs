@@ -21,7 +21,9 @@ use model::{CitationStyle, Diagnostic};
 use serde::Serialize;
 
 pub use engine::{Cite, Cluster, E_CITE_ENGINE, Engine, FormatOutput, Piece, locator};
-pub use refs::{E_REF_MISSING, E_REF_SYNTAX, References, Uses, W_REF_UNUSED, is_ref_key};
+pub use refs::{
+    E_REF_MISSING, E_REF_SYNTAX, MAX_REFERENCES, References, Uses, W_REF_UNUSED, is_ref_key,
+};
 
 use crate::annotate::PartDoc;
 use crate::markdown::AtomKind;
@@ -383,7 +385,8 @@ pub fn format_toml(
     references: &str,
     clusters: &[Vec<(&str, &str)>],
 ) -> Result<FormatOutput, Vec<Diagnostic>> {
-    let (refs, diags) = References::from_toml(references);
+    let (refs, mut diags) = References::from_toml(references);
+    diags.extend(refs.over_budget());
     if !diags.is_empty() {
         return Err(diags);
     }

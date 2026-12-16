@@ -333,6 +333,7 @@ fn check_markdown_cites(part: &PartDoc, refs: Option<&str>) -> Result<References
         Some(json) => References::from_json(json),
         None => (References::default(), Vec::new()),
     };
+    found.extend(refs.over_budget());
     for img in &part.md.images {
         let Some(a) = part
             .md
@@ -366,7 +367,8 @@ fn check_markdown_cites(part: &PartDoc, refs: Option<&str>) -> Result<References
 /// `content.bibliography` (01 §4.1; plan D1): the bibliography section of
 /// `refs` (a JSON array of CSL-JSON items) in `style`; `""` for none.
 pub fn bibliography(refs: &str, style: CitationStyle) -> Result<String, Vec<Diagnostic>> {
-    let (refs, found) = References::from_json(refs);
+    let (refs, mut found) = References::from_json(refs);
+    found.extend(refs.over_budget());
     if !found.is_empty() {
         return Err(found);
     }
@@ -423,9 +425,48 @@ pub fn plain_text(src: &str, profile: Profile) -> String {
 mod tests {
     use std::io::Write;
 
-    use super::{CappedBuf, CitationStyle, markdown_html, plain_text};
+    use super::{CappedBuf, CitationStyle, annotated, bibliography, markdown_html, plain_text};
     use crate::Profile;
     use crate::annotate::{E_BUDGET, MAX_TABLE_CELLS};
+    use crate::cite::MAX_REFERENCES;
+
+    /// 04 M9 (phase 10 decision): every way in refuses more than
+    /// `MAX_REFERENCES` references with E-BUDGET, before the CSL engine
+    /// runs: an entry's part, `refs`, and `content.bibliography`.
+    #[test]
+    fn m9_more_than_max_references_is_e_budget_everywhere() {
+        let n = MAX_REFERENCES + 1;
+        let toml: String = (0..n)
+            .map(|i| format!("[k{i}]\ntype = \"book\"\ntitle = \"T\"\n"))
+            .collect();
+        let json = format!(
+            "[{}]",
+            (0..n)
+                .map(|i| format!("{{\"id\": \"k{i}\", \"type\": \"book\", \"title\": \"T\"}}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        let body = "Text ![](cite:k0).".to_owned();
+        let parts = vec![
+            ("title".to_owned(), "T".to_owned()),
+            ("body".to_owned(), body.clone()),
+            ("references".to_owned(), toml),
+        ];
+        let has_budget = |ds: &[model::Diagnostic]| ds.iter().any(|d| d.code == E_BUDGET);
+        let ds = annotated(&parts, None, CitationStyle::Apa).expect_err("over the cap");
+        assert!(has_budget(&ds), "{ds:?}");
+        let parts = vec![
+            ("title".to_owned(), "T".to_owned()),
+            ("body".to_owned(), body.clone()),
+        ];
+        let ds = annotated(&parts, Some(&json), CitationStyle::Chicago).expect_err("over the cap");
+        assert!(has_budget(&ds), "{ds:?}");
+        let ds = bibliography(&json, CitationStyle::Apa).expect_err("over the cap");
+        assert!(has_budget(&ds), "{ds:?}");
+        let ds = markdown_html(&body, Profile::Block, Some(&json), CitationStyle::Apa)
+            .expect_err("over the cap");
+        assert!(has_budget(&ds), "{ds:?}");
+    }
 
     /// 04 M9, DEC-24 follow-up: `content.markdown` and `content.plain-text`
     /// refuse, unparsed, a body or fragment whose tables could hold more
@@ -549,7 +590,7 @@ mod tests {
                 ("body".to_owned(), body.to_owned()),
             ]
         };
-        let e = super::annotated(
+        let e = annotated(
             &parts("See ![](cite:smith2020)."),
             Some(SMITH),
             CitationStyle::Chicago,
@@ -570,7 +611,7 @@ mod tests {
             ),
             "{bib}"
         );
-        let apa = super::annotated(&parts("No cites."), Some(SMITH), CitationStyle::Apa).unwrap();
+        let apa = annotated(&parts("No cites."), Some(SMITH), CitationStyle::Apa).unwrap();
         assert!(apa.citations.is_none());
         assert!(apa.bibliography.is_some_and(|b| !b.contains("cite-pop")));
         let mut both = parts("See ![](cite:smith2020).");
@@ -578,7 +619,7 @@ mod tests {
             "references".to_owned(),
             "[smith2020]\ntype = \"book\"\n".to_owned(),
         ));
-        let ds = super::annotated(&both, Some(SMITH), CitationStyle::Apa)
+        let ds = annotated(&both, Some(SMITH), CitationStyle::Apa)
             .err()
             .unwrap_or_default();
         assert!(ds.iter().any(|d| d.code == "E-REF-SYNTAX"), "{ds:?}");
@@ -588,11 +629,11 @@ mod tests {
     /// for no items, E-REF-SYNTAX for bad `refs`.
     #[test]
     fn d1_bibliography() {
-        let apa = super::bibliography(SMITH, CitationStyle::Apa).unwrap();
+        let apa = bibliography(SMITH, CitationStyle::Apa).unwrap();
         assert!(apa.contains("<h2 id=\"bib-h\">References</h2>"), "{apa}");
         assert!(apa.contains("<li id=\"ref-smith2020\"><span id=\"reftext-smith2020\">Smith, J. (2020). <i>Margins</i>.</span></li>"), "{apa}");
-        assert_eq!(super::bibliography("[]", CitationStyle::Apa).unwrap(), "");
-        let ds = super::bibliography("[{\"id\": \"x\"}]", CitationStyle::Chicago).unwrap_err();
+        assert_eq!(bibliography("[]", CitationStyle::Apa).unwrap(), "");
+        let ds = bibliography("[{\"id\": \"x\"}]", CitationStyle::Chicago).unwrap_err();
         assert_eq!(ds[0].code, "E-REF-SYNTAX");
     }
 
