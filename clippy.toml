@@ -3,3 +3,16 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-dbg-in-tests = true
+
+# 04 M21 (phase 10 security review): deny.toml ignores the quick-xml and
+# unsafe-libyaml advisories because render-core never parses XML or YAML
+# through Hayagriva: styles and locales come from the CBOR archive. These
+# keep it so.
+disallowed-methods = [
+  { path = "hayagriva::io::from_yaml_str", reason = "unsafe-libyaml advisory ignored in deny.toml (RUSTSEC-2024-0449)" },
+  { path = "hayagriva::io::to_yaml_str", reason = "unsafe-libyaml advisory ignored in deny.toml (RUSTSEC-2024-0449)" },
+  { path = "citationberg::Style::from_xml", reason = "quick-xml advisories ignored in deny.toml; load ArchivedStyle instead" },
+  { path = "citationberg::IndependentStyle::from_xml", reason = "quick-xml advisories ignored in deny.toml; load ArchivedStyle instead" },
+  { path = "citationberg::DependentStyle::from_xml", reason = "quick-xml advisories ignored in deny.toml; load ArchivedStyle instead" },
+  { path = "citationberg::LocaleFile::from_xml", reason = "quick-xml advisories ignored in deny.toml; use hayagriva::archive::locales" },
+]
