@@ -660,8 +660,20 @@ fn options() -> Options {
 /// round removes at least one; the cap keeps adversarial input linear.
 const MAX_DEFINITION_ROUNDS: usize = 8;
 
+#[cfg(test)]
+thread_local! {
+    /// How many texts this thread has parsed in the note profile: the site
+    /// index parses a notes part again only if it holds `![` (04 M9,
+    /// DEC-24). Test builds only.
+    pub(crate) static NOTE_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Parses a part's clean text with a profile (spec §1.2 step 4).
 pub fn parse(text: &str, profile: Profile) -> Markdown {
+    #[cfg(test)]
+    if profile == Profile::Note {
+        NOTE_PARSES.with(|n| n.set(n.get() + 1));
+    }
     match profile {
         Profile::Block | Profile::Fragment => parse_block(text),
         Profile::Inline => parse_inline(text, true),
@@ -1600,6 +1612,34 @@ mod tests {
             let end = start + len;
             let scan = formulas.iter().any(|f| f.start < end && start < f.end);
             proptest::prop_assert_eq!(overlaps_formula(&formulas, start, end), scan);
+        }
+    }
+
+    /// Pieces of Markdown around images, links, code, math, HTML and line
+    /// ends, for [`m9_no_image_without_its_opening`].
+    const PIECES: [&str; 26] = [
+        "![", "!", "[", "]", "](", ")", "x.png", " ", "\t", "\n", "\r", "\r\n", "\n\n", "`", "$",
+        "\\", "<", ">", "&#33;", "^", ": ", "*", "|", "-", "\u{a0}", "a",
+    ];
+
+    proptest::proptest! {
+        /// 04 M9 (DEC-24): the note profile finds no image, citation or
+        /// embed in a text without `![`. The site index relies on it to skip
+        /// parsing a notes part again whole.
+        #[test]
+        fn m9_no_image_without_its_opening(
+            pieces in proptest::collection::vec(proptest::sample::select(&PIECES[..]), 0..48),
+        ) {
+            let text = pieces.concat().replace("![", "!x[");
+            proptest::prop_assert!(!text.contains("!["));
+            let md = parse(&text, Profile::Note);
+            proptest::prop_assert!(md.images.is_empty(), "{text:?}");
+            proptest::prop_assert!(
+                md.atoms
+                    .iter()
+                    .all(|a| !matches!(a.kind, AtomKind::Image | AtomKind::Cite | AtomKind::Embed)),
+                "{text:?}"
+            );
         }
     }
 
