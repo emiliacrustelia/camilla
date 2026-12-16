@@ -8,7 +8,7 @@ render-core formats citations and bibliographies with Hayagriva (MIT OR Apache-2
 
 | Material | CSL id | Authors and contributors |
 |---|---|---|
-| American Psychological Association 7th edition | `http://www.zotero.org/styles/apa` | Brenton M. Wiernik, Andrew Dunning |
+| APA Style 7th edition | `http://www.zotero.org/styles/apa` | Brenton M. Wiernik, Andrew Dunning |
 | Chicago Manual of Style 18th edition (notes and bibliography) | `http://www.zotero.org/styles/chicago-notes-bibliography` | Andrew Dunning |
 | CSL locale files, including `locales-en-US.xml` | `https://github.com/citation-style-language/locales` | the CSL locale contributors |
 
