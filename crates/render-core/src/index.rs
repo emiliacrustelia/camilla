@@ -19,6 +19,11 @@
 //!   every lookup, query and header (DEC-14 D9, 04 M12(a), T4.7). So is an
 //!   entry whose envelope or header has an error, since its draft status
 //!   can't be trusted (fail closed).
+//! - Each entry's anchors and the `tx:` references in its body (01 §3.3,
+//!   §5.1; TR6), and the inverse: which entries embed which anchor
+//!   ([`SiteIndex::inbound`]), for the editor's warning before an anchor
+//!   that other pages use is renamed or deleted, and `409` on `move` and
+//!   `delete` (phases 14, 28).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -67,6 +72,11 @@ pub(crate) struct IndexedEntry {
     /// in document order; then the `copy` files of the excerpts placed in
     /// the body, in placement order (spec §7.5).
     pub media: Vec<String>,
+    /// Its anchors by ID: part and gap range (spec §7.1; 01 §5.1 Anchor).
+    pub anchors: BTreeMap<String, annotate::AnchorSpan>,
+    /// The `tx:` references in its body, `(entry ID, anchor)`, each once,
+    /// in document order (spec §7.2; 01 §3.3, TR6).
+    pub tx_refs: Vec<(String, String)>,
     /// Envelope, header, single-paragraph, formula-budget and source-size
     /// diagnostics. Annotation rules are checked when the entry renders.
     pub diagnostics: Vec<Diagnostic>,
@@ -86,6 +96,27 @@ fn images<'a>(mds: impl Iterator<Item = &'a Markdown>) -> Vec<String> {
                 .is_some_and(|a| a.kind == AtomKind::Image)
             {
                 out.push(img.dest.clone());
+            }
+        }
+    }
+    out
+}
+
+/// The valid `tx:` references of a body, `(entry ID, anchor)`, each once, in
+/// document order (spec §7.2).
+fn tx_refs(body: &annotate::PartDoc) -> Vec<(String, String)> {
+    let md = &body.md;
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for img in &md.images {
+        if md.atoms.get(img.atom).map(|a| a.kind) != Some(AtomKind::Embed) {
+            continue;
+        }
+        let dest = img.raw_dest.as_deref().unwrap_or(&img.dest);
+        if let Some((entry, anchor)) = annotate::tx_dest(dest) {
+            let r = (entry.to_owned(), anchor.to_owned());
+            if seen.insert(r.clone()) {
+                out.push(r);
             }
         }
     }
@@ -139,6 +170,8 @@ impl IndexedEntry {
                 }
             }
         }
+        let anchors = std::mem::take(&mut doc.anchors);
+        let tx_refs = doc.part(PartName::Body).map(tx_refs).unwrap_or_default();
         let header = doc.header.take().or(rest.header);
         // The analysis is dropped before the notes part is parsed again
         // whole, so the two are never in memory together (04 M9, DEC-24).
@@ -180,6 +213,8 @@ impl IndexedEntry {
             title,
             subtitle,
             media,
+            anchors,
+            tx_refs,
             diagnostics,
             source,
         }
@@ -259,6 +294,9 @@ pub(crate) struct SiteIndex {
     // Derived by `rebuild`.
     /// ID -> logical path of the entry that keeps it.
     by_id: BTreeMap<String, String>,
+    /// `(entry ID, anchor)` -> the logical paths of the entries whose body
+    /// embeds it (01 §5.1; TR6).
+    inbound: BTreeMap<(String, String), BTreeSet<String>>,
     diagnostics: Vec<FileDiagnostic>,
 }
 
@@ -376,6 +414,7 @@ impl SiteIndex {
             manifests,
             files,
             by_id: BTreeMap::new(),
+            inbound: BTreeMap::new(),
             diagnostics: Vec::new(),
         };
         index.rebuild();
@@ -506,6 +545,7 @@ impl SiteIndex {
     /// Rebuilds the derived maps and the diagnostics from the entries.
     fn rebuild(&mut self) {
         self.by_id.clear();
+        self.inbound.clear();
         self.diagnostics.clear();
         let site = |d: &Option<Diagnostic>, file: &str| {
             d.clone().map(|diagnostic| FileDiagnostic {
@@ -530,6 +570,12 @@ impl SiteIndex {
             }
         }
         for (key, e) in &self.entries {
+            for r in &e.tx_refs {
+                self.inbound
+                    .entry(r.clone())
+                    .or_default()
+                    .insert(key.clone());
+            }
             for d in &e.diagnostics {
                 self.diagnostics.push(FileDiagnostic {
                     file: Some(e.file.clone()),
@@ -591,6 +637,27 @@ impl SiteIndex {
     pub(crate) fn by_id(&self, id: &str) -> Option<&IndexedEntry> {
         let key = self.by_id.get(id)?;
         self.entries.get(key).filter(|e| self.visible(e))
+    }
+
+    /// The entries in the profile's view whose body embeds entry `id`'s
+    /// `anchor`, or any of its anchors, with the anchor each embeds, in
+    /// anchor then path order (01 §5.1; TR6). An entry is listed whether
+    /// or not `id` exists, so a dangling reference is found too.
+    pub(crate) fn inbound<'s>(
+        &'s self,
+        id: &'s str,
+        anchor: Option<&'s str>,
+    ) -> impl Iterator<Item = (&'s IndexedEntry, &'s str)> + 's {
+        let from = (id.to_owned(), anchor.unwrap_or_default().to_owned());
+        self.inbound
+            .range(from..)
+            .take_while(move |((e, a), _)| e == id && anchor.is_none_or(|x| x == a))
+            .flat_map(move |((_, a), keys)| {
+                keys.iter()
+                    .filter_map(|k| self.entries.get(k))
+                    .filter(|e| self.visible(e))
+                    .map(move |e| (e, a.as_str()))
+            })
     }
 }
 
