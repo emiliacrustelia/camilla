@@ -120,4 +120,4 @@ EX1, EX2, EX3, EX4, EX6, DEC-15; spec §7.5 (storage and rendering only).
 
 | Date | Version | Change | PR |
 |---|---|---|---|
-| 2026-12-15 | Unreleased | First in progress: stored excerpts are read, checked and rendered. Capture planned for 0.2. | #— |
+| 2026-12-15 | Unreleased | First in progress: stored excerpts are read, checked and rendered. Capture planned for 0.2. | [#35](https://github.com/emiliacrustelia/camilla/pull/35) |
