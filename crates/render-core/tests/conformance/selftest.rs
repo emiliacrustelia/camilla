@@ -497,3 +497,43 @@ fn an6_citation_views_cross_check_the_article() {
     let apa = cites::check(&good, &Views::default(), &flat, Some(&model), "apa", exp);
     assert!(apa.iter().take(2).all(|(_, r)| r.is_err()), "{apa:?}");
 }
+
+/// The excerpt view (spec §5.2 `excerpts`, §7.5; T8.6): it reads the date
+/// and link from the figure, and refuses a figure that loads its source's
+/// media, shows another date, drops an omitted item or cites no source.
+#[test]
+fn an6_excerpt_view_cross_checks_the_figure() {
+    use crate::runner::excerpts;
+    let figure = |inner: &str, time: &str| {
+        format!(
+            "<figure class=\"ex\" data-ex=\"q1\"><blockquote cite=\"https://example.org/essay\">\
+             {inner}</blockquote><figcaption class=\"ex-attr\">Source: <a \
+             href=\"https://example.org/essay#:~:text=x\">E</a>, as of {time}.</figcaption>\
+             </figure><ol><li id=\"ref-essay2025\"><span>E.</span></li></ol>"
+        )
+    };
+    let date = "<time datetime=\"2026-12-10\">2026-12-10</time>";
+    let good =
+        "<p>T</p><img src=\"q1-fig1.png\"><span class=\"ex-omitted\">[Ad: not copied]</span>";
+    let exp = json!({"excerpts": {"q1": {
+        "as_of": "2026-12-10", "ref": "essay2025", "link": "https://example.org/essay#:~:text=x",
+        "media": {"https://example.org/fig1.png": "copy", "https://example.org/ad.png": "omit"},
+    }}});
+    let exp = exp.as_object().unwrap();
+    let run = |main: &str| excerpts::check(main, exp).unwrap();
+    assert_eq!(run(&figure(good, date)), Ok(()));
+    let hotlinked = good.replace("q1-fig1.png", "https://example.org/fig1.png");
+    assert!(run(&figure(&hotlinked, date)).is_err());
+    let no_omit = "<p>T</p><img src=\"q1-fig1.png\">";
+    assert!(run(&figure(no_omit, date)).is_err());
+    let rooted = good.replace("q1-fig1.png", "/q1-fig1.png");
+    assert!(run(&figure(&rooted, date)).is_err());
+    let shown = "<time datetime=\"2026-12-10\">10 Dec 2026</time>";
+    assert!(run(&figure(good, shown)).is_err());
+    let later = "<time datetime=\"2026-12-11\">2026-12-11</time>";
+    assert!(run(&figure(good, later)).is_err());
+    let unlisted = figure(good, date).replace("ref-essay2025", "ref-other");
+    assert!(run(&unlisted).is_err());
+    assert!(run("<p>No figure.</p>").is_err());
+    assert!(excerpts::check("", &Map::new()).is_none());
+}
