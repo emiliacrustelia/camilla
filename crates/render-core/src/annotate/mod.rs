@@ -512,8 +512,16 @@ fn l1_to_stored(stored: Option<&Part>, l1: Range<usize>) -> Option<ByteRange> {
 
 /// A part's L1 text and its envelope part, if any.
 struct Input<'a> {
-    text: &'a str,
+    /// The text when there is no envelope part (`content.annotated`).
+    given: &'a str,
     stored: Option<Part>,
+}
+
+impl Input<'_> {
+    /// The L1 text: the envelope part's, else the given text.
+    fn text(&self) -> &str {
+        self.stored.as_ref().map_or(self.given, |p| p.text.as_str())
+    }
 }
 
 /// Analyses an entry file (spec §1.2): envelope, L2, L3, positions,
@@ -534,7 +542,7 @@ pub fn analyse(src: &str) -> Doc {
     // The envelope is read before the size cap is checked, so an entry over
     // the cap still reports its envelope and header errors and the publish
     // view fails closed on it (04 M12(a)). Reading the envelope is linear.
-    let env = envelope::parse(src);
+    let mut env = envelope::parse(src);
     doc.diagnostics.extend(env.diagnostics.iter().cloned());
     let too_big = source_too_big(src.len());
     let stop = too_big.is_some() || env.diagnostics.iter().any(|d| d.code == E_ENV);
@@ -546,18 +554,13 @@ pub fn analyse(src: &str) -> Doc {
         .front_matter
         .as_ref()
         .map(|f| f.strip_suffix('\n').unwrap_or(f).to_owned());
-    doc.header = env.header.clone();
-    let input = |name: PartName| -> Input<'_> {
-        match env.part(name) {
-            Some(p) => Input {
-                text: &p.text,
-                stored: Some(p.clone()),
-            },
-            None => Input {
-                text: "",
-                stored: None,
-            },
-        }
+    doc.header = env.header.take();
+    // The parts are moved out of the envelope, not copied: a part's line
+    // map is as long as the part, and a copy of the body's would be live
+    // while the body is parsed (04 M9, DEC-24).
+    let mut take = |name: PartName| -> Option<Part> {
+        let i = env.parts.iter().position(|p| p.name == name)?;
+        Some(env.parts.swap_remove(i))
     };
     let parts: Vec<(PartName, Input<'_>)> = [
         PartName::Title,
@@ -566,10 +569,18 @@ pub fn analyse(src: &str) -> Doc {
         PartName::Notes,
     ]
     .into_iter()
-    .map(|n| (n, input(n)))
+    .map(|n| {
+        (
+            n,
+            Input {
+                given: "",
+                stored: take(n),
+            },
+        )
+    })
     .collect();
-    doc.references = env.part(PartName::References).map(|p| p.text.clone());
-    doc.excerpts = env.part(PartName::Excerpts).map(|p| p.text.clone());
+    doc.references = take(PartName::References).map(|p| p.text);
+    doc.excerpts = take(PartName::Excerpts).map(|p| p.text);
     finish_analysis(&mut doc, parts);
     doc
 }
@@ -657,7 +668,7 @@ pub fn analyse_parts(given: &[(String, String)]) -> Doc {
         (
             n,
             Input {
-                text: text_of(n).unwrap_or(""),
+                given: text_of(n).unwrap_or(""),
                 stored: None,
             },
         )
@@ -811,9 +822,9 @@ fn finish_analysis(doc: &mut Doc, inputs: Vec<(PartName, Input<'_>)>) {
 }
 
 fn lex_and_parse(doc: &mut Doc, name: PartName, input: Input<'_>) -> PartDoc {
-    let lexed = lex::lex(input.text);
+    let lexed = lex::lex(input.text());
     for bad in &lexed.bad {
-        let snippet = input.text.get(bad.clone()).unwrap_or_default();
+        let snippet = input.text().get(bad.clone()).unwrap_or_default();
         doc.diagnostics.push(err(
             E_LEX,
             format!("malformed annotation token: {snippet:?}"),
@@ -890,7 +901,7 @@ fn note_def(line: &str) -> Option<(&str, Range<usize>)> {
 }
 
 fn parse_notes(doc: &mut Doc, input: Input<'_>) {
-    let lexed = lex::lex(input.text);
+    let lexed = lex::lex(input.text());
     let stored = input.stored.as_ref();
     for bad in &lexed.bad {
         doc.diagnostics.push(err(
@@ -993,7 +1004,7 @@ pub fn note_content_problem(md: &Markdown) -> Option<&'static str> {
     for n in &md.nodes {
         match &n.kind {
             NodeKind::Strikethrough => return Some("strikethrough"),
-            NodeKind::Link { inline: false, .. } => return Some("a reference link"),
+            NodeKind::Link(link) if !link.inline => return Some("a reference link"),
             _ => {}
         }
     }

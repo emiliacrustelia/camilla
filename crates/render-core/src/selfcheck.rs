@@ -255,7 +255,7 @@ fn has_empty_link(doc: &Doc) -> bool {
     doc.parts.iter().any(|part| {
         let md = &part.md;
         md.nodes.iter().any(|n| {
-            matches!(n.kind, crate::markdown::NodeKind::Link { .. })
+            matches!(n.kind, crate::markdown::NodeKind::Link(_))
                 && md
                     .atoms
                     .iter()

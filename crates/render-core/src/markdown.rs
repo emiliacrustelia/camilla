@@ -157,8 +157,9 @@ pub enum NodeKind {
         /// `Some(checked)` for a task-list item.
         task: Option<bool>,
     },
-    /// A GFM table.
-    Table(Vec<Align>),
+    /// A GFM table: its columns' alignments, boxed so that a node stays
+    /// small (04 M9).
+    Table(Box<[Align]>),
     /// The table's header row.
     TableHead,
     /// A body row.
@@ -171,16 +172,21 @@ pub enum NodeKind {
     Strong,
     /// `~~…~~`.
     Strikethrough,
-    /// A link that isn't an autolink.
-    Link {
-        /// The destination as the parser decodes it.
-        dest: String,
-        /// The title, empty when none.
-        title: String,
-        /// Whether it is an inline link `[text](dest)` (notes allow no
-        /// other kind, spec §1.5).
-        inline: bool,
-    },
+    /// A link that isn't an autolink, boxed so that a node stays small
+    /// (04 M9).
+    Link(Box<LinkTarget>),
+}
+
+/// A link's destination and title ([`NodeKind::Link`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkTarget {
+    /// The destination as the parser decodes it.
+    pub dest: String,
+    /// The title, empty when none.
+    pub title: String,
+    /// Whether it is an inline link `[text](dest)` (notes allow no other
+    /// kind, spec §1.5).
+    pub inline: bool,
 }
 
 impl NodeKind {
@@ -188,7 +194,7 @@ impl NodeKind {
     pub fn is_inline(&self) -> bool {
         matches!(
             self,
-            NodeKind::Emphasis | NodeKind::Strong | NodeKind::Strikethrough | NodeKind::Link { .. }
+            NodeKind::Emphasis | NodeKind::Strong | NodeKind::Strikethrough | NodeKind::Link(_)
         )
     }
 }
@@ -206,6 +212,15 @@ pub struct Node {
     /// The enclosing node, if any.
     pub parent: Option<usize>,
 }
+
+// A body near the source cap holds hundreds of thousands of nodes, so the
+// wasm32 build fails if a node grows past 32 bytes, its size since link and
+// table data were boxed (04 M9, DEC-24).
+#[cfg(target_arch = "wasm32")]
+const _: () = assert!(
+    size_of::<Node>() <= 32,
+    "a Markdown node grew past 32 bytes"
+);
 
 /// A code block's info string and content (spec §1.7, AN16).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1088,11 +1103,11 @@ fn node_kind(tag: &Tag<'_>) -> Option<NodeKind> {
             dest_url,
             title,
             ..
-        } => NodeKind::Link {
+        } => NodeKind::Link(Box::new(LinkTarget {
             dest: dest_url.to_string(),
             title: title.to_string(),
             inline: *link_type == LinkType::Inline,
-        },
+        })),
         _ => return None,
     })
 }
@@ -1586,6 +1601,16 @@ mod tests {
             let scan = formulas.iter().any(|f| f.start < end && start < f.end);
             proptest::prop_assert_eq!(overlaps_formula(&formulas, start, end), scan);
         }
+    }
+
+    /// 04 M9 (DEC-24): a node is at most seven words on a 64-bit host
+    /// (56 bytes; 88 before link and table data were boxed). A body near the
+    /// source cap holds hundreds of thousands of nodes. The wasm32 build
+    /// checks its own bound, 32 bytes, when it compiles.
+    #[test]
+    fn m9_node_stays_small() {
+        let size = size_of::<Node>();
+        assert!(size <= 7 * size_of::<usize>(), "a node is {size} bytes");
     }
 
     /// The table cells pulldown-cmark builds for `text`, and the table

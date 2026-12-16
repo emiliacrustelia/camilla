@@ -82,6 +82,38 @@ fn m9_rc_memory_cap_reports_budget_memory() {
     assert_eq!(title_of(&mut rc, "e1").as_deref(), Some("Hello"));
 }
 
+/// 04 M9 (DEC-24): a body of dense blocks at the 1 MiB source cap loads
+/// within a fixed share of render-core's memory. The peaks were 133.8 MiB
+/// (paragraphs) and 111.5 MiB (quotes) while the analysis held copies of
+/// the envelope's parts and nodes held their link data inline; they are
+/// 109.8 and 79.4 MiB now. Each budget sits between the two. The title
+/// and a passing publish view show that the body was parsed, not refused
+/// or skipped with `E-BUDGET` (security review of this test).
+#[test]
+fn m9_dense_entries_load_within_their_memory_budget() {
+    let h = HostEngine::new().unwrap();
+    let component = common::render_core_component(&h);
+    let room = render_core::annotate::MAX_SOURCE_BYTES - 1424;
+    for (block, budget_mib) in [("a\n\n", 122), ("> a\n\n", 96)] {
+        let body = format!("\n{}", block.repeat(room / block.len()));
+        let site = common::snapshot(&[(
+            "_source/blog/e0.md",
+            common::entry("e0", "t.echo@0", "T", &body),
+        )]);
+        let limiter = Limiter::with_memory_limit(budget_mib << 20);
+        let mut rc = RenderCoreHost::with_limiter(&h, &component, limiter).unwrap();
+        let loaded = rc.load_snapshot(&site);
+        assert!(
+            matches!(loaded, Ok(Ok(()))),
+            "{block:?} in {budget_mib} MiB: {:?}",
+            loaded.map_err(|t| t.diagnostic.code)
+        );
+        assert_eq!(title_of(&mut rc, "e0").as_deref(), Some("T"), "{block:?}");
+        let view = rc.publish_view().unwrap();
+        assert!(view.is_ok(), "{block:?}: {:?}", view.err());
+    }
+}
+
 /// 01 §4.3 "Crash" (phase 07 security review 2, low 1): after a failed
 /// replay, a reload that traps leaves render-core refusing calls; only a
 /// successful load clears it.

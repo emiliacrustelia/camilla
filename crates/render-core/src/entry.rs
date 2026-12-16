@@ -633,11 +633,11 @@ impl<'a> Builder<'a> {
                 Some(NodeKind::Strong) => add(&mut marks, Mark::Bold),
                 Some(NodeKind::Emphasis) => add(&mut marks, Mark::Italic),
                 Some(NodeKind::Strikethrough) => add(&mut marks, Mark::Strike),
-                Some(NodeKind::Link { dest, title, .. }) if link.is_none() => {
+                Some(NodeKind::Link(target)) if link.is_none() => {
                     add(&mut marks, Mark::Link);
                     link = Some(Box::new(Link {
-                        href: dest.clone(),
-                        title: title.clone(),
+                        href: target.dest.clone(),
+                        title: target.title.clone(),
                     }));
                 }
                 _ => {}
