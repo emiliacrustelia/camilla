@@ -152,8 +152,9 @@ pub struct RenderCore {
     index: Option<index::SiteIndex>,
     /// The host's calls, for diagnostic attribution (01 §3.5).
     calls: diag::CallStack,
-    /// Transclusion fragments already rendered for this snapshot (phase
-    /// 11 decision G); emptied when the snapshot changes.
+    /// Transclusion fragments rendered during the current top-level call
+    /// (phase 11 decision G); emptied when one starts or ends, and when the
+    /// snapshot changes.
     tx: std::cell::RefCell<transclude::Cache>,
 }
 
@@ -202,13 +203,26 @@ impl RenderCore {
 
     /// `snapshot.enter-call`: the host starts a call on behalf of `caller`.
     pub fn enter_call(&mut self, caller: Caller) {
+        self.outside_calls();
         self.calls.enter(caller);
     }
 
     /// `snapshot.exit-call`: ends the innermost call and returns the
     /// diagnostics reported during it, with origin `module:<id>` (DEC-20 D2).
     pub fn exit_call(&mut self) -> Vec<Diagnostic> {
-        self.calls.exit()
+        let out = self.calls.exit();
+        self.outside_calls();
+        out
+    }
+
+    /// With no call open, forgets the transclusion copies: they are kept
+    /// for one top-level call (phase 11 decision G; 04 M9), so an analysed
+    /// source doesn't stay in memory after it and the cache's cap applies
+    /// per call.
+    fn outside_calls(&mut self) {
+        if self.calls.is_empty() {
+            self.tx.get_mut().clear();
+        }
     }
 
     /// `diagnostics.report`: a module reports a diagnostic during a call.
@@ -322,6 +336,13 @@ impl RenderCore {
     /// the editor shows it, TR2); `W-TX-MISSING` goes to the open call, if
     /// any.
     pub fn render_preview(&mut self, id: &str) -> Result<Output, Vec<Diagnostic>> {
+        self.outside_calls();
+        let out = self.render_preview_in(id);
+        self.outside_calls();
+        out
+    }
+
+    fn render_preview_in(&mut self, id: &str) -> Result<Output, Vec<Diagnostic>> {
         let index = self.index.as_ref().ok_or_else(no_snapshot)?;
         let entry = index.by_id(id).ok_or_else(|| {
             vec![diag::rc_error(
@@ -382,6 +403,17 @@ impl RenderCore {
         parts: &[(String, String)],
         refs: Option<&str>,
     ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
+        self.outside_calls();
+        let out = self.annotated_in(parts, refs);
+        self.outside_calls();
+        out
+    }
+
+    fn annotated_in(
+        &mut self,
+        parts: &[(String, String)],
+        refs: Option<&str>,
+    ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
         let style = self.citation_style();
         let Some(index) = self.index.as_ref() else {
             return editor::annotated(parts, refs, style);
@@ -406,12 +438,27 @@ impl RenderCore {
         reason = "the WIT signature returns one diagnostic by value"
     )]
     pub fn embed(&mut self, source: &str, anchor: &str) -> Result<String, Diagnostic> {
+        self.outside_calls();
+        let out = self.embed_in(source, anchor);
+        self.outside_calls();
+        out
+    }
+
+    #[allow(
+        clippy::result_large_err,
+        reason = "the WIT signature returns one diagnostic by value"
+    )]
+    fn embed_in(&mut self, source: &str, anchor: &str) -> Result<String, Diagnostic> {
         let index = self
             .index
             .as_ref()
             .ok_or_else(|| diag::rc_error(diag::E_SNAPSHOT, "no snapshot is loaded"))?;
-        let dest = format!("tx:{source}#{anchor}");
-        if annotate::tx_dest(&dest).is_none() {
+        // IDs are at most 64 bytes: longer module strings are refused before
+        // they are copied (04 M9).
+        let ok = source.len() <= 64
+            && anchor.len() <= 64
+            && annotate::tx_dest(&format!("tx:{source}#{anchor}")).is_some();
+        if !ok {
             return Err(diag::rc_error(
                 annotate::E_EMBED_SYNTAX,
                 format!(

@@ -17,7 +17,7 @@
 //! missing entry (DEC-14 D9, T4.7).
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
@@ -47,7 +47,7 @@ pub const DRAFT_TEXT: &str = "This passage is from a draft, which won't be publi
 /// A source with errors, in the editor.
 pub const ERRORS_TEXT: &str = "This passage can't be shown: its page has errors.";
 
-/// The most bytes of fragment HTML kept until the snapshot changes (04 M9;
+/// The most bytes of fragment HTML kept during one top-level call (04 M9;
 /// phase 11 decision G); past it, fragments are rendered again.
 pub const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -118,10 +118,12 @@ struct Found {
     hash: Rc<str>,
 }
 
-/// Fragments rendered since the snapshot was loaded or last changed (phase
-/// 11 decision G): the last source entry analysed, and the copies found, up
-/// to [`MAX_CACHE_BYTES`] of HTML. Missing sources aren't kept, so a module
-/// can't grow it with names that don't exist (04 M9).
+/// Fragments rendered during one top-level call (phase 11 decision G;
+/// [`crate::RenderCore`] empties it when a call starts and ends): the last
+/// source entry analysed, the copies found, up to [`MAX_CACHE_BYTES`] of
+/// HTML, and the sources whose analysis has errors. Missing entries and
+/// anchors aren't kept, so a module can't grow it with names that don't
+/// exist; the sources with errors are entries of the snapshot (04 M9).
 #[derive(Debug, Default)]
 pub(crate) struct Cache {
     doc: Option<(String, Rc<Doc>)>,
@@ -129,6 +131,9 @@ pub(crate) struct Cache {
     bytes: usize,
     /// A copy didn't fit.
     full: bool,
+    /// Paths of sources with no copy because of errors found only when
+    /// analysed, so each is analysed once.
+    broken: BTreeSet<String>,
 }
 
 impl Cache {
@@ -271,14 +276,22 @@ impl<'a> Site<'a> {
         if !e.anchors.contains_key(anchor) {
             return Err((Why::Anchor, Some(e)));
         }
-        let doc = self.doc(e);
-        if doc.has_errors() {
+        if self.cache.borrow().broken.contains(e.path.as_str()) {
             return Err((Why::Errors, Some(e)));
         }
+        let doc = self.doc(e);
         let html = match render::fragment_html(&doc, anchor, self.style) {
-            Ok(Some(html)) => html,
+            _ if doc.has_errors() => None,
+            Ok(Some(html)) => Some(html),
             Ok(None) => return Err((Why::Anchor, Some(e))),
-            Err(_) => return Err((Why::Errors, Some(e))),
+            Err(_) => None,
+        };
+        let Some(html) = html else {
+            self.cache
+                .borrow_mut()
+                .broken
+                .insert(e.path.as_str().to_owned());
+            return Err((Why::Errors, Some(e)));
         };
         let c = Found {
             path: e.path.as_str().to_owned(),
@@ -408,44 +421,74 @@ mod tests {
     }
 
     /// 04 M9, phase 11 decision G: embeds that alternate between two
-    /// sources analyse each source once per render, not once per embed, and
-    /// a second render finds every copy in the cache.
+    /// sources analyse each source once per call, not once per embed; the
+    /// copies last one top-level call (a second render in the same call
+    /// analyses nothing, one after it analyses again); and a source whose
+    /// errors show only when analysed (E-EX-UNSAFE, which the index doesn't
+    /// check) is analysed once, not once per embed (security review).
     #[test]
-    fn m9_a_render_analyses_each_source_once() {
-        let entry = |id: &str, body: &str| {
+    fn m9_a_call_analyses_each_source_once() {
+        let entry = |id: &str, body: &str, rest: &str| {
             serde_json::json!({
                 "path": format!("_source/blog/{id}.md"),
                 "source": format!(
-                    "+++\nid = \"{id}\"\nmodule = \"core.blog@1\"\n+++\n::: title\nT\n:::\n::: body\n{body}\n:::\n"
+                    "+++\nid = \"{id}\"\nmodule = \"core.blog@1\"\n+++\n::: title\nT\n:::\n::: body\n{body}\n:::\n{rest}"
                 ),
             })
         };
         let anchors: String = (0..20)
             .map(|i| format!("[]{{anchor-block=a{i}}}P{i}.\n\n"))
             .collect();
-        let page: String = (0..20)
-            .map(|i| format!("![](tx:s{}#a{})\n\n", i % 2, i / 2))
-            .collect();
+        let unsafe_excerpt = "::: references\n[src]\ntype = \"webpage\"\ntitle = \"E\"\n\
+            URL = \"https://example.org/\"\n:::\n::: excerpts\n[q0]\nref = \"src\"\n\
+            source = \"https://example.org/\"\ncaptured = 2026-12-10T14:03:00Z\n\
+            html = '''<p onclick=\"x\">a</p>'''\n\n[q0.selector.quote]\nexact = \"a\"\n:::\n";
+        let embeds = |a: &str, b: &str| -> String {
+            (0..20)
+                .map(|i| format!("![](tx:{}#a{})\n\n", if i % 2 == 0 { a } else { b }, i / 2))
+                .collect()
+        };
+        let bad_body = format!("{anchors}![](ex:q0)");
         let snapshot = serde_json::json!({
             "version": 1, "profile": "editor", "config": null, "lock": null,
             "manifests": [], "files": [],
-            "entries": [entry("s0", &anchors), entry("s1", &anchors), entry("page", &page)],
+            "entries": [
+                entry("s0", &anchors, ""),
+                entry("s1", &anchors, ""),
+                entry("b0", &bad_body, unsafe_excerpt),
+                entry("b1", &bad_body, unsafe_excerpt),
+                entry("page", &embeds("s0", "s1"), ""),
+                entry("bad", &embeds("b0", "b1"), ""),
+            ],
         });
         let mut rc = crate::RenderCore::new();
-        assert!(
-            rc.load(&serde_json::to_vec(&snapshot).unwrap_or_default())
-                .is_ok()
-        );
+        let loaded = rc.load(&serde_json::to_vec(&snapshot).unwrap_or_default());
+        assert!(loaded.is_ok(), "{loaded:?}");
         let count = || ANALYSES.with(std::cell::Cell::get);
+        let main = |rc: &mut crate::RenderCore, id: &str| {
+            rc.render_preview(id)
+                .map(|o| o.page.map(|p| p.main).unwrap_or_default())
+                .unwrap_or_default()
+        };
         let before = count();
-        let out = rc
-            .render_preview("page")
-            .map(|o| o.page.map(|p| p.main).unwrap_or_default())
-            .unwrap_or_default();
+        let out = main(&mut rc, "page");
         assert_eq!(out.matches("data-tx-hash=").count(), 20, "{out}");
         assert_eq!(count() - before, 2);
-        assert!(rc.render_preview("page").is_ok());
-        assert_eq!(count() - before, 2);
+        rc.enter_call(crate::Caller {
+            module_id: "core.blog".to_owned(),
+            instance: Some("page".to_owned()),
+        });
+        main(&mut rc, "page");
+        main(&mut rc, "page");
+        assert_eq!(count() - before, 4, "one call: the second render reuses");
+        assert_eq!(rc.exit_call().len(), 0);
+        main(&mut rc, "page");
+        assert_eq!(count() - before, 6, "a new top-level call starts afresh");
+        let out = main(&mut rc, "bad");
+        assert_eq!(out.matches(ERRORS_TEXT).count(), 20, "{out}");
+        assert_eq!(count() - before, 8, "each broken source once");
+    }
+
     }
 
     #[test]
