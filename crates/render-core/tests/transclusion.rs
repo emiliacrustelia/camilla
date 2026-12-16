@@ -389,7 +389,7 @@ fn tr5_raw_html_in_a_copy_is_balanced() {
                 "[]{anchor-start=open}Before.\n\n<div class=\"note\">\n\nInside \
                  []{anchor-end=open}text.\n\n</div>\n\n[]{anchor-block=close}</div>\n\n\
                  A []{anchor-start=bold}<b>bold[]{anchor-end=bold} text</b> \
-                 <img src=\"x.png\" onerror=\"alert(1)\">.",
+                 []{anchor-start=img}<img src=\"x.png\" onerror=\"alert(1)\">[]{anchor-end=img}.",
             ),
         ),
         (
@@ -416,6 +416,9 @@ fn tr5_raw_html_in_a_copy_is_balanced() {
     );
     let bold = rc.embed("raw", "bold").unwrap();
     assert!(bold.contains("<b>bold</b>"), "{bold}");
+    let img = rc.embed("raw", "img").unwrap();
+    assert!(img.contains("<img src=\"x.png\">"), "{img}");
+    assert!(!img.contains("onerror"), "{img}");
     let main = rc.render_preview("page").unwrap().page.unwrap().main;
     assert!(main.contains("<p>After.</p>"), "{main}");
     let json = rc.fragments_json("raw").unwrap().expect("anchors");
