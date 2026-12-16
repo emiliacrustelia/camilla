@@ -380,6 +380,9 @@ pub struct Doc {
     /// Its valid captures, read and checked (spec §7.5; E-EX-SYNTAX,
     /// E-EX-UNSAFE, E-EX-MEDIA).
     pub captures: Captures,
+    /// How much of each capture is checked: all of it, except for the site
+    /// index (04 M9, DEC-24).
+    pub(crate) excerpt_checks: excerpt::Checks,
     /// Valid annotation spans, by ID.
     pub ann: BTreeMap<String, Span>,
     /// Valid anchors, by ID.
@@ -560,7 +563,7 @@ impl Input<'_> {
 /// Analyses an entry file (spec §1.2): envelope, L2, L3, positions,
 /// validation, numbering. E-ENV stops at the envelope (spec §2).
 pub fn analyse(src: &str) -> Doc {
-    analyse_with_rest(src).0
+    analyse_in(src, excerpt::Checks::Full).0
 }
 
 /// What the site index reads from an entry's envelope besides the
@@ -574,9 +577,15 @@ pub(crate) struct EnvelopeRest {
     pub notes_clean: Option<String>,
 }
 
-/// [`analyse`], also returning the rest of the envelope that the site
-/// index reads (04 M9, DEC-24).
+/// [`analyse`] for the site index, also returning the rest of the envelope
+/// that the index reads (04 M9, DEC-24). Captures are checked only as far
+/// as the index needs ([`excerpt::Checks::Index`]): their HTML isn't, so
+/// this `Doc` must never be rendered.
 pub(crate) fn analyse_with_rest(src: &str) -> (Doc, EnvelopeRest) {
+    analyse_in(src, excerpt::Checks::Index)
+}
+
+fn analyse_in(src: &str, checks: excerpt::Checks) -> (Doc, EnvelopeRest) {
     let mut doc = Doc {
         front_matter: None,
         header: None,
@@ -588,6 +597,7 @@ pub(crate) fn analyse_with_rest(src: &str) -> (Doc, EnvelopeRest) {
         cites: cite::Numbering::default(),
         excerpts: None,
         captures: Captures::default(),
+        excerpt_checks: checks,
         ann: BTreeMap::new(),
         anchors: BTreeMap::new(),
         numbers: BTreeMap::new(),
@@ -693,6 +703,7 @@ pub fn analyse_parts(given: &[(String, String)], refs: Option<&str>) -> Doc {
         cites: cite::Numbering::default(),
         excerpts: None,
         captures: Captures::default(),
+        excerpt_checks: excerpt::Checks::Full,
         ann: BTreeMap::new(),
         anchors: BTreeMap::new(),
         numbers: BTreeMap::new(),
@@ -1165,7 +1176,10 @@ fn check_sources(doc: &mut Doc) {
         }
         found.push(d);
     }
-    let (captures, ds) = Captures::from_toml(doc.excerpts.as_deref().unwrap_or_default());
+    let (captures, ds) = Captures::read(
+        doc.excerpts.as_deref().unwrap_or_default(),
+        doc.excerpt_checks,
+    );
     found.extend(ds);
     let mut uses = Uses::default();
     let mut placed: BTreeSet<&str> = BTreeSet::new();

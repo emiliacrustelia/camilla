@@ -311,8 +311,9 @@ fn m12_media_in_notes_are_carried() {
 
 /// Spec §7.5 (phase 10 decision, the user, 2026-12-15): a placed excerpt's
 /// `copy` file is carried like an image, so the published page's image
-/// isn't broken (04 M12(a)). An `omit` item's file and the files of a
-/// capture that isn't placed stay local.
+/// isn't broken (04 M12(a)). An `omit` item's file, a `copy` item no
+/// element uses (phase 10 security review), and the files of a capture
+/// that isn't placed stay local.
 #[test]
 fn m12_placed_excerpt_copies_are_carried() {
     let capture = |id: &str, file: &str| {
@@ -325,7 +326,9 @@ fn m12_placed_excerpt_copies_are_carried() {
              [{id}.selector.quote]\nexact = \"is where readers think\"\n\n\
              [[{id}.media]]\nsrc = \"https://example.org/{file}\"\nchoice = \"copy\"\n\
              file = \"{file}\"\n\n\
-             [[{id}.media]]\nsrc = \"https://example.org/ad.png\"\nchoice = \"omit\"\n\n"
+             [[{id}.media]]\nsrc = \"https://example.org/ad.png\"\nchoice = \"omit\"\n\n\
+             [[{id}.media]]\nsrc = \"https://example.org/old.png\"\nchoice = \"copy\"\n\
+             file = \"{id}-unused.png\"\n\n"
         )
     };
     let src = format!(
@@ -343,6 +346,7 @@ fn m12_placed_excerpt_copies_are_carried() {
             "_source/blog/q1-fig1.png",
             "_source/blog/q2-fig1.png",
             "_source/blog/ad.png",
+            "_source/blog/q1-unused.png",
         ],
     );
     let view = rc.publish_view().unwrap();
@@ -352,6 +356,10 @@ fn m12_placed_excerpt_copies_are_carried() {
     );
     assert_eq!(
         view.local_only,
-        ["_source/blog/ad.png", "_source/blog/q2-fig1.png"]
+        [
+            "_source/blog/ad.png",
+            "_source/blog/q1-unused.png",
+            "_source/blog/q2-fig1.png"
+        ]
     );
 }
