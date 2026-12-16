@@ -30,7 +30,7 @@ use crate::annotate::{self, lex};
 use crate::diag::{E_ENTRY_ID_DUP, E_SITE_FILE, E_SNAPSHOT, rc_error};
 use crate::envelope::{self, PartName};
 use crate::json::{self, header_json};
-use crate::markdown::{self, AtomKind};
+use crate::markdown::{self, AtomKind, Markdown};
 use crate::render;
 use crate::snapshot::{Delta, IndexProfile, Op, Snapshot, VERSION};
 use crate::{EntrySummary, Profile};
@@ -73,6 +73,24 @@ pub(crate) struct IndexedEntry {
     pub source: String,
 }
 
+/// The image destinations in `mds`, in document order: images only, not
+/// citations or embeds.
+fn images<'a>(mds: impl Iterator<Item = &'a Markdown>) -> Vec<String> {
+    let mut out = Vec::new();
+    for md in mds {
+        for img in &md.images {
+            if md
+                .atoms
+                .get(img.atom)
+                .is_some_and(|a| a.kind == AtomKind::Image)
+            {
+                out.push(img.dest.clone());
+            }
+        }
+    }
+    out
+}
+
 impl IndexedEntry {
     /// Parses one entry file (spec §1.2 steps 1–4): the envelope, then L2
     /// and L3 of each part through [`annotate::analyse`], so titles hold no
@@ -86,6 +104,23 @@ impl IndexedEntry {
             .filter(|d| INDEX_CODES.contains(&d.code.as_str()) || !annotate::is_rule_code(&d.code))
             .cloned()
             .collect();
+        let title = doc
+            .part(PartName::Title)
+            .map(render::part_text)
+            .unwrap_or_default();
+        let subtitle = doc
+            .part(PartName::Subtitle)
+            .map(render::part_text)
+            .filter(|s| !s.is_empty());
+        let span_media = images(
+            doc.parts
+                .iter()
+                .filter(|p| p.name != PartName::Notes)
+                .map(|p| &p.md),
+        );
+        // The analysis is dropped before the envelope is read again, so the
+        // two are never in memory together (04 M9, DEC-24).
+        drop(doc);
         let env = envelope::parse(&source);
         let mut media = Vec::new();
         // An entry over the source cap has only its envelope read: its
@@ -100,31 +135,9 @@ impl IndexedEntry {
             let notes = env
                 .part(PartName::Notes)
                 .map(|p| markdown::parse(&lex::lex(&p.text).clean, Profile::Note));
-            let span_parts = doc
-                .parts
-                .iter()
-                .filter(|p| p.name != PartName::Notes)
-                .map(|p| &p.md);
-            for md in span_parts.chain(notes.as_ref()) {
-                for img in &md.images {
-                    if md
-                        .atoms
-                        .get(img.atom)
-                        .is_some_and(|a| a.kind == AtomKind::Image)
-                    {
-                        media.push(img.dest.clone());
-                    }
-                }
-            }
+            media = span_media;
+            media.extend(images(notes.iter()));
         }
-        let title = doc
-            .part(PartName::Title)
-            .map(render::part_text)
-            .unwrap_or_default();
-        let subtitle = doc
-            .part(PartName::Subtitle)
-            .map(render::part_text)
-            .filter(|s| !s.is_empty());
         let id = env.header.as_ref().and_then(|h| h.id.clone());
         if let Some(id) = &id {
             for d in &mut diagnostics {
