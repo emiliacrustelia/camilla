@@ -383,6 +383,82 @@ pub struct AnchorInfo {
     pub kind: String,
 }
 
+/// One b-number of the derived [`Citations`] (N-CITE, B5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CitationNote {
+    /// `b1`, `b2`, …
+    pub b: String,
+    /// The reference key.
+    pub key: String,
+    /// The normalized locator (spec §7.3); empty for none.
+    pub locator: String,
+    /// `full` for a source's first b-number, else `short`.
+    pub form: String,
+}
+
+/// Derived: the body's citations (spec §7.3; N-CITE, N-CITE-GROUP). The
+/// same in every style; the markup doesn't carry them all (APA shows no
+/// b-numbers, and a Chicago group shows no segment without annotations).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Citations {
+    /// Each citation's b-number, in body order.
+    pub cites: Vec<String>,
+    /// The b-numbers in order (the Chicago citation list).
+    pub list: Vec<CitationNote>,
+    /// Adjacent-citation groups: the first and last citation, as indices
+    /// into `cites` (DEC-15).
+    pub groups: Vec<[usize; 2]>,
+}
+
+impl Citations {
+    /// Whether the body has no citation.
+    pub fn is_empty(&self) -> bool {
+        self.cites.is_empty()
+    }
+
+    /// The derived citations of a valid analysed entry.
+    fn of(doc: &Doc) -> Self {
+        let n = &doc.cites;
+        let index: BTreeMap<usize, usize> = n
+            .atoms
+            .iter()
+            .enumerate()
+            .map(|(k, c)| (c.atom, k))
+            .collect();
+        let index_of = |atom: usize| index.get(&atom).copied();
+        let groups = doc
+            .part(PartName::Body)
+            .map(|p| {
+                p.cite_groups
+                    .iter()
+                    .filter_map(|(&first, &last)| Some([index_of(first)?, index_of(last)?]))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            cites: n.atoms.iter().map(|c| format!("b{}", c.b + 1)).collect(),
+            list: n
+                .list
+                .iter()
+                .enumerate()
+                .map(|(k, x)| CitationNote {
+                    b: format!("b{}", k + 1),
+                    key: x.key.clone(),
+                    locator: x.locator.clone(),
+                    form: match x.form {
+                        crate::cite::Form::Full => "full",
+                        crate::cite::Form::Short => "short",
+                    }
+                    .to_owned(),
+                })
+                .collect(),
+            groups,
+        }
+    }
+}
+
 /// The entry model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -405,6 +481,9 @@ pub struct Model {
     /// Derived: anchors and their kinds.
     #[serde(default)]
     pub anchors: BTreeMap<String, AnchorInfo>,
+    /// Derived: the body's citations; absent without any.
+    #[serde(default, skip_serializing_if = "Citations::is_empty")]
+    pub citations: Citations,
     /// The `references` part, verbatim.
     #[serde(default)]
     pub references: Option<String>,
@@ -450,6 +529,7 @@ pub fn from_doc(doc: &Doc) -> Model {
         notes,
         numbers: doc.numbers.clone(),
         anchors,
+        citations: Citations::of(doc),
         references: doc.references.clone(),
         excerpts: doc.excerpts.clone(),
     }

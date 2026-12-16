@@ -11,7 +11,7 @@ The JSON that render-core and the editor exchange (spec §4.6, §7.7; DEC-8, DEC
 - `serialize-entry(model)`:
   - On success it returns `Ok(source)` in canonical form (spec §1.9 plus the Markdown spellings below).
   - Otherwise it returns `Err(diagnostics)`: `E-DISCONTIGUOUS`, `E-EMPTY`, `E-CROSS-PART`, `E-DUP-ID`, `E-NOTE-…`, `E-ANCHOR-BLOCK`, `E-BUDGET` or `E-MODEL`. `E-MODEL` covers JSON that doesn't fit the shapes below, and a model that can't be written so that it parses back to itself. `E-BUDGET` covers model JSON over 16 MiB, a model whose items' own text is over 1 MiB (checked before writing), a part whose written pieces are over 1 MiB (checked before it is parsed back), and a model that writes out over 1 MiB (04 M9, DEC-24).
-  - `serialize-entry` ignores `numbers` and `anchors`, which are derived.
+  - `serialize-entry` ignores `numbers`, `anchors` and `citations`, which are derived.
 
 A diagnostic is the `model::Diagnostic` JSON: `code`, `severity`, `message`, and optionally `part`, `range` and `origin`.
 
@@ -33,10 +33,28 @@ Reading the JSON (`render-core/src/entry_de.rs`, 04 M9, DEC-24):
   "notes": {"ID": [Inline]},
   "numbers": {"ID": 1},
   "anchors": {"ID": {"kind": "range"}},
+  "citations": Citations,
   "references": null,
   "excerpts": null
 }
 ```
+
+`citations` is derived, and absent when the body has no citation (spec §7.3; N-CITE, N-CITE-GROUP, DEC-15). It is the same in every citation style:
+
+```json
+{
+  "cites": ["b1", "b2", "b1"],
+  "list": [
+    {"b": "b1", "key": "smith2020", "locator": "p. 45", "form": "full"},
+    {"b": "b2", "key": "doe2021", "locator": "", "form": "full"}
+  ],
+  "groups": [[0, 1]]
+}
+```
+
+- `cites`: each citation's b-number, in body order. The same key and the same locator reuse a b-number.
+- `list`: the b-numbers in order, with the key, the locator (the image description with escapes resolved and whitespace collapsed) and the note form: `full` for a source's first b-number, `short` after.
+- `groups`: each run of adjacent citations, as the indices in `cites` of its first and last citation.
 
 - `front_matter`: the TOML between the `+++` lines, without them and without the final line feed, or `null` when there is none. It is kept verbatim.
 - `subtitle`: `[]` when absent. An empty subtitle is written as no subtitle.
@@ -115,6 +133,8 @@ Then the annotation layer's rules apply (§1.9): marker placement and order, blo
 - An entry without annotations renders plain HTML: no segment wrappers, no `data-ann-in`, no notes list (spec §3.1). The reference checker wraps segments in every entry; its HTML is outside the conformance checks' exact scope (§5.7), so the runner accepts both.
 - A hard break is `<br>` with no line feed after it.
 - Raw HTML in an entry is written through unchanged. render-core's output is not re-sanitized; the page's final policy check (01 §3.2 step 7, `E-POLICY`, phase 12) rejects HTML outside the policy, and the editor preview runs in a sandboxed frame with an opaque origin (D3). This is a PROPOSAL in the phase 08 PR.
-- Citations and excerpts give `E-UNIMPLEMENTED` until phase 10.
+- Citations render in the site's `citation-style` (B4–B6; Chicago before a site config is loaded): a Chicago marker is `[bN]` and links to the citation list, an APA marker is the parenthetical and links to the bibliography, and an APA group of adjacent citations is one `span.cite-group`. After the notes come the citation list (Chicago, with citations), the bibliography (with references) and the citation pop-up (with citations), as spec §7.3 shows. `content.annotated` returns the list as `citations` and the bibliography, then the pop-up, as `bibliography`.
+- The CSL output is Hayagriva's (APA 7 and CMOS 18 notes-bibliography), walked to HTML by render-core: `<i>`, `<b>`, `<sup>` and `<sub>` only, URLs and DOIs as text, no inline style (DEC-16).
+- Excerpts give `E-UNIMPLEMENTED` until the excerpt work of phase 10.
 
 `editor.render-preview(id)` renders the entry with that ID in the loaded snapshot as an `<article>`, with the N-META values in `page.head` (phase 08 decision C). It calls no module and returns no libraries. An unknown ID gives `E-SNAPSHOT`.

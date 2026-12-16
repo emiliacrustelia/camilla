@@ -71,6 +71,8 @@ pub struct Flat {
     pub numbers: Value,
     /// The HTML views' side information.
     pub info: ModelInfo,
+    /// The derived `citations`, as written (read by [`super::cites`]).
+    pub citations: Option<Value>,
 }
 
 impl Flat {
@@ -329,6 +331,7 @@ impl Walk<'_> {
 pub fn flatten(model: &Value) -> Result<Flat, String> {
     let mut flat = Flat {
         numbers: model.get("numbers").cloned().unwrap_or(Value::Null),
+        citations: model.get("citations").cloned(),
         ..Flat::default()
     };
     if let Some(anchors) = model.get("anchors").and_then(Value::as_object) {

@@ -8,7 +8,9 @@
 //!   `anchors`;
 //! - from `render-preview` (the article, spec §3.2): `markers`, `focus`,
 //!   `segments`, `notes_html`, `notes_order`, `html_has`, `html_lacks`,
-//!   `cite_groups`, and `meta` from its head;
+//!   `bibliography`, and `meta` from its head;
+//! - from the model's derived citations, cross-checked against the article
+//!   ([`cites`]): `cites`, `citation_list` and `cite_groups`;
 //! - automatically on every valid case: the AN12 self-check (spec §3.1),
 //!   `content.annotated` against `render-preview`, RT2 and RT3 (spec §4.7)
 //!   and the canonical form.
@@ -24,6 +26,8 @@
 pub mod backend;
 #[path = "case.rs"]
 pub mod case;
+#[path = "cites.rs"]
+pub mod cites;
 #[path = "deferrals.rs"]
 pub mod deferrals;
 #[path = "html.rs"]
@@ -444,7 +448,7 @@ fn head_meta(p: &Page) -> Value {
 
 /// The keys a valid case gets, in report order; expectation keys only when
 /// the case has them.
-const VALID_KEYS: [&str; 17] = [
+const VALID_KEYS: [&str; 20] = [
     "valid",
     "warnings",
     "numbers",
@@ -457,6 +461,9 @@ const VALID_KEYS: [&str; 17] = [
     "meta",
     "html_has",
     "html_lacks",
+    "cites",
+    "citation_list",
+    "bibliography",
     "cite_groups",
     "an12",
     "annotated",
@@ -739,7 +746,8 @@ impl CaseRun<'_, '_, '_> {
             Ok(r) => r,
             Err(e) => {
                 let why = format!("not checked: {e}");
-                return self.fail_planned(&PAGE_KEYS, &why);
+                self.fail_planned(&PAGE_KEYS, &why);
+                return self.fail_planned(&VIEW_KEYS, &why);
             }
         };
         for (key, res) in check_page(&r.page, exp) {
@@ -748,6 +756,11 @@ impl CaseRun<'_, '_, '_> {
         match (&r.views, flat) {
             (Ok(views), Ok(flat)) => {
                 for (key, res) in check_views(views, flat, exp) {
+                    self.checks.set(key, res);
+                }
+                let style = self.case.style();
+                let model = flat.citations.as_ref();
+                for (key, res) in cites::check(&r.page.main, views, flat, model, style, exp) {
                     self.checks.set(key, res);
                 }
             }
@@ -826,6 +839,26 @@ impl CaseRun<'_, '_, '_> {
                 return Err(format!(
                     "notes differ from render-preview's: {:?} vs {:?}",
                     mine.notes, preview.notes
+                ));
+            }
+            // The citation list, then the bibliography and the pop-up, as
+            // render-preview writes them after the notes (spec §7.3).
+            let tail: Vec<&str> = [a.citations.as_deref(), a.bibliography.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect();
+            let end = format!("\n{}\n</article>", tail.join("\n"));
+            let main = &rendered.page.main;
+            if tail.is_empty() {
+                if main.contains("<section class=\"cite-list\"")
+                    || main.contains("<section class=\"bibliography\"")
+                {
+                    return Err("render-preview has citations, content.annotated none".into());
+                }
+            } else if !main.ends_with(&end) {
+                return Err(format!(
+                    "the citation list and bibliography {} don't end render-preview's article",
+                    js(&tail.join("\n"))
                 ));
             }
             Ok(())
@@ -953,12 +986,15 @@ impl CaseRun<'_, '_, '_> {
 const PAGE_KEYS: [&str; 3] = ["meta", "html_has", "html_lacks"];
 
 /// The keys read from the HTML views.
-const VIEW_KEYS: [&str; 7] = [
+const VIEW_KEYS: [&str; 10] = [
     "markers",
     "focus",
     "segments",
     "notes_html",
     "notes_order",
+    "cites",
+    "citation_list",
+    "bibliography",
     "cite_groups",
     "an12",
 ];
@@ -1002,9 +1038,9 @@ pub fn check_page(
     out
 }
 
-/// `markers`, `focus`, `segments`, `notes_html`, `notes_order` and
-/// `cite_groups` against the HTML views, for the keys the case has, then
-/// the AN12 self-check (spec §3.1, §5.2).
+/// `markers`, `focus`, `segments`, `notes_html` and `notes_order` against
+/// the HTML views, for the keys the case has, then the AN12 self-check
+/// (spec §3.1, §5.2). The citation views are [`cites::check`].
 pub fn check_views(
     views: &Views,
     flat: &Flat,
@@ -1070,9 +1106,6 @@ pub fn check_views(
     }
     if let Some(want) = exp.get("notes_order") {
         out.push(("notes_order", compare(&json!(views.notes_order()), want)));
-    }
-    if let Some(want) = exp.get("cite_groups") {
-        out.push(("cite_groups", compare(&json!(views.cite_groups), want)));
     }
     out.push(("an12", an12(views, flat)));
     out

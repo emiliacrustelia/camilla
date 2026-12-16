@@ -595,4 +595,40 @@ mod tests {
         let ds = super::bibliography("[{\"id\": \"x\"}]", CitationStyle::Chicago).unwrap_err();
         assert_eq!(ds[0].code, "E-REF-SYNTAX");
     }
+
+    /// Spec §7.3, N-CITE, N-CITE-GROUP: the model carries the derived
+    /// citations (absent without any), and `serialize-entry` ignores them.
+    #[test]
+    fn n_cite_model_citations_are_derived() {
+        let src = "+++\nformat = \"blog-entry/1\"\n+++\n::: title\nT\n:::\n::: body\n\
+                   A ![p.  45](cite:smith2020) ![](cite:doe2021). B ![p. 45](cite:smith2020).\n\
+                   :::\n::: references\n[smith2020]\ntype = \"book\"\n\n[doe2021]\n\
+                   type = \"book\"\n:::\n";
+        let parsed: serde_json::Value =
+            serde_json::from_str(&super::parse_entry(src).unwrap()).unwrap();
+        let model = &parsed["model"];
+        assert_eq!(
+            model["citations"],
+            serde_json::json!({
+                "cites": ["b1", "b2", "b1"],
+                "list": [
+                    {"b": "b1", "key": "smith2020", "locator": "p. 45", "form": "full"},
+                    {"b": "b2", "key": "doe2021", "locator": "", "form": "full"},
+                ],
+                "groups": [[0, 1]],
+            })
+        );
+        let mut changed = model.clone();
+        changed["citations"]["cites"] = serde_json::json!(["b9"]);
+        let a = super::serialize_entry(&model.to_string()).unwrap();
+        let b = super::serialize_entry(&changed.to_string()).unwrap();
+        assert_eq!(a, b);
+        let plain = super::parse_entry(
+            &src.replace("![](cite:doe2021)", "x")
+                .replace(" ![p.  45](cite:smith2020)", "")
+                .replace(" ![p. 45](cite:smith2020)", ""),
+        )
+        .unwrap();
+        assert!(!plain.contains("\"citations\""), "{plain}");
+    }
 }
