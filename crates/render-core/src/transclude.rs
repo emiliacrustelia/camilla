@@ -139,6 +139,10 @@ pub(crate) struct Cache {
     /// Paths of sources with no copy because of errors found only when
     /// analysed, so each is analysed once.
     broken: BTreeSet<String>,
+    /// `(source path, anchor)` of copies that couldn't be made: their TR2
+    /// message is short, so the page's output budget wouldn't stop a page
+    /// that repeats them. Only anchors that exist get here.
+    failed: BTreeSet<(String, String)>,
 }
 
 impl Cache {
@@ -293,6 +297,10 @@ impl<'a> Site<'a> {
         if self.cache.borrow().broken.contains(e.path.as_str()) {
             return Err((Why::Errors, Some(e)));
         }
+        let failed = (e.path.as_str().to_owned(), anchor.to_owned());
+        if self.cache.borrow().failed.contains(&failed) {
+            return Err((Why::Copy, Some(e)));
+        }
         let doc = self.doc(e);
         if doc.has_errors() {
             self.cache
@@ -306,7 +314,10 @@ impl<'a> Site<'a> {
         let html = match render::fragment_html(&doc, anchor, self.style) {
             Ok(Some(html)) => html,
             Ok(None) => return Err((Why::Anchor, Some(e))),
-            Err(_) => return Err((Why::Copy, Some(e))),
+            Err(_) => {
+                self.cache.borrow_mut().failed.insert(failed);
+                return Err((Why::Copy, Some(e)));
+            }
         };
         let c = Found {
             path: e.path.as_str().to_owned(),
@@ -511,6 +522,14 @@ mod tests {
                 .collect()
         };
         let bad_body = format!("{anchors}![](ex:q0)");
+        let deep_body = format!(
+            "[]{{anchor-start=a0}}Start.\n\n<div>{}x{}</div>\n\nEnd[]{{anchor-end=a0}}.",
+            "<span>".repeat(200),
+            "</span>".repeat(200)
+        );
+        let alternating: String = (0..20)
+            .map(|i| format!("![](tx:d{}#a0)\n\n", i % 2))
+            .collect();
         let snapshot = serde_json::json!({
             "version": 1, "profile": "editor", "config": null, "lock": null,
             "manifests": [], "files": [],
@@ -521,6 +540,9 @@ mod tests {
                 entry("b1", &bad_body, unsafe_excerpt),
                 entry("page", &embeds("s0", "s1"), ""),
                 entry("bad", &embeds("b0", "b1"), ""),
+                entry("d0", &deep_body, ""),
+                entry("d1", &deep_body, ""),
+                entry("deep", &alternating, ""),
             ],
         });
         let mut rc = crate::RenderCore::new();
@@ -549,6 +571,11 @@ mod tests {
         let out = main(&mut rc, "bad");
         assert_eq!(out.matches(ERRORS_TEXT).count(), 20, "{out}");
         assert_eq!(count() - before, 8, "each broken source once");
+        // An anchor whose copy fails (deeper than the sanitizer takes),
+        // embedded alternately from two sources: each analysed once.
+        let out = main(&mut rc, "deep");
+        assert_eq!(out.matches(COPY_TEXT).count(), 20, "{out}");
+        assert_eq!(count() - before, 10, "each failed copy once");
     }
 
     proptest::proptest! {
