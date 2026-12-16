@@ -950,13 +950,13 @@ impl Inline<'_> {
             Some(NodeKind::Strong) => "<strong>".to_owned(),
             Some(NodeKind::Emphasis) => "<em>".to_owned(),
             Some(NodeKind::Strikethrough) => "<del>".to_owned(),
-            Some(NodeKind::Link { dest, title, .. }) => {
-                let title = if title.is_empty() {
+            Some(NodeKind::Link(link)) => {
+                let title = if link.title.is_empty() {
                     String::new()
                 } else {
-                    format!(" title=\"{}\"", esc(title))
+                    format!(" title=\"{}\"", esc(&link.title))
                 };
-                format!("<a href=\"{}\"{title}>", esc(dest))
+                format!("<a href=\"{}\"{title}>", esc(&link.dest))
             }
             _ => String::new(),
         }
@@ -967,7 +967,7 @@ impl Inline<'_> {
             Some(NodeKind::Strong) => "</strong>".to_owned(),
             Some(NodeKind::Emphasis) => "</em>".to_owned(),
             Some(NodeKind::Strikethrough) => "</del>".to_owned(),
-            Some(NodeKind::Link { .. }) => "</a>".to_owned(),
+            Some(NodeKind::Link(_)) => "</a>".to_owned(),
             _ => String::new(),
         }
     }

@@ -1004,7 +1004,7 @@ pub fn note_content_problem(md: &Markdown) -> Option<&'static str> {
     for n in &md.nodes {
         match &n.kind {
             NodeKind::Strikethrough => return Some("strikethrough"),
-            NodeKind::Link { inline: false, .. } => return Some("a reference link"),
+            NodeKind::Link(link) if !link.inline => return Some("a reference link"),
             _ => {}
         }
     }
