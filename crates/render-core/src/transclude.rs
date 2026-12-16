@@ -578,6 +578,20 @@ mod tests {
         assert_eq!(count() - before, 10, "each failed copy once");
     }
 
+    #[test]
+    fn m9_capped_refuses_writes_past_the_cap() {
+        use std::io::Write as _;
+        let mut c = Capped(Vec::new());
+        assert!(
+            c.write_all(&vec![b'a'; annotate::MAX_MAIN_BYTES - 1])
+                .is_ok()
+        );
+        assert!(c.write_all(b"bc").is_err());
+        assert_eq!(c.0.len(), annotate::MAX_MAIN_BYTES - 1, "nothing appended");
+        assert!(c.write_all(b"b").is_ok());
+        assert_eq!(c.0.len(), annotate::MAX_MAIN_BYTES);
+    }
+
     proptest::proptest! {
         /// 04 M7 prep (phase 11 security review): for any two valid entry
         /// paths, non-ASCII letters included, the URL is page-relative,
