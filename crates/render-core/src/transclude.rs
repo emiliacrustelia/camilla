@@ -241,13 +241,12 @@ impl<'a> Site<'a> {
         };
         // Plain text; `entry` and `anchor` passed `tx_dest`'s ID checks.
         let message = match why {
-            Why::Entry => format!("no entry has the ID in tx:{entry}#{anchor}"),
             Why::Anchor => format!("entry '{entry}' has no anchor '{anchor}'"),
-            // A build's diagnostics may reach a public report: they don't
-            // say that a draft exists (T4.7).
-            Why::Draft | Why::Errors | Why::Copy if publish => {
-                format!("tx:{entry}#{anchor} has no copy on the published site")
-            }
+            // A build's diagnostics may reach a public report: one message
+            // for every other case, so none tells a draft from a missing
+            // entry (T4.7).
+            _ if publish => format!("tx:{entry}#{anchor} has no copy on the published site"),
+            Why::Entry => format!("no entry has the ID in tx:{entry}#{anchor}"),
             Why::Copy => format!(
                 "the copy of tx:{entry}#{anchor} can't be made: its citations or raw HTML are \
                  over a limit"

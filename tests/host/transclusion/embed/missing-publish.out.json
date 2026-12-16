@@ -31,7 +31,7 @@
         "code": "W-TX-MISSING",
         "entry": "page",
         "field": null,
-        "message": "no entry has the ID in tx:gone#x",
+        "message": "tx:gone#x has no copy on the published site",
         "part": null,
         "range": null,
         "severity": "warning"

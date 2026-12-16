@@ -211,9 +211,11 @@ fn tr2_missing_source_message_and_diagnostic() {
     publish.enter_call(caller("b"));
     let draft = publish.embed("dr", "q").unwrap();
     assert_eq!(draft.replace("dr", "gone").replace("\"q\"", "\"x\""), gone);
+    publish.embed("gone", "x").unwrap();
     let ds = publish.exit_call();
-    assert_eq!(ds.len(), 1);
-    assert!(!ds[0].message.contains("draft"), "{}", ds[0].message);
+    assert_eq!(ds.len(), 2);
+    // T4.7: a draft's diagnostic reads as a missing entry's.
+    assert_eq!(ds[0].message.replace("dr#q", "gone#x"), ds[1].message);
 }
 
 /// TR5 (phase 11 acceptance): the hash changes when the anchored text

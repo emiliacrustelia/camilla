@@ -82,7 +82,7 @@ M1c (render-core side), TR1, TR2, TR4, TR5, TR6; spec draft 3 §7.1, §7.2; phas
 ## Security notes
 
 - A copy always comes from an entry of this site, and its link back (`data-tx-src`) is relative to the page, so it can't point to another site (TR4, 04 M7).
-- A draft's text never reaches the published site through a copy, and a draft has no `fragments.json`. In the publish profile, neither the message nor `W-TX-MISSING` says that the source is a draft (DEC-14 D9, 04 T4.7).
+- A draft's text never reaches the published site through a copy, and a draft has no `fragments.json`. In the publish profile, `W-TX-MISSING` reads "tx:ENTRY#ANCHOR has no copy on the published site" for a missing entry, a draft, a source with errors and a copy that can't be made alike, so neither the page nor a build report tells a draft from a missing entry (DEC-14 D9, 04 T4.7).
 - Uploaded SVG files and excerpts can't pretend to be a transclusion: the sanitizer removes the `data-tx-*` attributes and the `tx` class from them (04 T4.5).
 - Only render-core reports `W-TX-MISSING`; a module that reports it gets `E-MODULE-DIAGNOSTIC` instead. render-core keeps up to 100 of its own warnings per call, apart from the module's 100 reports, so many missing passages never crowd out what the module reports.
 - A copy can't break the page around it: raw HTML in it is cleaned and its tags closed (04 M6).
