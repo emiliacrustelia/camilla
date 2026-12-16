@@ -39,17 +39,18 @@ cluster 5: ![](cite:smith-nd-asides)
   member 0: "Smith, n.d."
   glue: ")"
 
-# QUIRK: "(Smith, n.d., , 2020)": member 1 is empty, so render-core's
-# group would hold an empty link. APA 7 (8.12, 8.19):
+# QUIRK: Hayagriva gives "(Smith, n.d., , 2020)", with member 1 empty,
+# so render-core writes this citation ungrouped (phase 10 decision):
+# "(Smith, n.d.; Smith, n.d.; Smith, 2020)". APA 7 (8.12, 8.19):
 # "(J. Smith, n.d.-a, n.d.-b, 2020)".
 cluster 6: ![](cite:smith-nd-gloss) ![](cite:smith-nd-asides) ![](cite:smith-jane2020)
-  html: (Smith, n.d., , 2020)
+  html: (Smith, n.d.; Smith, n.d.; Smith, 2020)
   glue: "("
   member 0: "Smith, n.d."
-  glue: ", "
-  member 1: ""
-  glue: ", "
-  member 2: "2020"
+  glue: "; "
+  member 1: "Smith, n.d."
+  glue: "; "
+  member 2: "Smith, 2020"
   glue: ")"
 
 ## Bibliography

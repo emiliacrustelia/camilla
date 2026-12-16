@@ -8,7 +8,8 @@
 # and "(J. Smith, n.d.-a)".
 ![](cite:smith-nd-gloss)
 ![](cite:smith-nd-asides)
-# QUIRK: "(Smith, n.d., , 2020)": member 1 is empty, so render-core's
-# group would hold an empty link. APA 7 (8.12, 8.19):
+# QUIRK: Hayagriva gives "(Smith, n.d., , 2020)", with member 1 empty,
+# so render-core writes this citation ungrouped (phase 10 decision):
+# "(Smith, n.d.; Smith, n.d.; Smith, 2020)". APA 7 (8.12, 8.19):
 # "(J. Smith, n.d.-a, n.d.-b, 2020)".
 ![](cite:smith-nd-gloss) ![](cite:smith-nd-asides) ![](cite:smith-jane2020)
