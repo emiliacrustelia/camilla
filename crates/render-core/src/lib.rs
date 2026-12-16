@@ -152,6 +152,9 @@ pub struct RenderCore {
     index: Option<index::SiteIndex>,
     /// The host's calls, for diagnostic attribution (01 §3.5).
     calls: diag::CallStack,
+    /// Transclusion fragments already rendered for this snapshot (phase
+    /// 11 decision G); emptied when the snapshot changes.
+    tx: std::cell::RefCell<transclude::Cache>,
 }
 
 /// At most 64 bytes of an ID for a message.
@@ -180,16 +183,21 @@ impl RenderCore {
         let index = index::SiteIndex::load(data)?;
         self.index = Some(index);
         self.calls.reset();
+        self.tx.get_mut().clear();
         Ok(())
     }
 
     /// `snapshot.apply-delta`: applies a versioned JSON delta. All or
     /// nothing; the result equals a full load of the changed snapshot.
     pub fn apply_delta(&mut self, data: &[u8]) -> Result<(), Vec<Diagnostic>> {
-        match self.index.as_mut() {
+        let r = match self.index.as_mut() {
             Some(index) => index.apply(data),
             None => Err(no_snapshot()),
+        };
+        if r.is_ok() {
+            self.tx.get_mut().clear();
         }
+        r
     }
 
     /// `snapshot.enter-call`: the host starts a call on behalf of `caller`.
@@ -310,7 +318,10 @@ impl RenderCore {
     /// `editor.render-preview` (spec §4.6; phase 08 decision C): the entry
     /// with this ID in the loaded snapshot, as article markup with its head
     /// values. Calls no module; the module's page arrives with phase 12.
-    pub fn render_preview(&self, id: &str) -> Result<Output, Vec<Diagnostic>> {
+    /// Body transclusions carry their copy, or the TR2 message (spec §7.2;
+    /// the editor shows it, TR2); `W-TX-MISSING` goes to the open call, if
+    /// any.
+    pub fn render_preview(&mut self, id: &str) -> Result<Output, Vec<Diagnostic>> {
         let index = self.index.as_ref().ok_or_else(no_snapshot)?;
         let entry = index.by_id(id).ok_or_else(|| {
             vec![diag::rc_error(
@@ -319,7 +330,13 @@ impl RenderCore {
             )]
         })?;
         let eid = entry.header.as_ref().and_then(|h| h.id.clone());
-        editor::preview(&entry.source, self.citation_style()).map_err(|ds| {
+        let site = transclude::Site::new(index, self.citation_style(), Some(id), &self.tx);
+        let out = editor::preview_in(&entry.source, self.citation_style(), Some(&site));
+        for mut d in site.take_notes() {
+            d.entry.clone_from(&eid);
+            self.calls.note(d);
+        }
+        out.map_err(|ds| {
             ds.into_iter()
                 .map(|mut d| {
                     if d.entry.is_none() {
@@ -355,12 +372,62 @@ impl RenderCore {
     /// `content.annotated` (01 §4.1; spec §3, §7.3): an annotated entry's
     /// parts, as name and source pairs, rendered with its citations in the
     /// site's style; `refs` items join the `references` part (plan D1).
+    ///
+    /// With a snapshot loaded, body transclusions carry their copy, or the
+    /// TR2 message and `W-TX-MISSING` in the open call; `data-tx-src` is
+    /// relative to the caller's instance's page, or to the root page
+    /// without one (spec §7.2).
     pub fn annotated(
-        &self,
+        &mut self,
         parts: &[(String, String)],
         refs: Option<&str>,
     ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
-        editor::annotated(parts, refs, self.citation_style())
+        let style = self.citation_style();
+        let Some(index) = self.index.as_ref() else {
+            return editor::annotated(parts, refs, style);
+        };
+        let page = self.calls.caller().and_then(|c| c.instance.clone());
+        let site = transclude::Site::new(index, style, page.as_deref(), &self.tx);
+        let out = editor::annotated_in(parts, refs, style, Some(&site));
+        for d in site.take_notes() {
+            self.calls.note(d);
+        }
+        out
+    }
+
+    /// `transclusion.embed` (01 §3.3, §4.1; TR1, TR2, TR4, TR5): entry
+    /// `source`'s anchor as `div.tx` with `data-tx-src` (relative to the
+    /// caller's instance's page, or to the root page without one),
+    /// `data-tx-anchor`, `data-tx-hash` and the fallback copy; for a missing
+    /// source, the TR2 message, and `W-TX-MISSING` in the open call (phase
+    /// 11 decision B). A malformed reference is `E-EMBED-SYNTAX`.
+    #[allow(
+        clippy::result_large_err,
+        reason = "the WIT signature returns one diagnostic by value"
+    )]
+    pub fn embed(&mut self, source: &str, anchor: &str) -> Result<String, Diagnostic> {
+        let index = self
+            .index
+            .as_ref()
+            .ok_or_else(|| diag::rc_error(diag::E_SNAPSHOT, "no snapshot is loaded"))?;
+        let dest = format!("tx:{source}#{anchor}");
+        if annotate::tx_dest(&dest).is_none() {
+            return Err(diag::rc_error(
+                annotate::E_EMBED_SYNTAX,
+                format!(
+                    "transclusion.embed: {} and {} are not an entry ID and an anchor ID",
+                    diag::shown_code(source),
+                    diag::shown_code(anchor)
+                ),
+            ));
+        }
+        let page = self.calls.caller().and_then(|c| c.instance.clone());
+        let site = transclude::Site::new(index, self.citation_style(), page.as_deref(), &self.tx);
+        let (html, missing) = site.embed(source, anchor);
+        if let Some(d) = missing {
+            self.calls.note(d);
+        }
+        Ok(html)
     }
 
     /// `content.bibliography` (01 §4.1; plan D1): the bibliography section

@@ -192,6 +192,15 @@ pub fn serialize_entry(model: &str) -> Result<String, Vec<Diagnostic>> {
 /// conformance runner; phase 08 decision C), citations in the site's
 /// `style` (B4). Calls no module.
 pub fn preview(source: &str, style: CitationStyle) -> Result<Output, Vec<Diagnostic>> {
+    preview_in(source, style, None)
+}
+
+/// [`preview`], with body transclusions completed from `site` (spec §7.2).
+pub(crate) fn preview_in(
+    source: &str,
+    style: CitationStyle,
+    site: Option<&dyn render::Embeds>,
+) -> Result<Output, Vec<Diagnostic>> {
     if let Some(d) = too_big(source.len()) {
         return Err(vec![d]);
     }
@@ -199,7 +208,7 @@ pub fn preview(source: &str, style: CitationStyle) -> Result<Output, Vec<Diagnos
     if doc.has_errors() {
         return Err(doc.diagnostics);
     }
-    let main = render::render_html(&doc, style)?;
+    let main = render::render_html_in(&doc, style, site)?;
     Ok(Output {
         page: Some(Page {
             main,
@@ -416,11 +425,22 @@ pub fn annotated(
     refs: Option<&str>,
     style: CitationStyle,
 ) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
+    annotated_in(parts, refs, style, None)
+}
+
+/// [`annotated`], with body transclusions completed from `site` (spec
+/// §7.2).
+pub(crate) fn annotated_in(
+    parts: &[(String, String)],
+    refs: Option<&str>,
+    style: CitationStyle,
+    site: Option<&dyn render::Embeds>,
+) -> Result<AnnotatedEntry, Vec<Diagnostic>> {
     let doc = annotate::analyse_parts(parts, refs);
     if doc.has_errors() {
         return Err(doc.diagnostics);
     }
-    let article = render::render(&doc, style)?;
+    let article = render::render_in(&doc, style, site)?;
     let numbers: BTreeMap<&String, usize> = doc.numbers.iter().map(|(k, v)| (k, *v)).collect();
     Ok(AnnotatedEntry {
         header: article.header,

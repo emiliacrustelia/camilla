@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "profile": "publish",
+  "entries": [
+    {
+      "path": "_source/blog/src.md",
+      "source": "+++\nid = \"src\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\n[]{anchor-start=x}Margins *hold* $x^2$ notes.[]{anchor-end=x}\n\n[]{anchor-block=y}## Setup\n\n[]{anchor-block=z}![](tx:page#w)\n:::\n"
+    },
+    {
+      "path": "_source/blog/page.md",
+      "source": "+++\nid = \"page\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\n[]{anchor-block=w}Before.\n\n![](tx:src#x)\n:::\n"
+    },
+    {
+      "path": "_source/index.md",
+      "source": "+++\nid = \"home\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\nHome.\n:::\n"
+    },
+    {
+      "path": "_source/drafts/d.md",
+      "source": "+++\nid = \"d\"\nmodule = \"t.echo@0\"\ndraft = true\n+++\n::: title\nT\n:::\n::: body\n[]{anchor-block=q}Secret.\n:::\n"
+    }
+  ],
+  "config": null,
+  "lock": null,
+  "manifests": [],
+  "files": []
+}

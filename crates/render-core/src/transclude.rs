@@ -4,10 +4,52 @@
 //!   `hash` (TR5).
 //! - [`relative_url`]: `data-tx-src`, the source page relative to the
 //!   embedding page (05 B9; 04 M7 prep).
+//! - [`Site`]: resolves `tx:ENTRY#ANCHOR` against the loaded SiteIndex
+//!   (spec §7.2; phase 11 decisions B, C, G): the source anchor's fragment
+//!   ([`crate::render::fragment_html`]) with its hash, or the TR2 message
+//!   and `W-TX-MISSING`.
+//!
+//! Sources are entry IDs only, so a copy always comes from this site
+//! (TR4). A source is missing when no entry has its ID, when the entry has
+//! no such anchor, when it is a draft (its page won't be published; phase
+//! 11 decision C), or when it has errors (its page can't be built). In the
+//! publish profile the message never says which: a draft looks like a
+//! missing entry (DEC-14 D9, T4.7).
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::rc::Rc;
 
+use model::{CitationStyle, Diagnostic, Origin};
 use sha2::{Digest, Sha256};
+
+use crate::annotate::{self, Doc};
+use crate::envelope::PartName;
+use crate::index::{IndexedEntry, SiteIndex};
+use crate::render::{self, Embeds, esc};
+use crate::snapshot::IndexProfile;
+
+/// A transclusion's source entry or anchor is missing (spec §7.2, TR2).
+pub const W_TX_MISSING: &str = "W-TX-MISSING";
+
+/// The TR2 message's words (phase 11 decision H: placeholder wording
+/// until the design gives the copy). A missing entry, and in the publish
+/// profile any source without a copy.
+pub const MISSING_TEXT: &str = "This passage is no longer available.";
+/// A missing anchor in an entry whose page still exists; the link to that
+/// page follows.
+pub const MISSING_ANCHOR_TEXT: &str = "This passage is no longer on";
+/// The link's text after [`MISSING_ANCHOR_TEXT`].
+pub const MISSING_ANCHOR_LINK: &str = "its page";
+/// A draft source, in the editor.
+pub const DRAFT_TEXT: &str = "This passage is from a draft, which won't be published.";
+/// A source with errors, in the editor.
+pub const ERRORS_TEXT: &str = "This passage can't be shown: its page has errors.";
+
+/// The most bytes of fragment HTML kept between embeds of one call (04 M9;
+/// phase 11 decision G); past it, fragments are rendered again.
+pub const MAX_CACHE_BYTES: usize = 16 * 1024 * 1024;
 
 /// The hash of a fragment (spec §7.2, TR5; phase 11 decision A, approved
 /// 2026-12-16): `sha256-` and the lowercase hex SHA-256 of its HTML's UTF-8
@@ -45,6 +87,245 @@ pub fn relative_url(from: &str, to: &str) -> String {
         out.push_str("./");
     }
     out
+}
+
+/// Why a source has no copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// No entry has the ID.
+    Entry,
+    /// The entry has no such anchor.
+    Anchor,
+    /// The entry is a draft.
+    Draft,
+    /// The entry has errors, or its fragment couldn't be rendered.
+    Errors,
+}
+
+/// A copy: the source page and the fragment.
+#[derive(Debug, Clone)]
+struct Found {
+    /// The source entry's logical path.
+    path: String,
+    html: Rc<str>,
+    hash: Rc<str>,
+}
+
+/// Fragments rendered during one top-level call (phase 11 decision G): the
+/// last source entry analysed, and the copies found, up to
+/// [`MAX_CACHE_BYTES`] of HTML. Missing sources aren't kept, so a module
+/// can't grow it with names that don't exist (04 M9).
+#[derive(Debug, Default)]
+pub(crate) struct Cache {
+    doc: Option<(String, Rc<Doc>)>,
+    copies: BTreeMap<(String, String), Found>,
+    bytes: usize,
+}
+
+impl Cache {
+    /// Forgets everything (a new call, a new snapshot).
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// What one transclusion gives.
+#[derive(Debug, Clone)]
+pub(crate) struct Resolved {
+    /// The attributes after `data-tx-anchor`: `data-tx-src` when the
+    /// source page will exist, `data-tx-hash` with a copy.
+    pub attrs: String,
+    /// The children of `div.tx`: the copy, or the TR2 message.
+    pub children: String,
+    /// `W-TX-MISSING` when there is no copy.
+    pub missing: Option<Diagnostic>,
+}
+
+/// The site as transclusions see it during one call: the index, the
+/// citation style, the embedding page, the call's cache, and the
+/// `W-TX-MISSING` diagnostics of body embeds.
+#[derive(Debug)]
+pub(crate) struct Site<'a> {
+    index: &'a SiteIndex,
+    style: CitationStyle,
+    /// The embedding page's logical path (`""` for the root).
+    page: String,
+    cache: &'a RefCell<Cache>,
+    notes: RefCell<Vec<Diagnostic>>,
+}
+
+impl<'a> Site<'a> {
+    /// The site for a call that renders the page of the entry with ID
+    /// `page` (the root when unknown).
+    pub(crate) fn new(
+        index: &'a SiteIndex,
+        style: CitationStyle,
+        page: Option<&str>,
+        cache: &'a RefCell<Cache>,
+    ) -> Self {
+        let page = page
+            .and_then(|id| index.by_id_any(id))
+            .map(|e| e.path.as_str().to_owned())
+            .unwrap_or_default();
+        Self {
+            index,
+            style,
+            page,
+            cache,
+            notes: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The `W-TX-MISSING` diagnostics of the body embeds written so far.
+    pub(crate) fn take_notes(&self) -> Vec<Diagnostic> {
+        self.notes.take()
+    }
+
+    /// Resolves `tx:entry#anchor` (spec §7.2).
+    pub(crate) fn resolve(&self, entry: &str, anchor: &str) -> Resolved {
+        match self.copy(entry, anchor) {
+            Ok(c) => Resolved {
+                attrs: format!(
+                    " data-tx-src=\"{}\" data-tx-hash=\"{}\"",
+                    esc(&relative_url(&self.page, &c.path)),
+                    c.hash
+                ),
+                children: c.html.to_string(),
+                missing: None,
+            },
+            Err((why, source)) => self.missing(entry, anchor, why, source),
+        }
+    }
+
+    fn missing(
+        &self,
+        entry: &str,
+        anchor: &str,
+        why: Why,
+        source: Option<&IndexedEntry>,
+    ) -> Resolved {
+        let publish = self.index.profile == IndexProfile::Publish;
+        // The source page will exist: the message links to it.
+        let link = (why == Why::Anchor)
+            .then_some(source)
+            .flatten()
+            .map(|e| relative_url(&self.page, e.path.as_str()));
+        let text = match (why, &link) {
+            (Why::Anchor, Some(url)) => format!(
+                "{MISSING_ANCHOR_TEXT} <a href=\"{}\">{MISSING_ANCHOR_LINK}</a>.",
+                esc(url)
+            ),
+            (Why::Draft, _) if !publish => DRAFT_TEXT.to_owned(),
+            (Why::Errors, _) if !publish => ERRORS_TEXT.to_owned(),
+            _ => MISSING_TEXT.to_owned(),
+        };
+        // Plain text; `entry` and `anchor` passed `tx_dest`'s ID checks.
+        let message = match why {
+            Why::Entry => format!("no entry has the ID in tx:{entry}#{anchor}"),
+            Why::Anchor => format!("entry '{entry}' has no anchor '{anchor}'"),
+            Why::Draft => format!(
+                "entry '{entry}' is a draft, so tx:{entry}#{anchor} has no copy on the \
+                 published site"
+            ),
+            Why::Errors => {
+                format!("entry '{entry}' has errors, so tx:{entry}#{anchor} has no copy")
+            }
+        };
+        Resolved {
+            attrs: link
+                .map(|url| format!(" data-tx-src=\"{}\"", esc(&url)))
+                .unwrap_or_default(),
+            children: format!("<p class=\"tx-missing\" role=\"note\">{text}</p>"),
+            missing: Some(
+                Diagnostic::warning(W_TX_MISSING, message).with_origin(Origin::RenderCore),
+            ),
+        }
+    }
+
+    /// The copy of `entry`'s `anchor`, or why there is none and the source
+    /// entry, if any.
+    fn copy(&self, entry: &str, anchor: &str) -> Result<Found, (Why, Option<&'a IndexedEntry>)> {
+        let key = (entry.to_owned(), anchor.to_owned());
+        if let Some(c) = self.cache.borrow().copies.get(&key) {
+            return Ok(c.clone());
+        }
+        let index = self.index;
+        let Some(e) = index.by_id_any(entry) else {
+            return Err((Why::Entry, None));
+        };
+        if e.is_draft() {
+            return Err((Why::Draft, Some(e)));
+        }
+        if !index.visible(e) || e.blocking_errors().next().is_some() {
+            return Err((Why::Errors, Some(e)));
+        }
+        if !e.anchors.contains_key(anchor) {
+            return Err((Why::Anchor, Some(e)));
+        }
+        let doc = self.doc(e);
+        if doc.has_errors() {
+            return Err((Why::Errors, Some(e)));
+        }
+        let html = match render::fragment_html(&doc, anchor, self.style) {
+            Ok(Some(html)) => html,
+            Ok(None) => return Err((Why::Anchor, Some(e))),
+            Err(_) => return Err((Why::Errors, Some(e))),
+        };
+        let c = Found {
+            path: e.path.as_str().to_owned(),
+            hash: hash(&html).into(),
+            html: html.into(),
+        };
+        let mut cache = self.cache.borrow_mut();
+        let bytes = cache.bytes.saturating_add(c.html.len());
+        if bytes <= MAX_CACHE_BYTES {
+            cache.bytes = bytes;
+            cache.copies.insert(key, c.clone());
+        }
+        Ok(c)
+    }
+
+    /// The source entry's analysis, kept for the next embed of the same
+    /// entry.
+    fn doc(&self, e: &IndexedEntry) -> Rc<Doc> {
+        let path = e.path.as_str();
+        if let Some((p, doc)) = &self.cache.borrow().doc
+            && p == path
+        {
+            return Rc::clone(doc);
+        }
+        let doc = Rc::new(annotate::analyse(&e.source));
+        self.cache.borrow_mut().doc = Some((path.to_owned(), Rc::clone(&doc)));
+        doc
+    }
+
+    /// `transclusion.embed` (01 §4.1; TR5): `div.tx` with the copy, or with
+    /// the TR2 message and `W-TX-MISSING`.
+    pub(crate) fn embed(&self, entry: &str, anchor: &str) -> (String, Option<Diagnostic>) {
+        let r = self.resolve(entry, anchor);
+        (
+            format!(
+                "<div class=\"tx\" data-tx-entry=\"{}\" data-tx-anchor=\"{}\"{}>{}</div>",
+                esc(entry),
+                esc(anchor),
+                r.attrs,
+                r.children
+            ),
+            r.missing,
+        )
+    }
+}
+
+impl Embeds for Site<'_> {
+    fn complete(&self, entry: &str, anchor: &str) -> (String, String) {
+        let r = self.resolve(entry, anchor);
+        if let Some(d) = r.missing {
+            self.notes
+                .borrow_mut()
+                .push(d.with_part(PartName::Body.as_str()));
+        }
+        (r.attrs, r.children)
+    }
 }
 
 #[cfg(test)]

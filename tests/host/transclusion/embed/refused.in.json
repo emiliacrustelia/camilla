@@ -1,0 +1,12 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "src",
+        "x"
+      ]
+    }
+  ]
+}

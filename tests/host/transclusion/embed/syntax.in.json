@@ -1,0 +1,33 @@
+{
+  "snapshot": "transclusion-site",
+  "calls": [
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "SRC",
+        "x"
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "src",
+        "X"
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "",
+        ""
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "src#x",
+        "y"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "snapshot": "transclusion-site",
+  "calls": [
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.echo",
+          "instance": "page"
+        }
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "src",
+        "x"
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "src",
+        "y"
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "src",
+        "z"
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    },
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.echo",
+          "instance": "home"
+        }
+      ]
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "src",
+        "x"
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    },
+    {
+      "call": "transclusion.embed",
+      "args": [
+        "page",
+        "w"
+      ]
+    }
+  ]
+}

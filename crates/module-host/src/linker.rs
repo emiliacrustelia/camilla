@@ -874,17 +874,24 @@ fn frame_body<T>(
     })
 }
 
+/// render-core's warning that a transclusion's source is missing (spec
+/// §7.2, TR2), which it writes into the frame of the module that asked for
+/// the copy (phase 11 decision B). render-core refuses the code from a
+/// module, so a frame's `W-TX-MISSING` is always render-core's.
+const W_TX_MISSING: &str = "W-TX-MISSING";
+
 /// A frame's diagnostics from `exit-call`, attributed (DEC-20 D2): the
 /// module's, except render-core's own `E-MODULE-DIAGNOSTIC`, which it
 /// writes for a report past its cap and for a report it refuses (a code
 /// whose prefix doesn't match the severity, a caller that isn't a module
-/// id), anywhere in the frame. A module that reports that code itself is
+/// id, a [`W_TX_MISSING`] report), anywhere in the frame, and its
+/// [`W_TX_MISSING`]. A module that reports `E-MODULE-DIAGNOSTIC` itself is
 /// shown as render-core's too; under SEC5 (bugs, not malice) that is
 /// accepted, and render-core reserving the code is a PROPOSAL.
 fn attribute_frame(ds: Vec<rcx::types::Diagnostic>, id: &ModuleId) -> Vec<Diagnostic> {
     ds.into_iter()
         .map(|d| {
-            let origin = if d.code == E_MODULE_DIAGNOSTIC {
+            let origin = if d.code == E_MODULE_DIAGNOSTIC || d.code == W_TX_MISSING {
                 Origin::RenderCore
             } else {
                 Origin::Module(id.clone())
@@ -1549,6 +1556,55 @@ mod tests {
                 .iter()
                 .all(|d| d.origin == Origin::Module(id.clone()) && d.code == "W-X")
         );
+    }
+
+    /// Phase 11 decision B, through the real render-core: the
+    /// `W-TX-MISSING` that `transclusion.embed` writes into a module's
+    /// frame is render-core's, with the caller's instance as its entry; a
+    /// module that reports the code itself is refused (TR2).
+    #[test]
+    fn tr2_tx_missing_in_a_frame_is_render_cores() {
+        let h = HostEngine::new().unwrap();
+        let mut rc = render_core(&h);
+        let id = ModuleId::parse("t.echo").unwrap();
+        let caller = rcx::snapshot::Caller {
+            module_id: id.as_str().to_owned(),
+            instance: Some("e1".to_owned()),
+        };
+        rc.start_top_level(MAX_DEADLINE_MS);
+        let snap = br#"{"version":1,"profile":"editor","entries":[{"path":"_source/e.md",
+            "source":"+++\nid = \"e1\"\n+++\n::: title\nT\n:::\n::: body\nB\n:::\n"}],
+            "config":null,"lock":null,"manifests":[],"files":[]}"#;
+        rc.invoke(|b, s| b.site_module_snapshot().call_load(s, snap))
+            .unwrap()
+            .unwrap();
+        rc.invoke(|b, s| b.site_module_snapshot().call_enter_call(s, &caller))
+            .unwrap();
+        let (gone, x) = ("gone".to_owned(), "x".to_owned());
+        let html = rc
+            .invoke(|b, s| b.site_module_transclusion().call_embed(s, &gone, &x))
+            .unwrap()
+            .unwrap();
+        assert!(
+            html.contains("<p class=\"tx-missing\" role=\"note\">"),
+            "{html}"
+        );
+        let forged = diag_to_rc(wit_diag(W_TX_MISSING, "a module's own"));
+        rc.invoke(|b, s| b.site_module_diagnostics().call_report(s, &forged))
+            .unwrap();
+        let ds = rc
+            .invoke(|b, s| b.site_module_snapshot().call_exit_call(s))
+            .unwrap();
+        let got = attribute_frame(ds, &id);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(
+            got.iter().all(|d| d.origin == Origin::RenderCore),
+            "{got:?}"
+        );
+        assert_eq!(got[0].code, W_TX_MISSING);
+        assert_eq!(got[0].entry.as_ref().map(|e| e.as_str()), Some("e1"));
+        assert_eq!(got[1].code, E_MODULE_DIAGNOSTIC);
+        assert!(got[1].message.contains("only render-core"), "{:?}", got[1]);
     }
 
     /// Decision C: returned diagnostics are capped like reports.

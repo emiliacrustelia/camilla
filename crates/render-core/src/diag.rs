@@ -111,6 +111,31 @@ impl CallStack {
         self.stray.clear();
     }
 
+    /// The innermost call's caller, if a call is open.
+    pub(crate) fn caller(&self) -> Option<&Caller> {
+        self.frames.last().map(|f| &f.caller)
+    }
+
+    /// Records render-core's own diagnostic in the innermost call, with the
+    /// caller's instance as its entry unless it names one (phase 11
+    /// decision B: `W-TX-MISSING`). It counts towards
+    /// [`MAX_REPORTS_PER_CALL`]. Outside any call it is dropped: the
+    /// caller has the markup that says it.
+    pub(crate) fn note(&mut self, diagnostic: Diagnostic) {
+        let Some(frame) = self.frames.last_mut() else {
+            return;
+        };
+        if frame.reported.len() >= MAX_REPORTS_PER_CALL {
+            frame.dropped += 1;
+            return;
+        }
+        let mut d = diagnostic.with_origin(Origin::RenderCore);
+        if d.entry.is_none() {
+            d.entry = instance(&frame.caller);
+        }
+        frame.reported.push(d);
+    }
+
     /// Records a module's report in the innermost call (DEC-20 D2).
     pub(crate) fn report(&mut self, diagnostic: Diagnostic) {
         let Some(frame) = self.frames.last_mut() else {
@@ -144,6 +169,21 @@ impl CallStack {
                 return;
             }
         };
+        // render-core's own code (phase 11 decision B): a module can't
+        // report it, so the host can attribute it to render-core.
+        if diagnostic.code == crate::transclude::W_TX_MISSING {
+            let mut refusal = rc_error(
+                E_MODULE_DIAGNOSTIC,
+                format!(
+                    "module {module} reported {}, which only render-core reports, so it was \
+                     dropped",
+                    shown_code(&diagnostic.code)
+                ),
+            );
+            refusal.entry = instance(&frame.caller);
+            frame.reported.push(refusal);
+            return;
+        }
         if !diagnostic.severity_matches_code() {
             let mut refusal = rc_error(
                 E_MODULE_DIAGNOSTIC,
@@ -174,7 +214,7 @@ const MAX_SHOWN: usize = 64;
 
 /// A module-supplied string as render-core quotes it: Rust-escaped, cut to
 /// [`MAX_SHOWN`] bytes at a character boundary.
-fn shown_code(s: &str) -> String {
+pub(crate) fn shown_code(s: &str) -> String {
     let mut end = s.len().min(MAX_SHOWN);
     while !s.is_char_boundary(end) {
         end -= 1;
