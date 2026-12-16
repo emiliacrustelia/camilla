@@ -448,12 +448,15 @@ pub fn note_html(
 }
 
 /// Plain HTML of one Markdown profile, without annotations (WIT
-/// `content.markdown`), with its citations' markup.
-pub fn plain_html(part: &PartDoc, inline: bool, cites: Option<&Markup>) -> String {
+/// `content.markdown`), with its citations' markup. In the fragment profile
+/// (`tx_ref`) a transclusion is `p.tx-ref`, as in an anchor's fragment
+/// (spec §7.1).
+pub fn plain_html(part: &PartDoc, inline: bool, cites: Option<&Markup>, tx_ref: bool) -> String {
     let doc_numbers = BTreeMap::new();
     let unlimited = Budget::unlimited();
     let mut v = View::bare(part, &doc_numbers, &unlimited);
     v.cites = cites;
+    v.tx_ref = tx_ref;
     let mut out = String::new();
     if inline {
         v.inline_all(&mut out);
@@ -492,6 +495,9 @@ struct View<'a> {
     cites: Option<&'a Markup>,
     /// The entry's stored excerpts (body only; spec §7.5).
     captures: Option<&'a Captures>,
+    /// Whether a transclusion is `p.tx-ref` (the fragment profile, spec
+    /// §7.1) rather than `div.tx`.
+    tx_ref: bool,
 }
 
 impl<'a> View<'a> {
@@ -560,6 +566,7 @@ impl<'a> View<'a> {
             budget,
             cites: None,
             captures: None,
+            tx_ref: false,
         }
     }
 
@@ -868,6 +875,7 @@ impl<'a> View<'a> {
                             .and_then(|c| c.get(id))
                             .map_or("", |c| c.contents())
                     ),
+                    None if self.tx_ref => fragment::tx_ref(&src),
                     None => {
                         let (entry, anchor) = tx_dest(&src).unwrap_or_default();
                         format!(
@@ -1307,6 +1315,9 @@ pub fn page_meta(doc: &Doc) -> HeadMeta {
     }
     meta
 }
+
+mod fragment;
+pub use fragment::fragment_html;
 
 #[cfg(test)]
 mod tests;

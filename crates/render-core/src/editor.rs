@@ -273,8 +273,10 @@ fn tables_too_big(src: &str, profile: Profile) -> Option<Diagnostic> {
 /// as one parenthetical; their keys must be items of `refs` (a JSON array
 /// of CSL-JSON items, E-REF-SYNTAX), else E-REF-MISSING, and a bad target
 /// is E-EMBED-SYNTAX. No citation list or bibliography is written
-/// (`content.bibliography` gives the latter). In the fragment profile a
-/// citation is plain text (spec §7.3 "Fragments"), which phase 11 builds.
+/// (`content.bibliography` gives the latter). In the fragment profile
+/// (spec §7.1, §7.3 "Fragments") a citation is `<cite>` text in the style's
+/// short in-text form, an APA group one `<cite>`, and a transclusion
+/// `p.tx-ref`.
 ///
 /// The call has no `excerpts` part, so an `ex:` atom names no capture:
 /// E-EX-MISSING (spec §7.5).
@@ -311,20 +313,20 @@ pub fn markdown_html(
     let markup = if cites.is_empty() && !has_cite_atoms(&part) {
         None
     } else {
-        if profile == Profile::Fragment {
-            return Err(vec![crate::unimplemented_in(
-                "citations in the fragment profile",
-                11,
-            )]);
-        }
         let refs = check_markdown_cites(&part, refs)?;
-        Some(cite::markup(style, &refs, &cites, &part.cite_groups)?)
+        Some(if profile == Profile::Fragment {
+            let all = 0..part.md.atoms.len();
+            cite::fragment_markup(style, &refs, &cites, all, &part.cite_groups)?
+        } else {
+            cite::markup(style, &refs, &cites, &part.cite_groups)?
+        })
     };
     let m = markup.as_ref();
     Ok(match profile {
         Profile::Note => render::note_html(&part.md, src, m, &part.cite_groups),
-        Profile::Inline => render::plain_html(&part, true, m),
-        Profile::Block | Profile::Fragment => render::plain_html(&part, false, m),
+        Profile::Inline => render::plain_html(&part, true, m, false),
+        Profile::Block => render::plain_html(&part, false, m, false),
+        Profile::Fragment => render::plain_html(&part, false, m, true),
     })
 }
 
@@ -630,18 +632,49 @@ mod tests {
             )),
             ["E-REF-SYNTAX", "E-REF-MISSING", "E-REF-MISSING"]
         );
-        // Spec §7.3 "Fragments": plain-text citations come with phase 11.
+        // Spec §7.3 "Fragments": the fragment profile checks `refs` too.
         assert_eq!(
             codes(markdown_html(
                 src,
                 Profile::Fragment,
-                Some(SMITH),
+                Some("{}"),
                 CitationStyle::Apa
             )),
-            [crate::E_UNIMPLEMENTED]
+            ["E-REF-SYNTAX", "E-REF-MISSING", "E-REF-MISSING"]
         );
         // Without citations, `refs` isn't read.
         assert!(markdown_html("Plain.", Profile::Block, Some("{}"), CitationStyle::Apa).is_ok());
+    }
+
+    /// Spec §7.1, §7.3 "Fragments" (TR5, DEC-21; phase 11 decision E):
+    /// `content.markdown` in the fragment profile writes each citation as
+    /// `<cite>` text with no link, an APA group as one `<cite>`, Chicago
+    /// citations one `<cite>` each in the short form, and a transclusion as
+    /// `p.tx-ref`; it keeps the block structure.
+    #[test]
+    fn tr5_markdown_fragment_profile() {
+        let src = "See ![p. 3](cite:smith2020) ![](cite:doe2021).\n\n\
+                   ![](tx:01jfz3k2q8m4v7x9b2c5d8e1f9#margins)\n\n- one";
+        let apa = markdown_html(src, Profile::Fragment, Some(SMITH), CitationStyle::Apa).unwrap();
+        assert_eq!(
+            apa,
+            "<p>See <cite>(Doe, 2021; Smith, 2020, p. 3)</cite>.</p>\n\
+             <p class=\"tx-ref\" data-tx-entry=\"01jfz3k2q8m4v7x9b2c5d8e1f9\" \
+             data-tx-anchor=\"margins\"></p>\n<ul>\n  <li>one</li>\n</ul>"
+        );
+        let chicago =
+            markdown_html(src, Profile::Fragment, Some(SMITH), CitationStyle::Chicago).unwrap();
+        assert!(
+            chicago.starts_with(
+                "<p>See <cite>(Smith, <i>Margins</i>, 3)</cite> <cite>(Doe, <i>Notes</i>)</cite>.</p>"
+            ),
+            "{chicago}"
+        );
+        for html in [&apa, &chicago] {
+            for absent in ["class=\"cite", "cite-pop", "<a ", "data-tx-src", "<div"] {
+                assert!(!html.contains(absent), "{absent} in {html}");
+            }
+        }
     }
 
     /// Spec §7.5, §2: `content.markdown` has no `excerpts` part, so every

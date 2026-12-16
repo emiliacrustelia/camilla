@@ -379,6 +379,87 @@ pub fn markup(
     Ok(out)
 }
 
+/// The citations of a fragment (spec §7.1, TR5): the body's citation atoms
+/// in `range`, each as `<cite>` holding the style's short in-text form, and
+/// each APA group of `groups` (first atom to last, already clipped to the
+/// fragment) as one `<cite>`. No b-number, link or pop-up: the b-sequence
+/// belongs to the source page (phase 11 decision E).
+///
+/// - APA: the parenthetical in-text form, `(Smith, 2020, p. 45)`; a group
+///   `(Doe, 2021; Rivera, 2025)`.
+/// - Chicago: the short note form in parentheses, without its final
+///   period. Each source is cited once first, unseen, so that every
+///   citation of the fragment is a subsequent one and Hayagriva gives it
+///   CMOS's short form.
+pub fn fragment_markup(
+    style: CitationStyle,
+    refs: &References,
+    numbering: &Numbering,
+    range: std::ops::Range<usize>,
+    groups: &BTreeMap<usize, usize>,
+) -> Result<Markup, Vec<Diagnostic>> {
+    let lo = numbering.atoms.partition_point(|c| c.atom < range.start);
+    let hi = numbering.atoms.partition_point(|c| c.atom < range.end);
+    let atoms = numbering.atoms.get(lo..hi).unwrap_or_default();
+    let mut out = Markup::default();
+    if atoms.is_empty() {
+        return Ok(out);
+    }
+    fn cite(c: &CiteAtom) -> Cite<'_> {
+        Cite {
+            key: &c.key,
+            locator: &c.locator,
+        }
+    }
+    let engine = engine();
+    match style {
+        CitationStyle::Apa => {
+            // Each citation alone, then each group.
+            let members: Vec<(usize, Vec<&CiteAtom>)> = groups
+                .iter()
+                .map(|(&first, &last)| {
+                    let m = atoms
+                        .iter()
+                        .filter(|c| c.atom >= first && c.atom <= last)
+                        .collect();
+                    (first, m)
+                })
+                .filter(|(_, m): &(usize, Vec<&CiteAtom>)| !m.is_empty())
+                .collect();
+            let mut requests: Vec<Vec<Cite<'_>>> = atoms.iter().map(|c| vec![cite(c)]).collect();
+            requests.extend(
+                members
+                    .iter()
+                    .map(|(_, m)| m.iter().map(|c| cite(c)).collect()),
+            );
+            let f = engine.format(style, refs, &requests)?;
+            for (c, cluster) in atoms.iter().zip(&f.clusters) {
+                out.markers
+                    .insert(c.atom, format!("<cite>{}</cite>", cluster.html));
+            }
+            for ((first, _), cluster) in members.iter().zip(f.clusters.iter().skip(atoms.len())) {
+                out.groups
+                    .insert(*first, format!("<cite>{}</cite>", cluster.html));
+            }
+        }
+        CitationStyle::Chicago => {
+            let keys: BTreeSet<&str> = atoms.iter().map(|c| c.key.as_str()).collect();
+            let mut requests: Vec<Vec<Cite<'_>>> = keys
+                .iter()
+                .map(|key| vec![Cite { key, locator: "" }])
+                .collect();
+            requests.extend(atoms.iter().map(|c| vec![cite(c)]));
+            let f = engine.format(style, refs, &requests)?;
+            for (c, cluster) in atoms.iter().zip(f.clusters.iter().skip(keys.len())) {
+                let text = cluster.html.trim_end();
+                let text = text.strip_suffix('.').unwrap_or(text);
+                out.markers.insert(c.atom, format!("<cite>({text})</cite>"));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The bibliography section (spec §7.3): every item, in the style's order;
 /// nothing without items.
 fn bibliography(out: &mut Vec<String>, heading: &str, items: &[(String, String)]) {

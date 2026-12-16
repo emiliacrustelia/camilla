@@ -33,17 +33,7 @@
   {
     "call": "content.markdown",
     "result": {
-      "err": [
-        {
-          "code": "E-UNIMPLEMENTED",
-          "entry": null,
-          "field": null,
-          "message": "`citations in the fragment profile` is not built yet; phase 11 implements it",
-          "part": null,
-          "range": null,
-          "severity": "error"
-        }
-      ]
+      "ok": "<p>See <cite>(Smith, 2020)</cite>.</p>"
     }
   }
 ]
