@@ -36,7 +36,7 @@ pub fn esc(t: &str) -> String {
 }
 
 /// [`esc`], written at the end of `out`.
-fn esc_into(out: &mut String, t: &str) {
+pub(crate) fn esc_into(out: &mut String, t: &str) {
     for c in t.chars() {
         match c {
             '&' => out.push_str("&amp;"),
