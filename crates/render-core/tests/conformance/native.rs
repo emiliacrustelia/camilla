@@ -129,4 +129,8 @@ impl Backend for NativeBackend {
                 plain_summary: a.plain_summary,
             })
     }
+
+    fn embed(&mut self, entry: &str, anchor: &str) -> Result<String, Vec<Diag>> {
+        self.guard(|core| core.embed(entry, anchor).map_err(|d| vec![d]))
+    }
 }

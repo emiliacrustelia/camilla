@@ -32,6 +32,8 @@ pub mod cites;
 pub mod deferrals;
 #[path = "excerpts.rs"]
 pub mod excerpts;
+#[path = "fragments.rs"]
+pub mod fragments;
 #[path = "html.rs"]
 pub mod html;
 #[path = "model.rs"]
@@ -270,6 +272,13 @@ impl Rec<'_> {
         self.line("content.annotated", input, &r, annotated_text);
         r
     }
+
+    fn embed(&mut self, entry: &str, anchor: &str) -> Result<String, Vec<Diag>> {
+        let r = self.backend.embed(entry, anchor);
+        let input = format!("{}, {}", js(entry), js(anchor));
+        self.line("transclusion.embed", &input, &r, |s| js(s));
+        r
+    }
 }
 
 // --- Helpers -------------------------------------------------------------------
@@ -450,7 +459,7 @@ fn head_meta(p: &Page) -> Value {
 
 /// The keys a valid case gets, in report order; expectation keys only when
 /// the case has them.
-const VALID_KEYS: [&str; 21] = [
+const VALID_KEYS: [&str; 22] = [
     "valid",
     "warnings",
     "numbers",
@@ -468,6 +477,7 @@ const VALID_KEYS: [&str; 21] = [
     "bibliography",
     "cite_groups",
     "excerpts",
+    "fragments",
     "an12",
     "annotated",
     "rt",
@@ -734,6 +744,18 @@ impl CaseRun<'_, '_, '_> {
             self.checks.set("anchors", r);
         }
         let rendered = self.render("source", src, flat.as_ref().ok());
+        // `transclusion.embed` on the entry `render` loaded (spec §7.1).
+        if let Some(want) = exp.get("fragments") {
+            let r = match &rendered {
+                Ok(_) => {
+                    let (_, id) = case::with_id(src, &self.fallback_id());
+                    let rec = &mut *self.rec;
+                    fragments::check(want, |anchor| rec.embed(&id, anchor))
+                }
+                Err(e) => Err(format!("not checked: {e}")),
+            };
+            self.checks.set("fragments", r);
+        }
         self.views_checks(&rendered, flat.as_ref(), exp);
         self.annotated_check(src, &rendered, flat.as_ref());
         self.rt(src, &parsed, &rendered);

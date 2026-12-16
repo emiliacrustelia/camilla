@@ -3,7 +3,8 @@
 //! - [`DEFERRED_KEYS`]: expectation keys a later phase implements. They are
 //!   skipped on every case and reported. Only keys of phase 08 task 9's
 //!   five (`cites`, `citation_list`, `bibliography`, `excerpts`,
-//!   `fragments`) may be here, and phase 10 removed all but `fragments`.
+//!   `fragments`) could be here; phase 10 removed four and phase 11
+//!   `fragments`, so it is empty and stays so.
 //! - [`DEFERRED_CASES`]: single checks, `(case, key)`, that wait for a later
 //!   phase. A deferred check must still **fail**: when it passes, the run
 //!   fails with "remove the deferral", so the table only shrinks. Phase 10
@@ -14,7 +15,7 @@
 //! expectation key (`numbers`, `markers`, `focus`, `segments`,
 //! `notes_html`, `notes_order`, `meta`, `anchors`, `html_has`,
 //! `html_lacks`, `cites`, `citation_list`, `bibliography`, `cite_groups`,
-//! `excerpts`), and the automatic checks: `an12` (the segment self-check,
+//! `excerpts`, `fragments`), and the automatic checks: `an12` (the segment self-check,
 //! spec §3.1), `annotated` (`content.annotated` agrees with
 //! `render-preview`), `rt` (RT2 and RT3, spec §4.7), `canonical` (the
 //! canonical form matches the case) and, for model cases, `model` and
@@ -33,8 +34,9 @@ pub struct Deferral {
     pub reason: &'static str,
 }
 
-/// Expectation keys later phases implement: key, phase, reason.
-pub const DEFERRED_KEYS: &[(&str, u8, &str)] = &[("fragments", 11, "the fragment profile (TR5)")];
+/// Expectation keys later phases implement: key, phase, reason. Phase 11
+/// emptied it (its acceptance criterion).
+pub const DEFERRED_KEYS: &[(&str, u8, &str)] = &[];
 
 /// Checks that wait for a later phase (phase 08 decision A). Phase 10
 /// emptied it.
