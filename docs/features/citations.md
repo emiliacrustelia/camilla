@@ -143,4 +143,4 @@ B1, B4, B5, B6, DEC-15 (adjacent APA citations), DEC-16 (Hayagriva, locators, da
 
 | Date | Version | Change | PR |
 |---|---|---|---|
-| 2026-12-15 | Unreleased | First in progress: syntax, `references` part, APA and Chicago formatting, bibliography, diagnostics. No reader pop-up and no authoring UI yet. | #— |
+| 2026-12-15 | Unreleased | First in progress: syntax, `references` part, APA and Chicago formatting, bibliography, diagnostics. No reader pop-up and no authoring UI yet. | [#35](https://github.com/emiliacrustelia/camilla/pull/35) |
