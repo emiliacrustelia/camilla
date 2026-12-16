@@ -1,0 +1,68 @@
+# B4, spec §7.4: one item of each common CSL type. Titles are in sentence
+# case, as CSL expects: APA prints them as stored, CMOS's style capitalizes
+# them headline-style. Journal and site names are in title case.
+
+[smith2020]
+type = "book"
+title = "Margins and meaning"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+publisher-place = "Chicago"
+issued = {date-parts = [[2020]]}
+
+[lee2019]
+type = "chapter"
+title = "Reading sideways"
+author = [{family = "Lee", given = "Min"}]
+container-title = "The annotated page"
+editor = [{family = "Okafor", given = "Ngozi"}, {family = "Berg", given = "Lars"}]
+publisher = "Harbor University Press"
+publisher-place = "Boston"
+page = "45-67"
+issued = {date-parts = [[2019]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on notes"
+author = [{family = "Doe", given = "John"}]
+container-title = "Journal of Marginal Studies"
+volume = 12
+issue = 3
+page = "201-219"
+DOI = "10.5555/jms.2021.0003"
+issued = {date-parts = [[2021]]}
+
+[rivera2025]
+type = "webpage"
+title = "Thinking in the margin"
+author = [{family = "Rivera", given = "Ana"}]
+container-title = "The Margin Blog"
+URL = "https://example.org/margin/thinking"
+issued = {date-parts = [[2025, 3, 4]]}
+accessed = {date-parts = [[2025, 6, 10]]}
+
+# QUIRK (APA): "(Report Nos. ERI-22–7)"; APA 7 (10.4) wants
+# "(Report No. ERI-22-7)". The hyphens make the number read as a range: a
+# plural label and an en dash.
+# QUIRK (Chicago): "Report Nos. ERI-22–7"; CMOS 18 wants
+# "Report no. ERI-22-7", for the same reason.
+[patel2022]
+type = "report"
+title = "Reading habits survey"
+author = [{family = "Patel", given = "Ravi"}]
+publisher = "Example Research Institute"
+publisher-place = "Denver"
+genre = "Report"
+number = "ERI-22-7"
+URL = "https://example.org/reports/eri-22-7"
+issued = {date-parts = [[2022]]}
+
+# `genre` is the author's wording, shared by both styles: CMOS writes
+# "PhD diss.", APA 7 "[Unpublished doctoral dissertation]".
+[nguyen2018]
+type = "thesis"
+title = "Footnotes and their readers"
+author = [{family = "Nguyen", given = "Thi"}]
+genre = "PhD diss."
+publisher = "University of Example"
+issued = {date-parts = [[2018]]}

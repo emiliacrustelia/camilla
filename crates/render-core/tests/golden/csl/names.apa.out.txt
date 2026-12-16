@@ -1,0 +1,78 @@
+# names: APA 7, from names.refs.toml and names.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# One, two, three, eight and twenty-two authors; an organization; no author.
+cluster 1: ![](cite:smith2020)
+  html: (Smith, 2020)
+  glue: "("
+  member 0: "Smith, 2020"
+  glue: ")"
+
+cluster 2: ![](cite:garcia2019)
+  html: (García &amp; Brown, 2019)
+  glue: "("
+  member 0: "García &amp; Brown, 2019"
+  glue: ")"
+
+cluster 3: ![](cite:adams2021)
+  html: (Adams et al., 2021)
+  glue: "("
+  member 0: "Adams et al., 2021"
+  glue: ")"
+
+cluster 4: ![](cite:ward2023)
+  html: (Ward et al., 2023)
+  glue: "("
+  member 0: "Ward et al., 2023"
+  glue: ")"
+
+cluster 5: ![](cite:abbott2024)
+  html: (Abbott et al., 2024)
+  glue: "("
+  member 0: "Abbott et al., 2024"
+  glue: ")"
+
+cluster 6: ![](cite:oes2022)
+  html: (Office of Example Statistics, 2022)
+  glue: "("
+  member 0: "Office of Example Statistics, 2022"
+  glue: ")"
+
+cluster 7: ![](cite:anon2018)
+  html: (<i>Marginalia for Beginners</i>, 2018)
+  glue: "("
+  member 0: "<i>Marginalia for Beginners</i>, 2018"
+  glue: ")"
+
+## Bibliography
+
+# QUIRK: "Shaw, S., … Vance, V."; APA 7 (9.8) prints three spaced
+# periods: "Shaw, S., . . . Vance, V.". CSL's et-al-use-last gives the
+# ellipsis character.
+abbott2024:
+  Abbott, A., Bell, B., Cole, C., Dunn, D., Ellis, E., Ford, F., Gray, G., Hale, H., Irwin, I., Jones, J., Kerr, K., Lane, L., Mann, M., Nash, N., Owen, O., Page, P., Quinn, Q., Reed, R., Shaw, S., … Vance, V. (2024). A large collaboration. <i>Journal of Marginal Studies</i>, <i>15</i>(1), 100–180.
+
+adams2021:
+  Adams, K., Baker, J.-P., &amp; Chen, W. (2021). Three readers, one page. <i>Journal of Marginal Studies</i>, <i>12</i>(1), 1–20.
+
+garcia2019:
+  García, L., &amp; Brown, T. (2019). <i>Two hands in the margin</i>. North Press.
+
+anon2018:
+  <i>Marginalia for beginners</i>. (2018). North Press.
+
+# QUIRK: "Office of Example Statistics. (2022). <i>Reading habits
+# survey</i>. Office of Example Statistics."; APA 7 (9.24) leaves out a
+# publisher that is also the author. CSL can't compare the two; an author
+# writing for APA alone would leave `publisher` out.
+oes2022:
+  Office of Example Statistics. (2022). <i>Reading habits survey</i>. Office of Example Statistics.
+
+smith2020:
+  Smith, J. (2020). <i>Margins and meaning</i>. North Press.
+
+ward2023:
+  Ward, A., Young, B., Zhou, C., Ito, D., Khan, E., Lopez, F., Moore, G., &amp; Novak, H. (2023). Many hands. <i>Journal of Marginal Studies</i>, <i>14</i>(2), 30–41.

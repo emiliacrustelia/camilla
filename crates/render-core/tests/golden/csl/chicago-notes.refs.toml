@@ -1,0 +1,32 @@
+# B5, N-CITE: CMOS 18 notes. A source's first note is full and its later
+# notes are short, also when they follow each other: CMOS 18 (13.37)
+# prefers short notes to "Ibid.", and the style never gives "Ibid.". The
+# article has a subtitle and a `title-short` for its short notes. Titles
+# are in sentence case.
+
+[smith2020]
+type = "book"
+title = "Margins and meaning"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on notes: A study of marginal glosses"
+title-short = "Notes on notes"
+author = [{family = "Doe", given = "John"}]
+container-title = "Journal of Marginal Studies"
+volume = 12
+issue = 3
+page = "201-219"
+DOI = "10.5555/jms.2021.0003"
+issued = {date-parts = [[2021]]}
+
+[rivera2025]
+type = "webpage"
+title = "Thinking in the margin"
+author = [{family = "Rivera", given = "Ana"}]
+container-title = "The Margin Blog"
+URL = "https://example.org/margin/thinking"
+issued = {date-parts = [[2025, 3, 4]]}

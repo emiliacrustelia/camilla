@@ -1,0 +1,51 @@
+# B6, DEC-15, N-CITE-GROUP (cases v34, v40-v43): APA groups, as render-core
+# sends them, one CSL cluster per group. smith2020, doe2021 and essay2025
+# are the cases' items (titles in sentence case here); the rest add a
+# second Smith work, a co-authored one, three authors and no author.
+
+[smith2020]
+type = "book"
+title = "Margins and meaning"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2020]]}
+
+[smith2021]
+type = "book"
+title = "More margins"
+author = [{family = "Smith", given = "Jane"}]
+issued = {date-parts = [[2021]]}
+
+[doe2021]
+type = "article-journal"
+title = "Notes on notes"
+author = [{family = "Doe", given = "John"}]
+issued = {date-parts = [[2021]]}
+
+# QUIRK (APA): the date reads "(2025,)"; APA 7 wants "(2025)". The style's
+# date group expects a month and day after the comma.
+[essay2025]
+type = "webpage"
+title = "Thinking in the margin"
+author = [{family = "Rivera", given = "Ana"}]
+issued = {date-parts = [[2025]]}
+
+[smith-doe2020]
+type = "book"
+title = "Reading together"
+author = [{family = "Smith", given = "Jane"}, {family = "Doe", given = "John"}]
+issued = {date-parts = [[2020]]}
+
+[adams2021]
+type = "book"
+title = "Three readers"
+author = [
+  {family = "Adams", given = "Kim"},
+  {family = "Baker", given = "Lee"},
+  {family = "Chen", given = "Wei"},
+]
+issued = {date-parts = [[2021]]}
+
+[anon2019]
+type = "book"
+title = "Nameless work"
+issued = {date-parts = [[2019]]}

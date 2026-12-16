@@ -1,0 +1,75 @@
+# same-surname-coauthor: APA 7, from same-surname-coauthor.refs.toml and same-surname-coauthor.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# QUIRK: "(Smith, 2020)"; APA 7 (8.20): "(J. Smith, 2020)". Citations 1
+# and 2 read the same.
+cluster 1: ![](cite:smith-jane2020)
+  html: (Smith, 2020)
+  glue: "("
+  member 0: "Smith, 2020"
+  glue: ")"
+
+# QUIRK: "(Smith, 2020)"; APA 7 (8.20): "(K. Smith, 2020)".
+cluster 2: ![](cite:smith-kate2020)
+  html: (Smith, 2020)
+  glue: "("
+  member 0: "Smith, 2020"
+  glue: ")"
+
+cluster 3: ![](cite:smith-doe2020)
+  html: (Smith &amp; Doe, 2020)
+  glue: "("
+  member 0: "Smith &amp; Doe, 2020"
+  glue: ")"
+
+# QUIRK: "(Smith, n.d.)", twice; APA 7 (8.19, 8.20): "(J. Smith, n.d.-b)"
+# and "(J. Smith, n.d.-a)".
+cluster 4: ![](cite:smith-nd-gloss)
+  html: (Smith, n.d.)
+  glue: "("
+  member 0: "Smith, n.d."
+  glue: ")"
+
+cluster 5: ![](cite:smith-nd-asides)
+  html: (Smith, n.d.)
+  glue: "("
+  member 0: "Smith, n.d."
+  glue: ")"
+
+# QUIRK: "(Smith, n.d., , 2020)": member 1 is empty, so render-core's
+# group would hold an empty link. APA 7 (8.12, 8.19):
+# "(J. Smith, n.d.-a, n.d.-b, 2020)".
+cluster 6: ![](cite:smith-nd-gloss) ![](cite:smith-nd-asides) ![](cite:smith-jane2020)
+  html: (Smith, n.d., , 2020)
+  glue: "("
+  member 0: "Smith, n.d."
+  glue: ", "
+  member 1: ""
+  glue: ", "
+  member 2: "2020"
+  glue: ")"
+
+## Bibliography
+
+# QUIRK: "(n.d.)"; APA 7 (9.47): "(n.d.-a)".
+smith-nd-asides:
+  Smith, J. (n.d.). <i>Asides</i>. North Press.
+
+# QUIRK: "(n.d.)"; APA 7 (9.47): "(n.d.-b)", after "Asides".
+smith-nd-gloss:
+  Smith, J. (n.d.). <i>Gloss</i>. North Press.
+
+# QUIRK: "Smith. (2020)."; APA 7 (9.8, 8.20): "Smith, J. (2020)."
+# The initials are lost.
+smith-jane2020:
+  Smith. (2020). <i>Writing in the margins</i>. North Press.
+
+smith-doe2020:
+  Smith, J., &amp; Doe, J. (2020). <i>Reading together</i>. North Press.
+
+# QUIRK: "Smith. (2020)."; APA 7 (9.8, 8.20): "Smith, K. (2020)."
+smith-kate2020:
+  Smith. (2020). <i>Marginal gains</i>. North Press.

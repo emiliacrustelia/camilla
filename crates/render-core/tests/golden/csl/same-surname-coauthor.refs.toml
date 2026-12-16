@@ -1,0 +1,42 @@
+# B4, B6: same-surname plus a 2020 work by Jane Smith with a co-author, and
+# two undated works by Jane Smith. In APA, Hayagriva then drops the
+# initials of both single-author 2020 works and tells nothing apart.
+# Titles are in sentence case.
+
+# QUIRK (APA): "Smith. (2020)."; APA 7 (9.8, 8.20): "Smith, J. (2020)."
+# The initials are lost.
+[smith-jane2020]
+type = "book"
+title = "Writing in the margins"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}
+
+# QUIRK (APA): "Smith. (2020)."; APA 7 (9.8, 8.20): "Smith, K. (2020)."
+[smith-kate2020]
+type = "book"
+title = "Marginal gains"
+author = [{family = "Smith", given = "Kate"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}
+
+[smith-doe2020]
+type = "book"
+title = "Reading together"
+author = [{family = "Smith", given = "Jane"}, {family = "Doe", given = "John"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}
+
+# QUIRK (APA): "(n.d.)"; APA 7 (9.47): "(n.d.-b)", after "Asides".
+[smith-nd-gloss]
+type = "book"
+title = "Gloss"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+
+# QUIRK (APA): "(n.d.)"; APA 7 (9.47): "(n.d.-a)".
+[smith-nd-asides]
+type = "book"
+title = "Asides"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"

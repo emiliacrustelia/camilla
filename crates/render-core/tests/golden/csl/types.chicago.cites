@@ -1,0 +1,21 @@
+# Notes 1-6: each type's first note, in full.
+![](cite:smith2020)
+![](cite:lee2019)
+![](cite:doe2021)
+![](cite:rivera2025)
+# QUIRK: "Report nos. ERI-22–7"; CMOS 18 wants "Report no. ERI-22-7". The
+# hyphens make the number read as a range: a plural label and an en dash.
+![](cite:patel2022)
+![](cite:nguyen2018)
+# Notes 7-12: each type's later note, short.
+![p. 12](cite:smith2020)
+![p. 50](cite:lee2019)
+![p. 205](cite:doe2021)
+# QUIRK: "Rivera, “Thinking in the Margin”."; CMOS 18 (6.9) puts the period
+# inside the closing quotation mark: "Thinking in the Margin.”". The
+# note's final period is outside its member, and Hayagriva doesn't move it.
+![](cite:rivera2025)
+![p. 3](cite:patel2022)
+# QUIRK: "Nguyen, “Footnotes and Their Readers”."; CMOS 18 (6.9):
+# "Footnotes and Their Readers.”".
+![](cite:nguyen2018)

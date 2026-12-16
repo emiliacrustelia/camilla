@@ -1,0 +1,14 @@
+# QUIRK: "(Smith, 2020)"; APA 7 (8.20): "(J. Smith, 2020)". Citations 1
+# and 2 read the same.
+![](cite:smith-jane2020)
+# QUIRK: "(Smith, 2020)"; APA 7 (8.20): "(K. Smith, 2020)".
+![](cite:smith-kate2020)
+![](cite:smith-doe2020)
+# QUIRK: "(Smith, n.d.)", twice; APA 7 (8.19, 8.20): "(J. Smith, n.d.-b)"
+# and "(J. Smith, n.d.-a)".
+![](cite:smith-nd-gloss)
+![](cite:smith-nd-asides)
+# QUIRK: "(Smith, n.d., , 2020)": member 1 is empty, so render-core's
+# group would hold an empty link. APA 7 (8.12, 8.19):
+# "(J. Smith, n.d.-a, n.d.-b, 2020)".
+![](cite:smith-nd-gloss) ![](cite:smith-nd-asides) ![](cite:smith-jane2020)

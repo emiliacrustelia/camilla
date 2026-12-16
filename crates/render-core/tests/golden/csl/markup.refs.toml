@@ -1,0 +1,82 @@
+# Plan D2: text that HTML or CSL treats specially. render-core escapes &,
+# <, > and " in Hayagriva's text and keeps URLs as text. Hayagriva 0.10.1
+# doesn't read CSL-JSON's rich-text tags (<i>, <b>, <sup>, <sub>,
+# <span class="nocase">): they stay text, escaped, and CMOS's headline
+# case changes the letters inside and after them. Titles are in sentence
+# case.
+
+[amp]
+type = "book"
+title = "Margins & meaning"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "Smith & Sons"
+issued = {date-parts = [[2020]]}
+
+[lt]
+type = "article-journal"
+title = "Why a < b in the margin"
+author = [{family = "Doe", given = "John"}]
+container-title = "Journal of Marginal Studies"
+issued = {date-parts = [[2021]]}
+
+[tag]
+type = "article-journal"
+title = "The <aside> element in the margin"
+author = [{family = "Rivera", given = "Ana"}]
+container-title = "Journal of Marginal Studies"
+issued = {date-parts = [[2022]]}
+
+# QUIRK (APA): the <i> tag shows as text; APA 7 sets a title within an
+# italic title in roman: "Reading Hamlet in the margins", the rest italic.
+# QUIRK (Chicago): the <i> tag shows as text, and headline case lowercases
+# "Hamlet" to "hamlet". CMOS 18 sets the inner title apart, not as tags.
+[italic-book]
+type = "book"
+title = "Reading <i>Hamlet</i> in the margins"
+author = [{family = "Lee", given = "Min"}]
+publisher = "North Press"
+issued = {date-parts = [[2019]]}
+
+# QUIRK (APA): the <i> tag shows as text; APA 7: "Notes on <i>Hamlet</i>"
+# with "Hamlet" in italics.
+# QUIRK (Chicago): the <i> tag shows as text, and "Hamlet" becomes
+# "hamlet"; CMOS 18: "Notes on Hamlet" with "Hamlet" in italics.
+[italic-article]
+type = "article-journal"
+title = "Notes on <i>Hamlet</i>"
+author = [{family = "Okafor", given = "Ngozi"}]
+container-title = "Journal of Marginal Studies"
+issued = {date-parts = [[2018]]}
+
+# QUIRK (APA): the nocase span shows as text; APA 7: "Marginalia on the
+# iPhone".
+# QUIRK (Chicago): the span shows as text, its "class" becomes "Class" and
+# "iPhone" becomes "iphone"; CMOS 18: "Marginalia on the iPhone".
+[nocase]
+type = "article-journal"
+title = "Marginalia on the <span class=\"nocase\">iPhone</span>"
+author = [{family = "Berg", given = "Lars"}]
+container-title = "Journal of Marginal Studies"
+issued = {date-parts = [[2017]]}
+
+# QUIRK (Chicago): straight double quotes stay inside the quoted title;
+# CMOS 18 (6.11, 14.91) turns them into single quotes: "The ‘Margin’
+# Problem." inside “…”.
+[quotes]
+type = "article-journal"
+title = "The \"margin\" problem"
+author = [{family = "Patel", given = "Ravi"}]
+container-title = "Journal of Marginal Studies"
+issued = {date-parts = [[2016]]}
+
+# QUIRK (APA): the <sub> and <sup> tags show as text; APA 7: H₂O and mc²
+# as subscript and superscript.
+# QUIRK (Chicago): the tags show as text, and headline case gives "H…o"
+# and "Mc"; CMOS 18: "H₂O and E = mc² in the Margin".
+[supsub]
+type = "article-journal"
+title = "H<sub>2</sub>O and E = mc<sup>2</sup> in the margin"
+author = [{family = "Ørsted", given = "Zoë"}]
+container-title = "Journal of Marginal Studies"
+URL = "https://example.org/a?b=1&c=<2>"
+issued = {date-parts = [[2015]]}

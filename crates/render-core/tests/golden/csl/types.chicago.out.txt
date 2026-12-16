@@ -1,0 +1,96 @@
+# types: CMOS 18 notes-bibliography, from types.refs.toml and types.chicago.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# Notes 1-6: each type's first note, in full.
+note 1: ![](cite:smith2020)
+  html: Jane Smith, <i>Margins and Meaning</i> (North Press, 2020).
+  member 0: "Jane Smith, <i>Margins and Meaning</i> (North Press, 2020)"
+  glue: "."
+
+note 2: ![](cite:lee2019)
+  html: Min Lee, “Reading Sideways,” in <i>The Annotated Page</i>, ed. Ngozi Okafor and Lars Berg (Harbor University Press, 2019).
+  member 0: "Min Lee, “Reading Sideways,” in <i>The Annotated Page</i>, ed. Ngozi Okafor and Lars Berg (Harbor University Press, 2019)"
+  glue: "."
+
+note 3: ![](cite:doe2021)
+  html: John Doe, “Notes on Notes,” <i>Journal of Marginal Studies</i> 12, no. 3 (2021): 201–19, https://doi.org/10.5555/jms.2021.0003.
+  member 0: "John Doe, “Notes on Notes,” <i>Journal of Marginal Studies</i> 12, no. 3 (2021): 201–19, https://doi.org/10.5555/jms.2021.0003"
+  glue: "."
+
+note 4: ![](cite:rivera2025)
+  html: Ana Rivera, “Thinking in the Margin,” The Margin Blog, March 4, 2025, https://example.org/margin/thinking.
+  member 0: "Ana Rivera, “Thinking in the Margin,” The Margin Blog, March 4, 2025, https://example.org/margin/thinking"
+  glue: "."
+
+# QUIRK: "Report nos. ERI-22–7"; CMOS 18 wants "Report no. ERI-22-7". The
+# hyphens make the number read as a range: a plural label and an en dash.
+note 5: ![](cite:patel2022)
+  html: Ravi Patel, <i>Reading Habits Survey</i>, Report nos. ERI-22–7 (Example Research Institute, 2022), https://example.org/reports/eri-22-7.
+  member 0: "Ravi Patel, <i>Reading Habits Survey</i>, Report nos. ERI-22–7 (Example Research Institute, 2022), https://example.org/reports/eri-22-7"
+  glue: "."
+
+note 6: ![](cite:nguyen2018)
+  html: Thi Nguyen, “Footnotes and Their Readers” (PhD diss., University of Example, 2018).
+  member 0: "Thi Nguyen, “Footnotes and Their Readers” (PhD diss., University of Example, 2018)"
+  glue: "."
+
+# Notes 7-12: each type's later note, short.
+note 7: ![p. 12](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, 12.
+  member 0: "Smith, <i>Margins and Meaning</i>, 12"
+  glue: "."
+
+note 8: ![p. 50](cite:lee2019)
+  html: Lee, “Reading Sideways,” 50.
+  member 0: "Lee, “Reading Sideways,” 50"
+  glue: "."
+
+note 9: ![p. 205](cite:doe2021)
+  html: Doe, “Notes on Notes,” 205.
+  member 0: "Doe, “Notes on Notes,” 205"
+  glue: "."
+
+# QUIRK: "Rivera, “Thinking in the Margin”."; CMOS 18 (6.9) puts the period
+# inside the closing quotation mark: "Thinking in the Margin.”". The
+# note's final period is outside its member, and Hayagriva doesn't move it.
+note 10: ![](cite:rivera2025)
+  html: Rivera, “Thinking in the Margin”.
+  member 0: "Rivera, “Thinking in the Margin”"
+  glue: "."
+
+note 11: ![p. 3](cite:patel2022)
+  html: Patel, <i>Reading Habits Survey</i>, 3.
+  member 0: "Patel, <i>Reading Habits Survey</i>, 3"
+  glue: "."
+
+# QUIRK: "Nguyen, “Footnotes and Their Readers”."; CMOS 18 (6.9):
+# "Footnotes and Their Readers.”".
+note 12: ![](cite:nguyen2018)
+  html: Nguyen, “Footnotes and Their Readers”.
+  member 0: "Nguyen, “Footnotes and Their Readers”"
+  glue: "."
+
+## Bibliography
+
+doe2021:
+  Doe, John. “Notes on Notes.” <i>Journal of Marginal Studies</i> 12, no. 3 (2021): 201–19. https://doi.org/10.5555/jms.2021.0003.
+
+lee2019:
+  Lee, Min. “Reading Sideways.” In <i>The Annotated Page</i>, edited by Ngozi Okafor and Lars Berg. Harbor University Press, 2019.
+
+nguyen2018:
+  Nguyen, Thi. “Footnotes and Their Readers.” PhD diss., University of Example, 2018.
+
+# QUIRK: "Report Nos. ERI-22–7"; CMOS 18 wants
+# "Report no. ERI-22-7", for the same reason.
+patel2022:
+  Patel, Ravi. <i>Reading Habits Survey</i>. Report Nos. ERI-22–7. Example Research Institute, 2022. https://example.org/reports/eri-22-7.
+
+rivera2025:
+  Rivera, Ana. “Thinking in the Margin.” The Margin Blog, March 4, 2025. https://example.org/margin/thinking.
+
+smith2020:
+  Smith, Jane. <i>Margins and Meaning</i>. North Press, 2020.

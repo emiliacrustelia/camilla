@@ -1,0 +1,75 @@
+# B4: dates. Webpages with no date (with and without an access date), a
+# year, a year and month, and a full date; a book with no date; a magazine article
+# with a year and month; a newspaper article with a full date. Each has its
+# own author, so no year suffix appears. Titles are in sentence case.
+
+# QUIRK (Chicago): "Margins Without a Date"; CMOS 18 (8.159) lowercases
+# prepositions whatever their length: "Margins without a Date". Hayagriva's
+# list of words it doesn't capitalize lacks "without".
+[rivera-nd]
+type = "webpage"
+title = "Margins without a date"
+author = [{family = "Rivera", given = "Ana"}]
+container-title = "The Margin Blog"
+URL = "https://example.org/margin/undated"
+accessed = {date-parts = [[2025, 6, 10]]}
+
+# QUIRK (APA): "Retrieved https://…"; APA 7 (9.16) wants the URL alone
+# when there is no retrieval date. The archived style prints "Retrieved"
+# for every undated webpage and leaves out only the date and "from".
+[kim-nd]
+type = "webpage"
+title = "Margins, undated and unvisited"
+author = [{family = "Kim", given = "Soo"}]
+container-title = "The Margin Blog"
+URL = "https://example.org/margin/unvisited"
+
+# QUIRK (APA): the date reads "(2025,)"; APA 7 wants "(2025)". The style's
+# date group expects a month and day after the comma.
+[okafor2025]
+type = "webpage"
+title = "A year of margins"
+author = [{family = "Okafor", given = "Ngozi"}]
+container-title = "The Margin Blog"
+URL = "https://example.org/margin/year"
+issued = {date-parts = [[2025]]}
+
+[berg2025]
+type = "webpage"
+title = "Margins in March"
+author = [{family = "Berg", given = "Lars"}]
+container-title = "The Margin Blog"
+URL = "https://example.org/margin/march"
+issued = {date-parts = [[2025, 3]]}
+
+[lee2025]
+type = "webpage"
+title = "Margins on the fourth"
+author = [{family = "Lee", given = "Min"}]
+container-title = "The Margin Blog"
+URL = "https://example.org/margin/fourth"
+issued = {date-parts = [[2025, 3, 4]]}
+
+[doe-nd]
+type = "book"
+title = "An undated book"
+author = [{family = "Doe", given = "John"}]
+publisher = "North Press"
+
+[patel2024]
+type = "article-magazine"
+title = "Why we write in margins"
+author = [{family = "Patel", given = "Ravi"}]
+container-title = "Reading Monthly"
+volume = 31
+issue = 5
+page = "22-25"
+issued = {date-parts = [[2024, 5]]}
+
+[nguyen2024]
+type = "article-newspaper"
+title = "Marginalia make a comeback"
+author = [{family = "Nguyen", given = "Thi"}]
+container-title = "The Example Times"
+URL = "https://example.org/times/marginalia"
+issued = {date-parts = [[2024, 5, 3]]}

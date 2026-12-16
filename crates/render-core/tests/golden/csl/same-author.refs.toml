@@ -1,0 +1,51 @@
+# B4, B6: one author's works. Two from 2020 (APA year suffixes), one from
+# 2021, two undated (APA "n.d.-a", "n.d.-b"), and the same author with a
+# co-author, also from 2020 (no suffix: a different author list). Titles
+# are in sentence case. Another author with the same family name is in
+# same-surname and same-surname-coauthor.
+
+# QUIRK (APA): "2020a"; APA 7 (9.47) gives suffixes in reference-list
+# order, by title: this is "2020b". Hayagriva gives them in citation
+# order, and the .cites file cites this work first.
+[smith2020-writing]
+type = "book"
+title = "Writing in the margins"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}
+
+# QUIRK (APA): "2020b"; APA 7 (9.47): "2020a", as it sorts first.
+[smith2020-annotations]
+type = "book"
+title = "Annotations at work"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}
+
+[smith2021]
+type = "book"
+title = "Margins and meaning"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+issued = {date-parts = [[2021]]}
+
+# QUIRK (APA): "n.d.-a"; APA 7 (9.47): "n.d.-b", by title.
+[smith-nd-gloss]
+type = "book"
+title = "Gloss"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+
+# QUIRK (APA): "n.d.-b"; APA 7 (9.47): "n.d.-a", by title.
+[smith-nd-asides]
+type = "book"
+title = "Asides"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+
+[smith-doe2020]
+type = "book"
+title = "Reading together"
+author = [{family = "Smith", given = "Jane"}, {family = "Doe", given = "John"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}

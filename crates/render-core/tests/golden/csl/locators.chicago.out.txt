@@ -1,0 +1,82 @@
+# locators: CMOS 18 notes-bibliography, from locators.refs.toml and locators.chicago.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# Note 1 is full; the rest are short.
+note 1: ![p. 45](cite:smith2020)
+  html: Jane Smith, <i>Margins and Meaning</i> (North Press, 2020), 45.
+  member 0: "Jane Smith, <i>Margins and Meaning</i> (North Press, 2020), 45"
+  glue: "."
+
+note 2: ![pp. 33–35](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, 33–35.
+  member 0: "Smith, <i>Margins and Meaning</i>, 33–35"
+  glue: "."
+
+note 3: ![pp. 33-35](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, 33–35.
+  member 0: "Smith, <i>Margins and Meaning</i>, 33–35"
+  glue: "."
+
+note 4: ![p.45](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, 45.
+  member 0: "Smith, <i>Margins and Meaning</i>, 45"
+  glue: "."
+
+note 5: ![chap. 2](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, chap. 2.
+  member 0: "Smith, <i>Margins and Meaning</i>, chap. 2"
+  glue: "."
+
+note 6: ![sec. 4](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, sec. 4.
+  member 0: "Smith, <i>Margins and Meaning</i>, sec. 4"
+  glue: "."
+
+note 7: ![§ 4](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, sec. 4.
+  member 0: "Smith, <i>Margins and Meaning</i>, sec. 4"
+  glue: "."
+
+note 8: ![para. 3](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, para. 3.
+  member 0: "Smith, <i>Margins and Meaning</i>, para. 3"
+  glue: "."
+
+note 9: ![fig. 1](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, fig. 1.
+  member 0: "Smith, <i>Margins and Meaning</i>, fig. 1"
+  glue: "."
+
+note 10: ![vol. 2](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, vol. 2.
+  member 0: "Smith, <i>Margins and Meaning</i>, vol. 2"
+  glue: "."
+
+note 11: ![l. 7](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, line 7.
+  member 0: "Smith, <i>Margins and Meaning</i>, line 7"
+  glue: "."
+
+note 12: ![ll. 7–9](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, lines 7–9.
+  member 0: "Smith, <i>Margins and Meaning</i>, lines 7–9"
+  glue: "."
+
+# Unlabelled: a page (plan D3); CMOS prints no label for a page.
+note 13: ![45](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, 45.
+  member 0: "Smith, <i>Margins and Meaning</i>, 45"
+  glue: "."
+
+note 14: ![preface](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, preface.
+  member 0: "Smith, <i>Margins and Meaning</i>, preface"
+  glue: "."
+
+## Bibliography
+
+smith2020:
+  Smith, Jane. <i>Margins and Meaning</i>. North Press, 2020.

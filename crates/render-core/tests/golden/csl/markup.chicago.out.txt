@@ -1,0 +1,84 @@
+# markup: CMOS 18 notes-bibliography, from markup.refs.toml and markup.chicago.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# Notes 1-8, full. The QUIRK notes on notes 4-8 are in markup.refs.toml,
+# above each item; the bibliography repeats them.
+note 1: ![](cite:amp)
+  html: Jane Smith, <i>Margins &amp; Meaning</i> (Smith &amp; Sons, 2020).
+  member 0: "Jane Smith, <i>Margins &amp; Meaning</i> (Smith &amp; Sons, 2020)"
+  glue: "."
+
+note 2: ![](cite:lt)
+  html: John Doe, “Why a &lt; B in the Margin,” <i>Journal of Marginal Studies</i>, 2021.
+  member 0: "John Doe, “Why a &lt; B in the Margin,” <i>Journal of Marginal Studies</i>, 2021"
+  glue: "."
+
+note 3: ![](cite:tag)
+  html: Ana Rivera, “The &lt;aside&gt; Element in the Margin,” <i>Journal of Marginal Studies</i>, 2022.
+  member 0: "Ana Rivera, “The &lt;aside&gt; Element in the Margin,” <i>Journal of Marginal Studies</i>, 2022"
+  glue: "."
+
+note 4: ![](cite:italic-book)
+  html: Min Lee, <i>Reading &lt;i&gt;hamlet&lt;/i&gt; in the Margins</i> (North Press, 2019).
+  member 0: "Min Lee, <i>Reading &lt;i&gt;hamlet&lt;/i&gt; in the Margins</i> (North Press, 2019)"
+  glue: "."
+
+note 5: ![](cite:italic-article)
+  html: Ngozi Okafor, “Notes on &lt;i&gt;hamlet&lt;/i&gt;,” <i>Journal of Marginal Studies</i>, 2018.
+  member 0: "Ngozi Okafor, “Notes on &lt;i&gt;hamlet&lt;/i&gt;,” <i>Journal of Marginal Studies</i>, 2018"
+  glue: "."
+
+note 6: ![](cite:nocase)
+  html: Lars Berg, “Marginalia on the &lt;span Class=&quot;nocase&quot;&gt;iphone&lt;/span&gt;,” <i>Journal of Marginal Studies</i>, 2017.
+  member 0: "Lars Berg, “Marginalia on the &lt;span Class=&quot;nocase&quot;&gt;iphone&lt;/span&gt;,” <i>Journal of Marginal Studies</i>, 2017"
+  glue: "."
+
+note 7: ![](cite:quotes)
+  html: Ravi Patel, “The &quot;Margin&quot; Problem,” <i>Journal of Marginal Studies</i>, 2016.
+  member 0: "Ravi Patel, “The &quot;Margin&quot; Problem,” <i>Journal of Marginal Studies</i>, 2016"
+  glue: "."
+
+note 8: ![](cite:supsub)
+  html: Zoë Ørsted, “H&lt;sub&gt;2&lt;/sub&gt;o and E = Mc&lt;sup&gt;2&lt;/sup&gt; in the Margin,” <i>Journal of Marginal Studies</i>, 2015, https://example.org/a?b=1&amp;c=&lt;2&gt;.
+  member 0: "Zoë Ørsted, “H&lt;sub&gt;2&lt;/sub&gt;o and E = Mc&lt;sup&gt;2&lt;/sup&gt; in the Margin,” <i>Journal of Marginal Studies</i>, 2015, https://example.org/a?b=1&amp;c=&lt;2&gt;"
+  glue: "."
+
+## Bibliography
+
+# QUIRK: the span shows as text, its "class" becomes "Class" and
+# "iPhone" becomes "iphone"; CMOS 18: "Marginalia on the iPhone".
+nocase:
+  Berg, Lars. “Marginalia on the &lt;span Class=&quot;nocase&quot;&gt;iphone&lt;/span&gt;.” <i>Journal of Marginal Studies</i>, 2017.
+
+lt:
+  Doe, John. “Why a &lt; B in the Margin.” <i>Journal of Marginal Studies</i>, 2021.
+
+# QUIRK: the <i> tag shows as text, and headline case lowercases
+# "Hamlet" to "hamlet". CMOS 18 sets the inner title apart, not as tags.
+italic-book:
+  Lee, Min. <i>Reading &lt;i&gt;hamlet&lt;/i&gt; in the Margins</i>. North Press, 2019.
+
+# QUIRK: the <i> tag shows as text, and "Hamlet" becomes
+# "hamlet"; CMOS 18: "Notes on Hamlet" with "Hamlet" in italics.
+italic-article:
+  Okafor, Ngozi. “Notes on &lt;i&gt;hamlet&lt;/i&gt;.” <i>Journal of Marginal Studies</i>, 2018.
+
+# QUIRK: the tags show as text, and headline case gives "H…o"
+# and "Mc"; CMOS 18: "H₂O and E = mc² in the Margin".
+supsub:
+  Ørsted, Zoë. “H&lt;sub&gt;2&lt;/sub&gt;o and E = Mc&lt;sup&gt;2&lt;/sup&gt; in the Margin.” <i>Journal of Marginal Studies</i>, 2015. https://example.org/a?b=1&amp;c=&lt;2&gt;.
+
+# QUIRK: straight double quotes stay inside the quoted title;
+# CMOS 18 (6.11, 14.91) turns them into single quotes: "The ‘Margin’
+# Problem." inside “…”.
+quotes:
+  Patel, Ravi. “The &quot;Margin&quot; Problem.” <i>Journal of Marginal Studies</i>, 2016.
+
+tag:
+  Rivera, Ana. “The &lt;aside&gt; Element in the Margin.” <i>Journal of Marginal Studies</i>, 2022.
+
+amp:
+  Smith, Jane. <i>Margins &amp; Meaning</i>. Smith &amp; Sons, 2020.

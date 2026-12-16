@@ -1,0 +1,59 @@
+# markup: APA 7, from markup.refs.toml and markup.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+cluster 1: ![](cite:amp)
+  html: (Smith, 2020)
+  glue: "("
+  member 0: "Smith, 2020"
+  glue: ")"
+
+cluster 2: ![](cite:supsub)
+  html: (Ørsted, 2015)
+  glue: "("
+  member 0: "Ørsted, 2015"
+  glue: ")"
+
+cluster 3: ![p. 3](cite:lt) ![](cite:tag)
+  html: (Doe, 2021, p. 3; Rivera, 2022)
+  glue: "("
+  member 0: "Doe, 2021, p. 3"
+  glue: "; "
+  member 1: "Rivera, 2022"
+  glue: ")"
+
+## Bibliography
+
+# QUIRK: the nocase span shows as text; APA 7: "Marginalia on the
+# iPhone".
+nocase:
+  Berg, L. (2017). Marginalia on the &lt;span class=&quot;nocase&quot;&gt;iPhone&lt;/span&gt;. <i>Journal of Marginal Studies</i>.
+
+lt:
+  Doe, J. (2021). Why a &lt; b in the margin. <i>Journal of Marginal Studies</i>.
+
+# QUIRK: the <i> tag shows as text; APA 7 sets a title within an
+# italic title in roman: "Reading Hamlet in the margins", the rest italic.
+italic-book:
+  Lee, M. (2019). <i>Reading &lt;i&gt;Hamlet&lt;/i&gt; in the margins</i>. North Press.
+
+# QUIRK: the <i> tag shows as text; APA 7: "Notes on <i>Hamlet</i>"
+# with "Hamlet" in italics.
+italic-article:
+  Okafor, N. (2018). Notes on &lt;i&gt;Hamlet&lt;/i&gt;. <i>Journal of Marginal Studies</i>.
+
+# QUIRK: the <sub> and <sup> tags show as text; APA 7: H₂O and mc²
+# as subscript and superscript.
+supsub:
+  Ørsted, Z. (2015). H&lt;sub&gt;2&lt;/sub&gt;O and E = mc&lt;sup&gt;2&lt;/sup&gt; in the margin. <i>Journal of Marginal Studies</i>. https://example.org/a?b=1&amp;c=&lt;2&gt;
+
+quotes:
+  Patel, R. (2016). The &quot;margin&quot; problem. <i>Journal of Marginal Studies</i>.
+
+tag:
+  Rivera, A. (2022). The &lt;aside&gt; element in the margin. <i>Journal of Marginal Studies</i>.
+
+amp:
+  Smith, J. (2020). <i>Margins &amp; meaning</i>. Smith &amp; Sons.

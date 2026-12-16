@@ -1,0 +1,77 @@
+# types: APA 7, from types.refs.toml and types.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# Each type once, then two with a page.
+cluster 1: ![](cite:smith2020)
+  html: (Smith, 2020)
+  glue: "("
+  member 0: "Smith, 2020"
+  glue: ")"
+
+cluster 2: ![](cite:lee2019)
+  html: (Lee, 2019)
+  glue: "("
+  member 0: "Lee, 2019"
+  glue: ")"
+
+cluster 3: ![](cite:doe2021)
+  html: (Doe, 2021)
+  glue: "("
+  member 0: "Doe, 2021"
+  glue: ")"
+
+cluster 4: ![](cite:rivera2025)
+  html: (Rivera, 2025)
+  glue: "("
+  member 0: "Rivera, 2025"
+  glue: ")"
+
+cluster 5: ![](cite:patel2022)
+  html: (Patel, 2022)
+  glue: "("
+  member 0: "Patel, 2022"
+  glue: ")"
+
+cluster 6: ![](cite:nguyen2018)
+  html: (Nguyen, 2018)
+  glue: "("
+  member 0: "Nguyen, 2018"
+  glue: ")"
+
+cluster 7: ![p. 50](cite:lee2019)
+  html: (Lee, 2019, p. 50)
+  glue: "("
+  member 0: "Lee, 2019, p. 50"
+  glue: ")"
+
+cluster 8: ![p. 205](cite:doe2021)
+  html: (Doe, 2021, p. 205)
+  glue: "("
+  member 0: "Doe, 2021, p. 205"
+  glue: ")"
+
+## Bibliography
+
+doe2021:
+  Doe, J. (2021). Notes on notes. <i>Journal of Marginal Studies</i>, <i>12</i>(3), 201–219. https://doi.org/10.5555/jms.2021.0003
+
+lee2019:
+  Lee, M. (2019). Reading sideways. In N. Okafor &amp; L. Berg (Eds.), <i>The annotated page</i> (pp. 45–67). Harbor University Press.
+
+nguyen2018:
+  Nguyen, T. (2018). <i>Footnotes and their readers</i> [PhD diss.]. University of Example.
+
+# QUIRK: "(Report Nos. ERI-22–7)"; APA 7 (10.4) wants
+# "(Report No. ERI-22-7)". The hyphens make the number read as a range: a
+# plural label and an en dash.
+patel2022:
+  Patel, R. (2022). <i>Reading habits survey</i> (Report Nos. ERI-22–7). Example Research Institute. https://example.org/reports/eri-22-7
+
+rivera2025:
+  Rivera, A. (2025, March 4). <i>Thinking in the margin</i>. The Margin Blog. https://example.org/margin/thinking
+
+smith2020:
+  Smith, J. (2020). <i>Margins and meaning</i>. North Press.
