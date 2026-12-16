@@ -1,7 +1,8 @@
 //! Properties of the citation engine (B4; DEC-16; plan D4; never panic on
-//! author input, rust.md): any `refs` value, valid or not, and any
-//! clusters of its keys format in both styles without a panic, the same
-//! way twice.
+//! author input, rust.md): any `refs` value or `references` part, valid or
+//! not, with any extra fields of any type, and any clusters of its keys
+//! format in both styles without a panic, the same way twice (phase 10
+//! security review: every field, and the TOML path).
 
 use model::CitationStyle;
 use proptest::prelude::*;
@@ -21,6 +22,28 @@ const TYPES: [&str; 12] = [
     "legal_case",
     "manuscript",
     "dataset",
+];
+
+/// Fields the item strategy doesn't set itself, given any value.
+const EXTRA: [&str; 18] = [
+    "volume",
+    "issue",
+    "edition",
+    "number",
+    "editor",
+    "translator",
+    "original-date",
+    "event-date",
+    "season",
+    "language",
+    "note",
+    "publisher",
+    "publisher-place",
+    "collection-title",
+    "number-of-pages",
+    "chapter-number",
+    "DOI",
+    "ISBN",
 ];
 
 fn text() -> impl Strategy<Value = String> {
@@ -47,6 +70,22 @@ fn date() -> impl Strategy<Value = Value> {
         text().prop_map(|l| json!({"literal": l})),
         Just(json!({"date-parts": [[2020], [2021]]})),
         any::<bool>().prop_map(|c| json!({"date-parts": [[2020]], "circa": c})),
+        text().prop_map(|c| json!({"date-parts": [[2020]], "circa": c})),
+        (text(), -1i64..30).prop_map(|(t, n)| json!({"date-parts": [[2020]], "season": [t, n]})),
+    ]
+}
+
+/// Any value, of any type the field may not expect.
+fn any_value() -> impl Strategy<Value = Value> {
+    prop_oneof![
+        text().prop_map(Value::String),
+        (-5i64..3000).prop_map(|n| json!(n)),
+        any::<bool>().prop_map(Value::Bool),
+        Just(Value::Null),
+        prop::collection::vec(name(), 0..3).prop_map(Value::Array),
+        date(),
+        Just(json!([1, "x", {}])),
+        Just(json!({"x": [[]]})),
     ]
 }
 
@@ -63,9 +102,10 @@ fn item(n: usize) -> impl Strategy<Value = Value> {
             (-5i64..100).prop_map(|n| json!(n)),
         ]),
         prop::option::of(text()),
+        prop::collection::btree_map(prop::sample::select(EXTRA.to_vec()), any_value(), 0..4),
     )
         .prop_map(
-            move |(ty, title, authors, issued, accessed, container, page, url)| {
+            move |(ty, title, authors, issued, accessed, container, page, url, extra)| {
                 let mut m = serde_json::Map::new();
                 m.insert("id".into(), json!(format!("k{n}")));
                 m.insert("type".into(), json!(ty));
@@ -90,6 +130,7 @@ fn item(n: usize) -> impl Strategy<Value = Value> {
                 if let Some(u) = url {
                     m.insert("URL".into(), json!(u));
                 }
+                m.extend(extra.into_iter().map(|(k, v)| (k.to_owned(), v)));
                 Value::Object(m)
             },
         )
@@ -108,6 +149,96 @@ fn refs_and_clusters() -> impl Strategy<Value = (Value, Vec<Vec<(usize, String)>
     })
 }
 
+/// A JSON value as TOML (strings, numbers, booleans, arrays and inline
+/// tables), or `None` for one TOML can't write (it holds a null).
+fn toml_value(v: &Value) -> Option<String> {
+    let quoted = |s: &str| {
+        Value::String(s.to_owned())
+            .to_string()
+            .replace('\u{7f}', "\\u007F")
+    };
+    Some(match v {
+        Value::Null => return None,
+        Value::String(s) => quoted(s),
+        Value::Bool(_) | Value::Number(_) => v.to_string(),
+        Value::Array(a) => format!(
+            "[{}]",
+            a.iter()
+                .map(toml_value)
+                .collect::<Option<Vec<_>>>()?
+                .join(", ")
+        ),
+        Value::Object(o) => format!(
+            "{{{}}}",
+            o.iter()
+                .map(|(k, v)| Some(format!("{} = {}", quoted(k), toml_value(v)?)))
+                .collect::<Option<Vec<_>>>()?
+                .join(", ")
+        ),
+    })
+}
+
+/// The items as a `references` part: one table per item, keyed by its
+/// `id`, fields TOML can't write left out.
+fn references_part(items: &Value) -> String {
+    let mut out = String::new();
+    for item in items.as_array().into_iter().flatten() {
+        let Some(m) = item.as_object() else { continue };
+        let Some(id) = m.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        out.push_str(&format!("[{id}]\n"));
+        for (k, v) in m.iter().filter(|(k, _)| *k != "id") {
+            if let Some(v) = toml_value(v) {
+                out.push_str(&format!("{} = {v}\n", Value::String(k.clone())));
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Formats `clusters` (of the keys `refs` holds) in both styles: no panic,
+/// the same output twice, one cluster per request, every item in the
+/// bibliography, members that join to the cluster, no `style`.
+fn formats(refs: &References, clusters: &[Vec<(usize, String)>]) -> Result<(), TestCaseError> {
+    let keys: Vec<Vec<(String, String)>> = clusters
+        .iter()
+        .map(|c| {
+            c.iter()
+                .map(|(i, l)| (format!("k{i}"), l.clone()))
+                .filter(|(k, _)| refs.get(k).is_some())
+                .collect()
+        })
+        .filter(|c: &Vec<(String, String)>| !c.is_empty())
+        .collect();
+    let requests: Vec<Vec<Cite<'_>>> = keys
+        .iter()
+        .map(|c| c.iter().map(|(k, l)| Cite { key: k, locator: l }).collect())
+        .collect();
+    for style in [CitationStyle::Apa, CitationStyle::Chicago] {
+        let a = engine().format(style, refs, &requests);
+        let b = engine().format(style, refs, &requests);
+        prop_assert_eq!(&a, &b);
+        let out = a.map_err(|d| TestCaseError::fail(format!("{d:?}")))?;
+        prop_assert_eq!(out.clusters.len(), requests.len());
+        prop_assert_eq!(out.bibliography.len(), refs.len());
+        for c in &out.clusters {
+            let joined: String =
+                c.pieces
+                    .iter()
+                    .map(|p| match p {
+                        render_core::cite::Piece::Glue(s)
+                        | render_core::cite::Piece::Member(_, s) => s.as_str(),
+                    })
+                    .collect();
+            prop_assert_eq!(&joined, &c.html);
+            prop_assert!(!c.html.contains("style="));
+        }
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
 
@@ -115,40 +246,15 @@ proptest! {
     #[test]
     fn b4_any_refs_format_without_panic((items, clusters) in refs_and_clusters()) {
         let (refs, _) = References::from_json(&items.to_string());
-        let keys: Vec<Vec<(String, String)>> = clusters
-            .iter()
-            .map(|c| {
-                c.iter()
-                    .map(|(i, l)| (format!("k{i}"), l.clone()))
-                    .filter(|(k, _)| refs.get(k).is_some())
-                    .collect()
-            })
-            .filter(|c: &Vec<(String, String)>| !c.is_empty())
-            .collect();
-        let requests: Vec<Vec<Cite<'_>>> = keys
-            .iter()
-            .map(|c| c.iter().map(|(k, l)| Cite { key: k, locator: l }).collect())
-            .collect();
-        for style in [CitationStyle::Apa, CitationStyle::Chicago] {
-            let a = engine().format(style, &refs, &requests);
-            let b = engine().format(style, &refs, &requests);
-            prop_assert_eq!(&a, &b);
-            let out = a.map_err(|d| TestCaseError::fail(format!("{d:?}")))?;
-            prop_assert_eq!(out.clusters.len(), requests.len());
-            prop_assert_eq!(out.bibliography.len(), refs.len());
-            for c in &out.clusters {
-                let joined: String = c
-                    .pieces
-                    .iter()
-                    .map(|p| match p {
-                        render_core::cite::Piece::Glue(s)
-                        | render_core::cite::Piece::Member(_, s) => s.as_str(),
-                    })
-                    .collect();
-                prop_assert_eq!(&joined, &c.html);
-                prop_assert!(!c.html.contains("style="));
-            }
-        }
+        formats(&refs, &clusters)?;
+    }
+
+    /// B1, B4: the same through a `references` part (TOML).
+    #[test]
+    fn b4_any_references_part_formats_without_panic((items, clusters) in refs_and_clusters()) {
+        let part = references_part(&items);
+        let (refs, _) = References::from_toml(&part);
+        formats(&refs, &clusters)?;
     }
 }
 

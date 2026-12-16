@@ -11,7 +11,8 @@ use crate::{Profile, editor, entry, write};
 
 /// Checks one input against the guarantees render-core gives for any text:
 ///
-/// - no export panics on it, valid or not (04 T4.6);
+/// - no export panics on it, valid or not, in either citation style
+///   (04 T4.6);
 /// - `parse-entry` accepts it exactly when the analysis finds no error;
 /// - for a valid entry, each annotation's segments are exactly its atoms
 ///   (AN12, spec §3.1), in the source and in its canonical form;
@@ -24,6 +25,10 @@ pub fn check(src: &str) -> Result<(), String> {
     let _ = editor::markdown_html(src, Profile::Block, None, CitationStyle::Chicago);
     let _ = editor::markdown_html(src, Profile::Inline, None, CitationStyle::Chicago);
     let _ = editor::plain_text(src, Profile::Block);
+    // APA too: its groups and the ungrouped fallback run take other paths
+    // through the CSL engine (phase 10 security review).
+    let _ = editor::markdown_html(src, Profile::Block, None, CitationStyle::Apa);
+    let _ = editor::preview(src, CitationStyle::Apa);
     let rendered = editor::preview(src, CitationStyle::Chicago);
     let parsed = editor::parse_entry(src);
     let doc = annotate::analyse(src);
