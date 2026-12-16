@@ -298,9 +298,10 @@ fn near_the_cap(unit: &str) -> String {
 
 /// The dense patterns measured for DEC-24: a markup character every other
 /// byte, one-word lines, and blocks and inline elements of every kind. The
-/// last came later: CRLF lines keep a point of a part's offset map per line
-/// (04 M9, DEC-24 follow-up).
-const DENSE: [(&str, &str); 17] = [
+/// last two came later: caret definitions take the most parses of a part
+/// (eight rounds, spec §1.6 decision 5), and CRLF lines keep a point of a
+/// part's offset map per line (04 M9, DEC-24 follow-up).
+const DENSE: [(&str, &str); 18] = [
     ("a*", "a*"),
     ("[a", "[a"),
     ("emphasis", "a *b* "),
@@ -317,6 +318,7 @@ const DENSE: [(&str, &str); 17] = [
     ("rules", "***\n"),
     ("table rows", "|a|b|\n"),
     ("title lines", "a\n"),
+    ("caret definitions", "[^a]: b\n\n"),
     ("CRLF lines", "a\r\n"),
 ];
 
