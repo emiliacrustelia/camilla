@@ -1,0 +1,17 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "content.bibliography",
+      "args": [
+        "{}"
+      ]
+    },
+    {
+      "call": "content.bibliography",
+      "args": [
+        "[{\"id\": \"Bad key\", \"type\": \"book\"}, {\"id\": \"k\", \"title\": \"no type\"}, {\"id\": \"r\", \"type\": \"book\", \"issued\": {\"date-parts\": [[2020], [2021]]}}]"
+      ]
+    }
+  ]
+}

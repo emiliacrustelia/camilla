@@ -1,0 +1,14 @@
+[
+  {
+    "call": "content.bibliography",
+    "result": {
+      "ok": "  <section class=\"bibliography\" aria-labelledby=\"bib-h\">\n    <h2 id=\"bib-h\">References</h2>\n    <ul>\n      <li id=\"ref-doe2021\"><span id=\"reftext-doe2021\">Doe, J. (2021). Notes on Notes. <i>Journal of &lt;marginalia&gt; &amp; Co</i>.</span></li>\n      <li id=\"ref-essay2025\"><span id=\"reftext-essay2025\">Rivera, A. (2025, March 4). <i>Thinking in the Margin</i>. https://example.org/essay?a=1&amp;b=2</span></li>\n      <li id=\"ref-smith2020\"><span id=\"reftext-smith2020\">Smith, J. (2020). <i>Margins and Meaning</i>.</span></li>\n    </ul>\n  </section>"
+    }
+  },
+  {
+    "call": "content.bibliography",
+    "result": {
+      "ok": ""
+    }
+  }
+]

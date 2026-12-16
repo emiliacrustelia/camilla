@@ -1,0 +1,49 @@
+[
+  {
+    "call": "content.markdown",
+    "result": {
+      "ok": "<p>Margins help <span class=\"cite-group\" data-cite-refs=\"doe2021 smith2020\">(<a class=\"cite\" href=\"#ref-doe2021\" id=\"cite-ref-2\" data-cite-ref=\"doe2021\" aria-describedby=\"reftext-doe2021\">Doe, 2021, p. 4</a>; <a class=\"cite\" href=\"#ref-smith2020\" id=\"cite-ref-1\" data-cite-ref=\"smith2020\" aria-describedby=\"reftext-smith2020\">Smith, 2020</a>)</span> and <a class=\"cite\" href=\"#ref-essay2025\" id=\"cite-ref-3\" data-cite-ref=\"essay2025\" aria-describedby=\"reftext-essay2025\">(Rivera, 2025)</a>.</p>"
+    }
+  },
+  {
+    "call": "content.markdown",
+    "result": {
+      "ok": "See <a class=\"cite\" href=\"#ref-smith2020\" id=\"cite-ref-1\" data-cite-ref=\"smith2020\" aria-describedby=\"reftext-smith2020\">(Smith, 2020, p. 3)</a>."
+    }
+  },
+  {
+    "call": "content.markdown",
+    "result": {
+      "err": [
+        {
+          "code": "E-REF-MISSING",
+          "entry": null,
+          "field": null,
+          "message": "a citation names reference 'nobody', which isn't in the references part",
+          "part": null,
+          "range": [
+            4,
+            20
+          ],
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "content.markdown",
+    "result": {
+      "err": [
+        {
+          "code": "E-UNIMPLEMENTED",
+          "entry": null,
+          "field": null,
+          "message": "`citations in the fragment profile` is not built yet; phase 11 implements it",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

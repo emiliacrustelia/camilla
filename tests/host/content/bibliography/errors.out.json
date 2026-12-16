@@ -1,0 +1,52 @@
+[
+  {
+    "call": "content.bibliography",
+    "result": {
+      "err": [
+        {
+          "code": "E-REF-SYNTAX",
+          "entry": null,
+          "field": null,
+          "message": "refs must be a JSON array of CSL-JSON items",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "content.bibliography",
+    "result": {
+      "err": [
+        {
+          "code": "E-REF-SYNTAX",
+          "entry": null,
+          "field": null,
+          "message": "reference 'Bad key': needs a key like 'smith2020': letters, digits, '-' and '_', at most 64 bytes, starting with a letter or digit",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-REF-SYNTAX",
+          "entry": null,
+          "field": null,
+          "message": "reference 'k': needs a CSL 'type'",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-REF-SYNTAX",
+          "entry": null,
+          "field": null,
+          "message": "reference 'r': 'issued': date ranges (more than one 'date-parts' entry) aren't supported (DEC-16)",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

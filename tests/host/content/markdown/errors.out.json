@@ -4,12 +4,15 @@
     "result": {
       "err": [
         {
-          "code": "E-UNIMPLEMENTED",
+          "code": "E-REF-MISSING",
           "entry": null,
           "field": null,
-          "message": "`rendering citations and excerpts` is not built yet; phase 10 implements it",
+          "message": "a citation names reference 'smith2020', which isn't in the references part",
           "part": null,
-          "range": null,
+          "range": [
+            4,
+            27
+          ],
           "severity": "error"
         }
       ]

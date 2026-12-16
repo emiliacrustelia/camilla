@@ -29,8 +29,7 @@ use wasmtime::component::{Component, Instance, Linker, Type, Val};
 
 /// Functions without fixtures yet, with the phase that adds them. They
 /// return fixed values or `E-UNIMPLEMENTED` today.
-const PENDING_FUNCTIONS: [(&str, &str); 5] = [
-    ("content/bibliography", "10"),
+const PENDING_FUNCTIONS: [(&str, &str); 4] = [
     ("transclusion/embed", "11"),
     ("build/assemble-page", "12"),
     ("build/site-outputs", "12"),

@@ -1,0 +1,25 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "content.annotated",
+      "args": [
+        [
+          [
+            "title",
+            "Cited"
+          ],
+          [
+            "body",
+            "Smith []{ann-start=a}argues ![p. 45](cite:smith2020)[]{ann-end=a}, as ![](cite:doe2021) ![](cite:essay2025) do."
+          ],
+          [
+            "notes",
+            "[^a]: A note."
+          ]
+        ],
+        "[{\"id\": \"smith2020\", \"type\": \"book\", \"title\": \"Margins and Meaning\", \"author\": [{\"family\": \"Smith\", \"given\": \"Jane\"}], \"issued\": {\"date-parts\": [[2020]]}}, {\"id\": \"doe2021\", \"type\": \"article-journal\", \"title\": \"Notes on Notes\", \"author\": [{\"family\": \"Doe\", \"given\": \"John\"}], \"issued\": {\"date-parts\": [[2021]]}, \"container-title\": \"Journal of <Marginalia> & Co\"}, {\"id\": \"essay2025\", \"type\": \"webpage\", \"title\": \"Thinking in the Margin\", \"author\": [{\"family\": \"Rivera\", \"given\": \"Ana\"}], \"issued\": {\"date-parts\": [[2025, 3, 4]]}, \"URL\": \"https://example.org/essay?a=1&b=2\"}]"
+      ]
+    }
+  ]
+}
