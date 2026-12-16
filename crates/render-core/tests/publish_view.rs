@@ -308,3 +308,50 @@ fn m12_media_in_notes_are_carried() {
     );
     assert_eq!(view.local_only, ["_source/other.png"]);
 }
+
+/// Spec §7.5 (phase 10 decision, the user, 2026-12-15): a placed excerpt's
+/// `copy` file is carried like an image, so the published page's image
+/// isn't broken (04 M12(a)). An `omit` item's file and the files of a
+/// capture that isn't placed stay local.
+#[test]
+fn m12_placed_excerpt_copies_are_carried() {
+    let capture = |id: &str, file: &str| {
+        format!(
+            "[{id}]\nref = \"essay2025\"\nsource = \"https://example.org/essay\"\n\
+             captured = 2026-12-10T14:03:00Z\n\
+             html = '''<p>The margin is where readers think.</p>\
+             <img src=\"https://example.org/{file}\" alt=\"A margin\">\
+             <img src=\"https://example.org/ad.png\" alt=\"Ad\">'''\n\n\
+             [{id}.selector.quote]\nexact = \"is where readers think\"\n\n\
+             [[{id}.media]]\nsrc = \"https://example.org/{file}\"\nchoice = \"copy\"\n\
+             file = \"{file}\"\n\n\
+             [[{id}.media]]\nsrc = \"https://example.org/ad.png\"\nchoice = \"omit\"\n\n"
+        )
+    };
+    let src = format!(
+        "+++\nid = \"ex\"\n+++\n::: title\nT\n:::\n::: body\nAs one essay puts it:\n\n\
+         ![](ex:q1)\n:::\n::: references\n[essay2025]\ntype = \"webpage\"\n\
+         title = \"Thinking in the Margin\"\nURL = \"https://example.org/essay\"\n:::\n\
+         ::: excerpts\n{}{}:::\n",
+        capture("q1", "q1-fig1.png"),
+        capture("q2", "q2-fig1.png"),
+    );
+    let rc = core(
+        &[("_source/blog/ex.md", src)],
+        None,
+        &[
+            "_source/blog/q1-fig1.png",
+            "_source/blog/q2-fig1.png",
+            "_source/blog/ad.png",
+        ],
+    );
+    let view = rc.publish_view().unwrap();
+    assert_eq!(
+        view.carry,
+        ["_source/blog/ex.md", "_source/blog/q1-fig1.png"]
+    );
+    assert_eq!(
+        view.local_only,
+        ["_source/blog/ad.png", "_source/blog/q2-fig1.png"]
+    );
+}

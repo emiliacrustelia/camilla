@@ -64,7 +64,8 @@ pub(crate) struct IndexedEntry {
     /// The subtitle part as plain text, if present and non-empty.
     pub subtitle: Option<String>,
     /// Image destinations (decoded) in the title, subtitle, body and notes,
-    /// in document order.
+    /// in document order; then the `copy` files of the excerpts placed in
+    /// the body, in placement order (spec §7.5).
     pub media: Vec<String>,
     /// Envelope, header, single-paragraph, formula-budget and source-size
     /// diagnostics. Annotation rules are checked when the entry renders.
@@ -119,6 +120,25 @@ impl IndexedEntry {
                 .filter(|p| p.name != PartName::Notes)
                 .map(|p| &p.md),
         );
+        // An excerpt placed in the body shows its `copy` files, so the
+        // publish view keeps them as it keeps images (spec §7.5, 04
+        // M12(a); phase 10 decision, the user, 2026-12-15). A file is a
+        // plain relative path (plan D5).
+        let mut excerpt_media = Vec::new();
+        if let Some(body) = doc.part(PartName::Body) {
+            for img in &body.md.images {
+                let capture = body
+                    .md
+                    .atoms
+                    .get(img.atom)
+                    .filter(|a| a.kind == AtomKind::Embed)
+                    .and_then(|_| annotate::ex_dest(img.raw_dest.as_deref().unwrap_or(&img.dest)))
+                    .and_then(|id| doc.captures.get(id));
+                if let Some(c) = capture {
+                    excerpt_media.extend(c.copies().map(str::to_owned));
+                }
+            }
+        }
         let header = doc.header.take().or(rest.header);
         // The analysis is dropped before the notes part is parsed again
         // whole, so the two are never in memory together (04 M9, DEC-24).
@@ -144,6 +164,7 @@ impl IndexedEntry {
                 .map(|clean| markdown::parse(clean, Profile::Note));
             media = span_media;
             media.extend(images(notes.iter()));
+            media.extend(excerpt_media);
         }
         let id = header.as_ref().and_then(|h| h.id.clone());
         if let Some(id) = &id {
