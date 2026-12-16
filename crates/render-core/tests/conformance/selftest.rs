@@ -537,3 +537,40 @@ fn an6_excerpt_view_cross_checks_the_figure() {
     assert!(run("<p>No figure.</p>").is_err());
     assert!(excerpts::check("", &Map::new()).is_none());
 }
+
+/// Phase 11 decision E: a fragment's `<cite>` is compared by its place, so
+/// Hayagriva's text and the checker's stand-in agree, while a missing or
+/// extra `<cite>`, or any other difference, doesn't.
+#[test]
+fn an6_fragments_compare_cites_by_place() {
+    use crate::runner::fragments::{check, copy_of, without_cite_text};
+    use serde_json::json;
+    assert_eq!(
+        without_cite_text("<p>A <cite>(Smith, <i>M</i>, 45)</cite>, b <cite>(Doe)</cite>.</p>"),
+        "<p>A <cite>…</cite>, b <cite>…</cite>.</p>"
+    );
+    let hash = format!("sha256-{}", "0".repeat(64));
+    let div = |copy: &str| {
+        format!(
+            "<div class=\"tx\" data-tx-entry=\"e\" data-tx-anchor=\"k\" data-tx-src=\"blog/e/\" \
+             data-tx-hash=\"{hash}\">{copy}</div>"
+        )
+    };
+    assert_eq!(copy_of(&div("<p>x</p>"), "k"), Ok("<p>x</p>"));
+    assert!(copy_of(&div("<p>x</p>"), "j").is_err());
+    assert!(copy_of(&div("").replace(&hash, "md5-0"), "k").is_err());
+    assert!(copy_of(&div("").replace("blog/e/", "https://x.example/"), "k").is_err());
+    assert!(copy_of(&div("").replace("blog/e/", "/blog/e/"), "k").is_err());
+    assert!(copy_of("<p class=\"tx-missing\">x</p>", "k").is_err());
+    let want = json!({"k": "<p>See <cite>(Smith, Margins, p. 45)</cite>.</p>"});
+    let ok = check(&want, |_| {
+        Ok(div("<p>See <cite>(Smith, <i>Margins</i>, 45)</cite>.</p>"))
+    });
+    assert_eq!(ok, Ok(()));
+    let extra = check(&want, |_| {
+        Ok(div("<p>See <cite>(S)</cite> <cite>(D)</cite>.</p>"))
+    });
+    assert!(extra.is_err());
+    let other = check(&want, |_| Ok(div("<p>See <cite>(S)</cite>!</p>")));
+    assert!(other.is_err());
+}

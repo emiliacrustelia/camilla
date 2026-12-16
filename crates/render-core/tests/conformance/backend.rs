@@ -139,7 +139,7 @@ pub struct Annotated {
 }
 
 /// The calls the runner makes (WIT `snapshot.load`, `editor.*`,
-/// `content.annotated`). Every method returns what the WIT function
+/// `content.annotated`, `transclusion.embed`). Every method returns what the WIT function
 /// returns; a backend turns its own failures (a trap, a panic) into an
 /// `Err` with one error diagnostic, so the run goes on.
 pub trait Backend {
@@ -159,4 +159,6 @@ pub trait Backend {
         parts: &[(String, String)],
         refs: Option<&str>,
     ) -> Result<Annotated, Vec<Diag>>;
+    /// `transclusion.embed`; its one diagnostic as a list.
+    fn embed(&mut self, entry: &str, anchor: &str) -> Result<String, Vec<Diag>>;
 }

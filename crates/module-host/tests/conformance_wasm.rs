@@ -156,6 +156,15 @@ impl Backend for WasmBackend {
             plain_summary: a.plain_summary,
         })
     }
+
+    fn embed(&mut self, entry: &str, anchor: &str) -> Result<String, Vec<Diag>> {
+        let (entry, anchor) = (entry.to_owned(), anchor.to_owned());
+        self.call(|b, s| {
+            b.site_module_transclusion()
+                .call_embed(s, &entry, &anchor)
+                .map(|r| r.map_err(|d| vec![d]))
+        })
+    }
 }
 
 /// The (case, key) checks whose outcomes differ between the two runs.
