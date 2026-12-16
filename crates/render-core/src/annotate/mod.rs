@@ -18,6 +18,7 @@ use crate::Profile;
 use crate::cite::{self, References, Uses};
 use crate::diag::{byte_range, rc_error};
 use crate::envelope::{self, Part, PartName};
+use crate::excerpt::{self, Captures};
 use crate::markdown::{self, AtomKind, Markdown, NodeKind};
 use lex::{Family, Lexed, MarkerKind};
 
@@ -77,7 +78,7 @@ pub const E_BUDGET: &str = "E-BUDGET";
 
 /// The codes of the annotation rules (spec §2), which a whole-site index
 /// leaves to rendering.
-pub const RULE_CODES: [&str; 28] = [
+pub const RULE_CODES: [&str; 33] = [
     E_ENV,
     E_LEX,
     E_UNMATCHED_START,
@@ -106,6 +107,11 @@ pub const RULE_CODES: [&str; 28] = [
     cite::E_REF_MISSING,
     cite::E_REF_SYNTAX,
     cite::W_REF_UNUSED,
+    excerpt::E_EX_MISSING,
+    excerpt::E_EX_SYNTAX,
+    excerpt::E_EX_MEDIA,
+    excerpt::E_EX_UNSAFE,
+    excerpt::W_EX_UNUSED,
 ];
 
 /// Whether a code is one of [`RULE_CODES`].
@@ -371,6 +377,9 @@ pub struct Doc {
     pub cites: cite::Numbering,
     /// The `excerpts` part as written (spec §7.5).
     pub excerpts: Option<String>,
+    /// Its valid captures, read and checked (spec §7.5; E-EX-SYNTAX,
+    /// E-EX-UNSAFE, E-EX-MEDIA).
+    pub captures: Captures,
     /// Valid annotation spans, by ID.
     pub ann: BTreeMap<String, Span>,
     /// Valid anchors, by ID.
@@ -578,6 +587,7 @@ pub(crate) fn analyse_with_rest(src: &str) -> (Doc, EnvelopeRest) {
         refs: References::default(),
         cites: cite::Numbering::default(),
         excerpts: None,
+        captures: Captures::default(),
         ann: BTreeMap::new(),
         anchors: BTreeMap::new(),
         numbers: BTreeMap::new(),
@@ -682,6 +692,7 @@ pub fn analyse_parts(given: &[(String, String)], refs: Option<&str>) -> Doc {
         refs: References::default(),
         cites: cite::Numbering::default(),
         excerpts: None,
+        captures: Captures::default(),
         ann: BTreeMap::new(),
         anchors: BTreeMap::new(),
         numbers: BTreeMap::new(),
@@ -1132,9 +1143,14 @@ fn check_embeds(doc: &mut Doc) {
     doc.diagnostics.extend(found);
 }
 
-/// Spec §2 draft 3, §7.4 (B1, B4): the `references` part (E-REF-SYNTAX),
-/// each citation's key against it (E-REF-MISSING) and the items nothing
-/// uses (W-REF-UNUSED). The valid items stay on the doc for rendering.
+/// Spec §2 draft 3, §7.4, §7.5 (B1, B4, EX1): the `references` part
+/// (E-REF-SYNTAX) and the `excerpts` part (E-EX-SYNTAX, E-EX-UNSAFE,
+/// E-EX-MEDIA); each citation's key against the references and each
+/// `ex:` atom against the captures (E-REF-MISSING, E-EX-MISSING), in body
+/// order; each valid capture's `ref` against the references
+/// (E-REF-MISSING), and the captures not placed (W-EX-UNUSED); last, the
+/// items that no citation and no capture uses (W-REF-UNUSED). The valid
+/// items and captures stay on the doc for rendering.
 fn check_sources(doc: &mut Doc) {
     let (mut refs, mut found) =
         References::from_toml(doc.references.as_deref().unwrap_or_default());
@@ -1149,34 +1165,52 @@ fn check_sources(doc: &mut Doc) {
         }
         found.push(d);
     }
+    let (captures, ds) = Captures::from_toml(doc.excerpts.as_deref().unwrap_or_default());
+    found.extend(ds);
     let mut uses = Uses::default();
-    // Citations are allowed only in the body (E-EMBED-PART).
+    let mut placed: BTreeSet<&str> = BTreeSet::new();
+    // Citations and embeds are allowed only in the body (E-EMBED-PART).
     if let Some(p) = doc.part(PartName::Body) {
         for img in &p.md.images {
-            let Some(a) =
-                p.md.atoms
-                    .get(img.atom)
-                    .filter(|a| a.kind == AtomKind::Cite)
-            else {
+            let Some(a) = p.md.atoms.get(img.atom) else {
                 continue;
             };
             let src = img.raw_dest.as_deref().unwrap_or(&img.dest);
-            let Some(key) = src.strip_prefix("cite:").filter(|k| cite::is_ref_key(k)) else {
-                continue;
+            let d = match a.kind {
+                AtomKind::Cite => {
+                    let Some(key) = src.strip_prefix("cite:").filter(|k| cite::is_ref_key(k))
+                    else {
+                        continue;
+                    };
+                    uses.add(key);
+                    refs.missing(key, "a citation")
+                }
+                AtomKind::Embed => {
+                    let Some(id) = ex_dest(src) else { continue };
+                    placed.insert(id);
+                    captures.missing(id)
+                }
+                _ => continue,
             };
-            uses.add(key);
-            if let Some(mut d) = refs.missing(key, "a citation") {
+            if let Some(mut d) = d {
                 d.part = Some(PartName::Body.as_str().to_owned());
                 d.range = p.range(a.start, a.end);
                 found.push(d);
             }
         }
     }
-    // Excerpts (spec §7.5): each capture's `ref` is added to `uses`, and
-    // checked with `refs.missing`, here, before the unused check.
+    for (id, c) in captures.iter() {
+        uses.add(&c.reference);
+        if let Some(mut d) = refs.missing(&c.reference, &format!("excerpt '{id}'")) {
+            d.part = Some("excerpts".to_owned());
+            found.push(d);
+        }
+    }
+    found.extend(captures.unused(&placed));
     found.extend(refs.unused(&uses));
     doc.diagnostics.extend(found);
     doc.refs = refs;
+    doc.captures = captures;
 }
 
 fn is_entry_id(s: &str) -> bool {

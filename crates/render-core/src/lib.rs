@@ -21,6 +21,7 @@ pub mod editor;
 pub mod entry;
 mod entry_de;
 pub mod envelope;
+pub mod excerpt;
 mod index;
 pub mod json;
 pub mod markdown;
