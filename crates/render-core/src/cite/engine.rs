@@ -44,6 +44,8 @@ pub const E_CITE_ENGINE: &str = "E-CITE-ENGINE";
 /// per instance).
 pub struct Engine {
     apa: Option<IndependentStyle>,
+    /// APA with grouping off, for [`Engine::format`]'s fallback.
+    apa_ungrouped: Option<IndependentStyle>,
     chicago: Option<IndependentStyle>,
     locales: Vec<Locale>,
 }
@@ -52,6 +54,7 @@ impl fmt::Debug for Engine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Engine")
             .field("apa", &self.apa.is_some())
+            .field("apa_ungrouped", &self.apa_ungrouped.is_some())
             .field("chicago", &self.chicago.is_some())
             .field("locales", &self.locales.len())
             .finish()
@@ -92,6 +95,15 @@ pub struct Cluster {
     pub html: String,
     /// The same, split into glue and members.
     pub pieces: Vec<Piece>,
+}
+
+impl Cluster {
+    /// Whether a member has no text, so its link would have none.
+    fn has_empty_member(&self) -> bool {
+        self.pieces
+            .iter()
+            .any(|p| matches!(p, Piece::Member(_, h) if h.trim().is_empty()))
+    }
 }
 
 /// The output of one [`Engine::format`] call.
@@ -145,8 +157,17 @@ impl Engine {
             // apply when the style sets none.
             s.citation.cite_group_delimiter = Some(", ".to_owned());
         }
+        // Hayagriva groups cites only when the style sets a group delimiter
+        // or `collapse` (`BibliographyDriver::finish`, step 3).
+        let apa_ungrouped = apa.clone().map(|mut s| {
+            s.citation.cite_group_delimiter = None;
+            s.citation.collapse = None;
+            s.citation.after_collapse_delimiter = None;
+            s
+        });
         Self {
             apa,
+            apa_ungrouped,
             chicago: independent(ArchivedStyle::ChicagoNotes),
             locales: locales(),
         }
@@ -169,19 +190,48 @@ impl Engine {
     ///   they are cited, hidden, after the clusters.
     ///
     /// A key that isn't a valid item of `refs` is E-REF-MISSING.
+    ///
+    /// Hayagriva 0.10.1 gives a grouped APA member no text when it can't
+    /// tell an author's works apart ("(Smith, n.d., , 2020)"), which would
+    /// leave a citation link with no text. Such a citation is taken from a
+    /// second run with grouping off: "(Smith, n.d.; Smith, n.d.; Smith,
+    /// 2020)" (phase 10 decision, the user, 2026-12-15). The second run
+    /// happens only then.
     pub fn format(
         &self,
         style: CitationStyle,
         refs: &References,
         clusters: &[Vec<Cite<'_>>],
     ) -> Result<FormatOutput, Vec<Diagnostic>> {
-        let csl = self.style(style).ok_or_else(|| {
+        let no_style = || {
             vec![rc_error(
                 E_CITE_ENGINE,
                 "the citation style could not be loaded from the archive",
             )]
-        })?;
+        };
+        let csl = self.style(style).ok_or_else(no_style)?;
         let notes = style == CitationStyle::Chicago;
+        let mut out = self.run(csl, notes, refs, clusters)?;
+        if !notes && out.clusters.iter().any(Cluster::has_empty_member) {
+            let plain = self.apa_ungrouped.as_ref().ok_or_else(no_style)?;
+            let again = self.run(plain, false, refs, clusters)?;
+            for (c, a) in out.clusters.iter_mut().zip(again.clusters) {
+                if c.has_empty_member() {
+                    *c = a;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// One Hayagriva run: the clusters, then the bibliography.
+    fn run(
+        &self,
+        csl: &IndependentStyle,
+        notes: bool,
+        refs: &References,
+        clusters: &[Vec<Cite<'_>>],
+    ) -> Result<FormatOutput, Vec<Diagnostic>> {
         let mut driver: BibliographyDriver<'_, Item> = BibliographyDriver::new();
         for (k, cluster) in clusters.iter().enumerate() {
             let mut items = Vec::with_capacity(cluster.len());
@@ -396,6 +446,45 @@ fn html(children: &[ElemChild]) -> String {
 mod tests {
     use super::*;
     use crate::cite::engine;
+
+    /// Phase 10 decision (the user, 2026-12-15): Hayagriva 0.10.1 gives a
+    /// grouped APA member no text when it can't tell an author's undated
+    /// works apart ("(Smith, n.d., , 2020)"). Such a citation is written
+    /// ungrouped, so every member, and its link, has text.
+    #[test]
+    fn b6_apa_group_member_is_never_empty() {
+        let refs = include_str!("../../tests/golden/csl/same-surname-coauthor.refs.toml");
+        let (refs, ds) = References::from_toml(refs);
+        assert!(ds.is_empty(), "{ds:?}");
+        let cite = |key| Cite { key, locator: "" };
+        // The golden's sequence: alone, the last citation is disambiguated.
+        let mut clusters: Vec<Vec<Cite<'_>>> = [
+            "smith-jane2020",
+            "smith-kate2020",
+            "smith-doe2020",
+            "smith-nd-gloss",
+            "smith-nd-asides",
+        ]
+        .into_iter()
+        .map(|k| vec![cite(k)])
+        .collect();
+        clusters.push(vec![
+            cite("smith-nd-gloss"),
+            cite("smith-nd-asides"),
+            cite("smith-jane2020"),
+        ]);
+        let out = engine()
+            .format(CitationStyle::Apa, &refs, &clusters)
+            .unwrap();
+        let c = &out.clusters[5];
+        assert!(
+            c.pieces
+                .iter()
+                .all(|p| !matches!(p, Piece::Member(_, h) if h.trim().is_empty())),
+            "{c:?}"
+        );
+        assert_eq!(c.html, "(Smith, n.d.; Smith, n.d.; Smith, 2020)");
+    }
     use hayagriva::ElemChildren;
     use hayagriva::citationberg::{FontVariant, TextDecoration};
 
