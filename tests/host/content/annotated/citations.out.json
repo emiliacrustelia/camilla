@@ -1,0 +1,17 @@
+[
+  {
+    "call": "content.annotated",
+    "result": {
+      "ok": {
+        "bibliography": "  <section class=\"bibliography\" aria-labelledby=\"bib-h\">\n    <h2 id=\"bib-h\">Bibliography</h2>\n    <ul>\n      <li id=\"ref-doe2021\"><span id=\"reftext-doe2021\">Doe, John. “Notes on Notes.” <i>Journal of &lt;marginalia&gt; &amp; Co</i>, 2021.</span></li>\n      <li id=\"ref-essay2025\"><span id=\"reftext-essay2025\">Rivera, Ana. “Thinking in the Margin.” March 4, 2025. https://example.org/essay?a=1&amp;b=2.</span></li>\n      <li id=\"ref-smith2020\"><span id=\"reftext-smith2020\">Smith, Jane. <i>Margins and Meaning</i>. 2020.</span></li>\n    </ul>\n  </section>\n  <div class=\"cite-pop\" id=\"cite-pop\" role=\"tooltip\" aria-hidden=\"true\" hidden></div>",
+        "body": "  <div class=\"entry-body\">\n    <p data-ann-in=\"a\"><span class=\"ann-seg\">Smith </span><span class=\"ann-seg\" data-ann=\"a\">argues </span><span class=\"ann-seg\" data-ann=\"a\"><a class=\"cite\" href=\"#cite-b1\" id=\"cite-ref-1\" data-cite=\"b1\" aria-describedby=\"cite-b1-text\">[b1]</a></span><sup class=\"ann-mark\"><a class=\"ann-ref\" id=\"ann-ref-a\" href=\"#ann-note-a\" data-ann-ref=\"a\" role=\"doc-noteref\" aria-label=\"Note 1\" aria-describedby=\"ann-note-a_body\">1</a></sup><span class=\"ann-seg\">, as </span><span class=\"ann-seg\"><a class=\"cite\" href=\"#cite-b2\" id=\"cite-ref-2\" data-cite=\"b2\" aria-describedby=\"cite-b2-text\">[b2]</a> <a class=\"cite\" href=\"#cite-b3\" id=\"cite-ref-3\" data-cite=\"b3\" aria-describedby=\"cite-b3-text\">[b3]</a></span><span class=\"ann-seg\"> do.</span></p>\n  </div>",
+        "citations": "  <section class=\"cite-list\" aria-labelledby=\"cite-list-h\">\n    <h2 id=\"cite-list-h\">Citations</h2>\n    <ol>\n      <li id=\"cite-b1\" data-cite=\"b1\"><span class=\"cite-label\">b1.</span> <span class=\"cite-text\" id=\"cite-b1-text\">Jane Smith, <i>Margins and Meaning</i> (2020), 45.</span> <a class=\"cite-back\" href=\"#cite-ref-1\" aria-label=\"Back to citation b1 in the text\">↩</a></li>\n      <li id=\"cite-b2\" data-cite=\"b2\"><span class=\"cite-label\">b2.</span> <span class=\"cite-text\" id=\"cite-b2-text\">John Doe, “Notes on Notes,” <i>Journal of &lt;marginalia&gt; &amp; Co</i>, 2021.</span> <a class=\"cite-back\" href=\"#cite-ref-2\" aria-label=\"Back to citation b2 in the text\">↩</a></li>\n      <li id=\"cite-b3\" data-cite=\"b3\"><span class=\"cite-label\">b3.</span> <span class=\"cite-text\" id=\"cite-b3-text\">Ana Rivera, “Thinking in the Margin,” March 4, 2025, https://example.org/essay?a=1&amp;b=2.</span> <a class=\"cite-back\" href=\"#cite-ref-3\" aria-label=\"Back to citation b3 in the text\">↩</a></li>\n    </ol>\n  </section>",
+        "header": "  <header>\n    <h1 class=\"entry-title\" data-ann-in=\"\"><span class=\"ann-seg\">Cited</span></h1>\n  </header>",
+        "notes": "  <aside class=\"ann-notes\" aria-label=\"Notes\">\n    <ol>\n      <li class=\"ann-note\" id=\"ann-note-a\" data-ann-note=\"a\">\n        <button type=\"button\" class=\"ann-note-toggle\" aria-pressed=\"false\" aria-label=\"Note 1: highlight annotated text\">1</button>\n        <span class=\"ann-note-body\" id=\"ann-note-a_body\">A note.</span>\n        <span class=\"ann-sr-only\">Annotates: “argues”</span>\n        <a class=\"ann-backref\" href=\"#ann-ref-a\" aria-label=\"Back to note 1 in the text\">↩</a>\n      </li>\n    </ol>\n  </aside>",
+        "numbers": "{\"a\":1}",
+        "plain-summary": "Smith argues , as do.",
+        "plain-title": "Cited"
+      }
+    }
+  }
+]

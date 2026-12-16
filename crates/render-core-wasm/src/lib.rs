@@ -235,10 +235,7 @@ mod component_exports {
 mod content_impl {
     use super::exports::site::module::content::{AnnotatedEntry, Guest, Profile};
     use super::exports::site::module::types::{Diagnostic, Html, Json};
-    use super::{
-        Component, annotated_to_wit, diagnostics_to_wit, profile_from_wit, unimplemented_list,
-        with_core,
-    };
+    use super::{Component, annotated_to_wit, diagnostics_to_wit, profile_from_wit, with_core};
 
     impl Guest for Component {
         fn markdown(src: String, p: Profile, refs: Option<Json>) -> Result<Html, Vec<Diagnostic>> {
@@ -255,8 +252,8 @@ mod content_impl {
                 .map_err(diagnostics_to_wit)
         }
 
-        fn bibliography(_refs: Json) -> Result<Html, Vec<Diagnostic>> {
-            unimplemented_list("content.bibliography", 10)
+        fn bibliography(refs: Json) -> Result<Html, Vec<Diagnostic>> {
+            with_core(|core| core.bibliography(&refs)).map_err(diagnostics_to_wit)
         }
 
         fn plain_text(src: String, p: Profile) -> String {
@@ -592,11 +589,6 @@ mod tests {
     fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
         let s = String::new;
         let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
-            (
-                "content.bibliography",
-                10,
-                <Component as content::Guest>::bibliography(s()).unwrap_err(),
-            ),
             (
                 "transclusion.embed",
                 11,

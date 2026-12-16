@@ -1,0 +1,17 @@
+{
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "content.bibliography",
+      "args": [
+        "[{\"id\": \"smith2020\", \"type\": \"book\", \"title\": \"Margins and Meaning\", \"author\": [{\"family\": \"Smith\", \"given\": \"Jane\"}], \"issued\": {\"date-parts\": [[2020]]}}, {\"id\": \"doe2021\", \"type\": \"article-journal\", \"title\": \"Notes on Notes\", \"author\": [{\"family\": \"Doe\", \"given\": \"John\"}], \"issued\": {\"date-parts\": [[2021]]}, \"container-title\": \"Journal of <Marginalia> & Co\"}, {\"id\": \"essay2025\", \"type\": \"webpage\", \"title\": \"Thinking in the Margin\", \"author\": [{\"family\": \"Rivera\", \"given\": \"Ana\"}], \"issued\": {\"date-parts\": [[2025, 3, 4]]}, \"URL\": \"https://example.org/essay?a=1&b=2\"}]"
+      ]
+    },
+    {
+      "call": "content.bibliography",
+      "args": [
+        "[]"
+      ]
+    }
+  ]
+}
