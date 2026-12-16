@@ -13,8 +13,8 @@
 //!   some of them (DEC-16, plan D4): more than one `date-parts` entry (a
 //!   range), a date with no part or more than three, a month outside 1–12
 //!   or a day outside 1–31, and a `raw` date with a `/` (a range).
-//! - E-REF-MISSING: a citation (or, from the excerpt work, a capture's
-//!   `ref`) names a key that isn't defined. A key whose item is invalid
+//! - E-REF-MISSING: a citation, or a capture's `ref` (spec §7.5), names a
+//!   key that isn't defined. A key whose item is invalid
 //!   counts as defined, so it isn't reported twice (the reference checker's
 //!   `invalid` set).
 //! - W-REF-UNUSED: a valid item that no citation and no capture uses.
