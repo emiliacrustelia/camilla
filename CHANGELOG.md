@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: the site index reads each entry's envelope once instead of twice, so loading a site is 2–13% faster (04 M9, DEC-24 follow-up).
 - Internal: the site index parses an entry's notes once instead of twice, so an entry with many notes loads faster and in less memory: at the 1 MiB cap, in half the time and 22 MiB instead of 52 MiB (04 M9, DEC-24 follow-up).
 - Internal: render-core collects a Markdown part's nodes in fixed-size chunks instead of one growing vector, so an entry of paragraphs near the 1 MiB cap needs 94 MiB instead of 110 MiB, and an entry's peak memory no longer depends on where that vector finds room (04 M9, DEC-24 follow-up).
+- Internal: render-core keeps only the points where a part's text shifts against the stored file instead of an entry per line, so most entries near the 1 MiB cap need less memory (75 MiB instead of 98 MiB for a body of paragraphs), and a site of 1,024 ordinary entries and a dense one 157 MiB instead of 183 MiB (04 M9, DEC-24 follow-up).
 
 ### Security
 
