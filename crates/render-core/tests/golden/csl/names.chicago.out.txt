@@ -1,0 +1,101 @@
+# names: CMOS 18 notes-bibliography, from names.refs.toml and names.chicago.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# Notes 1-7, full: one, two, three, eight and twenty-two authors; an
+# organization; no author.
+note 1: ![](cite:smith2020)
+  html: Jane Smith, <i>Margins and Meaning</i> (North Press, 2020).
+  member 0: "Jane Smith, <i>Margins and Meaning</i> (North Press, 2020)"
+  glue: "."
+
+note 2: ![](cite:garcia2019)
+  html: Lucía García and Tom Brown, <i>Two Hands in the Margin</i> (North Press, 2019).
+  member 0: "Lucía García and Tom Brown, <i>Two Hands in the Margin</i> (North Press, 2019)"
+  glue: "."
+
+note 3: ![p. 5](cite:adams2021)
+  html: Kim Adams et al., “Three Readers, One Page,” <i>Journal of Marginal Studies</i> 12, no. 1 (2021): 5.
+  member 0: "Kim Adams et al., “Three Readers, One Page,” <i>Journal of Marginal Studies</i> 12, no. 1 (2021): 5"
+  glue: "."
+
+note 4: ![p. 32](cite:ward2023)
+  html: Amy Ward et al., “Many Hands,” <i>Journal of Marginal Studies</i> 14, no. 2 (2023): 32.
+  member 0: "Amy Ward et al., “Many Hands,” <i>Journal of Marginal Studies</i> 14, no. 2 (2023): 32"
+  glue: "."
+
+note 5: ![p. 101](cite:abbott2024)
+  html: A. Abbott et al., “A Large Collaboration,” <i>Journal of Marginal Studies</i> 15, no. 1 (2024): 101.
+  member 0: "A. Abbott et al., “A Large Collaboration,” <i>Journal of Marginal Studies</i> 15, no. 1 (2024): 101"
+  glue: "."
+
+note 6: ![](cite:oes2022)
+  html: Office of Example Statistics, <i>Reading Habits Survey</i> (Office of Example Statistics, 2022).
+  member 0: "Office of Example Statistics, <i>Reading Habits Survey</i> (Office of Example Statistics, 2022)"
+  glue: "."
+
+note 7: ![](cite:anon2018)
+  html: <i>Marginalia for Beginners</i> (North Press, 2018).
+  member 0: "<i>Marginalia for Beginners</i> (North Press, 2018)"
+  glue: "."
+
+# Notes 8-14: the same sources again, short.
+note 8: ![p. 9](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, 9.
+  member 0: "Smith, <i>Margins and Meaning</i>, 9"
+  glue: "."
+
+note 9: ![p. 10](cite:garcia2019)
+  html: García and Brown, <i>Two Hands</i>, 10.
+  member 0: "García and Brown, <i>Two Hands</i>, 10"
+  glue: "."
+
+note 10: ![p. 6](cite:adams2021)
+  html: Adams et al., “Three Readers, One Page,” 6.
+  member 0: "Adams et al., “Three Readers, One Page,” 6"
+  glue: "."
+
+note 11: ![p. 33](cite:ward2023)
+  html: Ward et al., “Many Hands,” 33.
+  member 0: "Ward et al., “Many Hands,” 33"
+  glue: "."
+
+note 12: ![p. 102](cite:abbott2024)
+  html: Abbott et al., “A Large Collaboration,” 102.
+  member 0: "Abbott et al., “A Large Collaboration,” 102"
+  glue: "."
+
+note 13: ![p. 4](cite:oes2022)
+  html: Office of Example Statistics, <i>Reading Habits Survey</i>, 4.
+  member 0: "Office of Example Statistics, <i>Reading Habits Survey</i>, 4"
+  glue: "."
+
+note 14: ![p. 7](cite:anon2018)
+  html: <i>Marginalia for Beginners</i>, 7.
+  member 0: "<i>Marginalia for Beginners</i>, 7"
+  glue: "."
+
+## Bibliography
+
+abbott2024:
+  Abbott, A., B. Bell, C. Cole, et al. “A Large Collaboration.” <i>Journal of Marginal Studies</i> 15, no. 1 (2024): 100–180.
+
+adams2021:
+  Adams, Kim, Jean-Paul Baker, and Wei Chen. “Three Readers, One Page.” <i>Journal of Marginal Studies</i> 12, no. 1 (2021): 1–20.
+
+garcia2019:
+  García, Lucía, and Tom Brown. <i>Two Hands in the Margin</i>. North Press, 2019.
+
+anon2018:
+  <i>Marginalia for Beginners</i>. North Press, 2018.
+
+oes2022:
+  Office of Example Statistics. <i>Reading Habits Survey</i>. Office of Example Statistics, 2022.
+
+smith2020:
+  Smith, Jane. <i>Margins and Meaning</i>. North Press, 2020.
+
+ward2023:
+  Ward, Amy, Ben Young, Cai Zhou, et al. “Many Hands.” <i>Journal of Marginal Studies</i> 14, no. 2 (2023): 30–41.

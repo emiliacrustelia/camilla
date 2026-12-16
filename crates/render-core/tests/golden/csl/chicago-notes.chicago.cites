@@ -1,0 +1,16 @@
+# Note 1, full; notes 2 and 3 follow it, short, without "Ibid.".
+![p. 45](cite:smith2020)
+![p. 50](cite:smith2020)
+![](cite:smith2020)
+# Note 4, full; note 5 returns to Smith, short; note 6, Doe again, short
+# with the short title.
+![p. 205](cite:doe2021)
+![p. 46](cite:smith2020)
+![p. 210](cite:doe2021)
+# Notes 7 and 8: a webpage, full, then short.
+# QUIRK: note 8 reads "Rivera, “Thinking in the Margin”."; CMOS 18 (6.9)
+# puts the period inside the closing quotation mark: "Thinking in the
+# Margin.”". The note's final period is outside its member, and Hayagriva
+# doesn't move it in.
+![](cite:rivera2025)
+![](cite:rivera2025)

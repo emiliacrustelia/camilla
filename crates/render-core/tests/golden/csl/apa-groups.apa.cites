@@ -1,0 +1,17 @@
+# v34: one citation with a locator.
+![p. 45](cite:smith2020)
+# v40: a group of two, which APA orders by author; then a single citation.
+![](cite:smith2020) ![p. 4](cite:doe2021)
+![](cite:essay2025)
+# v43: a group of three.
+![](cite:smith2020) ![](cite:doe2021) ![](cite:essay2025)
+# Repeated authors collapse, years in order, with DEC-16's ", ".
+![](cite:smith2021) ![](cite:doe2021) ![](cite:smith2020)
+# Collapsed works with locators.
+![p. 4](cite:smith2020) ![p. 7](cite:smith2021)
+# No author: the title takes the author's place, and sorts by it.
+![](cite:anon2019) ![](cite:doe2021)
+# Smith alone and Smith & Doe are different author lists: no collapse.
+![](cite:smith-doe2020) ![](cite:smith2020)
+# Three authors: "et al.".
+![](cite:smith2020) ![p. 12](cite:adams2021)

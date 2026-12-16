@@ -1,0 +1,96 @@
+# locators: APA 7, from locators.refs.toml and locators.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+cluster 1: ![p. 45](cite:smith2020)
+  html: (Smith, 2020, p. 45)
+  glue: "("
+  member 0: "Smith, 2020, p. 45"
+  glue: ")"
+
+cluster 2: ![pp. 33–35](cite:smith2020)
+  html: (Smith, 2020, pp. 33–35)
+  glue: "("
+  member 0: "Smith, 2020, pp. 33–35"
+  glue: ")"
+
+cluster 3: ![pp. 33-35](cite:smith2020)
+  html: (Smith, 2020, pp. 33–35)
+  glue: "("
+  member 0: "Smith, 2020, pp. 33–35"
+  glue: ")"
+
+cluster 4: ![p.45](cite:smith2020)
+  html: (Smith, 2020, p. 45)
+  glue: "("
+  member 0: "Smith, 2020, p. 45"
+  glue: ")"
+
+cluster 5: ![chap. 2](cite:smith2020)
+  html: (Smith, 2020, Chapter 2)
+  glue: "("
+  member 0: "Smith, 2020, Chapter 2"
+  glue: ")"
+
+cluster 6: ![sec. 4](cite:smith2020)
+  html: (Smith, 2020, Section 4)
+  glue: "("
+  member 0: "Smith, 2020, Section 4"
+  glue: ")"
+
+cluster 7: ![§ 4](cite:smith2020)
+  html: (Smith, 2020, Section 4)
+  glue: "("
+  member 0: "Smith, 2020, Section 4"
+  glue: ")"
+
+cluster 8: ![para. 3](cite:smith2020)
+  html: (Smith, 2020, para. 3)
+  glue: "("
+  member 0: "Smith, 2020, para. 3"
+  glue: ")"
+
+cluster 9: ![fig. 1](cite:smith2020)
+  html: (Smith, 2020, Figure 1)
+  glue: "("
+  member 0: "Smith, 2020, Figure 1"
+  glue: ")"
+
+cluster 10: ![vol. 2](cite:smith2020)
+  html: (Smith, 2020, Volume 2)
+  glue: "("
+  member 0: "Smith, 2020, Volume 2"
+  glue: ")"
+
+cluster 11: ![l. 7](cite:smith2020)
+  html: (Smith, 2020, Line 7)
+  glue: "("
+  member 0: "Smith, 2020, Line 7"
+  glue: ")"
+
+cluster 12: ![ll. 7–9](cite:smith2020)
+  html: (Smith, 2020, Lines 7–9)
+  glue: "("
+  member 0: "Smith, 2020, Lines 7–9"
+  glue: ")"
+
+# Unlabelled: a page (plan D3). So a word gets "p.": "p. preface". This
+# is render-core's mapping, not Hayagriva's.
+cluster 13: ![45](cite:smith2020)
+  html: (Smith, 2020, p. 45)
+  glue: "("
+  member 0: "Smith, 2020, p. 45"
+  glue: ")"
+
+cluster 14: ![preface](cite:smith2020)
+  html: (Smith, 2020, p. preface)
+  glue: "("
+  member 0: "Smith, 2020, p. preface"
+  glue: ")"
+
+## Bibliography
+
+smith2020:
+  Smith, J. (2020). <i>Margins and meaning</i>. North Press.

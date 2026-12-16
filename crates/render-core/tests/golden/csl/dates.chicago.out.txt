@@ -1,0 +1,79 @@
+# dates: CMOS 18 notes-bibliography, from dates.refs.toml and dates.chicago.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# Notes 1-8, full: no date (with and without an access date), a year, a
+# year and month, a full date; a book with no date; a magazine and a
+# newspaper article.
+# QUIRK: "Margins Without a Date"; CMOS 18 (8.159) lowercases prepositions
+# whatever their length: "Margins without a Date".
+note 1: ![](cite:rivera-nd)
+  html: Ana Rivera, “Margins Without a Date,” The Margin Blog, accessed June 10, 2025, https://example.org/margin/undated.
+  member 0: "Ana Rivera, “Margins Without a Date,” The Margin Blog, accessed June 10, 2025, https://example.org/margin/undated"
+  glue: "."
+
+note 2: ![](cite:kim-nd)
+  html: Soo Kim, “Margins, Undated and Unvisited,” The Margin Blog, https://example.org/margin/unvisited.
+  member 0: "Soo Kim, “Margins, Undated and Unvisited,” The Margin Blog, https://example.org/margin/unvisited"
+  glue: "."
+
+note 3: ![](cite:okafor2025)
+  html: Ngozi Okafor, “A Year of Margins,” The Margin Blog, 2025, https://example.org/margin/year.
+  member 0: "Ngozi Okafor, “A Year of Margins,” The Margin Blog, 2025, https://example.org/margin/year"
+  glue: "."
+
+note 4: ![](cite:berg2025)
+  html: Lars Berg, “Margins in March,” The Margin Blog, March 2025, https://example.org/margin/march.
+  member 0: "Lars Berg, “Margins in March,” The Margin Blog, March 2025, https://example.org/margin/march"
+  glue: "."
+
+note 5: ![](cite:lee2025)
+  html: Min Lee, “Margins on the Fourth,” The Margin Blog, March 4, 2025, https://example.org/margin/fourth.
+  member 0: "Min Lee, “Margins on the Fourth,” The Margin Blog, March 4, 2025, https://example.org/margin/fourth"
+  glue: "."
+
+note 6: ![p. 3](cite:doe-nd)
+  html: John Doe, <i>An Undated Book</i> (North Press, n.d.), 3.
+  member 0: "John Doe, <i>An Undated Book</i> (North Press, n.d.), 3"
+  glue: "."
+
+note 7: ![p. 23](cite:patel2024)
+  html: Ravi Patel, “Why We Write in Margins,” <i>Reading Monthly</i>, May 2024, 23.
+  member 0: "Ravi Patel, “Why We Write in Margins,” <i>Reading Monthly</i>, May 2024, 23"
+  glue: "."
+
+note 8: ![](cite:nguyen2024)
+  html: Thi Nguyen, “Marginalia Make a Comeback,” <i>The Example Times</i>, May 3, 2024, https://example.org/times/marginalia.
+  member 0: "Thi Nguyen, “Marginalia Make a Comeback,” <i>The Example Times</i>, May 3, 2024, https://example.org/times/marginalia"
+  glue: "."
+
+## Bibliography
+
+berg2025:
+  Berg, Lars. “Margins in March.” The Margin Blog, March 2025. https://example.org/margin/march.
+
+doe-nd:
+  Doe, John. <i>An Undated Book</i>. North Press, n.d.
+
+kim-nd:
+  Kim, Soo. “Margins, Undated and Unvisited.” The Margin Blog. https://example.org/margin/unvisited.
+
+lee2025:
+  Lee, Min. “Margins on the Fourth.” The Margin Blog, March 4, 2025. https://example.org/margin/fourth.
+
+nguyen2024:
+  Nguyen, Thi. “Marginalia Make a Comeback.” <i>The Example Times</i>, May 3, 2024. https://example.org/times/marginalia.
+
+okafor2025:
+  Okafor, Ngozi. “A Year of Margins.” The Margin Blog, 2025. https://example.org/margin/year.
+
+patel2024:
+  Patel, Ravi. “Why We Write in Margins.” <i>Reading Monthly</i>, May 2024.
+
+# QUIRK: "Margins Without a Date"; CMOS 18 (8.159) lowercases
+# prepositions whatever their length: "Margins without a Date". Hayagriva's
+# list of words it doesn't capitalize lacks "without".
+rivera-nd:
+  Rivera, Ana. “Margins Without a Date.” The Margin Blog. Accessed June 10, 2025. https://example.org/margin/undated.

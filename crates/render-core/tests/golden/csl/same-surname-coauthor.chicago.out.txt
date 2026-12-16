@@ -1,0 +1,58 @@
+# same-surname-coauthor: CMOS 18 notes-bibliography, from same-surname-coauthor.refs.toml and same-surname-coauthor.chicago.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# Notes 1-5, full; notes 6-7, short.
+note 1: ![p. 4](cite:smith-jane2020)
+  html: Jane Smith, <i>Writing in the Margins</i> (North Press, 2020), 4.
+  member 0: "Jane Smith, <i>Writing in the Margins</i> (North Press, 2020), 4"
+  glue: "."
+
+note 2: ![p. 8](cite:smith-kate2020)
+  html: Kate Smith, <i>Marginal Gains</i> (North Press, 2020), 8.
+  member 0: "Kate Smith, <i>Marginal Gains</i> (North Press, 2020), 8"
+  glue: "."
+
+note 3: ![p. 20](cite:smith-doe2020)
+  html: Jane Smith and John Doe, <i>Reading Together</i> (North Press, 2020), 20.
+  member 0: "Jane Smith and John Doe, <i>Reading Together</i> (North Press, 2020), 20"
+  glue: "."
+
+note 4: ![](cite:smith-nd-gloss)
+  html: Jane Smith, <i>Gloss</i> (North Press, n.d.).
+  member 0: "Jane Smith, <i>Gloss</i> (North Press, n.d.)"
+  glue: "."
+
+note 5: ![](cite:smith-nd-asides)
+  html: Jane Smith, <i>Asides</i> (North Press, n.d.).
+  member 0: "Jane Smith, <i>Asides</i> (North Press, n.d.)"
+  glue: "."
+
+note 6: ![p. 5](cite:smith-jane2020)
+  html: Smith, <i>Writing in the Margins</i>, 5.
+  member 0: "Smith, <i>Writing in the Margins</i>, 5"
+  glue: "."
+
+note 7: ![p. 9](cite:smith-kate2020)
+  html: Smith, <i>Marginal Gains</i>, 9.
+  member 0: "Smith, <i>Marginal Gains</i>, 9"
+  glue: "."
+
+## Bibliography
+
+smith-nd-asides:
+  Smith, Jane. <i>Asides</i>. North Press, n.d.
+
+smith-nd-gloss:
+  Smith, Jane. <i>Gloss</i>. North Press, n.d.
+
+smith-jane2020:
+  Smith, Jane. <i>Writing in the Margins</i>. North Press, 2020.
+
+smith-doe2020:
+  Smith, Jane, and John Doe. <i>Reading Together</i>. North Press, 2020.
+
+smith-kate2020:
+  Smith, Kate. <i>Marginal Gains</i>. North Press, 2020.

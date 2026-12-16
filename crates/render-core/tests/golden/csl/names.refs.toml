@@ -1,0 +1,108 @@
+# B4: authors. One, two, three, eight (CMOS 18 lists up to six in the
+# bibliography, then three and "et al.") and twenty-two (APA 7 lists up to
+# twenty, then nineteen, an ellipsis and the last); an organization as
+# author (`literal`); no author (the title takes the author's place).
+# Titles are in sentence case, as CSL expects: APA prints them as stored,
+# CMOS's style capitalizes them headline-style. A `title-short` gives
+# CMOS's short notes their short title.
+
+[smith2020]
+type = "book"
+title = "Margins and meaning"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}
+
+[garcia2019]
+type = "book"
+title = "Two hands in the margin"
+title-short = "Two hands"
+author = [{family = "García", given = "Lucía"}, {family = "Brown", given = "Tom"}]
+publisher = "North Press"
+issued = {date-parts = [[2019]]}
+
+[adams2021]
+type = "article-journal"
+title = "Three readers, one page"
+author = [
+  {family = "Adams", given = "Kim"},
+  {family = "Baker", given = "Jean-Paul"},
+  {family = "Chen", given = "Wei"},
+]
+container-title = "Journal of Marginal Studies"
+volume = 12
+issue = 1
+page = "1-20"
+issued = {date-parts = [[2021]]}
+
+[ward2023]
+type = "article-journal"
+title = "Many hands"
+author = [
+  {family = "Ward", given = "Amy"},
+  {family = "Young", given = "Ben"},
+  {family = "Zhou", given = "Cai"},
+  {family = "Ito", given = "Dai"},
+  {family = "Khan", given = "Eli"},
+  {family = "Lopez", given = "Fay"},
+  {family = "Moore", given = "Gus"},
+  {family = "Novak", given = "Hal"},
+]
+container-title = "Journal of Marginal Studies"
+volume = 14
+issue = 2
+page = "30-41"
+issued = {date-parts = [[2023]]}
+
+# QUIRK (APA): "Shaw, S., … Vance, V."; APA 7 (9.8) prints three spaced
+# periods: "Shaw, S., . . . Vance, V.". CSL's et-al-use-last gives the
+# ellipsis character.
+[abbott2024]
+type = "article-journal"
+title = "A large collaboration"
+author = [
+  {family = "Abbott", given = "A."},
+  {family = "Bell", given = "B."},
+  {family = "Cole", given = "C."},
+  {family = "Dunn", given = "D."},
+  {family = "Ellis", given = "E."},
+  {family = "Ford", given = "F."},
+  {family = "Gray", given = "G."},
+  {family = "Hale", given = "H."},
+  {family = "Irwin", given = "I."},
+  {family = "Jones", given = "J."},
+  {family = "Kerr", given = "K."},
+  {family = "Lane", given = "L."},
+  {family = "Mann", given = "M."},
+  {family = "Nash", given = "N."},
+  {family = "Owen", given = "O."},
+  {family = "Page", given = "P."},
+  {family = "Quinn", given = "Q."},
+  {family = "Reed", given = "R."},
+  {family = "Shaw", given = "S."},
+  {family = "Todd", given = "T."},
+  {family = "Usher", given = "U."},
+  {family = "Vance", given = "V."},
+]
+container-title = "Journal of Marginal Studies"
+volume = 15
+issue = 1
+page = "100-180"
+issued = {date-parts = [[2024]]}
+
+# QUIRK (APA): "Office of Example Statistics. (2022). <i>Reading habits
+# survey</i>. Office of Example Statistics."; APA 7 (9.24) leaves out a
+# publisher that is also the author. CSL can't compare the two; an author
+# writing for APA alone would leave `publisher` out.
+[oes2022]
+type = "report"
+title = "Reading habits survey"
+author = [{literal = "Office of Example Statistics"}]
+publisher = "Office of Example Statistics"
+issued = {date-parts = [[2022]]}
+
+[anon2018]
+type = "book"
+title = "Marginalia for beginners"
+publisher = "North Press"
+issued = {date-parts = [[2018]]}

@@ -1,0 +1,9 @@
+# QUIRK: "(Smith, 2020a)"; APA 7 (8.20): "(J. Smith, 2020)". Hayagriva adds
+# a year suffix where the style asks for initials first
+# (disambiguate-add-givenname, primary-name-with-initials).
+![](cite:smith-jane2020)
+# QUIRK: "(Smith, 2020b)"; APA 7 (8.20): "(K. Smith, 2020)".
+![](cite:smith-kate2020)
+# QUIRK: "(Smith, 2020a; Smith, 2020b)"; APA 7 (8.20):
+# "(J. Smith, 2020; K. Smith, 2020)".
+![](cite:smith-kate2020) ![](cite:smith-jane2020)

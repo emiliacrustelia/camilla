@@ -1,0 +1,11 @@
+# DEC-16, plan D3: locator labels. One book, cited with each label
+# render-core maps to a CSL locator (p., pp., chap., sec., §, para., fig.,
+# vol., l., ll.), without a space after the label, with an ASCII hyphen in
+# a range, and unlabelled (a page). Titles are in sentence case.
+
+[smith2020]
+type = "book"
+title = "Margins and meaning"
+author = [{family = "Smith", given = "Jane"}]
+publisher = "North Press"
+issued = {date-parts = [[2020]]}

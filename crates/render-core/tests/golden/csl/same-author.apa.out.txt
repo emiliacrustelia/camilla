@@ -1,0 +1,92 @@
+# same-author: APA 7, from same-author.refs.toml and same-author.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# "Writing in the margins" is cited before "Annotations at work", and
+# "Gloss" before "Asides".
+# QUIRK: "2020a"; APA 7 (9.47) orders suffixes by title: "2020b".
+cluster 1: ![](cite:smith2020-writing)
+  html: (Smith, 2020a)
+  glue: "("
+  member 0: "Smith, 2020a"
+  glue: ")"
+
+# QUIRK: "2020b"; APA 7 (9.47): "2020a".
+cluster 2: ![](cite:smith2020-annotations)
+  html: (Smith, 2020b)
+  glue: "("
+  member 0: "Smith, 2020b"
+  glue: ")"
+
+cluster 3: ![](cite:smith2021)
+  html: (Smith, 2021)
+  glue: "("
+  member 0: "Smith, 2021"
+  glue: ")"
+
+# QUIRK: "n.d.-a"; APA 7 (9.47): "n.d.-b".
+cluster 4: ![](cite:smith-nd-gloss)
+  html: (Smith, n.d.-a)
+  glue: "("
+  member 0: "Smith, n.d.-a"
+  glue: ")"
+
+# QUIRK: "n.d.-b"; APA 7 (9.47): "n.d.-a".
+cluster 5: ![](cite:smith-nd-asides)
+  html: (Smith, n.d.-b)
+  glue: "("
+  member 0: "Smith, n.d.-b"
+  glue: ")"
+
+cluster 6: ![](cite:smith-doe2020)
+  html: (Smith &amp; Doe, 2020)
+  glue: "("
+  member 0: "Smith &amp; Doe, 2020"
+  glue: ")"
+
+# One group of all of Jane Smith's own works, out of order.
+# QUIRK: "(Smith, n.d.-b, a, 2020b, 2020a, 2021)". APA 7 (8.12, 8.19)
+# wants "(Smith, n.d.-a, n.d.-b, 2020a, 2020b, 2021)": the style collapses
+# years, not suffixes, so the second "n.d." should stay whole; and works of
+# one year follow their suffixes (here the request's order is kept).
+cluster 7: ![](cite:smith2021) ![](cite:smith2020-annotations) ![](cite:smith-nd-asides) ![](cite:smith2020-writing) ![](cite:smith-nd-gloss)
+  html: (Smith, n.d.-b, a, 2020b, 2020a, 2021)
+  glue: "("
+  member 2: "Smith, n.d.-b"
+  glue: ", "
+  member 4: "a"
+  glue: ", "
+  member 1: "2020b"
+  glue: ", "
+  member 3: "2020a"
+  glue: ", "
+  member 0: "2021"
+  glue: ")"
+
+## Bibliography
+
+# QUIRK: "n.d.-b"; APA 7 (9.47): "n.d.-a", by title.
+smith-nd-asides:
+  Smith, J. (n.d.-b). <i>Asides</i>. North Press.
+
+# QUIRK: "n.d.-a"; APA 7 (9.47): "n.d.-b", by title.
+smith-nd-gloss:
+  Smith, J. (n.d.-a). <i>Gloss</i>. North Press.
+
+# QUIRK: "2020b"; APA 7 (9.47): "2020a", as it sorts first.
+smith2020-annotations:
+  Smith, J. (2020b). <i>Annotations at work</i>. North Press.
+
+# QUIRK: "2020a"; APA 7 (9.47) gives suffixes in reference-list
+# order, by title: this is "2020b". Hayagriva gives them in citation
+# order, and the .cites file cites this work first.
+smith2020-writing:
+  Smith, J. (2020a). <i>Writing in the margins</i>. North Press.
+
+smith2021:
+  Smith, J. (2021). <i>Margins and meaning</i>. North Press.
+
+smith-doe2020:
+  Smith, J., &amp; Doe, J. (2020). <i>Reading together</i>. North Press.

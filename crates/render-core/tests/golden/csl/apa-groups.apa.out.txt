@@ -1,0 +1,110 @@
+# apa-groups: APA 7, from apa-groups.refs.toml and apa-groups.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# v34: one citation with a locator.
+cluster 1: ![p. 45](cite:smith2020)
+  html: (Smith, 2020, p. 45)
+  glue: "("
+  member 0: "Smith, 2020, p. 45"
+  glue: ")"
+
+# v40: a group of two, which APA orders by author; then a single citation.
+cluster 2: ![](cite:smith2020) ![p. 4](cite:doe2021)
+  html: (Doe, 2021, p. 4; Smith, 2020)
+  glue: "("
+  member 1: "Doe, 2021, p. 4"
+  glue: "; "
+  member 0: "Smith, 2020"
+  glue: ")"
+
+cluster 3: ![](cite:essay2025)
+  html: (Rivera, 2025)
+  glue: "("
+  member 0: "Rivera, 2025"
+  glue: ")"
+
+# v43: a group of three.
+cluster 4: ![](cite:smith2020) ![](cite:doe2021) ![](cite:essay2025)
+  html: (Doe, 2021; Rivera, 2025; Smith, 2020)
+  glue: "("
+  member 1: "Doe, 2021"
+  glue: "; "
+  member 2: "Rivera, 2025"
+  glue: "; "
+  member 0: "Smith, 2020"
+  glue: ")"
+
+# Repeated authors collapse, years in order, with DEC-16's ", ".
+cluster 5: ![](cite:smith2021) ![](cite:doe2021) ![](cite:smith2020)
+  html: (Doe, 2021; Smith, 2020, 2021)
+  glue: "("
+  member 1: "Doe, 2021"
+  glue: "; "
+  member 2: "Smith, 2020"
+  glue: ", "
+  member 0: "2021"
+  glue: ")"
+
+# Collapsed works with locators.
+cluster 6: ![p. 4](cite:smith2020) ![p. 7](cite:smith2021)
+  html: (Smith, 2020, p. 4, 2021, p. 7)
+  glue: "("
+  member 0: "Smith, 2020, p. 4"
+  glue: ", "
+  member 1: "2021, p. 7"
+  glue: ")"
+
+# No author: the title takes the author's place, and sorts by it.
+cluster 7: ![](cite:anon2019) ![](cite:doe2021)
+  html: (Doe, 2021; <i>Nameless Work</i>, 2019)
+  glue: "("
+  member 1: "Doe, 2021"
+  glue: "; "
+  member 0: "<i>Nameless Work</i>, 2019"
+  glue: ")"
+
+# Smith alone and Smith & Doe are different author lists: no collapse.
+cluster 8: ![](cite:smith-doe2020) ![](cite:smith2020)
+  html: (Smith, 2020; Smith &amp; Doe, 2020)
+  glue: "("
+  member 1: "Smith, 2020"
+  glue: "; "
+  member 0: "Smith &amp; Doe, 2020"
+  glue: ")"
+
+# Three authors: "et al.".
+cluster 9: ![](cite:smith2020) ![p. 12](cite:adams2021)
+  html: (Adams et al., 2021, p. 12; Smith, 2020)
+  glue: "("
+  member 1: "Adams et al., 2021, p. 12"
+  glue: "; "
+  member 0: "Smith, 2020"
+  glue: ")"
+
+## Bibliography
+
+adams2021:
+  Adams, K., Baker, L., &amp; Chen, W. (2021). <i>Three readers</i>.
+
+doe2021:
+  Doe, J. (2021). <i>Notes on notes</i>.
+
+anon2019:
+  <i>Nameless work</i>. (2019).
+
+# QUIRK: the date reads "(2025,)"; APA 7 wants "(2025)". The style's
+# date group expects a month and day after the comma.
+essay2025:
+  Rivera, A. (2025,). <i>Thinking in the margin</i>.
+
+smith2020:
+  Smith, J. (2020). <i>Margins and meaning</i>.
+
+smith2021:
+  Smith, J. (2021). <i>More margins</i>.
+
+smith-doe2020:
+  Smith, J., &amp; Doe, J. (2020). <i>Reading together</i>.

@@ -1,0 +1,64 @@
+# chicago-notes: CMOS 18 notes-bibliography, from chicago-notes.refs.toml and chicago-notes.chicago.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# Note 1, full; notes 2 and 3 follow it, short, without "Ibid.".
+note 1: ![p. 45](cite:smith2020)
+  html: Jane Smith, <i>Margins and Meaning</i> (North Press, 2020), 45.
+  member 0: "Jane Smith, <i>Margins and Meaning</i> (North Press, 2020), 45"
+  glue: "."
+
+note 2: ![p. 50](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, 50.
+  member 0: "Smith, <i>Margins and Meaning</i>, 50"
+  glue: "."
+
+note 3: ![](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>.
+  member 0: "Smith, <i>Margins and Meaning</i>"
+  glue: "."
+
+# Note 4, full; note 5 returns to Smith, short; note 6, Doe again, short
+# with the short title.
+note 4: ![p. 205](cite:doe2021)
+  html: John Doe, “Notes on Notes: A Study of Marginal Glosses,” <i>Journal of Marginal Studies</i> 12, no. 3 (2021): 205, https://doi.org/10.5555/jms.2021.0003.
+  member 0: "John Doe, “Notes on Notes: A Study of Marginal Glosses,” <i>Journal of Marginal Studies</i> 12, no. 3 (2021): 205, https://doi.org/10.5555/jms.2021.0003"
+  glue: "."
+
+note 5: ![p. 46](cite:smith2020)
+  html: Smith, <i>Margins and Meaning</i>, 46.
+  member 0: "Smith, <i>Margins and Meaning</i>, 46"
+  glue: "."
+
+note 6: ![p. 210](cite:doe2021)
+  html: Doe, “Notes on Notes,” 210.
+  member 0: "Doe, “Notes on Notes,” 210"
+  glue: "."
+
+# Notes 7 and 8: a webpage, full, then short.
+# QUIRK: note 8 reads "Rivera, “Thinking in the Margin”."; CMOS 18 (6.9)
+# puts the period inside the closing quotation mark: "Thinking in the
+# Margin.”". The note's final period is outside its member, and Hayagriva
+# doesn't move it in.
+note 7: ![](cite:rivera2025)
+  html: Ana Rivera, “Thinking in the Margin,” The Margin Blog, March 4, 2025, https://example.org/margin/thinking.
+  member 0: "Ana Rivera, “Thinking in the Margin,” The Margin Blog, March 4, 2025, https://example.org/margin/thinking"
+  glue: "."
+
+note 8: ![](cite:rivera2025)
+  html: Rivera, “Thinking in the Margin”.
+  member 0: "Rivera, “Thinking in the Margin”"
+  glue: "."
+
+## Bibliography
+
+doe2021:
+  Doe, John. “Notes on Notes: A Study of Marginal Glosses.” <i>Journal of Marginal Studies</i> 12, no. 3 (2021): 201–19. https://doi.org/10.5555/jms.2021.0003.
+
+rivera2025:
+  Rivera, Ana. “Thinking in the Margin.” The Margin Blog, March 4, 2025. https://example.org/margin/thinking.
+
+smith2020:
+  Smith, Jane. <i>Margins and Meaning</i>. North Press, 2020.

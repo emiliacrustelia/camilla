@@ -1,0 +1,86 @@
+# dates: APA 7, from dates.refs.toml and dates.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# No date (with and without an access date), a year, a year and month, a
+# full date; a book with no date; a magazine and a newspaper article.
+cluster 1: ![](cite:rivera-nd)
+  html: (Rivera, n.d.)
+  glue: "("
+  member 0: "Rivera, n.d."
+  glue: ")"
+
+cluster 2: ![](cite:kim-nd)
+  html: (Kim, n.d.)
+  glue: "("
+  member 0: "Kim, n.d."
+  glue: ")"
+
+cluster 3: ![](cite:okafor2025)
+  html: (Okafor, 2025)
+  glue: "("
+  member 0: "Okafor, 2025"
+  glue: ")"
+
+cluster 4: ![](cite:berg2025)
+  html: (Berg, 2025)
+  glue: "("
+  member 0: "Berg, 2025"
+  glue: ")"
+
+cluster 5: ![](cite:lee2025)
+  html: (Lee, 2025)
+  glue: "("
+  member 0: "Lee, 2025"
+  glue: ")"
+
+cluster 6: ![](cite:doe-nd)
+  html: (Doe, n.d.)
+  glue: "("
+  member 0: "Doe, n.d."
+  glue: ")"
+
+cluster 7: ![](cite:patel2024)
+  html: (Patel, 2024)
+  glue: "("
+  member 0: "Patel, 2024"
+  glue: ")"
+
+cluster 8: ![](cite:nguyen2024)
+  html: (Nguyen, 2024)
+  glue: "("
+  member 0: "Nguyen, 2024"
+  glue: ")"
+
+## Bibliography
+
+berg2025:
+  Berg, L. (2025, March). <i>Margins in March</i>. The Margin Blog. https://example.org/margin/march
+
+doe-nd:
+  Doe, J. (n.d.). <i>An undated book</i>. North Press.
+
+# QUIRK: "Retrieved https://…"; APA 7 (9.16) wants the URL alone
+# when there is no retrieval date. The archived style prints "Retrieved"
+# for every undated webpage and leaves out only the date and "from".
+kim-nd:
+  Kim, S. (n.d.). <i>Margins, undated and unvisited</i>. The Margin Blog. Retrieved https://example.org/margin/unvisited
+
+lee2025:
+  Lee, M. (2025, March 4). <i>Margins on the fourth</i>. The Margin Blog. https://example.org/margin/fourth
+
+nguyen2024:
+  Nguyen, T. (2024, May 3). Marginalia make a comeback. <i>The Example Times</i>. https://example.org/times/marginalia
+
+# QUIRK: the date reads "(2025,)"; APA 7 wants "(2025)". The style's
+# date group expects a month and day after the comma.
+okafor2025:
+  Okafor, N. (2025,). <i>A year of margins</i>. The Margin Blog. https://example.org/margin/year
+
+patel2024:
+  Patel, R. (2024, May). Why we write in margins. <i>Reading Monthly</i>, <i>31</i>(5), 22–25.
+
+rivera-nd:
+  Rivera, A. (n.d.). <i>Margins without a date</i>. The Margin Blog. Retrieved June 10, 2025, from https://example.org/margin/undated

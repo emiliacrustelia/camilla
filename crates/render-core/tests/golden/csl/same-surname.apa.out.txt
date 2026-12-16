@@ -1,0 +1,42 @@
+# same-surname: APA 7, from same-surname.refs.toml and same-surname.apa.cites.
+# Written by `UPDATE_GOLDEN=1 cargo test -p render-core --test csl`.
+# Pieces are Rust string literals, so invisible characters show.
+
+## Citations
+
+# QUIRK: "(Smith, 2020a)"; APA 7 (8.20): "(J. Smith, 2020)". Hayagriva adds
+# a year suffix where the style asks for initials first
+# (disambiguate-add-givenname, primary-name-with-initials).
+cluster 1: ![](cite:smith-jane2020)
+  html: (Smith, 2020a)
+  glue: "("
+  member 0: "Smith, 2020a"
+  glue: ")"
+
+# QUIRK: "(Smith, 2020b)"; APA 7 (8.20): "(K. Smith, 2020)".
+cluster 2: ![](cite:smith-kate2020)
+  html: (Smith, 2020b)
+  glue: "("
+  member 0: "Smith, 2020b"
+  glue: ")"
+
+# QUIRK: "(Smith, 2020a; Smith, 2020b)"; APA 7 (8.20):
+# "(J. Smith, 2020; K. Smith, 2020)".
+cluster 3: ![](cite:smith-kate2020) ![](cite:smith-jane2020)
+  html: (Smith, 2020a; Smith, 2020b)
+  glue: "("
+  member 1: "Smith, 2020a"
+  glue: "; "
+  member 0: "Smith, 2020b"
+  glue: ")"
+
+## Bibliography
+
+# QUIRK: "(2020a)"; APA 7 (8.20, 9.47): "(2020)". Suffixes are only
+# for one author list; different authors are told apart by initials.
+smith-jane2020:
+  Smith, J. (2020a). <i>Writing in the margins</i>. North Press.
+
+# QUIRK: "(2020b)"; APA 7 (8.20, 9.47): "(2020)".
+smith-kate2020:
+  Smith, K. (2020b). <i>Marginal gains</i>. North Press.
