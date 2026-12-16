@@ -305,6 +305,9 @@ pub fn markdown_html(
     }
     let part = PartDoc::plain(PartName::Body, src, md);
     let cites = cite::Numbering::of(&part);
+    if let Some(d) = cites.over_budget(&part.cite_groups) {
+        return Err(vec![d]);
+    }
     let markup = if cites.is_empty() && !has_cite_atoms(&part) {
         None
     } else {
@@ -493,6 +496,41 @@ mod tests {
         let ds = markdown_html(&body, Profile::Block, Some(&json), CitationStyle::Apa)
             .expect_err("over the cap");
         assert!(has_budget(&ds), "{ds:?}");
+    }
+
+    /// 04 M9 (phase 10 security review, the user's cap): more than
+    /// `MAX_CITATIONS` citations, or more than `MAX_GROUP_CITATIONS` in one
+    /// group, is `E-BUDGET` in `content.annotated` and `content.markdown`,
+    /// before any is formatted; at the caps both format.
+    #[test]
+    fn m9_citation_caps_are_e_budget_everywhere() {
+        use crate::cite::{MAX_CITATIONS, MAX_GROUP_CITATIONS};
+        let toml = "[k0]\ntype = \"book\"\ntitle = \"T\"\n".to_owned();
+        let json = r#"[{"id": "k0", "type": "book", "title": "T"}]"#;
+        let apart = |n: usize| -> String { (0..n).map(|_| "![](cite:k0) x ").collect() };
+        let group = |n: usize| -> String { (0..n).map(|_| "![](cite:k0)").collect() };
+        let has_budget = |ds: &[model::Diagnostic]| ds.iter().any(|d| d.code == E_BUDGET);
+        let parts = |body: String| {
+            vec![
+                ("title".to_owned(), "T".to_owned()),
+                ("body".to_owned(), body),
+                ("references".to_owned(), toml.clone()),
+            ]
+        };
+        for (at, over) in [
+            (apart(MAX_CITATIONS), apart(MAX_CITATIONS + 1)),
+            (group(MAX_GROUP_CITATIONS), group(MAX_GROUP_CITATIONS + 1)),
+        ] {
+            for style in [CitationStyle::Apa, CitationStyle::Chicago] {
+                annotated(&parts(at.clone()), None, style).expect("at the cap");
+                let ds = annotated(&parts(over.clone()), None, style).expect_err("over the cap");
+                assert!(has_budget(&ds), "{ds:?}");
+            }
+            markdown_html(&at, Profile::Block, Some(json), CitationStyle::Apa).expect("at the cap");
+            let ds = markdown_html(&over, Profile::Block, Some(json), CitationStyle::Apa)
+                .expect_err("over the cap");
+            assert!(has_budget(&ds), "{ds:?}");
+        }
     }
 
     /// 04 M9, DEC-24 follow-up: `content.markdown` and `content.plain-text`
