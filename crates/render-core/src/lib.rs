@@ -479,9 +479,11 @@ impl RenderCore {
 
     /// `fragments.json` for the entry with this ID (spec §7.2; TR5): each
     /// anchor's `{hash, html}`, keys in order; `None` for an entry without
-    /// anchors. The entry's errors, if it has any. A host output that the
-    /// site build writes (phase 12, phase 11 decision F); not a WIT
-    /// function yet.
+    /// anchors, and for a draft in any profile, whose page isn't published
+    /// (T4.7). The entry's errors, if it has any, and `E-BUDGET` past 16
+    /// MiB. A host output: phase 12's `build.site-outputs` returns it and
+    /// phase 13's build writes it (phase 11 decision F); not a WIT function
+    /// yet.
     pub fn fragments_json(&self, id: &str) -> Result<Option<String>, Vec<Diagnostic>> {
         let index = self.index.as_ref().ok_or_else(no_snapshot)?;
         let entry = index.by_id(id).ok_or_else(|| {
@@ -490,7 +492,7 @@ impl RenderCore {
                 format!("no entry with ID '{}' is loaded", truncate_id(id)),
             )]
         })?;
-        if entry.anchors.is_empty() {
+        if entry.anchors.is_empty() || entry.is_draft() {
             return Ok(None);
         }
         let doc = annotate::analyse(&entry.source);

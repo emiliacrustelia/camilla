@@ -211,7 +211,9 @@ fn tr2_missing_source_message_and_diagnostic() {
     publish.enter_call(caller("b"));
     let draft = publish.embed("dr", "q").unwrap();
     assert_eq!(draft.replace("dr", "gone").replace("\"q\"", "\"x\""), gone);
-    assert_eq!(publish.exit_call().len(), 1);
+    let ds = publish.exit_call();
+    assert_eq!(ds.len(), 1);
+    assert!(!ds[0].message.contains("draft"), "{}", ds[0].message);
 }
 
 /// TR5 (phase 11 acceptance): the hash changes when the anchored text
@@ -394,4 +396,61 @@ fn tr5_raw_html_in_a_copy_is_balanced() {
         assert!(!html.contains("onerror"), "{anchor}: {html}");
         assert_eq!(f["hash"], render_core::transclude::hash(html));
     }
+}
+
+/// Phase 11 security review (04 M9): anchors may overlap, so
+/// `fragments.json` is capped at 16 MiB, counted as it is made.
+#[test]
+fn m9_fragments_json_is_capped() {
+    let starts: String = (0..20)
+        .map(|i| format!("[]{{anchor-start=a{i}}}"))
+        .collect();
+    let ends: String = (0..20).map(|i| format!("[]{{anchor-end=a{i}}}")).collect();
+    let body = format!("{starts}{}{ends}", "word ".repeat(180_000));
+    let entries = vec![(
+        "_source/blog/big.md",
+        entry("id = \"big\"\nmodule = \"core.blog@1\"\n", &body),
+    )];
+    let rc = core("editor", &entries);
+    let err = rc.fragments_json("big").unwrap_err();
+    assert_eq!(err.len(), 1, "{err:?}");
+    assert_eq!(err[0].code, "E-BUDGET");
+}
+
+/// T4.7 (phase 11 security review): a draft has no `fragments.json` in
+/// any profile; in the publish profile, `content.annotated`'s body embed of
+/// a draft shows the generic message, and neither it nor `W-TX-MISSING`
+/// says that the source is a draft.
+#[test]
+fn t4_7_drafts_stay_out_of_copies() {
+    let mut entries = site();
+    entries.push((
+        "_source/drafts/dr.md",
+        entry(
+            "id = \"dr\"\nmodule = \"core.blog@1\"\ndraft = true\n",
+            "[]{anchor-block=q}Secret.",
+        ),
+    ));
+    assert_eq!(core("editor", &entries).fragments_json("dr").unwrap(), None);
+    let parts = vec![
+        ("title".to_owned(), "T".to_owned()),
+        ("body".to_owned(), "![](tx:dr#q)".to_owned()),
+    ];
+    let mut rc = core("publish", &entries);
+    rc.enter_call(caller("b"));
+    let a = rc.annotated(&parts, None).unwrap();
+    assert!(
+        a.body.contains(render_core::transclude::MISSING_TEXT),
+        "{}",
+        a.body
+    );
+    assert!(
+        !a.body.contains("Secret") && !a.body.contains("draft"),
+        "{}",
+        a.body
+    );
+    let ds = rc.exit_call();
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0].code, W_TX_MISSING);
+    assert!(!ds[0].message.contains("draft"), "{}", ds[0].message);
 }

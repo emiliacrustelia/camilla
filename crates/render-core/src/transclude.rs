@@ -13,8 +13,8 @@
 //! (TR4). A source is missing when no entry has its ID, when the entry has
 //! no such anchor, when it is a draft (its page won't be published; phase
 //! 11 decision C), or when it has errors (its page can't be built). In the
-//! publish profile the message never says which: a draft looks like a
-//! missing entry (DEC-14 D9, T4.7).
+//! publish profile neither the message nor `W-TX-MISSING` says that a
+//! source is a draft (DEC-14 D9, T4.7).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -237,6 +237,11 @@ impl<'a> Site<'a> {
         let message = match why {
             Why::Entry => format!("no entry has the ID in tx:{entry}#{anchor}"),
             Why::Anchor => format!("entry '{entry}' has no anchor '{anchor}'"),
+            // A build's diagnostics may reach a public report: they don't
+            // say that a draft exists (T4.7).
+            Why::Draft | Why::Errors if publish => {
+                format!("tx:{entry}#{anchor} has no copy on the published site")
+            }
             Why::Draft => format!(
                 "entry '{entry}' is a draft, so tx:{entry}#{anchor} has no copy on the \
                  published site"
@@ -383,7 +388,10 @@ impl Embeds for Site<'_> {
 
 /// `fragments.json` for an analysed entry (spec §7.2; TR5): each anchor's
 /// `{hash, html}`, keys in order, or `None` for an entry without anchors.
-/// `doc` must have no errors.
+/// `doc` must have no errors. Anchors may overlap, so the file is capped
+/// like `main` and each aux file (01 §4.3; 04 M9): past
+/// [`annotate::MAX_MAIN_BYTES`], counted as the fragments are made, it is
+/// `E-BUDGET`.
 pub(crate) fn fragments_json(
     doc: &Doc,
     style: CitationStyle,
@@ -391,15 +399,33 @@ pub(crate) fn fragments_json(
     if doc.anchors.is_empty() {
         return Ok(None);
     }
+    let over = || {
+        vec![crate::diag::rc_error(
+            annotate::E_BUDGET,
+            format!(
+                "fragments.json would be over {} MiB; anchors over the same text count each time",
+                annotate::MAX_MAIN_BYTES / (1024 * 1024)
+            ),
+        )]
+    };
+    let mut bytes = 0usize;
     let mut map = serde_json::Map::new();
     for id in doc.anchors.keys() {
         let html = render::fragment_html(doc, id, style)?.unwrap_or_default();
+        bytes = bytes.saturating_add(html.len());
+        if bytes > annotate::MAX_MAIN_BYTES {
+            return Err(over());
+        }
         map.insert(
             id.clone(),
             serde_json::json!({ "hash": hash(&html), "html": html }),
         );
     }
-    Ok(Some(serde_json::Value::Object(map).to_string()))
+    let json = serde_json::Value::Object(map).to_string();
+    if json.len() > annotate::MAX_MAIN_BYTES {
+        return Err(over());
+    }
+    Ok(Some(json))
 }
 
 #[cfg(test)]
