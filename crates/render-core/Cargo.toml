@@ -32,6 +32,10 @@ roxmltree = { version = "=0.21.3", default-features = false, features = ["std"] 
 hayagriva = { version = "=0.10.1", default-features = false, features = ["archive", "csl-json"] }
 # The `references` and `excerpts` parts are TOML (spec §7.4, §7.5).
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
+# The hash of a transclusion fragment (`data-tx-hash`, `fragments.json`; TR5,
+# phase 11 decision A, approved 2026-12-16, 04 M21). Already in the tree for
+# module-host, store and xtask; no default features (no `oid`).
+sha2 = { version = "=0.11.3", default-features = false }
 
 [dev-dependencies]
 proptest = "1.12.0"

@@ -33,6 +33,7 @@ pub mod sanitize;
 #[cfg(any(test, feature = "selfcheck"))]
 pub mod selfcheck;
 pub mod snapshot;
+pub mod transclude;
 pub mod unicode;
 mod unicode_tables;
 pub mod write;
