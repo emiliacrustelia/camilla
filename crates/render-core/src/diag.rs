@@ -52,7 +52,9 @@ pub const MAX_REPORTS_PER_CALL: usize = 100;
 struct Frame {
     caller: Caller,
     reported: Vec<Diagnostic>,
-    /// Reports past [`MAX_REPORTS_PER_CALL`].
+    /// The module's reports kept (refusals included), and those past
+    /// [`MAX_REPORTS_PER_CALL`].
+    reports: usize,
     dropped: usize,
     /// render-core's own notes kept, and the code and count of those past
     /// [`MAX_REPORTS_PER_CALL`]: counted apart from the module's reports,
@@ -75,6 +77,7 @@ impl CallStack {
         self.frames.push(Frame {
             caller,
             reported: Vec::new(),
+            reports: 0,
             dropped: 0,
             notes: 0,
             notes_dropped: None,
@@ -180,10 +183,11 @@ impl CallStack {
             ));
             return;
         };
-        if frame.reported.len() >= MAX_REPORTS_PER_CALL {
+        if frame.reports >= MAX_REPORTS_PER_CALL {
             frame.dropped += 1;
             return;
         }
+        frame.reports += 1;
         let module = match ModuleId::parse(&frame.caller.module_id) {
             Ok(id) => id,
             Err(_) => {
@@ -343,6 +347,19 @@ mod tests {
         assert!(notes.iter().all(|d| d.origin == Origin::RenderCore));
         let last = out.last().map(|d| d.message.as_str()).unwrap_or_default();
         assert!(last.starts_with("3 more W-TX-MISSING"), "{last}");
+
+        // The other order: render-core's notes first, then a report.
+        stack.enter(caller("me.flood"));
+        for _ in 0..MAX_REPORTS_PER_CALL + 1 {
+            stack.note(Diagnostic::warning(crate::transclude::W_TX_MISSING, "n"));
+        }
+        stack.report(Diagnostic::warning("W-MINE", "m"));
+        let out = stack.exit();
+        assert!(
+            !out.iter().any(|d| d.code == E_MODULE_DIAGNOSTIC),
+            "{out:?}"
+        );
+        assert_eq!(out.iter().filter(|d| d.code == "W-MINE").count(), 1);
     }
 
     #[test]
