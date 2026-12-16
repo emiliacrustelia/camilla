@@ -58,6 +58,14 @@ exceptions = [
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+# 04 M21 (phase 10 security review): the advisories ignored above hold
+# only while these crates come in through the ones that never call their
+# parsers (clippy.toml's disallowed-methods covers the calls).
+deny = [
+    { crate = "quick-xml", wrappers = ["citationberg"], reason = "RUSTSEC-2026-0194/0195 are ignored for citationberg's use only" },
+    { crate = "serde_yaml", wrappers = ["hayagriva"], reason = "RUSTSEC-2024-0449 is ignored for hayagriva's use only" },
+    { crate = "unsafe-libyaml", wrappers = ["serde_yaml"], reason = "RUSTSEC-2024-0449 is ignored for hayagriva's use only" },
+]
 
 [sources]
 # crates.io only: no git dependencies, no other registries.
