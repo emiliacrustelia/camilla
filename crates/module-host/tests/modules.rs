@@ -607,6 +607,9 @@ fn m9_full_pool_refuses_a_top_level_call() {
     let pool = Arc::new(CallPool::with_workers(1).unwrap());
     let f = Fixture::on(Arc::clone(&pool));
     let echo = f.load("t.echo", true).unwrap();
+    // Compiled before the clock starts: compiling isn't the refusal being
+    // timed, and in a loaded test run it alone took 7.8 s.
+    let echo_component = component(&f.h, "t.echo");
     let (release, wait) = mpsc::channel::<()>();
     let (started, is_running) = mpsc::channel::<()>();
     let blocker = pool
@@ -631,7 +634,7 @@ fn m9_full_pool_refuses_a_top_level_call() {
     // host: nothing trapped (PR #20 proposal 19).
     let refused = f
         .host
-        .describe_package(&component(&f.h, "t.echo"), &manifest("t.echo"))
+        .describe_package(&echo_component, &manifest("t.echo"))
         .unwrap_err();
     assert_eq!(codes(&refused), [E_HOST_BUSY]);
     assert_eq!(refused[0].origin, Origin::Host);
