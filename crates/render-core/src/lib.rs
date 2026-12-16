@@ -430,6 +430,29 @@ impl RenderCore {
         Ok(html)
     }
 
+    /// `fragments.json` for the entry with this ID (spec §7.2; TR5): each
+    /// anchor's `{hash, html}`, keys in order; `None` for an entry without
+    /// anchors. The entry's errors, if it has any. A host output that the
+    /// site build writes (phase 12, phase 11 decision F); not a WIT
+    /// function yet.
+    pub fn fragments_json(&self, id: &str) -> Result<Option<String>, Vec<Diagnostic>> {
+        let index = self.index.as_ref().ok_or_else(no_snapshot)?;
+        let entry = index.by_id(id).ok_or_else(|| {
+            vec![diag::rc_error(
+                diag::E_SNAPSHOT,
+                format!("no entry with ID '{}' is loaded", truncate_id(id)),
+            )]
+        })?;
+        if entry.anchors.is_empty() {
+            return Ok(None);
+        }
+        let doc = annotate::analyse(&entry.source);
+        if doc.has_errors() {
+            return Err(doc.diagnostics);
+        }
+        transclude::fragments_json(&doc, self.citation_style())
+    }
+
     /// `content.bibliography` (01 §4.1; plan D1): the bibliography section
     /// of `refs`, CSL-JSON items, in the site's style.
     pub fn bibliography(&self, refs: &str) -> Result<String, Vec<Diagnostic>> {

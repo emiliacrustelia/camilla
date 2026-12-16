@@ -312,3 +312,29 @@ fn tr5_body_embeds_in_content_annotated() {
         bare.body
     );
 }
+
+/// Spec §7.2, TR5 (phase 11 task 5): `fragments.json` holds each anchor's
+/// `{hash, html}`, keys in order; an entry without anchors has none.
+#[test]
+fn tr5_fragments_json_shape() {
+    let rc = core("editor", &site());
+    let json = rc.fragments_json("src").unwrap().expect("anchors");
+    let one = "<p>One <em>two</em>.</p>";
+    let three = "<h3>Three</h3>";
+    let h = render_core::transclude::hash;
+    assert_eq!(
+        json,
+        format!(
+            "{{\"x\":{{\"hash\":\"{}\",\"html\":\"<p>One <em>two</em>.</p>\"}},\
+             \"y\":{{\"hash\":\"{}\",\"html\":\"<h3>Three</h3>\"}}}}",
+            h(one),
+            h(three)
+        )
+    );
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["x"]["html"], one);
+    assert_eq!(rc.fragments_json("b").unwrap(), None);
+    assert!(rc.fragments_json("gone").is_err());
+    // A draft has no fragments.json in the publish profile: it has no page.
+    assert!(core("publish", &site()).fragments_json("c").is_err());
+}

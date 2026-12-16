@@ -328,6 +328,27 @@ impl Embeds for Site<'_> {
     }
 }
 
+/// `fragments.json` for an analysed entry (spec §7.2; TR5): each anchor's
+/// `{hash, html}`, keys in order, or `None` for an entry without anchors.
+/// `doc` must have no errors.
+pub(crate) fn fragments_json(
+    doc: &Doc,
+    style: CitationStyle,
+) -> Result<Option<String>, Vec<Diagnostic>> {
+    if doc.anchors.is_empty() {
+        return Ok(None);
+    }
+    let mut map = serde_json::Map::new();
+    for id in doc.anchors.keys() {
+        let html = render::fragment_html(doc, id, style)?.unwrap_or_default();
+        map.insert(
+            id.clone(),
+            serde_json::json!({ "hash": hash(&html), "html": html }),
+        );
+    }
+    Ok(Some(serde_json::Value::Object(map).to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
