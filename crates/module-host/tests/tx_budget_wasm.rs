@@ -11,17 +11,30 @@
 //! Measured 2026-12-16 (release host, Apple silicon), `render-preview` of
 //! the embedding page:
 //! - one source of 1 MiB with 1,000 anchors, 10 / 100 / 1,000 embeds:
-//!   46 / 50 / 99 ms; one anchor over a whole 1 MiB source: 69 ms;
+//!   47 / 54 / 100 ms; one anchor over a whole 1 MiB source: 69 ms;
 //! - embeds alternating between two sources of 1 MiB, 10 / 50 / 200 /
 //!   1,000: 458 ms / 2.3 s / 9.1 s / `E-BUDGET-DEADLINE` while the cache
 //!   kept one analysed source, so each embed analysed its source again
-//!   (about 45 ms for 1 MiB); 93 / 94 / 102 / 146 ms once a render found
+//!   (about 45 ms for 1 MiB); 93 / 95 / 103 / 154 ms once a render found
 //!   its copies source by source (`Site::prefetch`);
 //! - twenty sources of 100 KB, 20 / 200 / 2,000 embeds round robin: 91 ms
-//!   / 936 ms / 9.2 s before, 90 / 100 / 199 ms after;
-//! - `snapshot.load` at most 98 ms. A `transclusion.embed` that finds its
-//!   copy in the cache takes under 1 ms; one that must analyse a 1 MiB
-//!   source, at most 93 ms.
+//!   / 936 ms / 9.2 s before, 90 / 100 / 201 ms after;
+//! - dense markup (DEC-24's patterns), an anchor over a whole source near
+//!   the cap embedded by a page of the same markup: 261–699 ms, no trap;
+//!   formulas end in `E-BUDGET` (the page's 16 MiB output);
+//! - copies of raw HTML are sanitized: a page embedding 1 / 4 / 16 anchors,
+//!   each over a whole source of dense inline HTML (`<b>x</b> `): 274 /
+//!   888 / 3,358 ms (past the 2 s default deadline, inside the 10 s
+//!   maximum); 64 such anchors stop at 3,757 ms with `E-BUDGET` (the
+//!   page's output), so the output budget bounds the work;
+//! - entries of 55,665 distinct `tx:` references: 1.1 s each to load
+//!   (16 passed the deadline) while `check_embeds` scanned every block per
+//!   embed, and 32 exhausted memory while each reference was kept as two
+//!   strings and an inverse map; now 104 ms each, 32 entries 3.1 s, then
+//!   `render-preview` 282 ms (55,665 pictures: 66 ms);
+//! - `transclusion.embed` as its own top-level call analyses its source
+//!   each time (the cache lasts one call): at most 66 ms for 1 MiB.
+//!   Within a module's call, embeds of the same source share it.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
@@ -167,6 +180,116 @@ fn g_transclusion_cost_in_wasm() {
         ],
         page: "page",
         embeds: vec![("s0".to_owned(), "w".to_owned()); 2],
+    });
+
+    // Dense markup (DEC-24's patterns): an anchor over a whole source near
+    // the 1 MiB cap, embedded by a page of the same markup near the cap,
+    // so render-preview holds both analyses at once (security review).
+    let room = render_core::annotate::MAX_SOURCE_BYTES - 2048;
+    for (name, unit) in [
+        ("a*", "a*"),
+        ("[a", "[a"),
+        ("emphasis", "a *b* "),
+        ("links", "[l](u) "),
+        ("code spans", "`a"),
+        ("formulas", "$x$ "),
+        ("html", "<b>x</b> "),
+        ("hard breaks", "a\\\n"),
+        ("paragraphs", "a\n\n"),
+        ("list items", "- a\n"),
+        ("quotes", "> a\n\n"),
+        ("table rows", "|a|b|\n"),
+    ] {
+        let dense = unit.repeat((room - 64) / unit.len());
+        patterns.push(Pattern {
+            name: format!("dense {name}, anchor over all"),
+            entries: vec![
+                (
+                    "_source/blog/s0.md".to_owned(),
+                    common::entry(
+                        "s0",
+                        "t.echo@0",
+                        "S",
+                        &format!("[]{{anchor-start=w}}x {dense}x[]{{anchor-end=w}}"),
+                    ),
+                ),
+                (
+                    "_source/blog/page.md".to_owned(),
+                    common::entry("page", "t.echo@0", "P", &format!("![](tx:s0#w)\n\n{dense}")),
+                ),
+            ],
+            page: "page",
+            embeds: vec![("s0".to_owned(), "w".to_owned())],
+        });
+    }
+    // Copies of raw HTML are sanitized (security re-review): k anchors,
+    // each over a whole source of dense inline HTML, embedded by one page,
+    // so a render sanitizes k copies of about 1 MiB until the cache (16
+    // MiB) or the page's output budget stops it.
+    let html = "<b>x</b> ".repeat((room - 64 - 16 * 40) / 9);
+    for k in [1usize, 4, 16, 64] {
+        let starts: String = (0..k).map(|i| format!("[]{{anchor-start=w{i}}}")).collect();
+        let ends: String = (0..k)
+            .rev()
+            .map(|i| format!("[]{{anchor-end=w{i}}}"))
+            .collect();
+        let page: String = (0..k).map(|i| format!("![](tx:s0#w{i})\n\n")).collect();
+        patterns.push(Pattern {
+            name: format!("dense html, {k} anchors over all"),
+            entries: vec![
+                (
+                    "_source/blog/s0.md".to_owned(),
+                    common::entry("s0", "t.echo@0", "S", &format!("{starts}x {html}x{ends}")),
+                ),
+                (
+                    "_source/blog/page.md".to_owned(),
+                    common::entry("page", "t.echo@0", "P", &page),
+                ),
+            ],
+            page: "page",
+            embeds: (0..k).map(|i| ("s0".to_owned(), format!("w{i}"))).collect(),
+        });
+    }
+    // Many distinct references (security review): entries of about 1 MiB
+    // of `tx:` embeds, each to its own anchor, which the index keeps as
+    // inbound references; the source has 1,000 of the anchors.
+    for k in [1usize, 4, 8, 16, 32] {
+        let refs: String = (0..)
+            .map(|i| format!("![](tx:s0#a{i})\n\n"))
+            .scan(0usize, |n, s| {
+                *n += s.len();
+                (*n < room).then_some(s)
+            })
+            .collect();
+        let mut entries = vec![(
+            "_source/blog/s0.md".to_owned(),
+            common::entry("s0", "t.echo@0", "S", &source_body(1_000, 20)),
+        )];
+        for p in 0..k {
+            entries.push((
+                format!("_source/blog/p{p}.md"),
+                common::entry(&format!("p{p}"), "t.echo@0", "P", &refs),
+            ));
+        }
+        let n = refs.matches("tx:").count();
+        patterns.push(Pattern {
+            name: format!("{k} entries of {n} refs"),
+            entries,
+            page: "p0",
+            embeds: Vec::new(),
+        });
+    }
+    // The same number of pictures, for comparison: what the embeds cost
+    // before transclusion adds anything.
+    let pictures: String = (0..55_665).map(|i| format!("![](a{i}.png)\n\n")).collect();
+    patterns.push(Pattern {
+        name: "1 entry of 55665 pictures".to_owned(),
+        entries: vec![(
+            "_source/blog/p0.md".to_owned(),
+            common::entry("p0", "t.echo@0", "P", &pictures),
+        )],
+        page: "p0",
+        embeds: Vec::new(),
     });
 
     let only = std::env::var("TX_BUDGET_FILTER").unwrap_or_default();
