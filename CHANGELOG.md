@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Citations and bibliographies in APA and Chicago notes-bibliography, with merged adjacent APA citations (B4–B6, DEC-15).
 - Render stored external excerpts; acquiring excerpts is planned for 0.2 (EX storage, DEC-15).
 - Same-site transclusion with build-time fallback copies (TR1, TR2, TR4–TR6).
+- Page assembly with standard slots, head metadata, noscript treatment and a content security policy (A5, AN20, requirement M7, 04 M7).
+- `config.toml [slots]` hides, moves and orders the items modules contribute to slots (A5, DEC-20 D8).
 
 ### Changed
 
@@ -37,6 +39,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: a note's body id is `ann-note-ID_body`, so it never equals the id of a note whose ID ends in `-body` (spec §3.2, DEC-23).
 - Internal: render-core needs less memory to load an entry of dense Markdown near the 1 MiB cap, for example 79 MiB instead of 112 MiB for a body of quotes, so a site with such an entry has more room in the 256 MiB budget (04 M9, DEC-24 follow-up).
 - Internal: the site index reads each entry's envelope once instead of twice, so loading a site is 2–13% faster (04 M9, DEC-24 follow-up).
+- A query result's `url` is now relative to the page being rendered, and the root page's own URL is `./` instead of empty (DEC-21).
+- A `config.toml [slots]` table that isn't `hide`, `move` and `order` of `<module-id>/<name>` items now makes the config invalid (A5).
+- Transclusion copies drop the `id` and `name` attributes of raw HTML, which could repeat the embedding page's IDs (04 T8.7).
 - Internal: the site index parses an entry's notes once instead of twice, so an entry with many notes loads faster and in less memory: at the 1 MiB cap, in half the time and 22 MiB instead of 52 MiB (04 M9, DEC-24 follow-up).
 - Internal: render-core collects a Markdown part's nodes in fixed-size chunks instead of one growing vector, so an entry of paragraphs near the 1 MiB cap needs 94 MiB instead of 110 MiB, and an entry's peak memory no longer depends on where that vector finds room (04 M9, DEC-24 follow-up).
 - Internal: render-core keeps only the points where a part's text shifts against the stored file instead of an entry per line, so most entries near the 1 MiB cap need less memory (75 MiB instead of 98 MiB for a body of paragraphs), and a site of 1,024 ordinary entries and a dense one 157 MiB instead of 183 MiB (04 M9, DEC-24 follow-up).
