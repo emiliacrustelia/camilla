@@ -641,7 +641,7 @@ Result: these 55 checks pass (74/74 in total with the draft-3 citation and group
 |---|---|
 | `<title>`, `og:title` | Plain text of the title part. Markers are removed; formatting is dropped; formulas give their TeX source; code gives its text. Any site-name suffix comes from site configuration. |
 | `<meta name="description">`, `og:description` | Front matter `description` if present. Otherwise the plain text of the subtitle. Otherwise the plain text of the body, cut to at most 160 characters at a word boundary, ending in "…". |
-| `og:image`, `og:image:alt` | Front matter `image` and `image_alt` if present. Otherwise the first picture block in the body, with its alt text. Otherwise the site's default image from site configuration, or nothing. The path is resolved to an absolute URL against the site's domain (G2). *Amended by DEC-25 (2026-12-17):* an empty `image` or alt text counts as absent. An image that is external, absolute, `data:` or outside the entry's folder isn't used: the site's default image is, with no alt text. Without alt text, `og:image:alt` is left out. |
+| `og:image`, `og:image:alt` | Front matter `image` and `image_alt` if present. Otherwise the first picture block in the body, with its alt text. Otherwise the site's default image from site configuration, or nothing. The path is resolved to an absolute URL against the site's domain (G2). *Amended by DEC-25 (2026-12-17):* an empty `image` or alt text counts as absent. An image that is external, absolute, `data:`, outside the entry's folder or not a safe file name (04 M8) isn't used: the site's default image is, with no alt text. Without alt text, `og:image:alt` is left out. |
 | `og:type` | `article` |
 | `article:published_time`, `article:modified_time` | Front matter `date` and `updated` |
 | `twitter:card` | `summary_large_image` when there is an image, else `summary` |
@@ -649,7 +649,7 @@ Result: these 55 checks pass (74/74 in total with the draft-3 citation and group
 
 Notes, annotation IDs and numbers never reach the metadata.
 
-**Verified.** Cases v24, v26 and v27 check the derived title, description, image, image alt text and dates; `annref.py page` emits the head and the noscript treatment. The browser check loads the same page twice:
+**Verified.** Cases v24, v26 and v27 check the derived title, description, image, image alt text and dates; `annref.py page` emits the head and the noscript treatment. *Amended by DEC-25 (2026-12-17):* `annref.py page` applies the image rules above, except the safe-name check; the derived `meta` keeps the image as written, so no case checks them. The browser check loads the same page twice:
 
 - **JavaScript disabled:** the notice is visible, the article and its title are hidden, and the full content is still in the DOM.
 - **JavaScript enabled:** no notice element exists and the article is visible.
