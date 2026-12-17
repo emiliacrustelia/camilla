@@ -64,6 +64,8 @@ pub const W_HEADER_LANG: &str = "W-HEADER-LANG";
 /// host refuses it first, and assembly checks again before anything is
 /// written.
 pub const E_AUX_NAME: &str = "E-AUX-NAME";
+/// An `.xml` aux file a browser could run script from (04 M7, T4.3).
+pub use crate::sanitize::E_AUX_CONTENT;
 
 /// The most bytes an assembled page, or one aux file, may have (01 §4.3,
 /// 04 M9; phase 12 decision J).
@@ -409,8 +411,9 @@ fn custom_elements(effective: &EffectiveManifest) -> Vec<String> {
         .collect()
 }
 
-/// Each aux file's name and size, checked before the host writes any
-/// (01 §2.6, §4.3; 04 M8, M9).
+/// Each aux file's name and size, and an `.xml` file's content, checked
+/// before the host writes any (01 §2.6, §4.3; 04 M7, M8, M9, T4.3; the
+/// content check from the phase 12 security review).
 fn check_aux(out: &Output) -> Result<(), Vec<Diagnostic>> {
     let mut errors = Vec::new();
     for (name, bytes) in &out.aux_files {
@@ -421,6 +424,11 @@ fn check_aux(out: &Output) -> Result<(), Vec<Diagnostic>> {
                 E_BUDGET,
                 format!("aux file {name:?} is more than {MAX_OUTPUT_BYTES} bytes"),
             ));
+        } else if name.ends_with(".xml")
+            && let Err(mut d) = sanitize::check_xml_aux(bytes)
+        {
+            d.message = format!("aux file {name:?}: {}", d.message);
+            errors.push(*d);
         }
     }
     if errors.is_empty() {
