@@ -32,8 +32,11 @@
 //! build (decision F). `icon` isn't rendered until Design 22 (phase 27);
 //! a `link` always has a label, so it renders as a text link.
 //!
-//! Contributions stay in their slot and go through step 7's policy check
-//! with the module's output (A5 containment).
+//! Contributions stay in their slot (A5 containment). Items in the body's
+//! slots go through step 7's policy check with the module's output; head
+//! links are outside it, so they are written here from checked fields
+//! only: an allowed `rel`, an `href` that passes the install rule before
+//! and after expansion, and escaped values (04 M7, T8.6).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -41,7 +44,7 @@ use model::checks::is_standard_slot;
 use model::effective::EffectiveManifest;
 use model::manifest::{Contribution, ContributionItem};
 use model::site_config::{ContributionRef, SlotOverrides};
-use model::validate::href_ok;
+use model::validate::{ALLOWED_RELS, href_ok};
 use model::{Diagnostic, ModuleId, Origin};
 
 use super::{W_SLOT_HREF, W_SLOT_NEEDS_JS, W_SLOTS_OVERRIDE};
@@ -310,19 +313,27 @@ fn item_fits(item: ContributionItem, slot: &str) -> bool {
 
 /// The item's HTML (01 §3.2 step 2: v1 items are structured and rendered
 /// here, never raw HTML; A5). `Ok(None)` for an item install refuses (a
-/// `head-link` without `rel`, a `link` without a label); `Err` says how
-/// the expanded `href` breaks the install rule (04 M7).
+/// `head-link` without `rel`, a `link` without a label, a `rel` outside
+/// [`ALLOWED_RELS`], an `href` template that breaks the install rule):
+/// snapshots can be hand-edited, and head links are outside step 7's
+/// check (04 M7, T8.6; phase 12 security review). `Err` says how the
+/// expanded `href` breaks the install rule (04 M7).
 fn render(
     c: &Contribution,
     instance: &IndexedEntry,
     page_path: &str,
 ) -> Result<Option<String>, String> {
-    let url = relative_url(page_path, instance.path.as_str());
-    let expanded = |text: &str| expand(text, &instance.title, &url);
-    let href = expanded(&c.href);
-    href_ok(&href).map_err(|why| format!("href '{href}' {why}"))?;
     let rel = c.rel.as_deref().filter(|r| !r.trim().is_empty());
-    let label = c.label.as_deref().map(expanded);
+    if rel.is_some_and(|r| !ALLOWED_RELS.contains(&r)) || href_ok(&c.href).is_err() {
+        return Ok(None);
+    }
+    let url = relative_url(page_path, instance.path.as_str());
+    let href = expand_href(&c.href, &instance.title, &url)?;
+    href_ok(&href).map_err(|why| format!("href '{href}' {why}"))?;
+    let label = c
+        .label
+        .as_deref()
+        .map(|text| expand(text, &instance.title, &url));
     Ok(match c.item {
         ContributionItem::HeadLink => rel.map(|rel| {
             let mut html = format!("<link rel=\"{}\" href=\"{}\"", esc(rel), esc(&href));
@@ -344,6 +355,29 @@ fn render(
             html
         }),
     })
+}
+
+/// [`expand`] for an `href`: `{title}` becomes one percent-encoded path
+/// segment (RFC 3986 unreserved characters kept), so a title with a space
+/// or a `/` still makes a working link that stays where the template put
+/// it. A title that is `.` or `..` would be a dot segment and climb out of
+/// the instance's folder, so it is refused (04 M7; phase 12 security
+/// review).
+fn expand_href(href: &str, title: &str, url: &str) -> Result<String, String> {
+    if href.contains("{title}") && matches!(title, "." | "..") {
+        return Err(format!(
+            "href '{href}': the title '{title}' can't be a URL segment"
+        ));
+    }
+    let mut segment = String::with_capacity(title.len());
+    for b in title.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            segment.push(char::from(b));
+        } else {
+            segment.push_str(&format!("%{b:02X}"));
+        }
+    }
+    Ok(expand(href, &segment, url))
 }
 
 /// Expands `{instance}` and `{title}` in `text` in one pass, so text a
@@ -927,8 +961,11 @@ mod tests {
         assert!(f.head_links[0].contains("title=\"Main feed\""));
     }
 
-    /// 04 M7: the expanded `href` is checked again with the install rule;
-    /// one that fails is left off with `W-SLOT-HREF`.
+    /// 04 M7 (phase 12 security review): `{title}` in an `href` is one
+    /// percent-encoded path segment, so a title with a space or a `/` makes
+    /// a working link; a title that is `.` or `..` would climb, so that
+    /// item is left off with `W-SLOT-HREF`. The expanded `href` is checked
+    /// again with the install rule.
     #[test]
     fn a5_expanded_href_rechecked() {
         let m = manifest(
@@ -938,25 +975,74 @@ mod tests {
                 "q",
                 "footer",
                 "link",
-                "href = \"feed.xml?t={title}\"\nlabel = \"{title}\"",
+                "href = \"{instance}/{title}/x\"\nlabel = \"{title}\"",
             ),
         );
         let i = site(
             &[m],
             None,
-            &[("a", "t.q@1", "Fine", ""), ("b", "t.q@1", "Not fine", "")],
+            &[
+                ("a", "t.q@1", "Fine", ""),
+                ("b", "t.q@1", "Not fine/ok?", ""),
+                ("c", "t.q@1", "..", ""),
+            ],
         );
         let f = fill_at(&i, "a");
         assert_eq!(
             f.items["footer"],
-            ["<li><a href=\"feed.xml?t=Fine\">Fine</a></li>"]
+            [
+                "<li><a href=\"./Fine/x\">Fine</a></li>",
+                "<li><a href=\"../b/Not%20fine%2Fok%3F/x\">Not fine/ok?</a></li>",
+            ]
         );
         assert_eq!(codes(&f), [W_SLOT_HREF]);
         let message = &f.warnings[0].message;
         assert!(
-            message.contains("t.q/q") && message.contains("'b'") && message.contains("whitespace"),
+            message.contains("t.q/q") && message.contains("'c'") && message.contains("'..'"),
             "{message}"
         );
+    }
+
+    /// 04 M7, T8.6 (phase 12 security review): head links are outside step
+    /// 7, so the install rules a hand-edited snapshot could skip are checked
+    /// again: a `rel` outside the allowed four and an `href` template that
+    /// breaks the install rule leave the item off.
+    #[test]
+    fn t8_6_install_rules_rechecked_at_assembly() {
+        let fields = [
+            contribution(
+                "pre",
+                "head-links",
+                "head-link",
+                "rel = \"preconnect\"\nhref = \"https://x.example/\"",
+            ),
+            contribution(
+                "canon",
+                "head-links",
+                "head-link",
+                "rel = \"canonical\"\nhref = \"https://x.example/\"",
+            ),
+            contribution("tpl", "footer", "link", "href = \"{title}\"\nlabel = \"T\""),
+            contribution(
+                "ok",
+                "head-links",
+                "head-link",
+                "rel = \"me\"\nhref = \"https://x.example/\"",
+            ),
+        ]
+        .concat();
+        let i = site(
+            &[manifest("t.r", "", &fields)],
+            None,
+            &[("a", "t.r@1", "https://x.example/", "")],
+        );
+        let f = fill_at(&i, "a");
+        assert_eq!(
+            f.head_links,
+            ["<link rel=\"me\" href=\"https://x.example/\">"]
+        );
+        assert!(f.items.is_empty(), "{:?}", f.items);
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
     }
 
     /// 01 §3.2 step 2: inner slots only on pages whose module provides
@@ -990,8 +1076,9 @@ mod tests {
     }
 
     /// The snapshot's manifests may be hand-edited: an item install refuses
-    /// (a head-link outside head-links, a link inside it, no rel, no label)
-    /// is left off.
+    /// (a head-link outside head-links, a link inside it, no rel, no label,
+    /// an `href` template that breaks the install rule) is left off
+    /// silently, as install already said why.
     #[test]
     fn a5_items_install_refuses_left_off() {
         let m = manifest(
@@ -1013,6 +1100,6 @@ mod tests {
         assert!(f.head_links.is_empty());
         assert_eq!(f.items.keys().collect::<Vec<_>>(), ["footer"]);
         assert_eq!(labels(f.items.get("footer")), ["OK"]);
-        assert_eq!(codes(&f), [W_SLOT_HREF]);
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
     }
 }
