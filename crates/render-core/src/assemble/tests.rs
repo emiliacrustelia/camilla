@@ -550,3 +550,84 @@ fn a5_slots_placed_around_and_inside_the_part() {
         }
     );
 }
+
+/// A module whose entries contribute a feed link to the head, a header
+/// link, and a footer link that needs JavaScript.
+const FEED: &str = "[module]\nid = \"t.feed\"\nversion = \"1.0.0\"\nhost-api = \"^0.1\"\n\
+    format = \"feed/1\"\n[renderer]\nwasm = \"renderer.wasm\"\n\
+    sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\
+    [[contributions]]\nname = \"alt\"\nslot = \"head-links\"\nitem = \"head-link\"\n\
+    rel = \"alternate\"\nmime = \"application/atom+xml\"\nhref = \"{instance}/feed.xml\"\n\
+    label = \"{title}\"\n\
+    [[contributions]]\nname = \"nav\"\nslot = \"header\"\nitem = \"link\"\nhref = \"{instance}\"\n\
+    label = \"Feed: {title}\"\n\
+    [[contributions]]\nname = \"live\"\nslot = \"footer\"\nitem = \"link\"\nhref = \"{instance}\"\n\
+    label = \"Live\"\nrequires-js = true\n";
+
+fn core_with_feed() -> RenderCore {
+    let lock = format!(
+        "{}[[module]]\nid = \"t.feed\"\nversion = \"1.0.0\"\nsha256 = \"{}\"\nsource = \"package\"\n",
+        lock(),
+        "0".repeat(64)
+    );
+    let snap = json!({
+        "version": 1, "profile": "publish", "lock": lock,
+        "config": "url = \"https://example.org/\"\ntitle = \"Margins\"\nlang = \"en\"\n\
+                   citation-style = \"chicago\"\n",
+        "manifests": [
+            {"id": "t.page", "version": "1.0.0", "source": JS_ROOT},
+            {"id": "t.plain", "version": "1.0.0", "source": PLAIN_ROOT},
+            {"id": "t.feed", "version": "1.0.0", "source": FEED},
+        ],
+        "files": [],
+        "entries": [
+            {"path": "_source/blog/js.md", "source": entry("js", "t.page@1")},
+            {"path": "_source/blog/plain.md", "source": entry("plain", "t.plain@1")},
+            {"path": "_source/feed.md", "source": "+++\nid = \"feed\"\nmodule = \"t.feed@1\"\n+++\n\
+                ::: title\nNews & \"notes\"\n:::\n::: body\nB\n:::\n"},
+        ],
+    });
+    let mut rc = RenderCore::new();
+    let loaded = rc.load(&serde_json::to_vec(&snap).unwrap_or_default());
+    assert!(loaded.is_ok(), "{loaded:?}");
+    rc
+}
+
+/// A5 end to end: contributions reach the head and the header with their
+/// placeholders expanded page-relative and escaped; one that needs
+/// JavaScript is left off a page without it, with a warning, and shown on
+/// a page with it.
+#[test]
+fn a5_contributions_assembled_into_head_and_slots() {
+    let rc = core_with_feed();
+    let a = assemble(&rc, "plain", "<p>x</p>").expect("plain page");
+    assert!(
+        a.html.contains(
+            "\n  <link rel=\"alternate\" href=\"../../feed/feed.xml\" type=\"application/atom+xml\" \
+             title=\"News &amp; &quot;notes&quot;\">\n"
+        ),
+        "{}",
+        a.html
+    );
+    assert!(
+        a.html.contains(
+            "\n<header data-slot=\"header\"><ul><li><a href=\"../../feed/\">Feed: News &amp; \
+             &quot;notes&quot;</a></li></ul></header>\n<main>"
+        ),
+        "{}",
+        a.html
+    );
+    assert!(!a.html.contains("Live"), "{}", a.html);
+    let codes: Vec<&str> = a.warnings.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, [W_SLOT_NEEDS_JS]);
+    let js = assemble(&rc, "js", "<p>x</p>").expect("js page");
+    assert!(
+        js.html.contains(
+            "</main>\n<footer data-slot=\"footer\"><ul><li><a href=\"../../feed/\">Live</a></li>\
+             </ul></footer>\n"
+        ),
+        "{}",
+        js.html
+    );
+    assert!(js.warnings.is_empty(), "{:?}", js.warnings);
+}
