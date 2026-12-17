@@ -1,0 +1,84 @@
+[
+  {
+    "call": "build.assemble-page",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-RESOURCE",
+          "entry": null,
+          "field": null,
+          "message": "the page needs the shared file \"lib:t.page/lib/widget.css\", which the host didn't give",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-ASSEMBLY-RESOURCE",
+          "entry": null,
+          "field": null,
+          "message": "the page needs the shared file \"lib:t.page/lib/widget.js\", which the host didn't give",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-ASSEMBLY-RESOURCE",
+          "entry": null,
+          "field": null,
+          "message": "the page needs the shared file \"katex:css\", which the host didn't give",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.assemble-page",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-LIBRARY",
+          "entry": null,
+          "field": null,
+          "message": "the page names the library \"widget\", which t.plain's chain doesn't declare",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.assemble-page",
+    "result": {
+      "err": [
+        {
+          "code": "E-AUX-NAME",
+          "entry": null,
+          "field": null,
+          "message": "aux file \"index.html\" is reserved for the host",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.assemble-page",
+    "result": {
+      "err": [
+        {
+          "code": "E-SNAPSHOT",
+          "entry": null,
+          "field": null,
+          "message": "no published entry with ID 'nope' is loaded",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]
