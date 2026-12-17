@@ -530,14 +530,16 @@ pub(crate) fn contribution_name_ok(name: &str) -> bool {
 }
 
 /// `[a-z][a-z0-9-]{0,63}` (added check ids, which name `checks/<id>.js`).
-fn check_id_ok(id: &str) -> bool {
+/// Page assembly checks it again (phase 12 security review).
+pub fn check_id_ok(id: &str) -> bool {
     name_ok(id, false)
 }
 
 /// A valid HTML custom element name, restricted to ASCII: a lowercase
 /// letter first, at least one `-`, only `[a-z0-9._-]` (the ASCII part of
-/// HTML's PCENChar), and not one of the eight reserved names.
-fn custom_element_name_ok(name: &str) -> bool {
+/// HTML's PCENChar), and not one of the eight reserved names. Page
+/// assembly checks it again (phase 12 security review).
+pub fn custom_element_name_ok(name: &str) -> bool {
     name.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
         && name.contains('-')
         && name.bytes().all(|b| {
