@@ -15,6 +15,7 @@
 #![cfg_attr(not(test), warn(clippy::indexing_slicing))]
 
 pub mod annotate;
+pub mod assemble;
 pub mod cite;
 pub mod diag;
 pub mod editor;
