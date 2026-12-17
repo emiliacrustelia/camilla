@@ -5,7 +5,7 @@
       "err": [
         {
           "code": "E-ASSEMBLY-RESOURCE",
-          "entry": null,
+          "entry": "margins",
           "field": null,
           "message": "the page needs the shared file \"lib:t.page/lib/widget.css\", which the host didn't give",
           "part": null,
@@ -14,7 +14,7 @@
         },
         {
           "code": "E-ASSEMBLY-RESOURCE",
-          "entry": null,
+          "entry": "margins",
           "field": null,
           "message": "the page needs the shared file \"lib:t.page/lib/widget.js\", which the host didn't give",
           "part": null,
@@ -23,7 +23,7 @@
         },
         {
           "code": "E-ASSEMBLY-RESOURCE",
-          "entry": null,
+          "entry": "margins",
           "field": null,
           "message": "the page needs the shared file \"katex:css\", which the host didn't give",
           "part": null,
@@ -39,7 +39,7 @@
       "err": [
         {
           "code": "E-ASSEMBLY-LIBRARY",
-          "entry": null,
+          "entry": "plain",
           "field": null,
           "message": "the page names the library \"widget\", which t.plain's chain doesn't declare",
           "part": null,
@@ -55,7 +55,7 @@
       "err": [
         {
           "code": "E-AUX-NAME",
-          "entry": null,
+          "entry": "plain",
           "field": null,
           "message": "aux file \"index.html\" is reserved for the host",
           "part": null,

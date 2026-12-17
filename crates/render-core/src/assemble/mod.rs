@@ -107,7 +107,17 @@ pub(crate) fn assemble_page(
     out: &Output,
     resources: &[Resource],
 ) -> Result<Assembled, Vec<Diagnostic>> {
-    assemble_with(index, id, out, resources, |_| {})
+    assemble_with(index, id, out, resources, |_| {}).map_err(|mut errors| {
+        // Each error names the page's entry, if it is one (phase 12
+        // security review).
+        let entry = index.by_id(id).and_then(|e| e.header.as_ref()?.id.clone());
+        for d in &mut errors {
+            if d.entry.is_none() {
+                d.entry.clone_from(&entry);
+            }
+        }
+        errors
+    })
 }
 
 /// [`assemble_page`], with `mutate` applied to the body's regions before
@@ -185,11 +195,18 @@ fn assemble_with(
     let plan = plan::plan(&path, effective)?;
     let mut warnings = filled.warnings;
     warnings.extend(head.warnings);
+    let mut used = picked.used;
+    if let Some(image) = head.image
+        && !used.contains(&image)
+    {
+        used.push(image);
+        used.sort();
+    }
     Ok(Assembled {
         path,
         html,
         plan,
-        resources: picked.used,
+        resources: used,
         warnings,
     })
 }

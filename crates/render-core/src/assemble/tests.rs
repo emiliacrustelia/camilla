@@ -205,7 +205,11 @@ fn table(keys: &[&str]) -> Vec<Resource> {
     keys.iter()
         .map(|k| Resource {
             key: (*k).to_owned(),
-            path: format!("shared/{}.h1", k.replace([':', '/'], "-")),
+            path: if k.starts_with("katex:") {
+                format!("shared/katex/0.18.10/{}.h1", k.replace([':', '/'], "-"))
+            } else {
+                format!("shared/{}.h1", k.replace([':', '/'], "-"))
+            },
         })
         .collect()
 }
@@ -244,7 +248,7 @@ fn c_runtime_and_libraries_follow_what_the_page_uses() {
         head.ends_with(
             "\n  <link rel=\"stylesheet\" href=\"../../shared/lib-t.plain-lib-gallery.css.h1\">\
              \n  <link rel=\"stylesheet\" href=\"../../shared/lib-t.plain-lib-print.css.h1\">\
-             \n  <link rel=\"stylesheet\" href=\"../../shared/katex-css.h1\">\n"
+             \n  <link rel=\"stylesheet\" href=\"../../shared/katex/0.18.10/katex-css.h1\">\n"
         ),
         "{head}"
     );
@@ -260,10 +264,7 @@ fn c_runtime_and_libraries_follow_what_the_page_uses() {
         "{}",
         a.html
     );
-    let mut want: Vec<String> = ALL[..8]
-        .iter()
-        .map(|k| format!("shared/{}.h1", k.replace([':', '/'], "-")))
-        .collect();
+    let mut want: Vec<String> = table(&ALL[..8]).into_iter().map(|r| r.path).collect();
     want.sort();
     assert_eq!(a.resources, want);
 
@@ -290,6 +291,12 @@ fn b_missing_duplicate_or_unsafe_resources_refused() {
         Some(E_ASSEMBLY_RESOURCE)
     );
     assert!(e.iter().any(|d| d.message.contains("katex:css")));
+    // Each error names the page's entry (phase 12 security review).
+    assert!(
+        e.iter()
+            .all(|d| d.entry.as_ref().map(ToString::to_string).as_deref() == Some("plain")),
+        "{e:?}"
+    );
     let mut twice = table(&["katex:css"]);
     twice.extend(table(&["katex:css"]));
     let e = rc.assemble_page("plain", &math, &twice).expect_err("twice");
@@ -695,6 +702,69 @@ fn t8_7_copies_drop_raw_ids_and_names() {
         let copy = v["html"].as_str().unwrap_or_default();
         assert!(sanitize::assert_policy(copy, &profile).is_ok(), "{copy}");
     }
+}
+
+/// 04 M7, `.claude/rules/page-runtime.md` (phase 12 security review):
+/// scripts and library files load only from `shared/`, and KaTeX's CSS only
+/// from the pinned version's folder, so a host mistake can't make another
+/// file run as a script.
+#[test]
+fn m7_scripts_and_katex_only_from_their_folders() {
+    let rc = core_with("publish");
+    let annotated = output("<p class=\"ann-entry\">x</p>");
+    for (key, path, out) in [
+        ("rt:ann-focus", "media/x.js", &annotated),
+        ("rt:ann-focus", "sharedx/x.js", &annotated),
+        (
+            "katex:css",
+            "shared/katex/0.17.0/katex.min.css",
+            &output("<span class=\"math\">x</span>"),
+        ),
+    ] {
+        let mut t = table(&ALL);
+        t.retain(|r| r.key != key);
+        t.push(Resource {
+            key: key.into(),
+            path: path.into(),
+        });
+        let e = rc.assemble_page("plain", out, &t).expect_err(path);
+        assert_eq!(
+            e.first().map(|d| d.code.as_str()),
+            Some(E_ASSEMBLY_RESOURCE),
+            "{path}"
+        );
+        assert!(e.iter().any(|d| d.message.contains("outside")), "{e:?}");
+    }
+    let media = [Resource {
+        key: "media:_source/a.png".into(),
+        path: "media/a.png".into(),
+    }];
+    assert!(
+        rc.assemble_page("plain", &output("<p>x</p>"), &media)
+            .is_ok()
+    );
+}
+
+/// Requirement M7, decision D (phase 12 security review): on a page that
+/// needs JavaScript, a part whose only root is an inner slot placeholder is
+/// wrapped, not marked, so the placeholder keeps its normalized form and
+/// step 2 still fills it.
+#[test]
+fn m7_lone_slot_root_wrapped_and_still_filled() {
+    let (part, _) =
+        sanitize::sanitize_page_part("<site-slot name=\"aside\">x</site-slot>", &[], true)
+            .expect("sanitized");
+    assert_eq!(
+        part,
+        "<div data-requires-js=\"\"><site-slot name=\"aside\"></site-slot></div>"
+    );
+    let items: BTreeMap<String, Vec<String>> =
+        [("aside".to_owned(), vec!["<li>s</li>".to_owned()])].into();
+    let b = body(&part, &items, &["aside".to_owned()]);
+    assert_eq!(
+        b.main,
+        "<div data-requires-js=\"\"><div data-slot=\"aside\"><ul><li>s</li></ul></div></div>"
+    );
 }
 
 /// 04 T4.5 (phase 12 security review): a copy's raw HTML loses the runtime

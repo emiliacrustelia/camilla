@@ -46,6 +46,7 @@
     "waivers": []
   },
   "resources": [
+    "media/cover.9c0d1e.png",
     "shared/rt/ann-focus.1a2b3c.js",
     "shared/rt/cite-popup.4d5e6f.js",
     "shared/rt/tx-refresh.7a8b9c.js"
