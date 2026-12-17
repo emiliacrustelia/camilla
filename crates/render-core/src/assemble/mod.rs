@@ -17,6 +17,7 @@
 
 pub mod csp;
 mod head;
+mod plan;
 mod resources;
 mod slots;
 
@@ -154,10 +155,11 @@ pub(crate) fn assemble_page(
         scripts: &picked.scripts,
     });
     cap(&html, "the assembled page")?;
+    let plan = plan::plan(&path, effective)?;
     Ok(Assembled {
         path,
         html,
-        plan: "null".to_owned(),
+        plan,
         resources: picked.used,
         warnings: head.warnings,
     })
