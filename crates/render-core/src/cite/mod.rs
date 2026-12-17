@@ -227,8 +227,11 @@ pub const POPUP: &str =
     "<div class=\"cite-pop\" id=\"cite-pop\" role=\"tooltip\" aria-hidden=\"true\" hidden></div>";
 
 /// An APA marker or group member (spec §7.3): a link to the bibliography
-/// entry, described by its text (`reftext-KEY`, DEC-23).
+/// entry, described by its text (`reftext-KEY`, DEC-23). Keys are RefKeys,
+/// which need no escaping; they are escaped anyway, as everything written
+/// into an attribute is (phase 12 decision K, defence in depth).
 fn apa_link(key: &str, n: usize, inner: &str) -> String {
+    let key = esc(key);
     format!(
         "<a class=\"cite\" href=\"#ref-{key}\" id=\"cite-ref-{n}\" data-cite-ref=\"{key}\" \
          aria-describedby=\"reftext-{key}\">{inner}</a>"
@@ -328,7 +331,7 @@ pub fn markup(
                 }
                 let html = format!(
                     "<span class=\"cite-group\" data-cite-refs=\"{}\">{inner}</span>",
-                    keys.join(" ")
+                    esc(&keys.join(" "))
                 );
                 out.groups.insert(first.atom, html);
             }
@@ -470,6 +473,7 @@ fn bibliography(out: &mut Vec<String>, heading: &str, items: &[(String, String)]
     out.push(format!("    <h2 id=\"bib-h\">{}</h2>", esc(heading)));
     out.push("    <ul>".to_owned());
     for (key, html) in items {
+        let key = esc(key);
         out.push(format!(
             "      <li id=\"ref-{key}\"><span id=\"reftext-{key}\">{html}</span></li>"
         ));
@@ -529,6 +533,27 @@ mod tests {
     use super::*;
     use crate::annotate::{Doc, analyse};
     use crate::envelope::PartName;
+
+    /// Phase 12 decision K: a key is escaped where it reaches `id`, `href`
+    /// and `data-*`, though RefKeys hold nothing to escape.
+    #[test]
+    fn k_reference_keys_escaped_in_attributes() {
+        let key = "a\"><b x=\"&";
+        let link = apa_link(key, 1, "x");
+        let mut bib = Vec::new();
+        bibliography(&mut bib, "R", &[(key.to_owned(), "t".to_owned())]);
+        for html in std::iter::once(&link).chain(&bib) {
+            assert!(!html.contains("\"><b"), "{html}");
+        }
+        assert!(
+            link.contains("href=\"#ref-a&quot;&gt;&lt;b x=&quot;&amp;\""),
+            "{link}"
+        );
+        assert!(
+            bib.iter().any(|l| l.contains("id=\"ref-a&quot;&gt;&lt;b")),
+            "{bib:?}"
+        );
+    }
 
     const REFS: &str = "[smith2020]\ntype = \"book\"\ntitle = \"Margins and Meaning\"\n\
                         author = [{family = \"Smith\", given = \"Jane\"}]\n\
