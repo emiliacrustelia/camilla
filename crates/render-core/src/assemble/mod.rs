@@ -26,8 +26,9 @@ use model::effective::EffectiveManifest;
 
 use crate::Output;
 use crate::annotate::E_BUDGET;
-use crate::diag::{E_SNAPSHOT, rc_error};
+use crate::diag::{E_SITE_FILE, E_SNAPSHOT, rc_error};
 use crate::index::SiteIndex;
+use crate::render::esc;
 use crate::sanitize;
 use crate::snapshot::IndexProfile;
 
@@ -128,27 +129,75 @@ pub(crate) fn assemble_page(
             warnings: Vec::new(),
         });
     };
+    let config = index.config.as_ref().ok_or_else(|| {
+        vec![rc_error(
+            E_SITE_FILE,
+            "pages can't be assembled without a valid _source/_site/config.toml",
+        )]
+    })?;
     let (part, uses) = page_part(&page.main, effective).map_err(|d| vec![*d])?;
     let picked = resources::pick(&path, &uses, page, effective, resources)?;
-    let mut html = String::from("<!DOCTYPE html><html><head>");
-    for href in &picked.stylesheets {
-        html.push_str(&format!("<link rel=\"stylesheet\" href=\"{href}\">"));
-    }
-    html.push_str("</head><body><main>");
-    html.push_str(&part);
-    html.push_str("</main>");
-    for s in &picked.scripts {
-        html.push_str(s);
-    }
-    html.push_str("</body></html>");
+    let head = head::head(&head::HeadIn {
+        config,
+        page: entry,
+        meta: &page.head,
+        requires_js: effective.requires_js,
+        head_links: &[],
+        stylesheets: &picked.stylesheets,
+        resources,
+    });
+    let html = document(&Document {
+        lang: head.lang.as_deref(),
+        head: &head.head,
+        requires_js: effective.requires_js,
+        part: &part,
+        scripts: &picked.scripts,
+    });
     cap(&html, "the assembled page")?;
     Ok(Assembled {
         path,
         html,
         plan: "null".to_owned(),
         resources: picked.used,
-        warnings: Vec::new(),
+        warnings: head.warnings,
     })
+}
+
+/// The parts of a page's document.
+struct Document<'a> {
+    lang: Option<&'a str>,
+    /// The contents of `<head>` (step 3).
+    head: &'a str,
+    requires_js: bool,
+    /// The module's page part after step 1.
+    part: &'a str,
+    /// `<script>` elements (step 5).
+    scripts: &'a [String],
+}
+
+/// Writes the page skeleton (phase 12 decision D: structure only, until
+/// Designs 7 and 22), one element per line as the reference checker lays
+/// out a page: the head, the noscript notice on a page that needs
+/// JavaScript (spec §3.9), `<main>` around the module's part, then the
+/// scripts.
+fn document(d: &Document<'_>) -> String {
+    let mut html = String::from("<!DOCTYPE html>\n");
+    match d.lang {
+        Some(l) => html.push_str(&format!("<html lang=\"{}\">\n", esc(l))),
+        None => html.push_str("<html>\n"),
+    }
+    html.push_str(&format!("<head>{}</head>\n<body>\n", d.head));
+    if d.requires_js {
+        html.push_str(csp::NOSCRIPT_NOTICE);
+        html.push('\n');
+    }
+    html.push_str(&format!("<main>{}</main>\n", d.part));
+    for s in d.scripts {
+        html.push_str(s);
+        html.push('\n');
+    }
+    html.push_str("</body>\n</html>\n");
+    html
 }
 
 /// Step 1 (01 §3.2; 04 M6; spec §3.9): the module's page part sanitized
@@ -185,6 +234,20 @@ fn check_aux(out: &Output) -> Result<(), Vec<Diagnostic>> {
     } else {
         Err(errors)
     }
+}
+
+/// Percent-encodes (UTF-8, uppercase hex) every byte of a URL path outside
+/// RFC 3986's unreserved characters (`A–Z a–z 0–9 - . _ ~`) and `/`.
+pub(crate) fn percent_encode(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// `E-BUDGET` when `text` is over [`MAX_OUTPUT_BYTES`] (04 M9).

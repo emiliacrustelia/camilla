@@ -25,20 +25,13 @@
 //! Deterministic: no clock and no environment, apart from the crate version
 //! read at compile time.
 
-// The phase 12 orchestrator (`assemble-page`) calls `head`; until it lands,
-// only the tests do.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the phase 12 orchestrator calls it")
-)]
-
 use std::fmt::Write as _;
 
 use model::entry::SOURCE_DIR;
 use model::{Diagnostic, LangTag, Origin, SiteConfig};
 
 use super::csp::{NOSCRIPT_HEAD, csp};
-use super::{Resource, W_HEADER_LANG};
+use super::{Resource, W_HEADER_LANG, percent_encode};
 use crate::HeadMeta;
 use crate::index::IndexedEntry;
 use crate::publish::resolve;
@@ -243,20 +236,6 @@ fn og_image<'a>(h: &HeadIn<'a>) -> Option<(String, Option<&'a str>)> {
         format!("{}{}", h.config.url.as_str(), percent_encode(path)),
         alt,
     ))
-}
-
-/// Percent-encodes (UTF-8, uppercase hex) every byte outside RFC 3986's
-/// unreserved characters (`A–Z a–z 0–9 - . _ ~`) and `/`.
-fn percent_encode(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for b in path.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
-            out.push(char::from(b));
-        } else {
-            let _ = write!(out, "%{b:02X}");
-        }
-    }
-    out
 }
 
 #[cfg(test)]
