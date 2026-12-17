@@ -10,7 +10,7 @@ paths:
 
 # Published-site runtime rules
 
-Sources: 04 M7, M16, T8.1–T8.7; DEC-7, DEC-17; 01 §1.1 (page runtime), §3.2, §3.3; spec §3.6, §3.9, §3.10, §7.3; DEC-12. Readers of the published site are third parties (asset A7). Treat every byte the runtime reads as possibly hostile, even when it comes from our own build.
+Sources: 04 M7, M16, T8.1–T8.7; DEC-7, DEC-17, DEC-25; 01 §1.1 (page runtime), §3.2, §3.3; spec §3.6, §3.9, §3.10, §7.3; DEC-12. Readers of the published site are third parties (asset A7). Treat every byte the runtime reads as possibly hostile, even when it comes from our own build.
 
 ## DOM writes are text-only (M7, T8.1)
 
@@ -47,7 +47,7 @@ Sources: 04 M7, M16, T8.1–T8.7; DEC-7, DEC-17; 01 §1.1 (page runtime), §3.2,
 ## Behaviour contracts
 
 - If a script fails to load, the content is still readable. Only enhancement is lost (spec §3.9).
-- Pages from a module without `requires-js` must be fully usable with JavaScript off (M7, D7). Contributions that need JavaScript are dropped from such pages (A5).
+- Pages from a module without `requires-js` must be fully usable with JavaScript off (M7, D7). Contributions that need JavaScript are dropped from such pages (A5). On pages whose module requires JavaScript, their slot `link` items carry `data-requires-js`, so the noscript style hides them (DEC-25).
 - Hover never triggers annotation focus (AN10). Focus clears on a click or tap elsewhere, or on Escape (AN18).
 - Respect `prefers-reduced-motion`. Avoid layout shift and long tasks (DEC-12 checks 1, 11, 15).
 - Don't act on reserved vocabulary (`data-tx-*`, `data-ann*`, `data-requires-js`, `data-field`, classes `tx`, `ann-*`, `math`) outside the elements render-core emits (04 T4.5).

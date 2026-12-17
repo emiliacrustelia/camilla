@@ -14,7 +14,7 @@ paths:
 
 # Module host and WASM rules
 
-Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC-10, DEC-14 D1; 04 TB4, M8, M9, M11, M14; SEC5.
+Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC-10, DEC-14 D1, DEC-25; 04 TB4, M8, M9, M11, M14; SEC5.
 
 ## Layering and determinism (01 §1.2, §3.6)
 
@@ -54,7 +54,7 @@ Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC
 ## Identity and output (M8, M11)
 
 - `core.*` ids are reserved for built-ins served from the binary. A module's sha256 is re-checked at **every** load, not only at install.
-- Aux files: one path segment, `.xml`, `.json` or `.txt` only, and never a reserved host name (`index.html`, `index.json`, `fragments.json`).
+- Aux files: one path segment, `.xml`, `.json` or `.txt` only, and never a reserved host name (`index.html`, `index.json`, `fragments.json`). Page assembly refuses `.xml` aux files that carry the script vectors DEC-25 lists (`E-AUX-CONTENT`): never loosen that check, and write aux files only after `build.assemble-page` succeeds.
 - Module HTML is sanitized with the `module` profile at the host boundary (01 §3.2 step 1). The host writes all output; modules have no write import.
 
 ## WIT changes
