@@ -31,6 +31,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use model::effective::{EffectiveManifest, MAX_CHAIN_LEN, fold};
 use model::header::{E_ENV, E_HEADER_TYPE};
+use model::validate;
 use model::{
     Diagnostic, EntryPath, Header, Manifest, ModuleRef, ModulesLock, Origin, SafePath, SiteConfig,
 };
@@ -699,6 +700,25 @@ impl SiteIndex {
             }
             (id, version) = (parent.id.clone(), prow.version.clone());
         }
+        // Install checked these (01 §2.1), but a snapshot can be
+        // hand-edited, and both reach the page: custom element names widen
+        // the `module` sanitizer profile (04 M6), and added check ids name
+        // probe files in the check plan (04 T7.8; phase 12 security review).
+        for m in &chain {
+            let id = &m.module.id;
+            for element in m.libraries.iter().flat_map(|l| &l.custom_elements) {
+                if !validate::custom_element_name_ok(element) {
+                    return Err(fail(format!(
+                        "{reference}: {id} declares {element:?}, which isn't a valid custom element name"
+                    )));
+                }
+            }
+            if let Some(check) = m.checks.add.iter().find(|c| !validate::check_id_ok(c)) {
+                return Err(fail(format!(
+                    "{reference}: {id} adds the check {check:?}, which isn't a check id"
+                )));
+            }
+        }
         fold(&chain).map_err(|e| fail(format!("{reference}: {e}")))
     }
 
@@ -941,6 +961,36 @@ mod module_tests {
         assert_eq!(chain, ["t.kid", "t.root"]);
         assert!(f.requires_js);
         assert_eq!(f.slots_provided, ["aside"]);
+    }
+
+    /// 04 M6, T7.8 (phase 12 security review): install checked custom
+    /// element names and added check ids, but a snapshot can be hand-edited,
+    /// so resolution checks them again: one would widen the sanitizer's
+    /// profile, the other names a probe file in the check plan.
+    #[test]
+    fn m6_chain_names_checked_again() {
+        for (extra, want) in [
+            (
+                "[[libraries]]\nname = \"w\"\nscript = \"w.js\"\ncustom-elements = [\"script\"]\n",
+                "isn't a valid custom element name",
+            ),
+            ("[checks]\nadd = [\"../probe\"]\n", "isn't a check id"),
+        ] {
+            let entry = "+++\nid = \"e\"\nmodule = \"t.root@1\"\n+++\n::: title\nT\n:::\n\
+                         ::: body\nB\n:::\n";
+            let snap = serde_json::json!({
+                "version": 1, "profile": "publish", "config": null,
+                "lock": lock(&[("t.root", "1.2.0")]),
+                "manifests": [{"id": "t.root", "version": "1.2.0", "source": format!("{ROOT}{extra}")}],
+                "files": [], "entries": [{"path": "_source/e.md", "source": entry}],
+            });
+            let i = SiteIndex::load(&serde_json::to_vec(&snap).unwrap_or_default());
+            assert!(i.is_ok(), "{i:?}");
+            let i = i.unwrap_or_else(|_| unreachable!());
+            let d = effective(&i).expect_err(want);
+            assert_eq!(d.code, E_ASSEMBLY_MODULE);
+            assert!(d.message.contains(want), "{}", d.message);
+        }
     }
 
     /// Each way resolution fails gives `E-ASSEMBLY-MODULE` with the reason.
