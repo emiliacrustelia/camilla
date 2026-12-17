@@ -47,6 +47,8 @@
 //! | `editor.parse-entry` | `source` |
 //! | `editor.serialize-entry` | `model` |
 //! | `editor.render-preview` | `id` |
+//! | `build.assemble-page` | `id`, `output` (`page`: `main`, `head`, `libraries`; `aux-files`: `[name, text]` pairs), `resources` (`[key, path]` pairs) |
+//! | `build.site-outputs` | none |
 //!
 //! Inside a snapshot or a delta, a `source`, `config` or `lock` text may be
 //! an array of lines instead of a string: the lines are joined with `\n`
@@ -72,7 +74,9 @@ use std::sync::OnceLock;
 
 use module_host::HostEngine;
 use module_host::rc::RenderCoreHost;
-use module_host::rc::bindings::exports::site::module::build::PublishFiles;
+use module_host::rc::bindings::exports::site::module::build::{
+    Assembled, PublishFiles, SharedFile,
+};
 use module_host::rc::bindings::exports::site::module::content::Profile;
 use module_host::rc::bindings::exports::site::module::site::EntrySummary;
 use module_host::rc::bindings::exports::site::module::snapshot::Caller;
@@ -235,6 +239,85 @@ fn output_json(o: &Output) -> Value {
         "page": o.page.as_ref().map(page_json),
         "aux-files": o.aux_files.iter().map(|(name, bytes)| json!([name, hex(bytes)])).collect::<Vec<_>>(),
     })
+}
+
+fn assembled_json(a: &Assembled) -> Value {
+    json!({
+        "path": a.path,
+        "html": a.html,
+        "plan": a.plan,
+        "resources": a.resources,
+        "warnings": diagnostics_json(&a.warnings),
+    })
+}
+
+/// A step's `output` (phase 12): a page with `main`, an optional `head`
+/// (`title`, `description`, `image`, `image-alt`, `published`, `modified`)
+/// and `libraries`, or `null`; `aux-files` as `[name, text]` pairs.
+fn output_from(step: &Step<'_>) -> Output {
+    let o = step
+        .get("output")
+        .unwrap_or_else(|| step.fail("needs `output`"));
+    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    let page = o.get("page").filter(|p| !p.is_null()).map(|p| {
+        let h = p.get("head").cloned().unwrap_or(Value::Null);
+        Page {
+            main: s(p, "main").unwrap_or_default(),
+            head: HeadMeta {
+                title: s(&h, "title").unwrap_or_default(),
+                description: s(&h, "description"),
+                image: s(&h, "image"),
+                image_alt: s(&h, "image-alt"),
+                published: s(&h, "published"),
+                modified: s(&h, "modified"),
+            },
+            libraries: p
+                .get("libraries")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|l| l.as_str().map(str::to_owned))
+                .collect(),
+            search_index: None,
+        }
+    });
+    let aux_files = o
+        .get("aux-files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|pair| {
+            match (
+                pair.get(0).and_then(Value::as_str),
+                pair.get(1).and_then(Value::as_str),
+            ) {
+                (Some(n), Some(t)) => (n.to_owned(), t.as_bytes().to_vec()),
+                _ => step.fail("an aux file is a [name, text] pair"),
+            }
+        })
+        .collect();
+    Output { page, aux_files }
+}
+
+/// A step's `resources`: `[key, path]` pairs.
+fn shared_files_from(step: &Step<'_>) -> Vec<SharedFile> {
+    step.get("resources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|pair| {
+            match (
+                pair.get(0).and_then(Value::as_str),
+                pair.get(1).and_then(Value::as_str),
+            ) {
+                (Some(k), Some(p)) => SharedFile {
+                    key: k.to_owned(),
+                    path: p.to_owned(),
+                },
+                _ => step.fail("a resource is a [key, path] pair"),
+            }
+        })
+        .collect()
 }
 
 /// `result<T, list<diagnostic>>` as `{"ok": T}` or `{"err": [...]}`.
@@ -592,6 +675,28 @@ fn run_step(rc: &mut RenderCoreHost, step: &Step<'_>, repetition: u64) -> Value 
                 .call(|b, s| b.site_module_editor().call_render_preview(s, &id))
                 .unwrap_or_else(|t| trapped(t));
             result_json(&r, output_json)
+        }
+        "build.assemble-page" => {
+            step.only(&["id", "output", "resources"]);
+            let (id, out, files) = (
+                step.string("id"),
+                output_from(step),
+                shared_files_from(step),
+            );
+            let r = rc
+                .call(|b, s| {
+                    b.site_module_build()
+                        .call_assemble_page(s, &id, &out, &files)
+                })
+                .unwrap_or_else(|t| trapped(t));
+            result_json(&r, assembled_json)
+        }
+        "build.site-outputs" => {
+            step.only(&[]);
+            let r = rc
+                .call(|b, s| b.site_module_build().call_site_outputs(s))
+                .unwrap_or_else(|t| trapped(t));
+            result_json(&r, |j| Value::String(j.clone()))
         }
         other => step.fail(&format!("unknown call {other:?}")),
     }

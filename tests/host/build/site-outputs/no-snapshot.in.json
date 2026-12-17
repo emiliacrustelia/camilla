@@ -1,0 +1,10 @@
+{
+  "about": "Before any snapshot is loaded there is nothing to make (E-SNAPSHOT).",
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "build.site-outputs",
+      "args": []
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "about": "Each published entry's fragments.json by page folder (spec §7.2, TR5; phase 12 decision J): the root page's under \"\", a raw-HTML copy without its id and name (04 T8.7), and none for entries without anchors or for drafts.",
+  "snapshot": "assembly-site-publish",
+  "calls": [
+    {
+      "call": "build.site-outputs",
+      "args": []
+    }
+  ]
+}

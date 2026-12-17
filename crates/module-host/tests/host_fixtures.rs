@@ -29,8 +29,7 @@ use wasmtime::component::{Component, Instance, Linker, Type, Val};
 
 /// Functions without fixtures yet, with the phase that adds them. They
 /// return fixed values or `E-UNIMPLEMENTED` today.
-const PENDING_FUNCTIONS: [(&str, &str); 2] =
-    [("build/site-outputs", "12"), ("assets/resolve", "13")];
+const PENDING_FUNCTIONS: [(&str, &str); 1] = [("assets/resolve", "13")];
 
 const PACKAGE: &str = "site:module/";
 const VERSION: &str = "@0.1.0";

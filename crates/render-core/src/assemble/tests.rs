@@ -655,6 +655,27 @@ fn anchored(profile: &str) -> RenderCore {
     rc
 }
 
+/// Phase 12 decision J (spec §7.2, TR5): `site-outputs` gives each
+/// published entry's `fragments.json` by page folder; entries without
+/// anchors and drafts have none. Publish profile only.
+#[test]
+fn j_site_outputs_gives_fragments_by_page_folder() {
+    let rc = anchored("publish");
+    let out: serde_json::Value =
+        serde_json::from_str(&rc.site_outputs().expect("outputs")).expect("JSON");
+    let folders: Vec<&String> = out["fragments"].as_object().expect("map").keys().collect();
+    assert_eq!(folders, ["", "blog/a/"]);
+    for (folder, id) in [("", "home"), ("blog/a/", "a")] {
+        assert_eq!(
+            out["fragments"][folder].as_str(),
+            rc.fragments_json(id).expect("made").as_deref(),
+            "{folder}"
+        );
+    }
+    let e = anchored("editor").site_outputs().expect_err("editor");
+    assert_eq!(e.first().map(|d| d.code.as_str()), Some(E_ASSEMBLY_PROFILE));
+}
+
 /// Phase 12 decision J, 04 T8.7: a copy's raw HTML keeps its other
 /// attributes but loses `id` and `name`, which could repeat the
 /// embedding page's; every copy meets the policy.

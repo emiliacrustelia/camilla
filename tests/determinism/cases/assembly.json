@@ -1,0 +1,225 @@
+{
+  "about": "Page assembly and site outputs (01 \u00a73.2; A5, AN20, M7, P5; phase 12): a page with and without JavaScript, contributions placed and left off, the head, the check plan, an output with no page, and fragments.json by page folder. Non-ASCII text in the page part and the head.",
+  "steps": [
+    {
+      "call": "snapshot.load",
+      "snapshot": {
+        "version": 1,
+        "profile": "publish",
+        "entries": [
+          {
+            "path": "_source/news.md",
+            "source": "+++\nid = \"news\"\nmodule = \"t.contrib@0\"\n+++\n::: title\nNews & \"notes\"\n:::\n::: body\nFeed.\n:::\n"
+          },
+          {
+            "path": "_source/blog/margins.md",
+            "source": "+++\nid = \"margins\"\nmodule = \"t.page@1\"\nlang = \"de\"\n+++\n::: title\nOn margins\n:::\n::: body\nArea $x^2$.\n:::\n"
+          },
+          {
+            "path": "_source/blog/plain.md",
+            "source": "+++\nid = \"plain\"\nmodule = \"t.plain@1\"\nlang = \"not a tag!\"\n+++\n::: title\nPlain\n:::\n::: body\nText.\n:::\n"
+          },
+          {
+            "path": "_source/index.md",
+            "source": "+++\nid = \"home\"\nmodule = \"t.plain@1\"\n+++\n::: title\nHome\n:::\n::: body\nWelcome.\n:::\n"
+          },
+          {
+            "path": "_source/drafts/d.md",
+            "source": "+++\nid = \"d\"\nmodule = \"t.contrib@0\"\ndraft = true\n+++\n::: title\nDraft\n:::\n::: body\nNo.\n:::\n"
+          },
+          {
+            "path": "_source/blog/anchors.md",
+            "source": "+++\nid = \"anchors\"\nmodule = \"t.plain@1\"\n+++\n::: title\nAnchors\n:::\n::: body\n[]{anchor-start=x}One <b id=\"dup\">raw</b> *two* $x^2$.[]{anchor-end=x}\n\n[]{anchor-block=y}## Caf\u00e9\n:::\n"
+          }
+        ],
+        "config": "url = \"https://example.org/notes/\"\ntitle = \"Margins\"\nlang = \"en\"\ncitation-style = \"chicago\"\ndefault-image = \"media/cover.png\"\n\n[slots]\nhide = [\"t.contrib/old\"]\nmove = { \"t.contrib/about\" = \"footer\" }\n",
+        "lock": "version = 1\n\n[[module]]\nid = \"t.contrib\"\nversion = \"0.1.0\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nsource = \"package\"\n\n[[module]]\nid = \"t.page\"\nversion = \"1.0.0\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nsource = \"package\"\n\n[[module]]\nid = \"t.plain\"\nversion = \"1.0.0\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nsource = \"package\"\n",
+        "manifests": [
+          {
+            "id": "t.contrib",
+            "version": "0.1.0",
+            "source": "# Test module t.contrib (phase 12 task 10): every entry it renders\n# contributes a feed link to head-links, two header links and a footer\n# link that needs JavaScript (A5, 01 \u00a72.1, DEC-20 D8). The host fixtures'\n# config hides one header link and moves the other to the footer\n# (phase 12 decision F). `render` writes feed.xml and no page, like\n# core.feed. `cargo xtask test-modules` writes the built component's\n# sha256 into [renderer].\n[module]\nid = \"t.contrib\"\nversion = \"0.1.0\"\nhost-api = \"^0.1\"\nformat = \"contrib/1\"\n\n[renderer]\nwasm = \"renderer.wasm\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\n[capabilities]\nimports = []\n\n[[contributions]]\nname = \"feed\"\nslot = \"head-links\"\nitem = \"head-link\"\nrel = \"alternate\"\nmime = \"application/atom+xml\"\nhref = \"{instance}/feed.xml\"\nlabel = \"{title}\"\n\n[[contributions]]\nname = \"home\"\nslot = \"header\"\nitem = \"link\"\nhref = \"{instance}\"\nlabel = \"{title}\"\norder = 1\n\n[[contributions]]\nname = \"about\"\nslot = \"header\"\nitem = \"link\"\nhref = \"{instance}#about\"\nlabel = \"About\"\norder = 2\n\n[[contributions]]\nname = \"old\"\nslot = \"header\"\nitem = \"link\"\nhref = \"{instance}?old\"\nlabel = \"Old links\"\n\n[[contributions]]\nname = \"live\"\nslot = \"footer\"\nitem = \"link\"\nhref = \"{instance}#live\"\nlabel = \"Live updates\"\nrequires-js = true\n"
+          },
+          {
+            "id": "t.page",
+            "version": "1.0.0",
+            "source": "[module]\nid = \"t.page\"\nversion = \"1.0.0\"\nhost-api = \"^0.1\"\nformat = \"page/1\"\nrequires-js = true\n\n[renderer]\nwasm = \"renderer.wasm\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\n[[libraries]]\nname = \"widget\"\nscript = \"lib/widget.js\"\ncss = [\"lib/widget.css\"]\ncustom-elements = [\"x-widget\"]\nrequires-js = true\n\n[slots]\nprovides = [\"aside\"]\n\n[checks]\nadd = [\"page-probe\"]\n\n[[checks.waive]]\ncheck = \"jank\"\nreason = \"The widget animates once on load.\"\n\n[[checks.waive]]\ncheck = \"overlap\"\nscope = { selector = \".x-widget-badge\" }\nreason = \"The badge overlaps its icon by design.\"\n"
+          },
+          {
+            "id": "t.plain",
+            "version": "1.0.0",
+            "source": "[module]\nid = \"t.plain\"\nversion = \"1.0.0\"\nhost-api = \"^0.1\"\nformat = \"plain/1\"\n\n[renderer]\nwasm = \"renderer.wasm\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n"
+          }
+        ],
+        "files": [
+          "_source/blog/cover.png",
+          "_source/media/cover.png"
+        ]
+      }
+    },
+    {
+      "call": "build.assemble-page",
+      "id": "plain",
+      "resources": [
+        [
+          "rt:ann-focus",
+          "shared/rt/ann-focus.1a2b3c.js"
+        ],
+        [
+          "rt:cite-popup",
+          "shared/rt/cite-popup.4d5e6f.js"
+        ],
+        [
+          "rt:tx-refresh",
+          "shared/rt/tx-refresh.7a8b9c.js"
+        ],
+        [
+          "katex:css",
+          "shared/katex/0.18.10/katex.min.css"
+        ],
+        [
+          "lib:t.page/lib/widget.js",
+          "shared/lib/t.page/widget.3c4d5e.js"
+        ],
+        [
+          "lib:t.page/lib/widget.css",
+          "shared/lib/t.page/widget.6f7a8b.css"
+        ],
+        [
+          "media:_source/media/cover.png",
+          "media/cover.9c0d1e.png"
+        ],
+        [
+          "media:_source/blog/cover.png",
+          "blog/margins/cover.2b3c4d.png"
+        ]
+      ],
+      "output": {
+        "page": {
+          "main": "<article class=\"ann-entry\" data-ann-entry data-requires-js>\n<p>Caf\u00e9 \u6771\u4eac &amp; <span class=\"cite\">[1]</span></p>\n<div class=\"tx\" data-tx-src=\"../anchors/\">copy</div>\n</article>\n",
+          "head": {
+            "title": "Plain \u00e9t\u00e9",
+            "description": "Une page.",
+            "published": "2026-12-01"
+          },
+          "libraries": []
+        },
+        "aux-files": []
+      }
+    },
+    {
+      "call": "build.assemble-page",
+      "id": "margins",
+      "resources": [
+        [
+          "rt:ann-focus",
+          "shared/rt/ann-focus.1a2b3c.js"
+        ],
+        [
+          "rt:cite-popup",
+          "shared/rt/cite-popup.4d5e6f.js"
+        ],
+        [
+          "rt:tx-refresh",
+          "shared/rt/tx-refresh.7a8b9c.js"
+        ],
+        [
+          "katex:css",
+          "shared/katex/0.18.10/katex.min.css"
+        ],
+        [
+          "lib:t.page/lib/widget.js",
+          "shared/lib/t.page/widget.3c4d5e.js"
+        ],
+        [
+          "lib:t.page/lib/widget.css",
+          "shared/lib/t.page/widget.6f7a8b.css"
+        ],
+        [
+          "media:_source/media/cover.png",
+          "media/cover.9c0d1e.png"
+        ],
+        [
+          "media:_source/blog/cover.png",
+          "blog/margins/cover.2b3c4d.png"
+        ]
+      ],
+      "output": {
+        "page": {
+          "main": "<article class=\"ann-entry\" data-ann-entry><p>Area <span class=\"math math-inline\">x\u00b2</span>.</p><x-widget data-n=\"3\">w</x-widget><site-slot name=\"aside\"></site-slot></article>",
+          "head": {
+            "title": "On margins",
+            "image": "cover.png",
+            "image-alt": "A wide margin"
+          },
+          "libraries": [
+            "widget"
+          ]
+        },
+        "aux-files": []
+      }
+    },
+    {
+      "call": "build.assemble-page",
+      "id": "news",
+      "resources": [
+        [
+          "rt:ann-focus",
+          "shared/rt/ann-focus.1a2b3c.js"
+        ],
+        [
+          "rt:cite-popup",
+          "shared/rt/cite-popup.4d5e6f.js"
+        ],
+        [
+          "rt:tx-refresh",
+          "shared/rt/tx-refresh.7a8b9c.js"
+        ],
+        [
+          "katex:css",
+          "shared/katex/0.18.10/katex.min.css"
+        ],
+        [
+          "lib:t.page/lib/widget.js",
+          "shared/lib/t.page/widget.3c4d5e.js"
+        ],
+        [
+          "lib:t.page/lib/widget.css",
+          "shared/lib/t.page/widget.6f7a8b.css"
+        ],
+        [
+          "media:_source/media/cover.png",
+          "media/cover.9c0d1e.png"
+        ],
+        [
+          "media:_source/blog/cover.png",
+          "blog/margins/cover.2b3c4d.png"
+        ]
+      ],
+      "output": {
+        "page": null,
+        "aux-files": [
+          [
+            "feed.xml",
+            "<feed/>"
+          ]
+        ]
+      }
+    },
+    {
+      "call": "build.assemble-page",
+      "id": "plain",
+      "resources": [],
+      "output": {
+        "page": {
+          "main": "<span class=\"math\">x</span>",
+          "libraries": []
+        },
+        "aux-files": []
+      }
+    },
+    {
+      "call": "build.site-outputs"
+    }
+  ]
+}

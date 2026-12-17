@@ -23,10 +23,10 @@ mod slots;
 
 use std::collections::BTreeMap;
 
-use model::Diagnostic;
 use model::aux_name::check_aux_name;
 use model::checks::is_standard_slot;
 use model::effective::EffectiveManifest;
+use model::{CitationStyle, Diagnostic};
 
 use crate::Output;
 use crate::annotate::E_BUDGET;
@@ -329,6 +329,57 @@ fn document(d: &Document<'_>) -> String {
     }
     html.push_str("</body>\n</html>\n");
     html
+}
+
+/// `build.site-outputs` (phase 12 decision J): the files render-core
+/// writes for the whole site, as `{"fragments": {"<page folder>":
+/// "<fragments.json>"}}`, one per published entry with anchors (spec §7.2,
+/// TR5). Each copy is checked against the policy and capped as
+/// [`crate::transclude`] makes it. Publish profile only. `index.json` is
+/// phase 13's.
+pub(crate) fn site_outputs(
+    index: &SiteIndex,
+    style: CitationStyle,
+) -> Result<String, Vec<Diagnostic>> {
+    if index.profile != IndexProfile::Publish {
+        return Err(vec![rc_error(
+            E_ASSEMBLY_PROFILE,
+            "site outputs are made only from a publish snapshot",
+        )]);
+    }
+    let mut fragments = serde_json::Map::new();
+    let mut errors = Vec::new();
+    for e in index.queryable() {
+        if e.anchors.is_empty() {
+            continue;
+        }
+        let doc = crate::annotate::analyse(&e.source);
+        let made = if doc.has_errors() {
+            Err(doc.diagnostics)
+        } else {
+            crate::transclude::fragments_json(&doc, style)
+        };
+        match made {
+            Ok(Some(json)) => {
+                let folder = match e.path.as_str() {
+                    "" => String::new(),
+                    p => format!("{p}/"),
+                };
+                fragments.insert(folder, serde_json::Value::String(json));
+            }
+            Ok(None) => {}
+            Err(ds) => errors.extend(ds.into_iter().map(|mut d| {
+                if d.entry.is_none() {
+                    d.entry = e.header.as_ref().and_then(|h| h.id.clone());
+                }
+                d
+            })),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    Ok(serde_json::json!({ "fragments": fragments }).to_string())
 }
 
 /// The custom elements the chain's libraries declare: the `module`
