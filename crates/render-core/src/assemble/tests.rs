@@ -329,3 +329,101 @@ fn c_libraries_checked_against_the_chain_and_requires_js() {
         "<script type=\"module\" src=\"../../shared/lib-t.page-widget.js.h1\"></script>"
     ));
 }
+
+/// A module that adds a check and waives or exempts others, as written
+/// (the snapshot's manifests are not validated again at install).
+fn waiving(waivers: &str) -> RenderCore {
+    let root = format!(
+        "[module]\nid = \"t.w\"\nversion = \"2.1.0\"\nhost-api = \"^0.1\"\nformat = \"w/1\"\n\
+         [renderer]\nwasm = \"renderer.wasm\"\nsha256 = \"{z}\"\n\
+         [checks]\nadd = [\"w-probe\"]\n{waivers}",
+        z = "0".repeat(64)
+    );
+    let snap = json!({
+        "version": 1, "profile": "publish",
+        "config": "url = \"https://example.org/\"\ntitle = \"M\"\nlang = \"en\"\n\
+                   citation-style = \"chicago\"\n",
+        "lock": format!(
+            "version = 1\n[[module]]\nid = \"t.w\"\nversion = \"2.1.0\"\nsha256 = \"{}\"\n\
+             source = \"package\"\n",
+            "0".repeat(64)
+        ),
+        "manifests": [{"id": "t.w", "version": "2.1.0", "source": root}],
+        "files": [],
+        "entries": [{"path": "_source/w.md", "source": entry("w", "t.w@2")}],
+    });
+    let mut rc = RenderCore::new();
+    let loaded = rc.load(&serde_json::to_vec(&snap).unwrap_or_default());
+    assert!(loaded.is_ok(), "{loaded:?}");
+    rc
+}
+
+/// P5, decision G: the plan lists every check that runs, waived ones
+/// included, with the declaring module of added ones; page-wide waivers
+/// and scoped exemptions are kept apart.
+#[test]
+fn p5_effective_checks_include_waived() {
+    let rc = waiving(
+        "[[checks.waive]]\ncheck = \"jank\"\nreason = \"long list\"\n\
+         [[checks.waive]]\ncheck = \"overlap\"\nscope = { selector = \".x\" }\nreason = \"r\"\n",
+    );
+    let a = rc
+        .assemble_page("w", &output("<p>x</p>"), &[])
+        .expect("assembles");
+    let plan: serde_json::Value = serde_json::from_str(&a.plan).expect("JSON");
+    let ids: Vec<&str> = plan["checks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    let mut want: Vec<&str> = model::checks::BASELINE.iter().map(|c| c.id).collect();
+    want.push("w-probe");
+    assert_eq!(ids, want);
+    assert!(ids.contains(&"jank"), "waived checks are still listed");
+    assert_eq!(
+        plan["checks"][12],
+        json!({"id": "w-probe", "module": "t.w"})
+    );
+    assert_eq!(
+        (&plan["page"], &plan["module"], &plan["requires_js"]),
+        (&json!("w/"), &json!("t.w@2.1.0"), &json!(false))
+    );
+    assert_eq!(
+        plan["waivers"],
+        json!([{"check": "jank", "module": "t.w", "reason": "long list"}])
+    );
+    assert_eq!(
+        plan["exemptions"],
+        json!([{"check": "overlap", "selector": ".x", "module": "t.w", "reason": "r"}])
+    );
+}
+
+/// P5, decision G: assembly fails closed on a waiver of a non-waivable
+/// check, of a check that doesn't run, or without a reason.
+#[test]
+fn p5_waiver_of_non_waivable_check_refused() {
+    for (waive, why) in [
+        (
+            "check = \"broken-resources\"\nreason = \"r\"",
+            "can't be waived",
+        ),
+        (
+            "check = \"blank-screen\"\nscope = { selector = \"p\" }\nreason = \"r\"",
+            "can't be waived",
+        ),
+        ("check = \"blog-wide-math\"\nreason = \"r\"", "doesn't run"),
+        ("check = \"jank\"\nreason = \"  \"", "without a reason"),
+    ] {
+        let rc = waiving(&format!("[[checks.waive]]\n{waive}\n"));
+        let e = rc
+            .assemble_page("w", &output("<p>x</p>"), &[])
+            .expect_err(why);
+        assert_eq!(
+            e.first().map(|d| d.code.as_str()),
+            Some(E_ASSEMBLY_WAIVER),
+            "{why}"
+        );
+        assert!(e.iter().any(|d| d.message.contains(why)), "{e:?}");
+    }
+}
