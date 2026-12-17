@@ -29,7 +29,7 @@ Every published page has four standard slots: `head-links` (links in the page's 
    order = 1
    ```
 
-   Each entry that uses the module adds its items. `{instance}` becomes the URL of that entry's page, relative to the page being built, and `{title}` becomes the entry's title as plain text.
+   Each entry that uses the module adds its items. `{instance}` becomes the URL of that entry's page, relative to the page being built. `{title}` becomes the entry's title: as plain text in a `label`, and as one percent-encoded path segment in an `href`, so a title with spaces still makes a working link. An entry whose title is `.` or `..` can't fill an `href`: its item is left off, with `W-SLOT-HREF`.
 
 2. To change what appears, edit `_source/_site/config.toml`. Name each item as `<module-id>/<name>`:
 
@@ -76,7 +76,8 @@ A5, DEC-20 D8; 01 §3.2 step 2; phase 12 decisions E and F.
 
 ## Security notes
 
-- Every item's link and text are escaped, and an item's `href` is checked again after `{instance}` is filled in. An item that fails the check is left off with `W-SLOT-HREF` (04 M7).
+- Every item's link and text are escaped, and an item's `href` is checked again after `{instance}` and `{title}` are filled in. An item that fails the check is left off with `W-SLOT-HREF` (04 M7).
+- Links in the page's head are built only from checked fields: one of the four allowed `rel` values and an `href` that passes the install rule. An item that install would refuse is left off, even if the site's files were edited by hand (04 M7, T8.6).
 - Items stay in their slot, and the whole page body, items included, goes through render-core's policy check before it is written (04 M6, M7).
 
 ## Changelog
