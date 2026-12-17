@@ -42,3 +42,32 @@ lto = true
 codegen-units = 1
 panic = "abort"
 debug = false
+
+# Dev and test builds (X1): module-host tests compile the 9 MiB render-core.wasm
+# with cranelift, most of them once per test, and an unoptimized cranelift made
+# that most of CI's `test` job (21.5 of its 30 minutes on PR #40; PR #41 timed
+# out on a slower runner). Only the wasm compiler crates are optimized: the code
+# they generate, debug assertions and every test are unchanged, and
+# render-core.wasm keeps its own profile above.
+[profile.dev.package.cranelift-bforest]
+opt-level = 2
+[profile.dev.package.cranelift-bitset]
+opt-level = 2
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+[profile.dev.package.cranelift-control]
+opt-level = 2
+[profile.dev.package.cranelift-entity]
+opt-level = 2
+[profile.dev.package.cranelift-frontend]
+opt-level = 2
+[profile.dev.package.cranelift-native]
+opt-level = 2
+[profile.dev.package.regalloc2]
+opt-level = 2
+[profile.dev.package.wasmparser]
+opt-level = 2
+[profile.dev.package.wasmtime-environ]
+opt-level = 2
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 2
