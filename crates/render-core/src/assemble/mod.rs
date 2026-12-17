@@ -23,10 +23,10 @@ mod slots;
 
 use std::collections::BTreeMap;
 
+use model::Diagnostic;
 use model::aux_name::check_aux_name;
 use model::checks::is_standard_slot;
 use model::effective::EffectiveManifest;
-use model::{CitationStyle, Diagnostic};
 
 use crate::Output;
 use crate::annotate::E_BUDGET;
@@ -36,8 +36,8 @@ use crate::render::esc;
 use crate::sanitize::{self, Profile};
 use crate::snapshot::IndexProfile;
 
-/// `assemble-page` or `site-outputs` outside the publish profile (phase
-/// 12 decision J; phase 06 note).
+/// `assemble-page` or `fragments` outside the publish profile (phase 12
+/// decision J; phase 06 note).
 pub const E_ASSEMBLY_PROFILE: &str = "E-ASSEMBLY-PROFILE";
 /// A shared file the page needs isn't in the host's table (decision B).
 pub const E_ASSEMBLY_RESOURCE: &str = "E-ASSEMBLY-RESOURCE";
@@ -133,12 +133,7 @@ fn assemble_with(
     resources: &[Resource],
     mutate: impl FnOnce(&mut Body),
 ) -> Result<Assembled, Vec<Diagnostic>> {
-    if index.profile != IndexProfile::Publish {
-        return Err(vec![rc_error(
-            E_ASSEMBLY_PROFILE,
-            "pages are assembled only from a publish snapshot",
-        )]);
-    }
+    publish_only(index, "pages are assembled only from a publish snapshot")?;
     let entry = index.by_id(id).ok_or_else(|| {
         vec![rc_error(
             E_SNAPSHOT,
@@ -350,55 +345,14 @@ fn document(d: &Document<'_>) -> String {
     html
 }
 
-/// `build.site-outputs` (phase 12 decision J): the files render-core
-/// writes for the whole site, as `{"fragments": {"<page folder>":
-/// "<fragments.json>"}}`, one per published entry with anchors (spec §7.2,
-/// TR5). Each copy is checked against the policy and capped as
-/// [`crate::transclude`] makes it. Publish profile only. `index.json` is
-/// phase 13's.
-pub(crate) fn site_outputs(
-    index: &SiteIndex,
-    style: CitationStyle,
-) -> Result<String, Vec<Diagnostic>> {
-    if index.profile != IndexProfile::Publish {
-        return Err(vec![rc_error(
-            E_ASSEMBLY_PROFILE,
-            "site outputs are made only from a publish snapshot",
-        )]);
+/// `E-ASSEMBLY-PROFILE` unless the snapshot is a publish one: pages and
+/// `fragments.json` are made only from published content (phase 12
+/// decision J; 04 T4.7).
+pub(crate) fn publish_only(index: &SiteIndex, message: &str) -> Result<(), Vec<Diagnostic>> {
+    if index.profile == IndexProfile::Publish {
+        return Ok(());
     }
-    let mut fragments = serde_json::Map::new();
-    let mut errors = Vec::new();
-    for e in index.queryable() {
-        if e.anchors.is_empty() {
-            continue;
-        }
-        let doc = crate::annotate::analyse(&e.source);
-        let made = if doc.has_errors() {
-            Err(doc.diagnostics)
-        } else {
-            crate::transclude::fragments_json(&doc, style)
-        };
-        match made {
-            Ok(Some(json)) => {
-                let folder = match e.path.as_str() {
-                    "" => String::new(),
-                    p => format!("{p}/"),
-                };
-                fragments.insert(folder, serde_json::Value::String(json));
-            }
-            Ok(None) => {}
-            Err(ds) => errors.extend(ds.into_iter().map(|mut d| {
-                if d.entry.is_none() {
-                    d.entry = e.header.as_ref().and_then(|h| h.id.clone());
-                }
-                d
-            })),
-        }
-    }
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-    Ok(serde_json::json!({ "fragments": fragments }).to_string())
+    Err(vec![rc_error(E_ASSEMBLY_PROFILE, message)])
 }
 
 /// The custom elements the chain's libraries declare: the `module`

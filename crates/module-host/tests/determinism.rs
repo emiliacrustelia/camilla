@@ -48,7 +48,7 @@
 //! | `editor.serialize-entry` | `model` |
 //! | `editor.render-preview` | `id` |
 //! | `build.assemble-page` | `id`, `output` (`page`: `main`, `head`, `libraries`; `aux-files`: `[name, text]` pairs), `resources` (`[key, path]` pairs) |
-//! | `build.site-outputs` | none |
+//! | `build.fragments` | `id` |
 //!
 //! Inside a snapshot or a delta, a `source`, `config` or `lock` text may be
 //! an array of lines instead of a string: the lines are joined with `\n`
@@ -691,12 +691,13 @@ fn run_step(rc: &mut RenderCoreHost, step: &Step<'_>, repetition: u64) -> Value 
                 .unwrap_or_else(|t| trapped(t));
             result_json(&r, assembled_json)
         }
-        "build.site-outputs" => {
-            step.only(&[]);
+        "build.fragments" => {
+            step.only(&["id"]);
+            let id = step.string("id");
             let r = rc
-                .call(|b, s| b.site_module_build().call_site_outputs(s))
+                .call(|b, s| b.site_module_build().call_fragments(s, &id))
                 .unwrap_or_else(|t| trapped(t));
-            result_json(&r, |j| Value::String(j.clone()))
+            result_json(&r, |j| j.clone().map_or(Value::Null, Value::String))
         }
         other => step.fail(&format!("unknown call {other:?}")),
     }

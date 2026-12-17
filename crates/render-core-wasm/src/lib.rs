@@ -456,8 +456,8 @@ mod build_impl {
                 .map_err(diagnostics_to_wit)
         }
 
-        fn site_outputs() -> Result<Json, Vec<Diagnostic>> {
-            with_core(|core| core.site_outputs()).map_err(diagnostics_to_wit)
+        fn fragments(id: EntryId) -> Result<Option<Json>, Vec<Diagnostic>> {
+            with_core(|core| core.fragments(&id)).map_err(diagnostics_to_wit)
         }
     }
 }

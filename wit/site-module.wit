@@ -132,8 +132,11 @@ interface build {          // D9, DEC-15, 04 M12; 01 §3.2 (phase 12 decision A)
   // Publish snapshots only. `out` is what the entry's module returned.
   assemble-page: func(id: entry-id, out: output, resources: list<shared-file>)
     -> result<assembled, list<diagnostic>>;
-  // `{"fragments": {"<page folder>": "<fragments.json>"}}` (phase 12 decision J).
-  site-outputs: func() -> result<json, list<diagnostic>>;
+  // One entry's `fragments.json` (spec §7.2, TR5), for the host to write
+  // in its page's folder; none for an entry without anchors.
+  // One call per entry, so a call's cost is bounded by one entry, not the
+  // site (phase 12 security review). Publish snapshots only.
+  fragments: func(id: entry-id) -> result<option<json>, list<diagnostic>>;
 }
 
 // render-core.wasm imports nothing: no WASI, no host functions (01 §1.2).
