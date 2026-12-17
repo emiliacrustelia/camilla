@@ -3,8 +3,10 @@
   "snapshot": null,
   "calls": [
     {
-      "call": "build.site-outputs",
-      "args": []
+      "call": "build.fragments",
+      "args": [
+        "home"
+      ]
     }
   ]
 }

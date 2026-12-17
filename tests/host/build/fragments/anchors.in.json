@@ -1,0 +1,30 @@
+{
+  "about": "One entry's fragments.json per call (spec §7.2, TR5; phase 12 decision J as amended by the security review): a raw-HTML copy without its id and name (04 T8.7), the root page's, none for an entry without anchors, and E-SNAPSHOT for a draft, which a publish snapshot doesn't hold.",
+  "snapshot": "assembly-site-publish",
+  "calls": [
+    {
+      "call": "build.fragments",
+      "args": [
+        "margins"
+      ]
+    },
+    {
+      "call": "build.fragments",
+      "args": [
+        "home"
+      ]
+    },
+    {
+      "call": "build.fragments",
+      "args": [
+        "plain"
+      ]
+    },
+    {
+      "call": "build.fragments",
+      "args": [
+        "d"
+      ]
+    }
+  ]
+}

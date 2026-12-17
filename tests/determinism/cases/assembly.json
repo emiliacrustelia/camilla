@@ -1,5 +1,5 @@
 {
-  "about": "Page assembly and site outputs (01 \u00a73.2; A5, AN20, M7, P5; phase 12): a page with and without JavaScript, contributions placed and left off, the head, the check plan, an output with no page, and fragments.json by page folder. Non-ASCII text in the page part and the head.",
+  "about": "Page assembly and site outputs (01 \u00a73.2; A5, AN20, M7, P5; phase 12): a page with and without JavaScript, contributions placed and left off, the head, the check plan, an output with no page, and one entry's fragments.json per call. Non-ASCII text in the page part and the head.",
   "steps": [
     {
       "call": "snapshot.load",
@@ -219,7 +219,12 @@
       }
     },
     {
-      "call": "build.site-outputs"
+      "call": "build.fragments",
+      "id": "anchors"
+    },
+    {
+      "call": "build.fragments",
+      "id": "plain"
     }
   ]
 }
