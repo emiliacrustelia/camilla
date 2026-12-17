@@ -21,8 +21,11 @@ mod plan;
 mod resources;
 mod slots;
 
+use std::collections::BTreeMap;
+
 use model::Diagnostic;
 use model::aux_name::check_aux_name;
+use model::checks::is_standard_slot;
 use model::effective::EffectiveManifest;
 
 use crate::Output;
@@ -30,7 +33,7 @@ use crate::annotate::E_BUDGET;
 use crate::diag::{E_SITE_FILE, E_SNAPSHOT, rc_error};
 use crate::index::SiteIndex;
 use crate::render::esc;
-use crate::sanitize;
+use crate::sanitize::{self, Profile};
 use crate::snapshot::IndexProfile;
 
 /// `assemble-page` or `site-outputs` outside the publish profile (phase
@@ -100,6 +103,20 @@ pub(crate) fn assemble_page(
     out: &Output,
     resources: &[Resource],
 ) -> Result<Assembled, Vec<Diagnostic>> {
+    assemble_with(index, id, out, resources, |_| {})
+}
+
+/// [`assemble_page`], with `mutate` applied to the body's regions before
+/// step 7 checks them: tests inject a template fault through it (phase 12
+/// decision M; a `cfg(test)` hook rather than a feature, so no build can
+/// reach it).
+fn assemble_with(
+    index: &SiteIndex,
+    id: &str,
+    out: &Output,
+    resources: &[Resource],
+    mutate: impl FnOnce(&mut Body),
+) -> Result<Assembled, Vec<Diagnostic>> {
     if index.profile != IndexProfile::Publish {
         return Err(vec![rc_error(
             E_ASSEMBLY_PROFILE,
@@ -136,7 +153,9 @@ pub(crate) fn assemble_page(
             "pages can't be assembled without a valid _source/_site/config.toml",
         )]
     })?;
-    let (part, uses) = page_part(&page.main, effective).map_err(|d| vec![*d])?;
+    let custom = custom_elements(effective);
+    let (part, uses) = sanitize::sanitize_page_part(&page.main, &custom, effective.requires_js)
+        .map_err(|d| vec![*d])?;
     let picked = resources::pick(&path, &uses, page, effective, resources)?;
     let head = head::head(&head::HeadIn {
         config,
@@ -147,11 +166,15 @@ pub(crate) fn assemble_page(
         stylesheets: &picked.stylesheets,
         resources,
     });
+    let items: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut body = body(&part, &items, &effective.slots_provided);
+    mutate(&mut body);
+    step7(&body, &custom).map_err(|d| vec![*d])?;
     let html = document(&Document {
         lang: head.lang.as_deref(),
         head: &head.head,
         requires_js: effective.requires_js,
-        part: &part,
+        body: &body,
         scripts: &picked.scripts,
     });
     cap(&html, "the assembled page")?;
@@ -165,14 +188,106 @@ pub(crate) fn assemble_page(
     })
 }
 
+/// The regions of a page's body that vary from page to page: what step 7
+/// checks (phase 12 decision D). Everything else in the document is a
+/// constant or built from escaped values.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Body {
+    /// `<header data-slot="header">…</header>`, or empty.
+    header: String,
+    /// The contents of `<main>`: the module's part with its inner slots
+    /// filled, then `<div data-slot="after-entry">…</div>` if it has items.
+    main: String,
+    /// `<footer data-slot="footer">…</footer>`, or empty.
+    footer: String,
+}
+
+/// Step 2's placement (A5; decision D): the standard slots around the
+/// part, and each `<site-slot name>` placeholder of the part replaced by
+/// `<div data-slot="NAME"><ul>…</ul></div>` when the module provides that
+/// slot and it has items, else removed. `items` holds each slot's `<li>`
+/// items.
+fn body(part: &str, items: &BTreeMap<String, Vec<String>>, provided: &[String]) -> Body {
+    let list = |slot: &str| -> Option<String> {
+        let li = items.get(slot).filter(|l| !l.is_empty())?;
+        Some(format!("<ul>{}</ul>", li.concat()))
+    };
+    let wrap = |tag: &str, slot: &str| {
+        list(slot).map_or_else(String::new, |ul| {
+            format!("<{tag} data-slot=\"{slot}\">{ul}</{tag}>")
+        })
+    };
+    let mut main = fill_inner(part, |name| {
+        if is_standard_slot(name) || !provided.iter().any(|p| p == name) {
+            return String::new();
+        }
+        list(name).map_or_else(String::new, |ul| {
+            format!("<div data-slot=\"{}\">{ul}</div>", esc(name))
+        })
+    });
+    main.push_str(&wrap("div", "after-entry"));
+    Body {
+        header: wrap("header", "header"),
+        main,
+        footer: wrap("footer", "footer"),
+    }
+}
+
+/// Replaces each `<site-slot name="NAME"></site-slot>` (or a nameless
+/// `<site-slot></site-slot>`) in a part step 1 wrote by `with(NAME)`. In
+/// that markup `<` is always escaped in text and attributes and every
+/// raw-text element is gone, so the text `<site-slot` only starts the
+/// placeholder; a name with an escaped character matches no slot.
+fn fill_inner(part: &str, with: impl Fn(&str) -> String) -> String {
+    const OPEN: &str = "<site-slot";
+    const CLOSE: &str = "></site-slot>";
+    let mut out = String::with_capacity(part.len());
+    let mut rest = part;
+    while let Some(i) = rest.find(OPEN) {
+        let (before, at) = rest.split_at(i);
+        out.push_str(before);
+        let tail = at.get(OPEN.len()..).unwrap_or_default();
+        let named = tail
+            .strip_prefix(" name=\"")
+            .and_then(|t| t.split_once('"'))
+            .and_then(|(name, t)| Some((name, t.strip_prefix(CLOSE)?)));
+        if let Some((name, after)) = named {
+            out.push_str(&with(name));
+            rest = after;
+        } else if let Some(after) = tail.strip_prefix(CLOSE) {
+            out.push_str(&with(""));
+            rest = after;
+        } else {
+            // `<site-slot-…>`, a custom element: not a placeholder.
+            out.push_str(OPEN);
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Step 7 (01 §3.2; 04 M6, T8.7; decision D): the regions that vary must
+/// already meet the `module` profile as one fragment, so nothing the
+/// templates added breaks the policy and no `id` repeats across them.
+fn step7(body: &Body, custom: &[String]) -> Result<(), Box<Diagnostic>> {
+    let all = [body.header.as_str(), &body.main, &body.footer].concat();
+    sanitize::assert_policy(
+        &all,
+        &Profile::Module {
+            custom_elements: custom,
+        },
+    )
+}
+
 /// The parts of a page's document.
 struct Document<'a> {
     lang: Option<&'a str>,
     /// The contents of `<head>` (step 3).
     head: &'a str,
     requires_js: bool,
-    /// The module's page part after step 1.
-    part: &'a str,
+    /// The body's regions after step 7.
+    body: &'a Body,
     /// `<script>` elements (step 5).
     scripts: &'a [String],
 }
@@ -193,7 +308,15 @@ fn document(d: &Document<'_>) -> String {
         html.push_str(csp::NOSCRIPT_NOTICE);
         html.push('\n');
     }
-    html.push_str(&format!("<main>{}</main>\n", d.part));
+    if !d.body.header.is_empty() {
+        html.push_str(&d.body.header);
+        html.push('\n');
+    }
+    html.push_str(&format!("<main>{}</main>\n", d.body.main));
+    if !d.body.footer.is_empty() {
+        html.push_str(&d.body.footer);
+        html.push('\n');
+    }
     for s in d.scripts {
         html.push_str(s);
         html.push('\n');
@@ -202,19 +325,14 @@ fn document(d: &Document<'_>) -> String {
     html
 }
 
-/// Step 1 (01 §3.2; 04 M6; spec §3.9): the module's page part sanitized
-/// with the `module` profile and the custom elements its chain's
-/// libraries declare, with the noscript hook set from `requires-js`.
-fn page_part(
-    main: &str,
-    effective: &EffectiveManifest,
-) -> Result<(String, sanitize::Uses), Box<Diagnostic>> {
-    let custom: Vec<String> = effective
+/// The custom elements the chain's libraries declare: the `module`
+/// profile admits them in steps 1 and 7 (04 M6, DEC-20 D8).
+fn custom_elements(effective: &EffectiveManifest) -> Vec<String> {
+    effective
         .libraries
         .iter()
         .flat_map(|(_, l)| l.custom_elements.iter().cloned())
-        .collect();
-    sanitize::sanitize_page_part(main, &custom, effective.requires_js)
+        .collect()
 }
 
 /// Each aux file's name and size, checked before the host writes any

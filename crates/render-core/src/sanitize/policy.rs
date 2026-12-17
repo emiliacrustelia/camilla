@@ -159,7 +159,7 @@ const HTML_VOID: &[&str] = &[
 ];
 
 /// The placeholder for an inner slot in a module's page (01 §3.2 step 1).
-const SITE_SLOT: &str = "site-slot";
+pub(crate) const SITE_SLOT: &str = "site-slot";
 
 /// SVG elements every profile that allows SVG keeps.
 const SVG_ELEMENTS: &[&str] = &[

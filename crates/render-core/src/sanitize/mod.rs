@@ -415,8 +415,11 @@ impl Uses {
 /// gets `data-requires-js`, or the part is wrapped in a
 /// `<div data-requires-js="">` when it has several roots or bare text.
 /// Without it, every `data-requires-js` is removed, so a page that works
-/// without JavaScript hides nothing. Also returns the vocabulary the part
-/// uses, read from the same parse. Errors as [`sanitize`].
+/// without JavaScript hides nothing. Each inner-slot placeholder is
+/// written exactly as `<site-slot name="NAME"></site-slot>` (its other
+/// attributes and its content dropped), the form step 2 replaces (phase
+/// 12 decision D). Also returns the vocabulary the part uses, read from
+/// the same parse. Errors as [`sanitize`].
 pub(crate) fn sanitize_page_part(
     input: &str,
     custom_elements: &[String],
@@ -441,10 +444,15 @@ pub(crate) fn sanitize_page_part(
     let mut wrap = false;
     let mut uses = Uses::default();
     for node in &mut tree.nodes {
-        if let tree::Data::Element { attrs, .. } = &mut node.data {
+        let tree::Node { data, children, .. } = node;
+        if let tree::Data::Element { name, attrs, .. } = data {
             uses.note(attrs);
             if !requires_js {
                 attrs.retain(|a| !is_hook(a));
+            }
+            if name.ns == ns!(html) && &*name.local == policy::SITE_SLOT {
+                attrs.retain(|a| a.name.ns == ns!() && &*a.name.local == "name");
+                children.clear();
             }
         }
     }
