@@ -192,6 +192,15 @@ fn t4_3_xml_aux_files_that_could_run_script_refused() {
         "<?xml version='1.0' encoding='UTF-8' standalone='yes'?><rss version=\"2.0\"/>".to_owned(),
         "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url/></urlset>".to_owned(),
         "<r xmlns=\"urn:a\"><x xmlns=\"\"/></r>".to_owned(),
+        // Escaped or CDATA markup in content isn't a declaration, however
+        // often it says `xmlns` (follow-up review).
+        format!(
+            "<feed xmlns=\"{atom}\"><content type=\"html\">{}<![CDATA[{}]]></content>\
+             <!-- {} --><x a=\"xmlns:p\" b='>xmlns'/></feed>",
+            "&lt;math xmlns=&quot;http://www.w3.org/1998/Math/MathML&quot;&gt;".repeat(40),
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".repeat(40),
+            " xmlns:p=\"u\"".repeat(40)
+        ),
     ] {
         assert!(check("feed.xml", ok.as_bytes()).is_ok(), "{ok}");
     }
@@ -255,6 +264,10 @@ fn t4_3_xml_aux_files_that_could_run_script_refused() {
             "can't be read",
         ),
         (
+            "<?xml version=\"1.0>\" encoding=\"utf-8\"?><r/>".to_owned(),
+            "`>` inside it",
+        ),
+        (
             "<r><svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"x\"/></r>".to_owned(),
             "SVG namespace",
         ),
@@ -298,9 +311,13 @@ fn t4_3_xml_aux_files_that_could_run_script_refused() {
     let e = check("feed.xml", b"<r>\xff</r>").expect_err("not UTF-8");
     assert!(e[0].message.contains("UTF-8"), "{e:?}");
     // Past the namespace cap: E-BUDGET, as for an SVG file (04 M9).
-    let many = format!("<r>{}</r>", "<a xmlns:p=\"urn:x\"/>".repeat(300));
-    let e = check("feed.xml", many.as_bytes()).expect_err("namespaces");
-    assert_eq!(e[0].code, E_BUDGET, "{e:?}");
+    for count in [33, 300] {
+        let many = format!("<r>{}</r>", "<a xmlns:p=\"urn:x\"/>".repeat(count));
+        let e = check("feed.xml", many.as_bytes()).expect_err("namespaces");
+        assert_eq!(e[0].code, E_BUDGET, "{e:?}");
+    }
+    let fits = format!("<r>{}</r>", "<a xmlns:p=\"urn:x\"/>".repeat(32));
+    assert!(check("feed.xml", fits.as_bytes()).is_ok());
     for name in ["data.json", "notes.txt"] {
         assert!(
             check(
