@@ -531,6 +531,7 @@ mod tests {
                 Some("t.echo".into()),
                 vec![Parent],
             ),
+            ("t-contrib".into(), "t.contrib".into(), None, vec![]),
         ];
         for k in 1..=9 {
             let parent = (k > 1).then(|| format!("t.deep-{}", k - 1));

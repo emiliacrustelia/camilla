@@ -1,0 +1,59 @@
+# Test module t.contrib (phase 12 task 10): every entry it renders
+# contributes a feed link to head-links, two header links and a footer
+# link that needs JavaScript (A5, 01 §2.1, DEC-20 D8). The host fixtures'
+# config hides one header link and moves the other to the footer
+# (phase 12 decision F). `render` writes feed.xml and no page, like
+# core.feed. `cargo xtask test-modules` writes the built component's
+# sha256 into [renderer].
+[module]
+id = "t.contrib"
+version = "0.1.0"
+host-api = "^0.1"
+format = "contrib/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[capabilities]
+imports = []
+
+[[contributions]]
+name = "feed"
+slot = "head-links"
+item = "head-link"
+rel = "alternate"
+mime = "application/atom+xml"
+href = "{instance}/feed.xml"
+label = "{title}"
+
+[[contributions]]
+name = "home"
+slot = "header"
+item = "link"
+href = "{instance}"
+label = "{title}"
+order = 1
+
+[[contributions]]
+name = "about"
+slot = "header"
+item = "link"
+href = "{instance}#about"
+label = "About"
+order = 2
+
+[[contributions]]
+name = "old"
+slot = "header"
+item = "link"
+href = "{instance}?old"
+label = "Old links"
+
+[[contributions]]
+name = "live"
+slot = "footer"
+item = "link"
+href = "{instance}#live"
+label = "Live updates"
+requires-js = true
