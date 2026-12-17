@@ -53,6 +53,10 @@ pub const W_SLOT_NEEDS_JS: &str = "W-SLOT-NEEDS-JS";
 /// A `config.toml [slots]` override that names no contribution or slot,
 /// or would break the item rule; it is ignored (decision F).
 pub const W_SLOTS_OVERRIDE: &str = "W-SLOTS-OVERRIDE";
+/// A contribution whose `href` breaks the install rule once `{instance}`
+/// and `{title}` are expanded; it is left off the page (A5, 04 M7;
+/// decision E).
+pub const W_SLOT_HREF: &str = "W-SLOT-HREF";
 /// Front matter `lang` that isn't a BCP 47 tag; the site's is used
 /// (decision H).
 pub const W_HEADER_LANG: &str = "W-HEADER-LANG";

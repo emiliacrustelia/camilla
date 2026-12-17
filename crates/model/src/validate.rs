@@ -601,7 +601,12 @@ fn bad_placeholder(s: &str) -> Option<String> {
 /// `data:`, `http:`, …) is refused, as are references a browser would read
 /// as another host or the site root, and characters that could end an
 /// attribute or start markup (`"`, `'`, `<`, `>`, `` ` ``).
-fn href_ok(href: &str) -> Result<(), &'static str> {
+///
+/// The install rule for a contribution's `href` (DEC-20 D8), and the
+/// check page assembly makes again once `{instance}` and `{title}` are
+/// expanded (A5, 04 M7; phase 12 decision E). `Err` says which rule it
+/// breaks, to follow `href '…' ` in a message.
+pub fn href_ok(href: &str) -> Result<(), &'static str> {
     if href.is_empty() {
         return Err("is empty");
     }
