@@ -1,0 +1,43 @@
+{
+  "about": "A summary's url is relative to the page of the open call's instance, and to the root outside a call (phase 12 decision K; DEC-21, 05 B9): from notes/n1, blog/one is ../../blog/one/ and the root ../../.",
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "site.get",
+      "args": [
+        "e1"
+      ]
+    },
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.child",
+          "instance": "n1"
+        }
+      ]
+    },
+    {
+      "call": "site.get",
+      "args": [
+        "e1"
+      ]
+    },
+    {
+      "call": "site.get",
+      "args": [
+        "home"
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    },
+    {
+      "call": "site.get",
+      "args": [
+        "home"
+      ]
+    }
+  ]
+}

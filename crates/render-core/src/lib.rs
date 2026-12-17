@@ -96,7 +96,9 @@ pub struct EntrySummary {
     pub id: String,
     /// The logical path (`blog/on-margins`, `""` for the root).
     pub path: String,
-    /// Site-root-relative URL (`blog/on-margins/`); page-relative from phase 12.
+    /// The entry's page relative to the calling page: the page of the open
+    /// call's instance, or the root outside a call (`../on-margins/` from
+    /// `blog/a`, `./` from itself; DEC-21, 05 B9).
     pub url: String,
     /// The header's `module` value (`core.blog@1`).
     pub module: String,
@@ -253,14 +255,27 @@ impl RenderCore {
     /// `site.get`: the entry with this ID, if it is in the profile's view
     /// (a draft is absent when publishing, DEC-14 D9).
     pub fn get(&self, id: &str) -> Option<EntrySummary> {
-        self.index.as_ref()?.by_id(id)?.summary()
+        self.index.as_ref()?.by_id(id)?.summary(&self.caller_page())
     }
 
     /// `site.find` ([`query`] describes the semantics).
     pub fn find(&self, query: &Query) -> Vec<EntrySummary> {
         self.index
             .as_ref()
-            .map(|i| query::find(i, query))
+            .map(|i| query::find(i, query, &self.caller_page()))
+            .unwrap_or_default()
+    }
+
+    /// The logical path of the open call's instance's page, which summary
+    /// URLs are relative to; the root outside a call or without an
+    /// instance (phase 12 decision K). A draft's page counts: the editor
+    /// renders it.
+    fn caller_page(&self) -> String {
+        self.calls
+            .caller()
+            .and_then(|c| c.instance.as_deref())
+            .and_then(|id| self.index.as_ref()?.by_id_any(id))
+            .map(|e| e.path.as_str().to_owned())
             .unwrap_or_default()
     }
 

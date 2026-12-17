@@ -271,18 +271,16 @@ impl IndexedEntry {
         })
     }
 
-    /// The entry as a query result (WIT `site.entry-summary`).
-    pub(crate) fn summary(&self) -> Option<EntrySummary> {
+    /// The entry as a query result (WIT `site.entry-summary`), its `url`
+    /// relative to the page at logical path `page` (05 B9; DEC-21: from
+    /// phase 12, page-relative).
+    pub(crate) fn summary(&self, page: &str) -> Option<EntrySummary> {
         let h = self.header.as_ref()?;
         let id = h.id.as_ref()?;
         let path = self.path.as_str().to_owned();
         Some(EntrySummary {
             id: id.to_string(),
-            url: if path.is_empty() {
-                String::new()
-            } else {
-                format!("{path}/")
-            },
+            url: crate::transclude::relative_url(page, &path),
             path,
             module: h.module.clone().unwrap_or_default(),
             title: self.title.clone(),

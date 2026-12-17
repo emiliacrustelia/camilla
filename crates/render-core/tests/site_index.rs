@@ -260,7 +260,7 @@ fn a2_entry_summary() {
         }
     );
     let home = rc.get("home").unwrap();
-    assert_eq!((home.path.as_str(), home.url.as_str()), ("", ""));
+    assert_eq!((home.path.as_str(), home.url.as_str()), ("", "./"));
     assert_eq!(
         rc.get("e2").unwrap().date.as_deref(),
         Some("2026-12-11T07:32:00Z")
@@ -269,6 +269,46 @@ fn a2_entry_summary() {
     // The duplicate never replaces the first by path order.
     assert_eq!(rc.get("e1").unwrap().path, "blog/on-margins");
     assert_eq!(rc.get("nope"), None);
+}
+
+/// Phase 12 decision K (DEC-21, 05 B9): a summary's `url` is relative to
+/// the page of the open call's instance (a draft's too, in the editor), and
+/// to the root outside a call or for an instance that isn't an entry.
+#[test]
+fn k_summary_urls_relative_to_the_calling_page() {
+    let mut rc = Snap::fixture("editor").core();
+    let url = |rc: &RenderCore, id: &str| rc.get(id).unwrap().url;
+    let urls = |rc: &RenderCore| {
+        rc.find(&q())
+            .into_iter()
+            .map(|e| format!("{}={}", e.id, e.url))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(url(&rc, "e1"), "blog/on-margins/");
+    let at = |instance: Option<&str>| Caller {
+        module_id: "core.blog".into(),
+        instance: instance.map(str::to_owned),
+    };
+    for (instance, home, e1, r1) in [
+        (Some("e2"), "../../", "../on-margins/", "../../food/soup/"),
+        (Some("e4"), "../../", "../on-margins/", "../../food/soup/"),
+        (Some("r1"), "../../", "../../blog/on-margins/", "./"),
+        (Some("home"), "./", "blog/on-margins/", "food/soup/"),
+        (Some("nope"), "./", "blog/on-margins/", "food/soup/"),
+        (None, "./", "blog/on-margins/", "food/soup/"),
+    ] {
+        rc.enter_call(at(instance));
+        assert_eq!(
+            (url(&rc, "home"), url(&rc, "e1"), url(&rc, "r1")),
+            (home.to_owned(), e1.to_owned(), r1.to_owned()),
+            "{instance:?}"
+        );
+        let found = urls(&rc);
+        assert!(found.contains(&format!("e1={e1}")), "{instance:?}: {found}");
+        rc.exit_call();
+    }
+    assert_eq!(url(&rc, "e2"), "blog/second/");
 }
 
 #[test]
