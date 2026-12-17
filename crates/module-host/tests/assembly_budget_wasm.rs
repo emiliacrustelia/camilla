@@ -1,5 +1,5 @@
 //! Assembly cost in render-core.wasm (04 M9; phase 12 decision L):
-//! `build.assemble-page` and `build.site-outputs` at their caps, timed in
+//! `build.assemble-page` and `build.fragments` at their caps, timed in
 //! wasmtime under the largest deadline a manifest may set. A measurement,
 //! not a check: run it with
 //!
@@ -19,13 +19,17 @@
 //!   slot placeholders: 1.4 s.
 //! - 100 / 1,000 / 5,000 entries contributing to every page: 3 / 35 /
 //!   184 ms, for pages of 19 KB / 187 KB / 951 KB.
-//! - `site-outputs` grows with the site: entries of about 1 MiB, each with
-//!   an anchor over its whole body, 1 / 16 / 64: 85 ms / 1.4 s / trap
-//!   `E-BUDGET-MEMORY` (a 63 MiB snapshot); 128 such entries don't load.
-//!   Raw HTML copies are sanitized and checked: 1 / 16 entries 749 ms /
-//!   `E-BUDGET-DEADLINE`. One entry's file near its 16 MiB cap, 8 / 15 / 16
-//!   anchors over 1 MiB: 512 / 934 / 997 ms of text, 5.6 s / deadline /
-//!   deadline of raw HTML.
+//! - `site-outputs`, the one call for the whole site that `fragments`
+//!   replaced, grew with the site: 1 / 16 / 64 entries of about 1 MiB, each
+//!   with an anchor over its whole body, took 85 ms / 1.4 s / trap
+//!   `E-BUDGET-MEMORY`; with raw HTML, 16 entries reached the deadline.
+//! - `fragments` (measured 2026-12-17, after the change): one such entry
+//!   takes 78–80 ms of text or 746–754 ms of raw HTML, in a site of 1, 16
+//!   or 64 of them; only `snapshot.load` grows with the site (27 ms to
+//!   1.6 s for text, 70 ms to 4.3 s for raw HTML). One entry's file near
+//!   its 16 MiB cap, 8 / 15 / 16 anchors over 1 MiB: 489 / 892 / 946 ms of
+//!   text, 5.5 s / deadline / deadline of raw HTML (phase 13 sets the
+//!   build's deadline).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
@@ -113,8 +117,8 @@ fn outcome<T, D: std::fmt::Debug>(r: Result<Result<T, D>, module_host::rc::Trapp
 enum Call {
     /// `assemble-page` of entry `id` with this output.
     Assemble { id: &'static str, out: Box<Output> },
-    /// `site-outputs`, reporting the result's size.
-    SiteOutputs,
+    /// `fragments` of entry `id`, reporting the result's size.
+    Fragments { id: &'static str },
 }
 
 struct Pattern {
@@ -193,9 +197,10 @@ fn patterns() -> Vec<Pattern> {
             },
         });
     }
-    // fragments.json: k entries of about 1 MiB, each with one anchor over
-    // the whole body, so their files hold about k MiB of copies; and one
-    // entry whose overlapping anchors reach the 16 MiB file cap.
+    // fragments.json, one entry per call: one entry of about 1 MiB with
+    // one anchor over its whole body, in sites of k such entries (the
+    // call's cost shouldn't grow with k); and one entry whose overlapping
+    // anchors reach the 16 MiB file cap.
     let room = render_core::annotate::MAX_SOURCE_BYTES - 4096;
     let whole = |body: &str, anchors: usize| {
         let starts: String = (0..anchors)
@@ -209,7 +214,7 @@ fn patterns() -> Vec<Pattern> {
     };
     for (name, unit) in [("text", "word "), ("raw html", "<b>x</b> ")] {
         let body = unit.repeat((room - 1024) / unit.len());
-        for k in [1usize, 16, 64, 128] {
+        for k in [1usize, 16, 64] {
             let entries = (0..k)
                 .map(|i| {
                     (
@@ -219,19 +224,19 @@ fn patterns() -> Vec<Pattern> {
                 })
                 .collect();
             v.push(Pattern {
-                name: format!("site-outputs {k} x 1 MiB {name}"),
+                name: format!("fragments 1 of {k} x 1 MiB {name}"),
                 entries,
-                call: Call::SiteOutputs,
+                call: Call::Fragments { id: "f0" },
             });
         }
         for a in [8usize, 15, 16] {
             v.push(Pattern {
-                name: format!("site-outputs 1 entry, {a} anchors over 1 MiB {name}"),
+                name: format!("fragments 1 entry, {a} anchors over 1 MiB {name}"),
                 entries: vec![(
                     "_source/f/f0.md".to_owned(),
                     common::entry("f0", "t.plain@1", "F", &whole(&body, a)),
                 )],
-                call: Call::SiteOutputs,
+                call: Call::Fragments { id: "f0" },
             });
         }
     }
@@ -275,10 +280,11 @@ fn l_assembly_cost_in_wasm() {
                 };
                 (outcome(r), size)
             }
-            Call::SiteOutputs => {
-                let r = rc.invoke(|b, s| b.site_module_build().call_site_outputs(s));
+            Call::Fragments { id } => {
+                let id = (*id).to_owned();
+                let r = rc.invoke(|b, s| b.site_module_build().call_fragments(s, &id));
                 let size = match &r {
-                    Ok(Ok(j)) => j.len(),
+                    Ok(Ok(j)) => j.as_ref().map_or(0, String::len),
                     _ => 0,
                 };
                 (outcome(r), size)

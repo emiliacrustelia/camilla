@@ -1,0 +1,12 @@
+{
+  "about": "fragments.json is made only from a publish snapshot (E-ASSEMBLY-PROFILE, phase 12 decision J).",
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "build.fragments",
+      "args": [
+        "e1"
+      ]
+    }
+  ]
+}

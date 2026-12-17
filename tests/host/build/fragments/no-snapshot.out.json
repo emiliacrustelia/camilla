@@ -1,13 +1,13 @@
 [
   {
-    "call": "build.site-outputs",
+    "call": "build.fragments",
     "result": {
       "err": [
         {
-          "code": "E-ASSEMBLY-PROFILE",
+          "code": "E-SNAPSHOT",
           "entry": null,
           "field": null,
-          "message": "site outputs are made only from a publish snapshot",
+          "message": "no snapshot is loaded",
           "part": null,
           "range": null,
           "severity": "error"

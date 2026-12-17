@@ -497,9 +497,8 @@ impl RenderCore {
     /// anchor's `{hash, html}`, keys in order; `None` for an entry without
     /// anchors, and for a draft in any profile, whose page isn't published
     /// (T4.7). The entry's errors, if it has any, and `E-BUDGET` past 16
-    /// MiB. A host output: phase 12's `build.site-outputs` returns it and
-    /// phase 13's build writes it (phase 11 decision F); not a WIT function
-    /// yet.
+    /// MiB. Native tests and [`Self::fragments`] use it; phase 13's build
+    /// writes the file (phase 11 decision F).
     pub fn fragments_json(&self, id: &str) -> Result<Option<String>, Vec<Diagnostic>> {
         let index = self.index.as_ref().ok_or_else(no_snapshot)?;
         let entry = index.by_id(id).ok_or_else(|| {
@@ -532,12 +531,28 @@ impl RenderCore {
         assemble::assemble_page(index, id, out, resources)
     }
 
-    /// `build.site-outputs` (01 §3.5; phase 12 decision J): every
-    /// published entry's `fragments.json`, by page folder. Publish
-    /// snapshots only.
-    pub fn site_outputs(&self) -> Result<String, Vec<Diagnostic>> {
+    /// `build.fragments` (01 §3.5, amended by the phase 12 security
+    /// review; spec §7.2, TR5): the `fragments.json` of the entry with ID
+    /// `id`, as [`Self::fragments_json`] makes it, from a publish snapshot
+    /// only (`E-ASSEMBLY-PROFILE`). One call per entry bounds a call's
+    /// cost by one entry (04 M9). Errors name the entry.
+    pub fn fragments(&self, id: &str) -> Result<Option<String>, Vec<Diagnostic>> {
         let index = self.index.as_ref().ok_or_else(no_snapshot)?;
-        assemble::site_outputs(index, self.citation_style())
+        assemble::publish_only(index, "fragments.json is made only from a publish snapshot")?;
+        self.fragments_json(id).map_err(|ds| {
+            let entry = index
+                .by_id(id)
+                .and_then(|e| e.header.as_ref())
+                .and_then(|h| h.id.clone());
+            ds.into_iter()
+                .map(|mut d| {
+                    if d.entry.is_none() {
+                        d.entry.clone_from(&entry);
+                    }
+                    d
+                })
+                .collect()
+        })
     }
 
     /// `content.bibliography` (01 §4.1; plan D1): the bibliography section

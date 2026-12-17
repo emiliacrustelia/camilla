@@ -752,6 +752,12 @@ fn anchored(profile: &str) -> RenderCore {
             {"path": "_source/blog/none.md", "source": e("id = \"none\"\n", "No anchors.")},
             {"path": "_source/blog/d.md", "source": e("id = \"d\"\ndraft = true\n",
                 "[]{anchor-block=q}Secret.")},
+            // Raw HTML deeper than the sanitizer takes: its copy fails.
+            {"path": "_source/blog/bad.md", "source": e("id = \"bad\"\n", &format!(
+                "[]{{anchor-start=q}}<div>{}x{}</div>[]{{anchor-end=q}}",
+                "<span>".repeat(200),
+                "</span>".repeat(200)
+            ))},
         ],
     });
     let mut rc = RenderCore::new();
@@ -760,24 +766,30 @@ fn anchored(profile: &str) -> RenderCore {
     rc
 }
 
-/// Phase 12 decision J (spec §7.2, TR5): `site-outputs` gives each
-/// published entry's `fragments.json` by page folder; entries without
-/// anchors and drafts have none. Publish profile only.
+/// Phase 12 decision J as amended by the security review (spec §7.2,
+/// TR5; 04 M9): `build.fragments` gives one entry's `fragments.json` per
+/// call; an entry without anchors has none, and a draft isn't in a publish
+/// snapshot; an entry's errors name it. Publish profile only.
 #[test]
-fn j_site_outputs_gives_fragments_by_page_folder() {
+fn j_fragments_made_one_entry_per_call() {
     let rc = anchored("publish");
-    let out: serde_json::Value =
-        serde_json::from_str(&rc.site_outputs().expect("outputs")).expect("JSON");
-    let folders: Vec<&String> = out["fragments"].as_object().expect("map").keys().collect();
-    assert_eq!(folders, ["", "blog/a/"]);
-    for (folder, id) in [("", "home"), ("blog/a/", "a")] {
-        assert_eq!(
-            out["fragments"][folder].as_str(),
-            rc.fragments_json(id).expect("made").as_deref(),
-            "{folder}"
-        );
+    for id in ["a", "home"] {
+        let f = rc.fragments(id).expect("made");
+        assert!(f.is_some(), "{id}");
+        assert_eq!(f, rc.fragments_json(id).expect("made"), "{id}");
     }
-    let e = anchored("editor").site_outputs().expect_err("editor");
+    assert_eq!(rc.fragments("none").expect("none"), None);
+    for id in ["d", "gone"] {
+        let e = rc.fragments(id).expect_err(id);
+        assert_eq!(e.first().map(|d| d.code.as_str()), Some(E_SNAPSHOT), "{id}");
+    }
+    let e = rc.fragments("bad").expect_err("errors");
+    assert!(
+        e.iter()
+            .all(|d| d.entry.as_ref().map(ToString::to_string).as_deref() == Some("bad")),
+        "{e:?}"
+    );
+    let e = anchored("editor").fragments("a").expect_err("editor");
     assert_eq!(e.first().map(|d| d.code.as_str()), Some(E_ASSEMBLY_PROFILE));
 }
 
