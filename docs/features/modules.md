@@ -110,13 +110,14 @@ A module can return extra files for its own output folder, such as `feed.xml`. A
 
 A browser can run script from an `.xml` file, so page assembly reads each one as XML and refuses it with `E-AUX-CONTENT` if it has any of these (04 M7, T4.3):
 
-- an element or attribute in the XHTML, SVG or MathML namespace, such as Atom content with `type="xhtml"`;
-- an `xml-stylesheet` instruction;
+- a declaration of the XHTML, SVG or MathML namespace, used or not, such as Atom content with `type="xhtml"` or a sitemap's `xhtml:link` alternates;
+- a prefix bound to an empty namespace (`xmlns:p=""`);
+- a processing instruction whose name starts with `xml`, such as `xml-stylesheet`;
 - a DOCTYPE;
-- an encoding other than UTF-8;
+- an encoding other than UTF-8, or more than one byte order mark;
 - anything that isn't well-formed XML.
 
-HTML inside a feed must be escaped text, as Atom's `type="html"` content is, either with entities or in a CDATA section. `.json` and `.txt` files aren't read this way.
+More than 32 namespace declarations in one file give `E-BUDGET`. HTML inside a feed must be escaped text, as Atom's `type="html"` content is, either with entities or in a CDATA section. `.json` and `.txt` files aren't read this way.
 
 ## Configuration
 
