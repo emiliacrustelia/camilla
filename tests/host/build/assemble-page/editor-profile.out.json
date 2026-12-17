@@ -1,0 +1,18 @@
+[
+  {
+    "call": "build.assemble-page",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-PROFILE",
+          "entry": null,
+          "field": null,
+          "message": "pages are assembled only from a publish snapshot",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

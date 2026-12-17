@@ -1,0 +1,66 @@
+{
+  "about": "Pages are assembled only from a publish snapshot (E-ASSEMBLY-PROFILE, phase 12 decision J).",
+  "snapshot": "small-site",
+  "calls": [
+    {
+      "call": "build.assemble-page",
+      "args": [
+        "e1",
+        {
+          "page": {
+            "main": "<p>x</p>",
+            "head": {
+              "title": "E",
+              "description": null,
+              "image": null,
+              "image-alt": null,
+              "published": null,
+              "modified": null
+            },
+            "libraries": [],
+            "search-index": null
+          },
+          "aux-files": []
+        },
+        [
+          {
+            "key": "rt:ann-focus",
+            "path": "shared/rt/ann-focus.1a2b3c.js"
+          },
+          {
+            "key": "rt:cite-popup",
+            "path": "shared/rt/cite-popup.4d5e6f.js"
+          },
+          {
+            "key": "rt:tx-refresh",
+            "path": "shared/rt/tx-refresh.7a8b9c.js"
+          },
+          {
+            "key": "rt:list-search",
+            "path": "shared/rt/list-search.0d1e2f.js"
+          },
+          {
+            "key": "katex:css",
+            "path": "shared/katex/0.18.10/katex.min.css"
+          },
+          {
+            "key": "lib:t.page/lib/widget.js",
+            "path": "shared/lib/t.page/widget.3c4d5e.js"
+          },
+          {
+            "key": "lib:t.page/lib/widget.css",
+            "path": "shared/lib/t.page/widget.6f7a8b.css"
+          },
+          {
+            "key": "media:_source/media/cover.png",
+            "path": "media/cover.9c0d1e.png"
+          },
+          {
+            "key": "media:_source/blog/cover.png",
+            "path": "blog/margins/cover.2b3c4d.png"
+          }
+        ]
+      ]
+    }
+  ]
+}

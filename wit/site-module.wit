@@ -114,13 +114,26 @@ interface snapshot {       // DEC-10, 05 S1: the one way to build a SiteIndex
   exit-call: func() -> list<diagnostic>;
 }
 
-interface build {          // D9, DEC-15, 04 M12
-  use types.{entry-id, json, diagnostic};
+interface build {          // D9, DEC-15, 04 M12; 01 §3.2 (phase 12 decision A)
+  use types.{entry-id, json, output, diagnostic};
   // The `_source/` files the commit may carry, and those that stay local.
   record publish-files { carry: list<string>, local-only: list<string> }
+  // A shared file the host publishes, by key (`lib:<module-id>/<file>`,
+  // `rt:<name>`, `katex:css`, `media:<_source path>`), at its final
+  // site-root-relative path, e.g. `shared/rt/ann-focus.<hash>.js`.
+  record shared-file { key: string, path: string }   // `resource` is a WIT keyword
+  // One assembled page: its folder from the site root (`blog/x/`, `` for the
+  // root), the whole document (empty for an output with no page), its
+  // check-plan entry (01 §8), the shared files it uses (for build.json) and
+  // warnings such as a contribution left off.
+  record assembled { path: string, html: string, plan: json,
+                     resources: list<string>, warnings: list<diagnostic> }
   publish-view: func() -> result<publish-files, list<diagnostic>>;
-  assemble-page: func(id: entry-id) -> result<json, list<diagnostic>>;   // phase 12 (later)
-  site-outputs: func() -> result<json, list<diagnostic>>;               // phase 12 (later)
+  // Publish snapshots only. `out` is what the entry's module returned.
+  assemble-page: func(id: entry-id, out: output, resources: list<shared-file>)
+    -> result<assembled, list<diagnostic>>;
+  // `{"fragments": {"<page folder>": "<fragments.json>"}}` (phase 12 decision J).
+  site-outputs: func() -> result<json, list<diagnostic>>;
 }
 
 // render-core.wasm imports nothing: no WASI, no host functions (01 §1.2).

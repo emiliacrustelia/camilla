@@ -1,0 +1,66 @@
+{
+  "about": "A page whose module works without JavaScript (A5, M7, AN20): t.contrib's head link and header link reach it, the author's [slots] hides one item and moves another to the footer, the contribution that needs JavaScript is left off with W-SLOT-NEEDS-JS, data-requires-js is removed, the invalid front matter lang falls back with W-HEADER-LANG, og:image falls back to default-image, and only ann-focus.js loads.",
+  "snapshot": "assembly-site-publish",
+  "calls": [
+    {
+      "call": "build.assemble-page",
+      "args": [
+        "plain",
+        {
+          "page": {
+            "main": "<article class=\"ann-entry\" data-ann-entry data-requires-js>\n<h1>Plain</h1>\n<p>Text.</p>\n</article>\n",
+            "head": {
+              "title": "Plain",
+              "description": "A page that works without JavaScript.",
+              "image": null,
+              "image-alt": null,
+              "published": "2026-12-01",
+              "modified": null
+            },
+            "libraries": [],
+            "search-index": null
+          },
+          "aux-files": []
+        },
+        [
+          {
+            "key": "rt:ann-focus",
+            "path": "shared/rt/ann-focus.1a2b3c.js"
+          },
+          {
+            "key": "rt:cite-popup",
+            "path": "shared/rt/cite-popup.4d5e6f.js"
+          },
+          {
+            "key": "rt:tx-refresh",
+            "path": "shared/rt/tx-refresh.7a8b9c.js"
+          },
+          {
+            "key": "rt:list-search",
+            "path": "shared/rt/list-search.0d1e2f.js"
+          },
+          {
+            "key": "katex:css",
+            "path": "shared/katex/0.18.10/katex.min.css"
+          },
+          {
+            "key": "lib:t.page/lib/widget.js",
+            "path": "shared/lib/t.page/widget.3c4d5e.js"
+          },
+          {
+            "key": "lib:t.page/lib/widget.css",
+            "path": "shared/lib/t.page/widget.6f7a8b.css"
+          },
+          {
+            "key": "media:_source/media/cover.png",
+            "path": "media/cover.9c0d1e.png"
+          },
+          {
+            "key": "media:_source/blog/cover.png",
+            "path": "blog/margins/cover.2b3c4d.png"
+          }
+        ]
+      ]
+    }
+  ]
+}

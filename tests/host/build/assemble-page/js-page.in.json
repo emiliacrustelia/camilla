@@ -1,0 +1,68 @@
+{
+  "about": "A page whose module needs JavaScript (M7, spec §3.9, P5): the noscript style and notice, data-requires-js on the part's root, the module's library with its custom element, KaTeX's CSS for math, an empty inner slot removed, the moved and the JavaScript-only footer links, og:image from the page's image, and the check plan with a waiver and a scoped exemption.",
+  "snapshot": "assembly-site-publish",
+  "calls": [
+    {
+      "call": "build.assemble-page",
+      "args": [
+        "margins",
+        {
+          "page": {
+            "main": "<article class=\"ann-entry\" data-ann-entry><p>Area <span class=\"math math-inline\">x²</span>.</p><x-widget data-n=\"3\" onclick=\"x()\">w</x-widget><site-slot name=\"aside\">fallback</site-slot></article>",
+            "head": {
+              "title": "On margins",
+              "description": "Notes on margins.",
+              "image": "cover.png",
+              "image-alt": "A wide margin",
+              "published": "2026-12-02",
+              "modified": "2026-12-03"
+            },
+            "libraries": [
+              "widget"
+            ],
+            "search-index": null
+          },
+          "aux-files": []
+        },
+        [
+          {
+            "key": "rt:ann-focus",
+            "path": "shared/rt/ann-focus.1a2b3c.js"
+          },
+          {
+            "key": "rt:cite-popup",
+            "path": "shared/rt/cite-popup.4d5e6f.js"
+          },
+          {
+            "key": "rt:tx-refresh",
+            "path": "shared/rt/tx-refresh.7a8b9c.js"
+          },
+          {
+            "key": "rt:list-search",
+            "path": "shared/rt/list-search.0d1e2f.js"
+          },
+          {
+            "key": "katex:css",
+            "path": "shared/katex/0.18.10/katex.min.css"
+          },
+          {
+            "key": "lib:t.page/lib/widget.js",
+            "path": "shared/lib/t.page/widget.3c4d5e.js"
+          },
+          {
+            "key": "lib:t.page/lib/widget.css",
+            "path": "shared/lib/t.page/widget.6f7a8b.css"
+          },
+          {
+            "key": "media:_source/media/cover.png",
+            "path": "media/cover.9c0d1e.png"
+          },
+          {
+            "key": "media:_source/blog/cover.png",
+            "path": "blog/margins/cover.2b3c4d.png"
+          }
+        ]
+      ]
+    }
+  ]
+}

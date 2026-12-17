@@ -20,7 +20,9 @@ wit_bindgen::generate!({
 
 use std::cell::RefCell;
 
-use exports::site::module::build::PublishFiles as WitPublishFiles;
+use exports::site::module::build::{
+    Assembled as WitAssembled, PublishFiles as WitPublishFiles, SharedFile as WitSharedFile,
+};
 use exports::site::module::content::{AnnotatedEntry as WitAnnotatedEntry, Profile as WitProfile};
 use exports::site::module::site::EntrySummary as WitEntrySummary;
 use exports::site::module::snapshot::Caller as WitCaller;
@@ -28,6 +30,7 @@ use exports::site::module::types::{
     Diagnostic as WitDiagnostic, HeadMeta as WitHeadMeta, Output as WitOutput, Page as WitPage,
     Query as WitQuery, Severity as WitSeverity,
 };
+use render_core::assemble::{Assembled, Resource};
 use render_core::{
     AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Output, Page, Profile,
     PublishFiles, Query, RenderCore, Severity, unimplemented_in,
@@ -154,6 +157,56 @@ pub fn page_to_wit(p: Page) -> WitPage {
         head: head_meta_to_wit(p.head),
         libraries: p.libraries,
         search_index: p.search_index.map(query_to_wit),
+    }
+}
+
+/// The WIT `types.head-meta` as render-core's [`HeadMeta`].
+pub fn head_meta_from_wit(h: WitHeadMeta) -> HeadMeta {
+    HeadMeta {
+        title: h.title,
+        description: h.description,
+        image: h.image,
+        image_alt: h.image_alt,
+        published: h.published,
+        modified: h.modified,
+    }
+}
+
+/// The WIT `types.page` as render-core's [`Page`].
+pub fn page_from_wit(p: WitPage) -> Page {
+    Page {
+        main: p.main,
+        head: head_meta_from_wit(p.head),
+        libraries: p.libraries,
+        search_index: p.search_index.map(query_from_wit),
+    }
+}
+
+/// The WIT `types.output` as render-core's [`Output`]: what a module's
+/// `render` returned, passed to `build.assemble-page` (phase 12 decision A).
+pub fn output_from_wit(o: WitOutput) -> Output {
+    Output {
+        page: o.page.map(page_from_wit),
+        aux_files: o.aux_files,
+    }
+}
+
+/// The WIT `build.shared-file` as render-core's [`Resource`] (decision B).
+pub fn resource_from_wit(r: WitSharedFile) -> Resource {
+    Resource {
+        key: r.key,
+        path: r.path,
+    }
+}
+
+/// render-core's [`Assembled`] as the WIT `build.assembled` (decision A).
+pub fn assembled_to_wit(a: Assembled) -> WitAssembled {
+    WitAssembled {
+        path: a.path,
+        html: a.html,
+        plan: a.plan,
+        resources: a.resources,
+        warnings: diagnostics_to_wit(a.warnings),
     }
 }
 
@@ -382,10 +435,11 @@ mod snapshot_impl {
 }
 
 mod build_impl {
-    use super::exports::site::module::build::{Guest, PublishFiles};
-    use super::exports::site::module::types::{Diagnostic, EntryId, Json};
+    use super::exports::site::module::build::{Assembled, Guest, PublishFiles, SharedFile};
+    use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
     use super::{
-        Component, diagnostics_to_wit, publish_files_to_wit, unimplemented_list, with_core,
+        Component, assembled_to_wit, diagnostics_to_wit, output_from_wit, publish_files_to_wit,
+        resource_from_wit, unimplemented_list, with_core,
     };
 
     impl Guest for Component {
@@ -395,8 +449,16 @@ mod build_impl {
                 .map_err(diagnostics_to_wit)
         }
 
-        fn assemble_page(_id: EntryId) -> Result<Json, Vec<Diagnostic>> {
-            unimplemented_list("build.assemble-page", 12)
+        fn assemble_page(
+            id: EntryId,
+            out: Output,
+            resources: Vec<SharedFile>,
+        ) -> Result<Assembled, Vec<Diagnostic>> {
+            let out = output_from_wit(out);
+            let resources: Vec<_> = resources.into_iter().map(resource_from_wit).collect();
+            with_core(|core| core.assemble_page(&id, &out, &resources))
+                .map(assembled_to_wit)
+                .map_err(diagnostics_to_wit)
         }
 
         fn site_outputs() -> Result<Json, Vec<Diagnostic>> {
@@ -595,11 +657,6 @@ mod tests {
     fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
         let s = String::new;
         let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
-            (
-                "build.assemble-page",
-                12,
-                <Component as build::Guest>::assemble_page(s()).unwrap_err(),
-            ),
             (
                 "build.site-outputs",
                 12,

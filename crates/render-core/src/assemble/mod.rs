@@ -71,7 +71,7 @@ pub const MAX_OUTPUT_BYTES: usize = sanitize::MAX_INPUT_BYTES;
 
 /// A shared file the host publishes, by key (`lib:<module>/<file>`,
 /// `rt:<name>`, `katex:css`, `media:<_source path>`), at its final
-/// site-root-relative path (WIT `build.resource`; decision B).
+/// site-root-relative path (WIT `build.shared-file`; decision B).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resource {
     /// What it is.

@@ -1,0 +1,14 @@
+[
+  {
+    "call": "build.assemble-page",
+    "result": {
+      "ok": {
+        "html": "",
+        "path": "news/",
+        "plan": "null",
+        "resources": [],
+        "warnings": []
+      }
+    }
+  }
+]
