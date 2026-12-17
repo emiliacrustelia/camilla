@@ -37,6 +37,7 @@ mod scan;
 mod svg;
 mod tree;
 mod url;
+mod xml;
 
 use std::rc::Rc;
 
@@ -49,6 +50,8 @@ use crate::annotate::E_BUDGET;
 use crate::diag::rc_error;
 use policy::{Ctx, Mode, Syntax, Walk, Walked};
 use tree::{Caps, DOCUMENT, NodeId, Sink, State, Tree};
+pub use xml::E_AUX_CONTENT;
+pub(crate) use xml::check_xml_aux;
 
 /// Sanitizing would change render-core's own output, or the sanitized
 /// output doesn't reparse to itself (01 §3.2 step 7; 05 S6).

@@ -158,7 +158,7 @@ fn m9_aux_files_checked_before_anything_is_written() {
     let rc = core_with("publish");
     let mut out = output("<p>x</p>");
     out.aux_files = vec![
-        ("feed.xml".to_owned(), vec![b'x'; MAX_OUTPUT_BYTES]),
+        ("notes.txt".to_owned(), vec![b'x'; MAX_OUTPUT_BYTES]),
         ("index.html".to_owned(), Vec::new()),
         ("big.json".to_owned(), vec![b'x'; MAX_OUTPUT_BYTES + 1]),
     ];
@@ -166,6 +166,104 @@ fn m9_aux_files_checked_before_anything_is_written() {
     let codes: Vec<&str> = e.iter().map(|d| d.code.as_str()).collect();
     assert_eq!(codes, [E_AUX_NAME, E_BUDGET]);
     assert!(e.iter().any(|d| d.message.contains("big.json")));
+}
+
+/// 04 M7, T4.3 (phase 12 security review, accepted 2026-12-17): a browser
+/// runs script from an `.xml` file through XHTML, SVG or MathML elements or
+/// an `xml-stylesheet`, so those are refused, with a DOCTYPE, an encoding
+/// other than UTF-8 and malformed XML; a feed with escaped or CDATA HTML
+/// content passes, and `.json` and `.txt` files aren't read as XML.
+#[test]
+fn t4_3_xml_aux_files_that_could_run_script_refused() {
+    let rc = core_with("publish");
+    let atom = "http://www.w3.org/2005/Atom";
+    let check = |name: &str, text: &[u8]| {
+        let mut out = output("<p>x</p>");
+        out.aux_files = vec![(name.to_owned(), text.to_vec())];
+        rc.assemble_page("plain", &out, &[])
+    };
+    for ok in [
+        format!(
+            "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"{atom}\">\
+             <title type=\"html\">&lt;script&gt;x&lt;/script&gt;</title>\
+             <content type=\"html\"><![CDATA[<svg onload=x><script>x</script>]]></content>\
+             <!-- <!DOCTYPE x> <?xml-stylesheet href=\"x\"?> --><?other x?></feed>"
+        ),
+        "<?xml version='1.0' encoding='UTF-8' standalone='yes'?><rss version=\"2.0\"/>".to_owned(),
+        "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url/></urlset>".to_owned(),
+    ] {
+        assert!(check("feed.xml", ok.as_bytes()).is_ok(), "{ok}");
+    }
+    for (bad, why) in [
+        (
+            format!(
+                "<feed xmlns=\"{atom}\"><content type=\"xhtml\">\
+                 <div xmlns=\"http://www.w3.org/1999/xhtml\"><script>x</script></div>\
+                 </content></feed>"
+            ),
+            "XHTML namespace",
+        ),
+        (
+            "<r xmlns:h=\"http://www.w3.org/1999/xhtml\"><h:script>x</h:script></r>".to_owned(),
+            "XHTML namespace",
+        ),
+        (
+            "<r xmlns=\"http&#x3a;//www.w3.org/1999/xhtml\"/>".to_owned(),
+            "XHTML namespace",
+        ),
+        (
+            "<r xmlns:h=\"http://www.w3.org/1999/xhtml\" h:onclick=\"x\"/>".to_owned(),
+            "attribute",
+        ),
+        (
+            "<r><svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"x\"/></r>".to_owned(),
+            "SVG namespace",
+        ),
+        (
+            "<r><math xmlns=\"http://www.w3.org/1998/Math/MathML\"/></r>".to_owned(),
+            "MathML namespace",
+        ),
+        (
+            "<?xml-stylesheet type=\"text/xsl\" href=\"s.xsl\"?><r/>".to_owned(),
+            "xml-stylesheet",
+        ),
+        (
+            "<r><?Xml-StyleSheet href=\"s.css\"?></r>".to_owned(),
+            "xml-stylesheet",
+        ),
+        ("<!DOCTYPE r><r/>".to_owned(), "DOCTYPE"),
+        (
+            "<!DOCTYPE r [<!ENTITY e \"x\">]><r>&e;</r>".to_owned(),
+            "DOCTYPE",
+        ),
+        (
+            "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>".to_owned(),
+            "encoding",
+        ),
+        ("<r>".to_owned(), "well-formed"),
+        ("plain text".to_owned(), "well-formed"),
+    ] {
+        let e = check("feed.xml", bad.as_bytes()).expect_err(&bad);
+        assert_eq!(e.len(), 1, "{e:?}");
+        assert_eq!(e[0].code, E_AUX_CONTENT, "{bad}");
+        assert!(e[0].message.starts_with("aux file \"feed.xml\": "), "{e:?}");
+        assert!(e[0].message.contains(why), "{why}: {}", e[0].message);
+    }
+    let e = check("feed.xml", b"<r>\xff</r>").expect_err("not UTF-8");
+    assert!(e[0].message.contains("UTF-8"), "{e:?}");
+    // Past the namespace cap: E-BUDGET, as for an SVG file (04 M9).
+    let many = format!("<r>{}</r>", "<a xmlns:p=\"urn:x\"/>".repeat(300));
+    let e = check("feed.xml", many.as_bytes()).expect_err("namespaces");
+    assert_eq!(e[0].code, E_BUDGET, "{e:?}");
+    for name in ["data.json", "notes.txt"] {
+        assert!(
+            check(
+                name,
+                b"<!DOCTYPE r><svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+            )
+            .is_ok()
+        );
+    }
 }
 
 /// 01 §4.3, phase 12 decision J: a page part that fits but makes the
