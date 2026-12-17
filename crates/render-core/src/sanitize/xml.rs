@@ -38,9 +38,11 @@ use model::Diagnostic;
 pub const E_AUX_CONTENT: &str = "E-AUX-CONTENT";
 
 /// The most `xmlns` declarations an `.xml` aux file may carry (04 M9).
-/// Each element's in-scope bindings are checked, so the cost is elements
-/// times bindings; feeds and sitemaps use a handful. The text `xmlns` is
-/// counted wherever it appears.
+/// roxmltree copies the bindings in scope into each element that declares
+/// one, and each element's in-scope bindings are checked, so both memory
+/// and time grow with declarations; feeds and sitemaps use a handful.
+/// Only declarations in start tags count ([`count_declarations`]), not
+/// escaped markup in a feed's content (follow-up review).
 pub(crate) const MAX_XML_AUX_NAMESPACES: usize = 32;
 
 /// The longest name or value a message quotes, in characters.
@@ -67,6 +69,67 @@ fn active_namespace(uri: &str) -> Option<&'static str> {
         MATHML_NS => Some("MathML"),
         _ => None,
     }
+}
+
+/// The `xmlns` attributes in `text`'s start tags, read the way an XML
+/// parser reads them: text (escaped markup such as `&lt;math xmlns=…`
+/// included), comments, CDATA sections, processing instructions and
+/// quoted attribute values hold none. On input that isn't well-formed the
+/// count may differ from roxmltree's past the first error, where roxmltree
+/// stops. A name that only starts with `xmlns` counts too, which can only
+/// refuse more. Linear: each step moves forward.
+fn count_declarations(text: &str) -> usize {
+    let b = text.as_bytes();
+    let skip_to = |from: usize, end: &str| {
+        text.get(from..)
+            .and_then(|r| r.find(end))
+            .map_or(b.len(), |e| from + e + end.len())
+    };
+    let mut i = 0;
+    let mut n = 0;
+    while let Some(off) = text.get(i..).and_then(|r| r.find('<')) {
+        i += off;
+        let rest = b.get(i..).unwrap_or_default();
+        if rest.starts_with(b"<!--") {
+            i = skip_to(i + 4, "-->");
+        } else if rest.starts_with(b"<![CDATA[") {
+            i = skip_to(i + 9, "]]>");
+        } else if rest.starts_with(b"<?") {
+            i = skip_to(i + 2, "?>");
+        } else if rest.starts_with(b"<!") || rest.starts_with(b"</") {
+            i = skip_to(i + 2, ">");
+        } else {
+            // A start tag, to its `>` outside quotes (XML allows `>` in a
+            // quoted value).
+            i += 1;
+            let mut quote = None;
+            let mut after_space = false;
+            while let Some(&c) = b.get(i) {
+                i += 1;
+                if let Some(q) = quote {
+                    if c == q {
+                        quote = None;
+                    }
+                    after_space = false;
+                    continue;
+                }
+                match c {
+                    b'"' | b'\'' => quote = Some(c),
+                    b'>' => break,
+                    b' ' | b'\t' | b'\r' | b'\n' => {
+                        after_space = true;
+                        continue;
+                    }
+                    _ if after_space && b.get(i - 1..).is_some_and(|r| r.starts_with(b"xmlns")) => {
+                        n += 1;
+                    }
+                    _ => {}
+                }
+                after_space = false;
+            }
+        }
+    }
+    n
 }
 
 /// The encoding a browser reads from the start of `text` (after the byte
@@ -108,7 +171,7 @@ pub(crate) fn check_xml_aux(bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
         ));
     }
     check_size(text, LIMITS)?;
-    if text.matches("xmlns").count() > MAX_XML_AUX_NAMESPACES {
+    if count_declarations(text) > MAX_XML_AUX_NAMESPACES {
         return Err(budget(format!(
             "the file declares more than {MAX_XML_AUX_NAMESPACES} namespaces (`xmlns`)"
         )));
@@ -128,6 +191,14 @@ pub(crate) fn check_xml_aux(bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
             ));
         }
     }
+    // Chromium sniffs up to the first `>`, Gecko up to `?>`: a declaration
+    // with a `>` inside a value would show them different text
+    // (follow-up review). roxmltree doesn't check the values.
+    if text.starts_with("<?xml") && text.find('>') != text.find("?>").map(|e| e + 1) {
+        return Err(refused(
+            "the file's XML declaration has a `>` inside it; browsers would read it differently",
+        ));
+    }
     let opts = ParsingOptions {
         allow_dtd: false,
         // As in `svg::read`: roxmltree's own count, the document node
@@ -139,7 +210,8 @@ pub(crate) fn check_xml_aux(bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
         roxmltree::Error::NodesLimitReached => too_many_nodes(LIMITS),
         roxmltree::Error::DtdDetected => refused("the file has a DOCTYPE"),
         e => refused(format!(
-            "the file isn't well-formed XML: {}",
+            "the file isn't well-formed XML at {}: {}",
+            e.pos(),
             shown(&e.to_string())
         )),
     })?;
@@ -167,6 +239,13 @@ pub(crate) fn check_xml_aux(bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
         // too, and descendants() meets the declaring element first. An
         // element that declares nothing shares its parent's bindings,
         // and there are at most MAX_XML_AUX_NAMESPACES of them.
+        // A backstop for the count above: an element never has more
+        // bindings in scope than there are declarations.
+        if node.namespaces().len() > MAX_XML_AUX_NAMESPACES {
+            return Err(budget(format!(
+                "an element has more than {MAX_XML_AUX_NAMESPACES} namespaces in scope"
+            )));
+        }
         for ns in node.namespaces() {
             if let Some(which) = active_namespace(ns.uri()) {
                 return Err(refused(format!(
