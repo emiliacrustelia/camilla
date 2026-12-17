@@ -1,5 +1,7 @@
 //! Page assembly tests (phase 12).
 
+use std::collections::BTreeMap;
+
 use serde_json::json;
 
 use super::*;
@@ -426,4 +428,125 @@ fn p5_waiver_of_non_waivable_check_refused() {
         );
         assert!(e.iter().any(|d| d.message.contains(why)), "{e:?}");
     }
+}
+
+fn index_of(rc: &RenderCore) -> &SiteIndex {
+    rc.index.as_ref().expect("a snapshot")
+}
+
+/// Phase 12 prompt and decision M, 04 M6: a template fault that writes an
+/// event handler into a region that varies fails step 7, whatever region
+/// it is in.
+#[test]
+fn m6_assert_policy_catches_an_injected_onclick() {
+    let rc = core_with("publish");
+    let faults: [fn(&mut Body); 3] = [
+        |b| {
+            b.header =
+                "<header data-slot=\"header\"><ul><li><a href=\"../x/\" onclick=\"steal()\">x</a>\
+                        </li></ul></header>"
+                    .into();
+        },
+        |b| {
+            b.main
+                .push_str("<div data-slot=\"after-entry\" onclick=\"steal()\"></div>")
+        },
+        |b| b.footer = "<footer onclick=\"steal()\"></footer>".into(),
+    ];
+    for fault in faults {
+        let e = assemble_with(
+            index_of(&rc),
+            "plain",
+            &output("<p>x</p>"),
+            &table(&ALL),
+            fault,
+        )
+        .expect_err("onclick");
+        assert_eq!(e.first().map(|d| d.code.as_str()), Some(sanitize::E_POLICY));
+        assert!(e.iter().any(|d| d.message.contains("onclick")), "{e:?}");
+    }
+    let clean = assemble_with(
+        index_of(&rc),
+        "plain",
+        &output("<p>x</p>"),
+        &table(&ALL),
+        |_| {},
+    );
+    assert!(clean.is_ok(), "{clean:?}");
+}
+
+/// 04 T8.7: an `id` repeated across regions (a slot item and the module's
+/// part) fails step 7.
+#[test]
+fn t8_7_duplicate_ids_refused() {
+    let rc = core_with("publish");
+    let e = assemble_with(
+        index_of(&rc),
+        "plain",
+        &output("<p id=\"top\">x</p>"),
+        &table(&ALL),
+        |b| {
+            b.footer = "<footer data-slot=\"footer\"><ul><li id=\"top\">y</li></ul></footer>".into()
+        },
+    )
+    .expect_err("duplicate id");
+    assert_eq!(e.first().map(|d| d.code.as_str()), Some(sanitize::E_POLICY));
+    assert!(e.iter().any(|d| d.message.contains("used twice")), "{e:?}");
+}
+
+/// Decision D: step 1 writes every placeholder in one form, its content
+/// and other attributes dropped, and an unfilled one is removed.
+#[test]
+fn a5_inner_slot_placeholders_normalized_and_removed_when_empty() {
+    let rc = core_with("publish");
+    let a = assemble(
+        &rc,
+        "plain",
+        "<p>a</p><site-slot name=\"aside\" class=\"x\" id=\"s\"><b>fallback</b></site-slot><p>b</p>",
+    )
+    .expect("assembles");
+    assert_eq!(main_of(&a.html), "<p>a</p><p>b</p>");
+}
+
+/// Decision D: the standard slots wrap the part, and a provided inner slot
+/// with items replaces its placeholder; one the module doesn't provide,
+/// a standard name or a nameless placeholder is removed.
+#[test]
+fn a5_slots_placed_around_and_inside_the_part() {
+    let items: BTreeMap<String, Vec<String>> = [
+        ("header", "<li>h</li>"),
+        ("after-entry", "<li>a</li>"),
+        ("footer", "<li>f</li>"),
+        ("aside", "<li>s</li>"),
+        ("other", "<li>o</li>"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), vec![v.to_owned()]))
+    .collect();
+    let part = "<p>1</p><site-slot name=\"aside\"></site-slot><site-slot name=\"other\"></site-slot>\
+                <site-slot name=\"footer\"></site-slot><site-slot></site-slot>\
+                <site-slot-x name=\"aside\"></site-slot-x><site-slot name=\"a&amp;b\"></site-slot>";
+    let b = body(part, &items, &["aside".to_owned(), "a&b".to_owned()]);
+    assert_eq!(
+        b.header,
+        "<header data-slot=\"header\"><ul><li>h</li></ul></header>"
+    );
+    assert_eq!(
+        b.main,
+        "<p>1</p><div data-slot=\"aside\"><ul><li>s</li></ul></div>\
+         <site-slot-x name=\"aside\"></site-slot-x>\
+         <div data-slot=\"after-entry\"><ul><li>a</li></ul></div>"
+    );
+    assert_eq!(
+        b.footer,
+        "<footer data-slot=\"footer\"><ul><li>f</li></ul></footer>"
+    );
+    let empty = body("<p>1</p>", &BTreeMap::new(), &[]);
+    assert_eq!(
+        empty,
+        Body {
+            main: "<p>1</p>".into(),
+            ..Body::default()
+        }
+    );
 }
