@@ -161,17 +161,17 @@ fn assemble_with(
     let (part, uses) = sanitize::sanitize_page_part(&page.main, &custom, effective.requires_js)
         .map_err(|d| vec![*d])?;
     let picked = resources::pick(&path, &uses, page, effective, resources)?;
+    let filled = slots::fill(index, entry, effective);
     let head = head::head(&head::HeadIn {
         config,
         page: entry,
         meta: &page.head,
         requires_js: effective.requires_js,
-        head_links: &[],
+        head_links: &filled.head_links,
         stylesheets: &picked.stylesheets,
         resources,
     });
-    let items: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut body = body(&part, &items, &effective.slots_provided);
+    let mut body = body(&part, &filled.items, &effective.slots_provided);
     mutate(&mut body);
     step7(&body, &custom).map_err(|d| vec![*d])?;
     let html = document(&Document {
@@ -183,12 +183,14 @@ fn assemble_with(
     });
     cap(&html, "the assembled page")?;
     let plan = plan::plan(&path, effective)?;
+    let mut warnings = filled.warnings;
+    warnings.extend(head.warnings);
     Ok(Assembled {
         path,
         html,
         plan,
         resources: picked.used,
-        warnings: head.warnings,
+        warnings,
     })
 }
 

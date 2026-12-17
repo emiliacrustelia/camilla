@@ -54,13 +54,6 @@ const HEAD_LINKS: &str = "head-links";
 
 /// What step 2 gives the page.
 #[derive(Debug, Default, PartialEq)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the assembly orchestrator in assemble/mod.rs calls fill (phase 12 task 9)"
-    )
-)]
 pub(crate) struct Filled {
     /// `<link …>` elements for the head (`head-links`), in order.
     pub head_links: Vec<String>,
@@ -148,13 +141,6 @@ fn shown(path: &str) -> String {
 /// Fills the page's slots from the site's contributions (A5; 01 §3.2 step
 /// 2; DEC-20 D8; phase 12 decisions E and F). `effective` is the page
 /// module's folded manifest.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the assembly orchestrator in assemble/mod.rs calls it (phase 12 task 9)"
-    )
-)]
 pub(crate) fn fill(
     index: &SiteIndex,
     page: &IndexedEntry,
