@@ -358,6 +358,26 @@ fn m8_badaux_refused() {
     );
 }
 
+/// A5 (phase 12): t.contrib loads with its contributions, and its render
+/// gives `feed.xml` and no page, as `core.feed` will (01 §2.6).
+#[test]
+fn a5_contrib_renders_an_aux_file_and_no_page() {
+    let f = Fixture::new();
+    let m = f.load("t.contrib", true).unwrap();
+    let out = f
+        .host
+        .render(&m, &inst("e1"), &BuildBudget::start())
+        .unwrap();
+    let value = out
+        .value
+        .as_ref()
+        .unwrap_or_else(|| panic!("{:?}", out.diagnostics));
+    assert!(value.page.is_none());
+    let names: Vec<&str> = value.aux_files.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["feed.xml"]);
+    assert_eq!(manifest("t.contrib").contributions.len(), 5);
+}
+
 /// 01 §4.4 rule 4: a chain of 9 is refused at load, and if forced, the
 /// call stack returns E-MODULE-DEPTH as data: an error, never a trap.
 #[test]
