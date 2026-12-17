@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use model::effective::EffectiveManifest;
 use model::{Diagnostic, SafePath};
 
-use super::{E_ASSEMBLY_LIBRARY, E_ASSEMBLY_RESOURCE, Resource};
+use super::{E_ASSEMBLY_LIBRARY, E_ASSEMBLY_RESOURCE, Resource, percent_encode};
 use crate::Page;
 use crate::diag::rc_error;
 use crate::render::esc;
@@ -30,7 +30,7 @@ const RUNTIME: [(&str, Wants); 4] = [
 /// What step 5 gives the page.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Picked {
-    /// Page-relative style sheet URLs, escaped for an attribute: the
+    /// Page-relative style sheet URLs (step 3 escapes them): the
     /// libraries' CSS in the page's library order, then KaTeX's.
     pub stylesheets: Vec<String>,
     /// The `<script>` elements for the end of the body: runtime scripts,
@@ -122,7 +122,7 @@ pub(crate) fn pick(
         }
         for css in &lib.css {
             if let Some(u) = url(format!("lib:{owner}/{css}"), &mut errors) {
-                picked.stylesheets.push(esc(&u));
+                picked.stylesheets.push(u);
             }
         }
         if let Some(u) = url(format!("lib:{owner}/{}", lib.script), &mut errors) {
@@ -135,7 +135,7 @@ pub(crate) fn pick(
     if uses.math
         && let Some(u) = url("katex:css".to_owned(), &mut errors)
     {
-        picked.stylesheets.push(esc(&u));
+        picked.stylesheets.push(u);
     }
     picked.used = used.into_iter().collect();
     if errors.is_empty() {
@@ -150,15 +150,7 @@ pub(crate) fn pick(
 /// byte outside RFC 3986's unreserved set and `/` percent-encoded.
 pub(crate) fn page_relative(page_path: &str, path: &str) -> String {
     let depth = page_path.bytes().filter(|&b| b == b'/').count();
-    let mut out = "../".repeat(depth);
-    for b in path.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+    "../".repeat(depth) + &percent_encode(path)
 }
 
 #[cfg(test)]

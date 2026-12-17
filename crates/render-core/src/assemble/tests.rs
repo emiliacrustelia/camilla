@@ -37,7 +37,9 @@ fn entry(id: &str, module: &str) -> String {
 
 pub(super) fn core_with(profile: &str) -> RenderCore {
     let snap = json!({
-        "version": 1, "profile": profile, "config": null, "lock": lock(),
+        "version": 1, "profile": profile, "lock": lock(),
+        "config": "url = \"https://example.org/\"\ntitle = \"Margins\"\nlang = \"en\"\n\
+                   citation-style = \"chicago\"\n",
         "manifests": [
             {"id": "t.page", "version": "1.0.0", "source": JS_ROOT},
             {"id": "t.plain", "version": "1.0.0", "source": PLAIN_ROOT},
@@ -238,20 +240,20 @@ fn c_runtime_and_libraries_follow_what_the_page_uses() {
     let head = a.html.split("</head>").next().unwrap_or_default();
     assert!(
         head.ends_with(
-            "<link rel=\"stylesheet\" href=\"../../shared/lib-t.plain-lib-gallery.css.h1\">\
-         <link rel=\"stylesheet\" href=\"../../shared/lib-t.plain-lib-print.css.h1\">\
-         <link rel=\"stylesheet\" href=\"../../shared/katex-css.h1\">"
+            "\n  <link rel=\"stylesheet\" href=\"../../shared/lib-t.plain-lib-gallery.css.h1\">\
+             \n  <link rel=\"stylesheet\" href=\"../../shared/lib-t.plain-lib-print.css.h1\">\
+             \n  <link rel=\"stylesheet\" href=\"../../shared/katex-css.h1\">\n"
         ),
         "{head}"
     );
     assert!(
         a.html.ends_with(
-            "</main><script src=\"../../shared/rt-ann-focus.h1\"></script>\
-         <script src=\"../../shared/rt-cite-popup.h1\"></script>\
-         <script src=\"../../shared/rt-tx-refresh.h1\"></script>\
-         <script src=\"../../shared/rt-list-search.h1\"></script>\
-         <script type=\"module\" src=\"../../shared/lib-t.plain-lib-gallery.js.h1\"></script>\
-         </body></html>"
+            "</main>\n<script src=\"../../shared/rt-ann-focus.h1\"></script>\
+             \n<script src=\"../../shared/rt-cite-popup.h1\"></script>\
+             \n<script src=\"../../shared/rt-tx-refresh.h1\"></script>\
+             \n<script src=\"../../shared/rt-list-search.h1\"></script>\
+             \n<script type=\"module\" src=\"../../shared/lib-t.plain-lib-gallery.js.h1\"></script>\
+             \n</body>\n</html>\n"
         ),
         "{}",
         a.html
@@ -267,7 +269,7 @@ fn c_runtime_and_libraries_follow_what_the_page_uses() {
         .assemble_page("plain", &output("<p>x</p>"), &table(&ALL))
         .expect("bare");
     assert!(
-        !bare.html.contains("<script") && !bare.html.contains("<link"),
+        !bare.html.contains("<script") && !bare.html.contains("rel=\"stylesheet\""),
         "{}",
         bare.html
     );
