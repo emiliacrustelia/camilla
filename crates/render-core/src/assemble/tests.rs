@@ -630,8 +630,8 @@ fn a5_contributions_assembled_into_head_and_slots() {
     let js = assemble(&rc, "js", "<p>x</p>").expect("js page");
     assert!(
         js.html.contains(
-            "</main>\n<footer data-slot=\"footer\"><ul><li><a href=\"../../feed/\">Live</a></li>\
-             </ul></footer>\n"
+            "</main>\n<footer data-slot=\"footer\"><ul><li data-requires-js=\"\">\
+             <a href=\"../../feed/\">Live</a></li></ul></footer>\n"
         ),
         "{}",
         js.html
