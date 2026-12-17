@@ -108,6 +108,16 @@ Each diagnostic names who reported it:
 
 A module can return extra files for its own output folder, such as `feed.xml`. A name must be one segment ending in `.xml`, `.json` or `.txt`. The names `index.html`, `index.json` and `fragments.json` are reserved, in any letter case. Anything else gives `E-AUX-NAME` (04 M8).
 
+A browser can run script from an `.xml` file, so page assembly reads each one as XML and refuses it with `E-AUX-CONTENT` if it has any of these (04 M7, T4.3):
+
+- an element or attribute in the XHTML, SVG or MathML namespace, such as Atom content with `type="xhtml"`;
+- an `xml-stylesheet` instruction;
+- a DOCTYPE;
+- an encoding other than UTF-8;
+- anything that isn't well-formed XML.
+
+HTML inside a feed must be escaped text, as Atom's `type="html"` content is, either with entities or in a CDATA section. `.json` and `.txt` files aren't read this way.
+
 ## Configuration
 
 | Setting | Where | Default | Meaning |
@@ -153,3 +163,4 @@ M2, M5, M6, SEC5, S2 (partly), DEC-4, DEC-9, DEC-14 D8, DEC-16, DEC-20; 01 §2.1
 |---|---|---|---|
 | 2026-12-14 | Unreleased | In progress: module host with packages, install checks, capabilities, limits, inheritance, site lock, and the determinism corpus. | — |
 | 2026-12-15 | Unreleased | The `module` sanitizer profile, not yet applied to module output (04 M6). | — |
+| 2026-12-17 | Unreleased | Page assembly refuses `.xml` aux files a browser could run script from (`E-AUX-CONTENT`). | [#40](https://github.com/emiliacrustelia/camilla/pull/40) |
