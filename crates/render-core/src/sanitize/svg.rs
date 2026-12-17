@@ -27,10 +27,10 @@ pub(crate) enum ReadError {
     Namespaces,
 }
 
-const SVG_NS: &str = "http://www.w3.org/2000/svg";
+pub(super) const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
-const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
-const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
+pub(super) const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
+pub(super) const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
 
 /// The namespace declarations the writer puts on the root.
 pub(crate) fn root_declarations(uses_xlink: bool) -> String {
