@@ -18,10 +18,10 @@ One row per feature. Status moves from **planned** to **in progress** (partly bu
 | Citations and references (APA, Chicago) | in progress | 0.1 (target) | [citations](features/citations.md) | B1, B4, B5, B6, DEC-15 |
 | Same-site transclusion and anchors | in progress | 0.1 (target) | [transclusion](features/transclusion.md) | M1c, TR1–TR6 |
 | Pictures and media (sizes, lazy loading, large-file and location warnings) | planned | 0.1 (target) | — | R6, R7, DEC-14 D10, DEC-15 |
-| Pages without JavaScript | planned | 0.1 (target) | — | M7, AN20, DEC-14 D7 |
+| Pages without JavaScript | in progress | 0.1 (target) | [noscript](features/noscript.md) | M7, AN20, DEC-14 D7 |
 | Blog feed list with search and filters | planned | 0.1 (target) | — | A1, A2, A3 |
 | RSS/Atom feed module | planned | 0.1 (target) | — | A4, A5 |
-| Slots and contributions | planned | 0.1 (target) | — | A5 |
+| Slots and contributions | in progress | 0.1 (target) | [slots](features/slots.md) | A5, DEC-20 D8 |
 | GitHub setup and permissions | planned | 0.1 (target) | — | R1, R2, R5, DEC-2, DEC-3, DEC-11, DEC-14 D14, D15 |
 | Save and publish (pre-flight, PR, auto-merge, deploy, Discard, recovery) | planned | 0.1 (target) | — | P2, P3, R3, DEC-11, DEC-13, DEC-14 D9, D11–D13, DEC-15 |
 | Responsive checks (local and CI) | planned | 0.1 (target) | — | P3–P8, DEC-12, DEC-14 D16 |
