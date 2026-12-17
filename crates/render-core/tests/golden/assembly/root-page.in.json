@@ -1,0 +1,14 @@
+{
+  "about": "The site's root page (05 B9): every internal URL relative to the root folder, the canonical and og:url the site's URL itself; no description, so no description meta; the site's lang.",
+  "id": "home",
+  "output": {
+    "page": {
+      "main": "<p>Welcome to Margins.</p>\n",
+      "head": {
+        "title": "Home"
+      },
+      "libraries": []
+    },
+    "aux-files": []
+  }
+}
