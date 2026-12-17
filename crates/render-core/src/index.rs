@@ -706,13 +706,6 @@ impl SiteIndex {
 
     /// The folded manifest of `e`'s module (01 §2.4), resolved when the
     /// snapshot loaded.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "page assembly, the next phase 12 commit, calls it"
-        )
-    )]
     pub(crate) fn effective(
         &self,
         e: &IndexedEntry,
