@@ -19,11 +19,12 @@
 //!   slot placeholders: 1.4 s.
 //! - 100 / 1,000 / 5,000 entries contributing to every page: 3 / 35 /
 //!   184 ms, for pages of 19 KB / 187 KB / 951 KB.
-//! - `.xml` aux files, checked at assembly (follow-up review, measured
-//!   2026-12-17): 16 MiB of `=` 76 ms, of CDATA sections 129 ms; 499,990
-//!   processing instructions 38 ms, elements 85 ms; 250,000 nested
-//!   elements 70 ms; 32 namespaces in scope of 499,950 elements 271 ms;
-//!   four files of 16 MiB of `=` 321 ms. No memory trap.
+//! - `.xml` aux files, checked at assembly (follow-up review; measured
+//!   2026-12-17 on the final check, with the machine's load average near
+//!   100): 16 MiB of `=` 72 ms, of CDATA sections 188 ms; 499,990
+//!   processing instructions 62 ms, elements 115 ms; 250,000 nested
+//!   elements 132 ms; 32 namespaces in scope of 499,950 elements 332 ms;
+//!   four files of 16 MiB of `=` 365 ms. No memory trap.
 //! - `site-outputs`, the one call for the whole site that `fragments`
 //!   replaced, grew with the site: 1 / 16 / 64 entries of about 1 MiB, each
 //!   with an anchor over its whole body, took 85 ms / 1.4 s / trap
