@@ -1,0 +1,295 @@
+//! Assembly cost in render-core.wasm (04 M9; phase 12 decision L):
+//! `build.assemble-page` and `build.site-outputs` at their caps, timed in
+//! wasmtime under the largest deadline a manifest may set. A measurement,
+//! not a check: run it with
+//!
+//! cargo test -p module-host --release --test assembly_budget_wasm -- --ignored --nocapture
+//!
+//! after `cargo xtask build-wasm`. `ASSEMBLY_BUDGET_FILTER` keeps the
+//! patterns whose name contains it. The site is the host fixtures'
+//! publish site (`tests/host/_snapshots/assembly-site-publish.json`) with
+//! the pattern's entries added.
+//!
+//! Measured 2026-12-17 (release host, Apple silicon):
+//! - `assemble-page` of a 1 MiB page part: 43–847 ms (dense inline
+//!   elements the slowest). At 8 and 15.5 MiB most markup passes the
+//!   sanitizer's 500,000 nodes and is refused with `E-BUDGET` in 43–570 ms;
+//!   text-heavy markup doesn't: 8 MiB of `&amp;` takes 5.7 s and 15.5 MiB
+//!   reaches the 10 s deadline (`E-BUDGET-DEADLINE`). 8 MiB of empty inner
+//!   slot placeholders: 1.4 s.
+//! - 100 / 1,000 / 5,000 entries contributing to every page: 3 / 35 /
+//!   184 ms, for pages of 19 KB / 187 KB / 951 KB.
+//! - `site-outputs` grows with the site: entries of about 1 MiB, each with
+//!   an anchor over its whole body, 1 / 16 / 64: 85 ms / 1.4 s / trap
+//!   `E-BUDGET-MEMORY` (a 63 MiB snapshot); 128 such entries don't load.
+//!   Raw HTML copies are sanitized and checked: 1 / 16 entries 749 ms /
+//!   `E-BUDGET-DEADLINE`. One entry's file near its 16 MiB cap, 8 / 15 / 16
+//!   anchors over 1 MiB: 512 / 934 / 997 ms of text, 5.6 s / deadline /
+//!   deadline of raw HTML.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
+
+mod common;
+
+use std::fmt::Write as _;
+use std::time::Instant;
+
+use module_host::HostEngine;
+use module_host::limits::MAX_DEADLINE_MS;
+use module_host::rc::bindings::exports::site::module::build::SharedFile;
+use module_host::rc::bindings::exports::site::module::types::{HeadMeta, Output, Page};
+use module_host::rc::{RenderCoreHost, TrapKind};
+use serde_json::{Value, json};
+
+const MIB: usize = 1024 * 1024;
+
+fn site(extra: &[(String, String)]) -> Vec<u8> {
+    let path = common::root().join("tests/host/_snapshots/assembly-site-publish.json");
+    let mut snap: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let entries = snap["entries"].as_array_mut().unwrap();
+    for (p, s) in extra {
+        entries.push(json!({ "path": p, "source": s }));
+    }
+    serde_json::to_vec(&snap).unwrap()
+}
+
+fn shared() -> Vec<SharedFile> {
+    [
+        ("rt:ann-focus", "shared/rt/ann-focus.1a2b3c.js"),
+        ("rt:cite-popup", "shared/rt/cite-popup.4d5e6f.js"),
+        ("rt:tx-refresh", "shared/rt/tx-refresh.7a8b9c.js"),
+        ("rt:list-search", "shared/rt/list-search.0d1e2f.js"),
+        ("katex:css", "shared/katex/0.18.10/katex.min.css"),
+        (
+            "lib:t.page/lib/widget.js",
+            "shared/lib/t.page/widget.3c4d5e.js",
+        ),
+        (
+            "lib:t.page/lib/widget.css",
+            "shared/lib/t.page/widget.6f7a8b.css",
+        ),
+        ("media:_source/media/cover.png", "media/cover.9c0d1e.png"),
+        (
+            "media:_source/blog/cover.png",
+            "blog/margins/cover.2b3c4d.png",
+        ),
+    ]
+    .iter()
+    .map(|(k, p)| SharedFile {
+        key: (*k).to_owned(),
+        path: (*p).to_owned(),
+    })
+    .collect()
+}
+
+fn output(main: String, libraries: &[&str]) -> Output {
+    Output {
+        page: Some(Page {
+            main,
+            head: HeadMeta {
+                title: "T".to_owned(),
+                description: Some("D".to_owned()),
+                image: None,
+                image_alt: None,
+                published: None,
+                modified: None,
+            },
+            libraries: libraries.iter().map(|l| (*l).to_owned()).collect(),
+            search_index: None,
+        }),
+        aux_files: Vec::new(),
+    }
+}
+
+fn outcome<T, D: std::fmt::Debug>(r: Result<Result<T, D>, module_host::rc::Trapped>) -> String {
+    match r {
+        Ok(Ok(_)) => "ok".to_owned(),
+        Ok(Err(d)) => format!("refused {d:?}").chars().take(110).collect(),
+        Err(t) if t.kind == TrapKind::Deadline => t.diagnostic.code.clone(),
+        Err(t) => format!("trap {}", t.diagnostic.code),
+    }
+}
+
+enum Call {
+    /// `assemble-page` of entry `id` with this output.
+    Assemble { id: &'static str, out: Box<Output> },
+    /// `site-outputs`, reporting the result's size.
+    SiteOutputs,
+}
+
+struct Pattern {
+    name: String,
+    entries: Vec<(String, String)>,
+    call: Call,
+}
+
+fn patterns() -> Vec<Pattern> {
+    let mut v = Vec::new();
+    // A page part near the 16 MiB input cap, of markup that is cheap or
+    // dear to sanitize, scan for vocabulary, fill and check (phase 09:
+    // 16 MiB of `&amp;` took 1.3 s to sanitize and 2.5 s to assert,
+    // native). The assembled page must stay within 16 MiB too, so the
+    // largest part leaves room for the head and the slots.
+    for (name, unit, id, libs) in [
+        (
+            "text",
+            "<p>word word word word word word word</p>\n",
+            "plain",
+            &[][..],
+        ),
+        ("&amp;", "&amp;", "plain", &[]),
+        ("inline elements", "<b>x</b> ", "plain", &[]),
+        (
+            "annotation vocabulary",
+            "<span class=\"ann-entry cite math\" data-ann-entry=\"\" data-tx-src=\"../a/\">x</span>",
+            "plain",
+            &[],
+        ),
+        (
+            "custom elements",
+            "<x-widget data-n=\"1\">w</x-widget>",
+            "margins",
+            &["widget"][..],
+        ),
+        (
+            "inner slots",
+            "<site-slot name=\"aside\"></site-slot>",
+            "margins",
+            &["widget"],
+        ),
+        ("nested divs", "<div>", "plain", &[]),
+    ] {
+        for mib in [1usize, 8, 15] {
+            let size = mib * MIB + MIB / 2 * usize::from(mib == 15);
+            let main = unit.repeat(size / unit.len());
+            v.push(Pattern {
+                name: format!("part {mib:>2}.{} MiB {name}", if mib == 15 { 5 } else { 0 }),
+                entries: Vec::new(),
+                call: Call::Assemble {
+                    id,
+                    out: Box::new(output(main, libs)),
+                },
+            });
+        }
+    }
+    // Many contributing entries: n instances of t.contrib, each putting a
+    // feed link in head-links, links in the header and the footer, one
+    // hidden, one moved and one that needs JavaScript.
+    for n in [100usize, 1_000, 5_000] {
+        let entries = (0..n)
+            .map(|i| {
+                (
+                    format!("_source/c/c{i}.md"),
+                    common::entry(&format!("c{i}"), "t.contrib@0", &format!("C {i}"), "x"),
+                )
+            })
+            .collect();
+        v.push(Pattern {
+            name: format!("{n} contributing entries"),
+            entries,
+            call: Call::Assemble {
+                id: "plain",
+                out: Box::new(output("<p>x</p>".to_owned(), &[])),
+            },
+        });
+    }
+    // fragments.json: k entries of about 1 MiB, each with one anchor over
+    // the whole body, so their files hold about k MiB of copies; and one
+    // entry whose overlapping anchors reach the 16 MiB file cap.
+    let room = render_core::annotate::MAX_SOURCE_BYTES - 4096;
+    let whole = |body: &str, anchors: usize| {
+        let starts: String = (0..anchors)
+            .map(|i| format!("[]{{anchor-start=w{i}}}"))
+            .collect();
+        let ends: String = (0..anchors)
+            .rev()
+            .map(|i| format!("[]{{anchor-end=w{i}}}"))
+            .collect();
+        format!("{starts}x {body}x{ends}")
+    };
+    for (name, unit) in [("text", "word "), ("raw html", "<b>x</b> ")] {
+        let body = unit.repeat((room - 1024) / unit.len());
+        for k in [1usize, 16, 64, 128] {
+            let entries = (0..k)
+                .map(|i| {
+                    (
+                        format!("_source/f/f{i}.md"),
+                        common::entry(&format!("f{i}"), "t.plain@1", "F", &whole(&body, 1)),
+                    )
+                })
+                .collect();
+            v.push(Pattern {
+                name: format!("site-outputs {k} x 1 MiB {name}"),
+                entries,
+                call: Call::SiteOutputs,
+            });
+        }
+        for a in [8usize, 15, 16] {
+            v.push(Pattern {
+                name: format!("site-outputs 1 entry, {a} anchors over 1 MiB {name}"),
+                entries: vec![(
+                    "_source/f/f0.md".to_owned(),
+                    common::entry("f0", "t.plain@1", "F", &whole(&body, a)),
+                )],
+                call: Call::SiteOutputs,
+            });
+        }
+    }
+    v
+}
+
+/// Each pattern in a fresh instance: `snapshot.load` of the site with the
+/// pattern's entries, then the call, timed.
+#[test]
+#[ignore = "a measurement, run in release with --ignored --nocapture"]
+fn l_assembly_cost_in_wasm() {
+    let engine = HostEngine::new().unwrap();
+    let component = common::render_core_component(&engine);
+    let files = shared();
+    let only = std::env::var("ASSEMBLY_BUDGET_FILTER").unwrap_or_default();
+    for p in patterns().into_iter().filter(|p| p.name.contains(&only)) {
+        let mut row = format!("{:52}", p.name);
+        let mut rc = RenderCoreHost::new(&engine, &component).unwrap();
+        let snap = site(&p.entries);
+        let t = Instant::now();
+        let load = rc.load_snapshot(&snap);
+        let _ = write!(
+            row,
+            " | load {:>3} MiB {:>5} ms {}",
+            snap.len() / MIB,
+            t.elapsed().as_millis(),
+            outcome(load)
+        );
+        rc.start_top_level(MAX_DEADLINE_MS);
+        let t = Instant::now();
+        let (what, size) = match &p.call {
+            Call::Assemble { id, out } => {
+                let id = (*id).to_owned();
+                let r = rc.invoke(|b, s| {
+                    b.site_module_build()
+                        .call_assemble_page(s, &id, out, &files)
+                });
+                let size = match &r {
+                    Ok(Ok(a)) => a.html.len(),
+                    _ => 0,
+                };
+                (outcome(r), size)
+            }
+            Call::SiteOutputs => {
+                let r = rc.invoke(|b, s| b.site_module_build().call_site_outputs(s));
+                let size = match &r {
+                    Ok(Ok(j)) => j.len(),
+                    _ => 0,
+                };
+                (outcome(r), size)
+            }
+        };
+        let _ = write!(
+            row,
+            " | call {:>6} ms {:>9} bytes {what}",
+            t.elapsed().as_millis(),
+            size
+        );
+        println!("{row}");
+    }
+}
