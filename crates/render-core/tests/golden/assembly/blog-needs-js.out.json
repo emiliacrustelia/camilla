@@ -63,6 +63,7 @@
     ]
   },
   "resources": [
+    "blog/margins/cover.2b3c4d.png",
     "shared/katex/0.18.10/katex.min.css",
     "shared/lib/t.page/widget.3c4d5e.js",
     "shared/lib/t.page/widget.6f7a8b.css",

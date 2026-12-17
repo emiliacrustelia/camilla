@@ -45,7 +45,9 @@
     "requires_js": false,
     "waivers": []
   },
-  "resources": [],
+  "resources": [
+    "media/cover.9c0d1e.png"
+  ],
   "warnings": [
     {
       "code": "W-SLOT-NEEDS-JS",

@@ -5,7 +5,7 @@
       "err": [
         {
           "code": "E-ASSEMBLY-PROFILE",
-          "entry": null,
+          "entry": "e1",
           "field": null,
           "message": "pages are assembled only from a publish snapshot",
           "part": null,

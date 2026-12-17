@@ -40,11 +40,29 @@ pub(crate) struct Picked {
     pub used: Vec<String>,
 }
 
+/// The pinned KaTeX version (DEC-7, DEC-17).
+const KATEX_FOLDER: &str = "shared/katex/0.18.10/";
+
+/// The folder a key's file must be in: scripts and library files load only
+/// from `site/shared/`, and KaTeX's CSS only from the pinned version's
+/// folder (`.claude/rules/page-runtime.md`, 04 M7), so a host mistake can't
+/// make a media file run as a script. `media:` keys have no such folder.
+fn folder_for(key: &str) -> Option<&'static str> {
+    if key.starts_with("katex:") {
+        Some(KATEX_FOLDER)
+    } else if key.starts_with("rt:") || key.starts_with("lib:") {
+        Some("shared/")
+    } else {
+        None
+    }
+}
+
 /// Picks the shared files for a page in folder `page_path` (`blog/x/`, or
 /// `""` for the root): the runtime scripts its part uses, KaTeX's CSS for
 /// math, and the libraries `page.libraries` names, which must be in the
 /// module chain (`E-ASSEMBLY-LIBRARY`). A needed key the host's table
-/// lacks, a key given twice or a path that isn't safe is
+/// lacks, a key given twice, a path that isn't safe, or a script, library
+/// or KaTeX file outside its folder ([`folder_for`]) is
 /// `E-ASSEMBLY-RESOURCE`.
 pub(crate) fn pick(
     page_path: &str,
@@ -60,6 +78,16 @@ pub(crate) fn pick(
             errors.push(rc_error(
                 E_ASSEMBLY_RESOURCE,
                 format!("shared file {:?} has an unsafe path {:?}", r.key, r.path),
+            ));
+        } else if let Some(folder) = folder_for(&r.key)
+            && !r.path.starts_with(folder)
+        {
+            errors.push(rc_error(
+                E_ASSEMBLY_RESOURCE,
+                format!(
+                    "shared file {:?} is at {:?}, outside {folder}",
+                    r.key, r.path
+                ),
             ));
         } else if table.insert(&r.key, &r.path).is_some() {
             errors.push(rc_error(

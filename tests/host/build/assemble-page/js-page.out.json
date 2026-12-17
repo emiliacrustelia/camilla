@@ -7,6 +7,7 @@
         "path": "blog/margins/",
         "plan": "{\"checks\":[{\"id\":\"layout-shift\"},{\"id\":\"blank-screen\"},{\"id\":\"overlap\"},{\"id\":\"horizontal-overflow\"},{\"id\":\"clipped-content\"},{\"id\":\"small-text\"},{\"id\":\"tap-targets\"},{\"id\":\"media-size\"},{\"id\":\"resize-rotation\"},{\"id\":\"hidden-under-fixed\"},{\"id\":\"jank\"},{\"id\":\"broken-resources\"},{\"id\":\"page-probe\",\"module\":\"t.page\"}],\"exemptions\":[{\"check\":\"overlap\",\"module\":\"t.page\",\"reason\":\"The badge overlaps its icon by design.\",\"selector\":\".x-widget-badge\"}],\"module\":\"t.page@1.0.0\",\"page\":\"blog/margins/\",\"requires_js\":true,\"waivers\":[{\"check\":\"jank\",\"module\":\"t.page\",\"reason\":\"The widget animates once on load.\"}]}",
         "resources": [
+          "blog/margins/cover.2b3c4d.png",
           "shared/katex/0.18.10/katex.min.css",
           "shared/lib/t.page/widget.3c4d5e.js",
           "shared/lib/t.page/widget.6f7a8b.css",

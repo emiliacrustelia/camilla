@@ -82,6 +82,9 @@ pub(crate) struct HeadOut {
     pub head: String,
     /// `W-HEADER-LANG`.
     pub warnings: Vec<Diagnostic>,
+    /// The published path of the `og:image` file, if one was used: one of
+    /// the shared files the page uses.
+    pub image: Option<String>,
 }
 
 /// Writes the page head (spec §3.9 N-META, AN20; 04 M7; decision H).
@@ -108,7 +111,7 @@ pub(crate) fn head(h: &HeadIn<'_>) -> HeadOut {
     if let Some(d) = description {
         push_meta(&mut out, "property", "og:description", d);
     }
-    if let Some((url, alt)) = &image {
+    if let Some((url, alt, _)) = &image {
         push_meta(&mut out, "property", "og:image", url);
         if let Some(alt) = alt {
             push_meta(&mut out, "property", "og:image:alt", alt);
@@ -151,6 +154,7 @@ pub(crate) fn head(h: &HeadIn<'_>) -> HeadOut {
         lang: Some(lang),
         head: out,
         warnings,
+        image: image.map(|(_, _, path)| path),
     }
 }
 
@@ -221,7 +225,7 @@ fn canonical(config: &SiteConfig, page: &IndexedEntry) -> String {
 /// `default-image`, which has no alt text. The image is used only when the
 /// host's table has `media:<that path>` (decision B); its URL is config
 /// `url` and the published path, percent-encoded.
-fn og_image<'a>(h: &HeadIn<'a>) -> Option<(String, Option<&'a str>)> {
+fn og_image<'a>(h: &HeadIn<'a>) -> Option<(String, Option<&'a str>, String)> {
     let (source, alt) = present(h.meta.image.as_deref())
         .and_then(|dest| resolve(&h.page.file, dest))
         .map(|source| (source, present(h.meta.image_alt.as_deref())))
@@ -235,6 +239,7 @@ fn og_image<'a>(h: &HeadIn<'a>) -> Option<(String, Option<&'a str>)> {
     Some((
         format!("{}{}", h.config.url.as_str(), percent_encode(path)),
         alt,
+        path.to_owned(),
     ))
 }
 

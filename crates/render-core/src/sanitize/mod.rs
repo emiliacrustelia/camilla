@@ -459,8 +459,12 @@ pub(crate) fn sanitize_page_part(
     if requires_js {
         match roots.as_slice() {
             [] => {}
+            // A lone `<site-slot>` is wrapped instead: the placeholder keeps
+            // only its name, so step 2 finds it (phase 12 security review).
             [only] => match tree.nodes.get_mut(*only).map(|n| &mut n.data) {
-                Some(tree::Data::Element { attrs, .. }) => {
+                Some(tree::Data::Element { name, attrs, .. })
+                    if !(name.ns == ns!(html) && &*name.local == policy::SITE_SLOT) =>
+                {
                     if !attrs.iter().any(is_hook) {
                         attrs.push(html5ever::Attribute {
                             name: QualName::new(
