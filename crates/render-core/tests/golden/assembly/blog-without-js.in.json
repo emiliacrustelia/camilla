@@ -1,0 +1,16 @@
+{
+  "about": "A blog page whose module works without JavaScript (requirement M7, A5, AN20): no noscript parts, the part's data-requires-js removed; the JavaScript-only footer link left off with W-SLOT-NEEDS-JS; the hidden Old links absent and About moved to the footer; the invalid front matter lang falls back to the site's with W-HEADER-LANG; og:image falls back to default-image; the annotation, citation and transclusion runtime scripts, and no KaTeX; t.plain provides no inner slots, so a placeholder is removed; the baseline checks only.",
+  "id": "plain",
+  "output": {
+    "page": {
+      "main": "<article class=\"ann-entry\" data-ann-entry data-requires-js>\n<h1>Plain</h1>\n<p>Text with a <a class=\"cite\" href=\"#ref-doe\" data-cite-ref=\"doe\">citation</a>.</p>\n<div class=\"tx\" data-tx-src=\"../margins/\" data-tx-anchor=\"area\">A copy.</div>\n<site-slot name=\"aside\"></site-slot>\n</article>\n",
+      "head": {
+        "title": "Plain",
+        "description": "A page that works without JavaScript.",
+        "published": "2026-12-01"
+      },
+      "libraries": []
+    },
+    "aux-files": []
+  }
+}

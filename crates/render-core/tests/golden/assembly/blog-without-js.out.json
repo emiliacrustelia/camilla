@@ -1,0 +1,65 @@
+{
+  "path": "blog/plain/",
+  "plan": {
+    "checks": [
+      {
+        "id": "layout-shift"
+      },
+      {
+        "id": "blank-screen"
+      },
+      {
+        "id": "overlap"
+      },
+      {
+        "id": "horizontal-overflow"
+      },
+      {
+        "id": "clipped-content"
+      },
+      {
+        "id": "small-text"
+      },
+      {
+        "id": "tap-targets"
+      },
+      {
+        "id": "media-size"
+      },
+      {
+        "id": "resize-rotation"
+      },
+      {
+        "id": "hidden-under-fixed"
+      },
+      {
+        "id": "jank"
+      },
+      {
+        "id": "broken-resources"
+      }
+    ],
+    "exemptions": [],
+    "module": "t.plain@1.0.0",
+    "page": "blog/plain/",
+    "requires_js": false,
+    "waivers": []
+  },
+  "resources": [
+    "shared/rt/ann-focus.1a2b3c.js",
+    "shared/rt/cite-popup.4d5e6f.js",
+    "shared/rt/tx-refresh.7a8b9c.js"
+  ],
+  "warnings": [
+    {
+      "code": "W-SLOT-NEEDS-JS",
+      "field": null,
+      "message": "the contribution t.contrib/live of 'news' needs JavaScript, and 'blog/plain' doesn't load it: the contribution is left off"
+    },
+    {
+      "code": "W-HEADER-LANG",
+      "field": "lang",
+      "message": "front matter lang \"not a tag!\" is not a BCP 47 language tag; the site's \"en\" is used"
+    }
+  ]
+}

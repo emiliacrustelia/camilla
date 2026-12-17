@@ -1,0 +1,21 @@
+{
+  "about": "A blog page whose module needs JavaScript (requirement M7, spec §3.9): the noscript style and notice and data-requires-js on the part's root; KaTeX's CSS for math; the module's library with its custom element, its onclick removed; an empty inner slot removed; the feed link from t.contrib, the header link, and in the footer the moved About link and the JavaScript-only one; og:image from the entry's own picture; the check plan with t.page's added check, its waiver and its scoped exemption (P5).",
+  "id": "margins",
+  "output": {
+    "page": {
+      "main": "<article class=\"ann-entry\" data-ann-entry>\n<h1>On margins</h1>\n<p>The area is <span class=\"math math-inline\">x^2</span>, and</p>\n<div class=\"math math-display\">\\int_0^1 x\\,dx</div>\n<x-widget data-n=\"3\" onclick=\"alert(1)\">A widget</x-widget>\n<site-slot name=\"aside\">fallback</site-slot>\n</article>\n",
+      "head": {
+        "title": "On margins",
+        "description": "Notes on margins.",
+        "image": "cover.png",
+        "image-alt": "A wide margin",
+        "published": "2026-12-02",
+        "modified": "2026-12-03"
+      },
+      "libraries": [
+        "widget"
+      ]
+    },
+    "aux-files": []
+  }
+}
