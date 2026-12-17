@@ -13,7 +13,7 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use model::site_config::CitationStyle;
+use model::site_config::{CitationStyle, ContributionRef, SlotOverrides};
 use model::{Header, HeaderDate, PartNumber, SiteConfig};
 use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -200,12 +200,39 @@ pub fn config_json(c: &SiteConfig) -> Value {
             Value::String(img.as_str().to_owned()),
         );
     }
-    let mut slots = Map::new();
-    for (k, v) in &c.slots {
-        slots.insert(k.clone(), to_json(v.clone()));
-    }
-    m.insert("slots".to_owned(), Value::Object(slots));
+    m.insert("slots".to_owned(), slots_json(&c.slots));
     Value::Object(m)
+}
+
+/// `[slots]` as written in `config.toml` (A5; phase 12 decision F): `hide`,
+/// `move` and `order`, each only when it has something, contributions as
+/// `<module-id>/<name>`. Lists keep the author's order; map keys are sorted
+/// (serde_json's map is ordered).
+fn slots_json(o: &SlotOverrides) -> Value {
+    let refs = |list: &[ContributionRef]| {
+        Value::Array(list.iter().map(|r| Value::String(r.to_string())).collect())
+    };
+    let mut slots = Map::new();
+    if !o.hide.is_empty() {
+        slots.insert("hide".to_owned(), refs(&o.hide));
+    }
+    if !o.moves.is_empty() {
+        let moves = o
+            .moves
+            .iter()
+            .map(|(r, to)| (r.to_string(), Value::String(to.clone())))
+            .collect();
+        slots.insert("move".to_owned(), Value::Object(moves));
+    }
+    if !o.order.is_empty() {
+        let order = o
+            .order
+            .iter()
+            .map(|(slot, list)| (slot.clone(), refs(list)))
+            .collect();
+        slots.insert("order".to_owned(), Value::Object(order));
+    }
+    Value::Object(slots)
 }
 
 /// Looks up a dotted key (`recipe.serves`) in a header object. A key with a
@@ -413,6 +440,29 @@ mod tests {
         assert_eq!(j["recipe"]["serves"], 4);
         assert_eq!(j["recipe"]["ratio"], "-inf");
         assert_eq!(j["tags"][0], "a");
+    }
+
+    /// A5 (phase 12 decision F): `site.config` gives the typed `[slots]`
+    /// as written, lists in the author's order and keys sorted; an empty
+    /// table is `{}`.
+    #[test]
+    fn a5_slots_override_config_json() {
+        let base = "url = \"https://example.org/\"\ntitle = \"T\"\nlang = \"en\"\n\
+                    citation-style = \"apa\"\n";
+        let c = SiteConfig::parse(&format!(
+            "{base}[slots]\nhide = [\"t.z/b\", \"t.a/c\"]\n\
+             move = {{ \"t.z/b\" = \"footer\", \"t.a/c\" = \"header\" }}\n\
+             order = {{ header = [\"t.z/x\", \"t.a/y\"], aside = [\"t.a/y\"] }}\n"
+        ))
+        .unwrap();
+        assert_eq!(
+            config_json(&c)["slots"].to_string(),
+            "{\"hide\":[\"t.z/b\",\"t.a/c\"],\
+             \"move\":{\"t.a/c\":\"header\",\"t.z/b\":\"footer\"},\
+             \"order\":{\"aside\":[\"t.a/y\"],\"header\":[\"t.z/x\",\"t.a/y\"]}}"
+        );
+        let empty = SiteConfig::parse(&format!("{base}[slots]\n")).unwrap();
+        assert_eq!(config_json(&empty)["slots"].to_string(), "{}");
     }
 
     #[test]

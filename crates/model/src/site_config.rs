@@ -8,16 +8,21 @@
 //! citation-style = "apa"
 //! default-image = "media/cover.png"
 //!
-//! [slots]
+//! [slots]                                  # A5; phase 12 decision F
+//! hide = ["t.contrib/feed"]
+//! move = { "t.contrib/feed" = "footer" }
+//! order = { header = ["t.contrib/me", "t.contrib/feed"] }
 //! ```
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::Deserialize;
-use toml::Table;
 
+use crate::ModuleId;
 use crate::path::{PathError, SafePath};
 use crate::toml_util::describe_error;
+use crate::validate::contribution_name_ok;
 
 /// The site-wide citation style, chosen once (B4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -149,9 +154,134 @@ pub struct SiteConfig {
     /// use, so it is committed (D10), and the extension rule keeps a draft
     /// `.md` from being committed through it (04 M12, T6.9).
     pub default_image: Option<SafePath>,
-    /// `[slots]`: the author's slot overrides, kept raw until the
-    /// slot-filling phase (A5, 01 §3.2 step 2).
-    pub slots: Table,
+    /// `[slots]`: the author's slot overrides (A5, 01 §3.2 step 2; phase 12
+    /// decision F). Empty when the table is absent or empty.
+    pub slots: SlotOverrides,
+}
+
+/// A contribution's identity for the author's overrides,
+/// `<module-id>/<name>`: the module that declares it and its `name`, unique
+/// in that module (DEC-20 D8; phase 12 decision F). An override applies to
+/// every instance of the contribution.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ContributionRef {
+    /// The declaring module.
+    pub module: ModuleId,
+    /// The contribution's `name` (`[a-z][a-z0-9-]{0,63}`, DEC-20 D8).
+    pub name: String,
+}
+
+impl ContributionRef {
+    /// Parses `<module-id>/<name>`: a valid [`ModuleId`], `/`, and a name by
+    /// the manifest's contribution-name rule (DEC-20 D8). `None` if it isn't
+    /// one.
+    pub fn parse(s: &str) -> Option<Self> {
+        let (module, name) = s.split_once('/')?;
+        let module = ModuleId::parse(module).ok()?;
+        contribution_name_ok(name).then(|| Self {
+            module,
+            name: name.to_owned(),
+        })
+    }
+}
+
+impl fmt::Display for ContributionRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.module, self.name)
+    }
+}
+
+/// Whether `s` can name a slot in `[slots]`: `[a-z][a-z0-9-]{0,63}`, the
+/// contribution-name rule (DEC-20 D8). The manifest's `slot` and
+/// `slots.provides` have no syntax rule of their own; every standard slot
+/// (`head-links`, `header`, `after-entry`, `footer`) has this form (A5;
+/// phase 12 decision F).
+pub fn slot_name_ok(s: &str) -> bool {
+    contribution_name_ok(s)
+}
+
+/// `config.toml [slots]`: the author's overrides of where contributions go
+/// (A5: contributions "appear automatically, and the author can hide or
+/// move them"; 01 §3.2 step 2; phase 12 decision F). Page assembly applies
+/// them by [`ContributionRef`] to every instance of a contribution, and
+/// ignores with `W-SLOTS-OVERRIDE` one that names no contribution, moves
+/// into a slot the page lacks or breaks the item rule, so removing a module
+/// never breaks the build.
+///
+/// ```toml
+/// [slots]
+/// hide = ["t.contrib/feed"]
+/// move = { "t.contrib/feed" = "footer" }
+/// order = { header = ["t.contrib/me", "t.contrib/feed"] }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SlotOverrides {
+    /// `hide`: contributions left off every page, as written, each once.
+    pub hide: Vec<ContributionRef>,
+    /// `move`: each contribution and the slot it goes to instead of its
+    /// own.
+    pub moves: BTreeMap<ContributionRef, String>,
+    /// `order`: per slot, the contributions that come first, in this order,
+    /// each once; the rest follow in the default order (DEC-20 D8).
+    pub order: BTreeMap<String, Vec<ContributionRef>>,
+}
+
+impl SlotOverrides {
+    /// Whether there are no overrides.
+    pub fn is_empty(&self) -> bool {
+        self.hide.is_empty() && self.moves.is_empty() && self.order.is_empty()
+    }
+
+    /// Validates the table: every contribution is `<module-id>/<name>`,
+    /// every slot `[a-z][a-z0-9-]{0,63}`, and no list repeats a
+    /// contribution.
+    fn from_raw(raw: RawSlots) -> Result<Self, SiteConfigError> {
+        let contribution = |field: &str, value: &str| {
+            ContributionRef::parse(value).ok_or_else(|| SiteConfigError::SlotsContribution {
+                field: field.to_owned(),
+                value: value.to_owned(),
+            })
+        };
+        let slot = |field: &str, value: String| {
+            if slot_name_ok(&value) {
+                Ok(value)
+            } else {
+                Err(SiteConfigError::SlotsSlot {
+                    field: field.to_owned(),
+                    value,
+                })
+            }
+        };
+        let list = |field: &str, values: Vec<String>| {
+            let mut seen = BTreeSet::new();
+            let mut out = Vec::with_capacity(values.len());
+            for value in values {
+                let r = contribution(field, &value)?;
+                if !seen.insert(r.clone()) {
+                    return Err(SiteConfigError::SlotsDuplicate {
+                        field: field.to_owned(),
+                        value,
+                    });
+                }
+                out.push(r);
+            }
+            Ok(out)
+        };
+        let hide = list("hide", raw.hide)?;
+        let mut moves = BTreeMap::new();
+        for (from, to) in raw.moves {
+            let r = contribution("move", &from)?;
+            let to = slot(&format!("move.\"{from}\""), to)?;
+            moves.insert(r, to);
+        }
+        let mut order = BTreeMap::new();
+        for (name, refs) in raw.order {
+            let name = slot("order", name)?;
+            let refs = list(&format!("order.{name}"), refs)?;
+            order.insert(name, refs);
+        }
+        Ok(Self { hide, moves, order })
+    }
 }
 
 #[derive(Deserialize)]
@@ -164,7 +294,20 @@ struct RawSiteConfig {
     #[serde(default)]
     default_image: Option<String>,
     #[serde(default)]
-    slots: Table,
+    slots: RawSlots,
+}
+
+/// `[slots]` as written; unknown keys are refused, as elsewhere in the
+/// config.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSlots {
+    #[serde(default)]
+    hide: Vec<String>,
+    #[serde(default, rename = "move")]
+    moves: BTreeMap<String, String>,
+    #[serde(default)]
+    order: BTreeMap<String, Vec<String>>,
 }
 
 /// Why a site configuration is refused.
@@ -199,6 +342,33 @@ pub enum SiteConfigError {
     /// `default-image` doesn't end in an image extension (04 M12, T6.9).
     #[error("config.toml: default-image {0:?} must end in .jpg, .jpeg, .png, .webp, .gif or .avif")]
     DefaultImageExtension(String),
+    /// A `[slots]` override names a contribution that isn't
+    /// `<module-id>/<name>` (A5; phase 12 decision F).
+    #[error("config.toml: slots.{field}: {value:?} is not <module-id>/<contribution-name>")]
+    SlotsContribution {
+        /// Where: `hide`, `move` or `order.<slot>`.
+        field: String,
+        /// The value.
+        value: String,
+    },
+    /// A `[slots]` override names a slot that isn't `[a-z][a-z0-9-]{0,63}`
+    /// (A5; phase 12 decision F).
+    #[error("config.toml: slots.{field}: {value:?} is not a slot name ([a-z][a-z0-9-]{{0,63}})")]
+    SlotsSlot {
+        /// Where: `move."<contribution>"` or `order`.
+        field: String,
+        /// The value.
+        value: String,
+    },
+    /// A `[slots]` list names one contribution twice (A5; phase 12 decision
+    /// F).
+    #[error("config.toml: slots.{field} lists {value:?} twice")]
+    SlotsDuplicate {
+        /// Where: `hide` or `order.<slot>`.
+        field: String,
+        /// The value.
+        value: String,
+    },
 }
 
 /// The extensions `default-image` may end in, compared case-insensitively.
@@ -244,7 +414,7 @@ impl SiteConfig {
             lang,
             citation_style: raw.citation_style,
             default_image,
-            slots: raw.slots,
+            slots: SlotOverrides::from_raw(raw.slots)?,
         })
     }
 }

@@ -523,8 +523,9 @@ fn header_key_ok(key: &str) -> bool {
     name_ok(key, true)
 }
 
-/// `[a-z][a-z0-9-]{0,63}` (contribution names, D8).
-fn contribution_name_ok(name: &str) -> bool {
+/// `[a-z][a-z0-9-]{0,63}` (contribution names, D8; also the names in
+/// `config.toml [slots]`, phase 12 decision F).
+pub(crate) fn contribution_name_ok(name: &str) -> bool {
     name_ok(name, false)
 }
 
