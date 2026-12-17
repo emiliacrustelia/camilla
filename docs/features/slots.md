@@ -55,7 +55,7 @@ If an override names an item that no installed module contributes, for example a
 | `[[contributions]]` `name`, `slot`, `item` | module manifest | none (required) | The item's name, its slot, and `link` or `head-link`. |
 | `href`, `label`, `rel`, `mime` | module manifest | no `rel` or `mime` | The link. `href` is page-relative, `{instance}` followed by `/`, `?`, `#` or nothing, or `https://`. `rel` is `alternate`, `author`, `license` or `me`. |
 | `order` | module manifest | none (after every number) | The item's place in its slot. |
-| `requires-js` | module manifest | `false` | The item works only with JavaScript; see [pages without JavaScript](noscript.md). |
+| `requires-js` | module manifest | `false` | The item works only with JavaScript: it's left off pages that work without JavaScript, and hidden on the others when JavaScript is off; see [pages without JavaScript](noscript.md). |
 | `target = { modules = [...] }` | module manifest | every page | Only pages of these modules and modules that inherit from them get the item. |
 | `[slots] provides` | page module's manifest | `[]` | Slots the module offers inside its pages. |
 | `slots.hide` | `_source/_site/config.toml` | `[]` | Items to leave off. |
@@ -68,7 +68,7 @@ A `[slots]` value that isn't `<module-id>/<name>`, a slot name that isn't lowerc
 
 - The editor doesn't write assembled pages to `site/` yet: that starts in phase 13.
 - The slot management screen (Design 22) isn't built: edit `config.toml` by hand. Until Design 22, the slots have no styling of their own, and a `link`'s `icon` isn't shown.
-- A contribution that needs JavaScript is left off pages whose module works without it, with `W-SLOT-NEEDS-JS`.
+- A contribution that needs JavaScript is left off pages whose module works without it, with `W-SLOT-NEEDS-JS`. On a page whose module needs JavaScript, its item is marked so that it's hidden when the reader has JavaScript off.
 
 ## Requirement IDs
 
@@ -84,4 +84,4 @@ A5, DEC-20 D8; 01 §3.2 step 2; phase 12 decisions E and F.
 
 | Date | Version | Change | PR |
 |---|---|---|---|
-| 2026-12-17 | Unreleased | Page assembly fills the standard slots and a page module's own slots from contributions; `config.toml [slots]` hides, moves and orders items. | (phase 12 PR) |
+| 2026-12-17 | Unreleased | Page assembly fills the standard slots and a page module's own slots from contributions; `config.toml [slots]` hides, moves and orders items. | [#40](https://github.com/emiliacrustelia/camilla/pull/40) |

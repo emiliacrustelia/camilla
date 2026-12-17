@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Same-site transclusion with build-time fallback copies (TR1, TR2, TR4–TR6).
 - Page assembly with standard slots, head metadata, noscript treatment and a content security policy (A5, AN20, requirement M7, 04 M7).
 - `config.toml [slots]` hides, moves and orders the items modules contribute to slots (A5, DEC-20 D8).
+- On a page whose module needs JavaScript, a slot item that needs JavaScript is hidden when the reader has JavaScript off (requirement M7).
 
 ### Changed
 
@@ -49,4 +50,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- Page assembly refuses an `.xml` aux file a browser could run script from: XHTML, SVG or MathML elements, an `xml-stylesheet` instruction, a DOCTYPE, an encoding other than UTF-8 or malformed XML (`E-AUX-CONTENT`; 04 M7, T4.3).
 - One HTML sanitizer with `module`, `excerpt` and `svg` profiles, each output its own fixed point, and budgets on input, output, depth, nodes and attributes (`E-BUDGET`). Later phases apply it to module output, uploaded SVG files and excerpts (04 M6, M9, EX4).

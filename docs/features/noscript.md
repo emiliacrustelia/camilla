@@ -13,7 +13,7 @@ You don't need to do anything for your own entries. What a reader sees depends o
 | The page's module | With JavaScript off |
 |---|---|
 | Works without JavaScript (the default) | The whole page. No script is needed to read it. Contributions that need JavaScript, such as a live-updates link, are left off the page, with the warning `W-SLOT-NEEDS-JS`. |
-| Sets `requires-js = true` | The module's content is hidden, and a notice says: "This entry needs JavaScript. Turn on JavaScript in your browser to read it." The site's header and footer stay. |
+| Sets `requires-js = true` | The module's content is hidden, and a notice says: "This entry needs JavaScript. Turn on JavaScript in your browser to read it." The site's header and footer stay, without the items that need JavaScript. |
 
 A page loads a script only when it uses it: the annotation script when it has annotations, the citation pop-up when it has citations, the transclusion refresh when it embeds a passage, and a module's library only when the page asks for it. A page with formulas also loads KaTeX's style sheet, but no KaTeX script.
 
@@ -40,7 +40,7 @@ A page can only use a library its module's chain declares (`E-ASSEMBLY-LIBRARY`)
 |---|---|---|---|
 | `requires-js` | `[module]` in the module manifest | `false` | The module's pages need JavaScript: they get the notice, and its content is hidden without JavaScript. |
 | `requires-js` | `[[libraries]]` in the module manifest | `false` | The library needs JavaScript, so only a module that needs it may use it. |
-| `requires-js` | `[[contributions]]` in the module manifest | `false` | The item is left off pages whose module works without JavaScript; see [slots](slots.md). |
+| `requires-js` | `[[contributions]]` in the module manifest | `false` | The item is left off pages whose module works without JavaScript, and hidden on the others when JavaScript is off; see [slots](slots.md). |
 
 ## Limitations
 
@@ -63,4 +63,4 @@ Requirement M7, AN20, DEC-14 D7, DEC-17; spec §3.9; 01 §3.2; phase 12 decision
 
 | Date | Version | Change | PR |
 |---|---|---|---|
-| 2026-12-17 | Unreleased | Page assembly adds the noscript notice and style to pages whose module needs JavaScript, loads scripts only where a page uses them, and puts the same content security policy on every page. | (phase 12 PR) |
+| 2026-12-17 | Unreleased | Page assembly adds the noscript notice and style to pages whose module needs JavaScript, loads scripts only where a page uses them, and puts the same content security policy on every page. | [#40](https://github.com/emiliacrustelia/camilla/pull/40) |
