@@ -696,3 +696,22 @@ fn t8_7_copies_drop_raw_ids_and_names() {
         assert!(sanitize::assert_policy(copy, &profile).is_ok(), "{copy}");
     }
 }
+
+/// 04 T4.5 (phase 12 security review): a copy's raw HTML loses the runtime
+/// vocabulary render-core's own copy markup never writes, so a copy can't
+/// carry a live `div.tx` (one level only, no cycles), annotation focus or
+/// the noscript hook; the fragment profile's own `math`, `tx-ref`,
+/// `data-tx-entry` and `data-tx-anchor` stay.
+#[test]
+fn t4_5_copies_drop_runtime_vocabulary() {
+    let raw = "<div class=\"tx note\" data-tx-src=\"../x/\" data-tx-hash=\"h\" \
+               data-tx-anchor=\"k\" data-ann-entry data-requires-js data-field=\"f\">\
+               <span class=\"ann-mark math\">m</span><span class=\"ann-x\">n</span>\
+               <p class=\"tx-ref\" data-tx-entry=\"e\" data-tx-anchor=\"a\"></p></div>";
+    let copy = sanitize::sanitize_copy(raw).expect("sanitized");
+    assert_eq!(
+        copy,
+        "<div class=\"note\" data-tx-anchor=\"k\"><span class=\"math\">m</span>\
+         <span>n</span><p class=\"tx-ref\" data-tx-entry=\"e\" data-tx-anchor=\"a\"></p></div>"
+    );
+}
