@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::{Page, RenderCore};
+use crate::{Page, Query, RenderCore};
 
 /// A root module that needs JavaScript and declares a custom element.
 const JS_ROOT: &str = "[module]\nid = \"t.page\"\nversion = \"1.0.0\"\nhost-api = \"^0.1\"\n\
@@ -11,10 +11,14 @@ const JS_ROOT: &str = "[module]\nid = \"t.page\"\nversion = \"1.0.0\"\nhost-api 
     sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\
     [[libraries]]\nname = \"widget\"\nscript = \"widget.js\"\ncustom-elements = [\"x-widget\"]\n\
     requires-js = true\n";
-/// A root module that works without JavaScript.
+/// A root module that works without JavaScript, with a library that
+/// doesn't need it and one that does (an inconsistent manifest).
 const PLAIN_ROOT: &str = "[module]\nid = \"t.plain\"\nversion = \"1.0.0\"\nhost-api = \"^0.1\"\n\
     format = \"plain/1\"\n[renderer]\nwasm = \"renderer.wasm\"\n\
-    sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n";
+    sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\
+    [[libraries]]\nname = \"gallery\"\nscript = \"lib/gallery.js\"\n\
+    css = [\"lib/gallery.css\", \"lib/print.css\"]\n\
+    [[libraries]]\nname = \"fancy\"\nscript = \"lib/fancy.js\"\nrequires-js = true\n";
 
 fn lock() -> String {
     let mut s = String::from("version = 1\n");
@@ -68,7 +72,7 @@ fn main_of(html: &str) -> &str {
 }
 
 fn assemble(rc: &RenderCore, id: &str, main: &str) -> Result<Assembled, Vec<Diagnostic>> {
-    rc.assemble_page(id, &output(main), &[])
+    rc.assemble_page(id, &output(main), &table(&ALL))
 }
 
 /// Phase 12 decision J: assembly is for publish snapshots only.
@@ -191,4 +195,135 @@ fn a5_pageless_output_and_page_paths() {
     assert_eq!(home.path, "");
     let missing = assemble(&rc, "nope", "<p>x</p>").expect_err("unknown");
     assert_eq!(missing.first().map(|d| d.code.as_str()), Some(E_SNAPSHOT));
+}
+
+fn table(keys: &[&str]) -> Vec<Resource> {
+    keys.iter()
+        .map(|k| Resource {
+            key: (*k).to_owned(),
+            path: format!("shared/{}.h1", k.replace([':', '/'], "-")),
+        })
+        .collect()
+}
+
+const ALL: [&str; 9] = [
+    "rt:ann-focus",
+    "rt:cite-popup",
+    "rt:tx-refresh",
+    "rt:list-search",
+    "katex:css",
+    "lib:t.plain/lib/gallery.js",
+    "lib:t.plain/lib/gallery.css",
+    "lib:t.plain/lib/print.css",
+    "lib:t.page/widget.js",
+];
+
+/// Phase 12 decision C: each runtime file follows render-core's own
+/// vocabulary in the part, `list-search.js` the search index; libraries
+/// come in the page's order, CSS before KaTeX's; URLs are page-relative.
+#[test]
+fn c_runtime_and_libraries_follow_what_the_page_uses() {
+    let rc = core_with("publish");
+    let mut out = output(
+        "<article class=\"ann-entry\" data-ann-entry><a class=\"cite\" href=\"#b1\">1</a>\
+         <span class=\"math math-inline\">x</span><div class=\"tx\" data-tx-src=\"../a/\">c</div></article>",
+    );
+    if let Some(p) = &mut out.page {
+        p.libraries = vec!["gallery".into(), "gallery".into()];
+        p.search_index = Some(Query::default());
+    }
+    let a = rc
+        .assemble_page("plain", &out, &table(&ALL))
+        .expect("assembles");
+    let head = a.html.split("</head>").next().unwrap_or_default();
+    assert!(
+        head.ends_with(
+            "<link rel=\"stylesheet\" href=\"../../shared/lib-t.plain-lib-gallery.css.h1\">\
+         <link rel=\"stylesheet\" href=\"../../shared/lib-t.plain-lib-print.css.h1\">\
+         <link rel=\"stylesheet\" href=\"../../shared/katex-css.h1\">"
+        ),
+        "{head}"
+    );
+    assert!(
+        a.html.ends_with(
+            "</main><script src=\"../../shared/rt-ann-focus.h1\"></script>\
+         <script src=\"../../shared/rt-cite-popup.h1\"></script>\
+         <script src=\"../../shared/rt-tx-refresh.h1\"></script>\
+         <script src=\"../../shared/rt-list-search.h1\"></script>\
+         <script type=\"module\" src=\"../../shared/lib-t.plain-lib-gallery.js.h1\"></script>\
+         </body></html>"
+        ),
+        "{}",
+        a.html
+    );
+    let mut want: Vec<String> = ALL[..8]
+        .iter()
+        .map(|k| format!("shared/{}.h1", k.replace([':', '/'], "-")))
+        .collect();
+    want.sort();
+    assert_eq!(a.resources, want);
+
+    let bare = rc
+        .assemble_page("plain", &output("<p>x</p>"), &table(&ALL))
+        .expect("bare");
+    assert!(
+        !bare.html.contains("<script") && !bare.html.contains("<link"),
+        "{}",
+        bare.html
+    );
+    assert!(bare.resources.is_empty());
+}
+
+/// Decision B: a file the page needs and the host didn't give, a key
+/// given twice or an unsafe path is `E-ASSEMBLY-RESOURCE`.
+#[test]
+fn b_missing_duplicate_or_unsafe_resources_refused() {
+    let rc = core_with("publish");
+    let math = output("<span class=\"math\">x</span>");
+    let e = rc.assemble_page("plain", &math, &[]).expect_err("no katex");
+    assert_eq!(
+        e.first().map(|d| d.code.as_str()),
+        Some(E_ASSEMBLY_RESOURCE)
+    );
+    assert!(e.iter().any(|d| d.message.contains("katex:css")));
+    let mut twice = table(&["katex:css"]);
+    twice.extend(table(&["katex:css"]));
+    let e = rc.assemble_page("plain", &math, &twice).expect_err("twice");
+    assert!(e.iter().any(|d| d.message.contains("given twice")), "{e:?}");
+    let unsafe_path = [Resource {
+        key: "katex:css".into(),
+        path: "../x.css".into(),
+    }];
+    let e = rc
+        .assemble_page("plain", &math, &unsafe_path)
+        .expect_err("unsafe");
+    assert!(e.iter().any(|d| d.message.contains("unsafe path")), "{e:?}");
+}
+
+/// Decision C, 05 B25: a library outside the chain, or one that needs
+/// JavaScript on a page that doesn't, is `E-ASSEMBLY-LIBRARY`; a page
+/// that needs JavaScript loads its library as an ES module.
+#[test]
+fn c_libraries_checked_against_the_chain_and_requires_js() {
+    let rc = core_with("publish");
+    for (id, lib) in [("plain", "widget"), ("plain", "fancy")] {
+        let mut out = output("<p>x</p>");
+        if let Some(p) = &mut out.page {
+            p.libraries = vec![lib.into()];
+        }
+        let e = rc.assemble_page(id, &out, &table(&ALL)).expect_err(lib);
+        assert_eq!(
+            e.first().map(|d| d.code.as_str()),
+            Some(E_ASSEMBLY_LIBRARY),
+            "{lib}"
+        );
+    }
+    let mut out = output("<x-widget>w</x-widget>");
+    if let Some(p) = &mut out.page {
+        p.libraries = vec!["widget".into()];
+    }
+    let a = rc.assemble_page("js", &out, &table(&ALL)).expect("js page");
+    assert!(a.html.contains(
+        "<script type=\"module\" src=\"../../shared/lib-t.page-widget.js.h1\"></script>"
+    ));
 }

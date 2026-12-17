@@ -372,18 +372,56 @@ pub fn assert_policy(input: &str, profile: &Profile<'_>) -> Result<(), Box<Diagn
 /// §3.9, requirement M7).
 const REQUIRES_JS: &str = "data-requires-js";
 
+/// The parts of render-core's own vocabulary a page part uses, which
+/// decide the runtime files the page loads (phase 12 decision C; 01 §1.1
+/// page runtime).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Uses {
+    /// An element with `data-ann-entry` or class `ann-entry`: `ann-focus.js`.
+    pub annotations: bool,
+    /// A citation marker, class `cite`: `cite-popup.js` (spec §7.3).
+    pub citations: bool,
+    /// A copy with `data-tx-src`: `tx-refresh.js` (01 §3.3).
+    pub transclusions: bool,
+    /// Pre-rendered math, class `math`: KaTeX's CSS (DEC-17).
+    pub math: bool,
+}
+
+impl Uses {
+    fn note(&mut self, attrs: &[html5ever::Attribute]) {
+        for a in attrs.iter().filter(|a| a.name.ns == ns!()) {
+            match &*a.name.local {
+                "data-ann-entry" => self.annotations = true,
+                "data-tx-src" => self.transclusions = true,
+                "class" => {
+                    for c in a.value.split_ascii_whitespace() {
+                        match c {
+                            "ann-entry" => self.annotations = true,
+                            "cite" => self.citations = true,
+                            "math" => self.math = true,
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// Step 1 of page assembly (01 §3.2; 04 M6; spec §3.9; phase 12 decision
 /// I): sanitizes a module's page part with the `module` profile, then sets
 /// the noscript hook. With `requires_js`, the part's single root element
 /// gets `data-requires-js`, or the part is wrapped in a
 /// `<div data-requires-js="">` when it has several roots or bare text.
 /// Without it, every `data-requires-js` is removed, so a page that works
-/// without JavaScript hides nothing. Errors as [`sanitize`].
+/// without JavaScript hides nothing. Also returns the vocabulary the part
+/// uses, read from the same parse. Errors as [`sanitize`].
 pub(crate) fn sanitize_page_part(
     input: &str,
     custom_elements: &[String],
     requires_js: bool,
-) -> Result<String, Box<Diagnostic>> {
+) -> Result<(String, Uses), Box<Diagnostic>> {
     let profile = Profile::Module { custom_elements };
     let clean = sanitize_with(input, &profile, LIMITS)?;
     let (mut tree, root) = parse_html(&clean, LIMITS)?;
@@ -401,26 +439,35 @@ pub(crate) fn sanitize_page_part(
         })
         .collect();
     let mut wrap = false;
-    if !requires_js {
-        for node in &mut tree.nodes {
-            if let tree::Data::Element { attrs, .. } = &mut node.data {
+    let mut uses = Uses::default();
+    for node in &mut tree.nodes {
+        if let tree::Data::Element { attrs, .. } = &mut node.data {
+            uses.note(attrs);
+            if !requires_js {
                 attrs.retain(|a| !is_hook(a));
             }
         }
-    } else if let [only] = roots.as_slice() {
-        match tree.nodes.get_mut(*only).map(|n| &mut n.data) {
-            Some(tree::Data::Element { attrs, .. }) => {
-                if !attrs.iter().any(is_hook) {
-                    attrs.push(html5ever::Attribute {
-                        name: QualName::new(None, ns!(), html5ever::LocalName::from(REQUIRES_JS)),
-                        value: StrTendril::new(),
-                    });
+    }
+    if requires_js {
+        match roots.as_slice() {
+            [] => {}
+            [only] => match tree.nodes.get_mut(*only).map(|n| &mut n.data) {
+                Some(tree::Data::Element { attrs, .. }) => {
+                    if !attrs.iter().any(is_hook) {
+                        attrs.push(html5ever::Attribute {
+                            name: QualName::new(
+                                None,
+                                ns!(),
+                                html5ever::LocalName::from(REQUIRES_JS),
+                            ),
+                            value: StrTendril::new(),
+                        });
+                    }
                 }
-            }
+                _ => wrap = true,
+            },
             _ => wrap = true,
         }
-    } else {
-        wrap = !roots.is_empty();
     }
     let walked =
         Walk::new(&profile, Mode::Clean, Syntax::Html, LIMITS.bytes).run(&tree, root, Ctx::Html);
@@ -430,11 +477,12 @@ pub(crate) fn sanitize_page_part(
             LIMITS.bytes
         )));
     }
-    Ok(if wrap {
+    let part = if wrap {
         format!("<div {REQUIRES_JS}=\"\">{}</div>", walked.out)
     } else {
         walked.out
-    })
+    };
+    Ok((part, uses))
 }
 
 /// The tree `markup` parses to under `profile`'s parser, before any policy

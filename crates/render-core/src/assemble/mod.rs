@@ -17,6 +17,7 @@
 
 pub mod csp;
 mod head;
+mod resources;
 mod slots;
 
 use model::Diagnostic;
@@ -97,7 +98,6 @@ pub(crate) fn assemble_page(
     out: &Output,
     resources: &[Resource],
 ) -> Result<Assembled, Vec<Diagnostic>> {
-    let _ = resources;
     if index.profile != IndexProfile::Publish {
         return Err(vec![rc_error(
             E_ASSEMBLY_PROFILE,
@@ -128,14 +128,25 @@ pub(crate) fn assemble_page(
             warnings: Vec::new(),
         });
     };
-    let part = page_part(&page.main, effective).map_err(|d| vec![*d])?;
-    let html = format!("<!DOCTYPE html><html><head></head><body><main>{part}</main></body></html>");
+    let (part, uses) = page_part(&page.main, effective).map_err(|d| vec![*d])?;
+    let picked = resources::pick(&path, &uses, page, effective, resources)?;
+    let mut html = String::from("<!DOCTYPE html><html><head>");
+    for href in &picked.stylesheets {
+        html.push_str(&format!("<link rel=\"stylesheet\" href=\"{href}\">"));
+    }
+    html.push_str("</head><body><main>");
+    html.push_str(&part);
+    html.push_str("</main>");
+    for s in &picked.scripts {
+        html.push_str(s);
+    }
+    html.push_str("</body></html>");
     cap(&html, "the assembled page")?;
     Ok(Assembled {
         path,
         html,
         plan: "null".to_owned(),
-        resources: Vec::new(),
+        resources: picked.used,
         warnings: Vec::new(),
     })
 }
@@ -143,7 +154,10 @@ pub(crate) fn assemble_page(
 /// Step 1 (01 §3.2; 04 M6; spec §3.9): the module's page part sanitized
 /// with the `module` profile and the custom elements its chain's
 /// libraries declare, with the noscript hook set from `requires-js`.
-fn page_part(main: &str, effective: &EffectiveManifest) -> Result<String, Box<Diagnostic>> {
+fn page_part(
+    main: &str,
+    effective: &EffectiveManifest,
+) -> Result<(String, sanitize::Uses), Box<Diagnostic>> {
     let custom: Vec<String> = effective
         .libraries
         .iter()
