@@ -103,8 +103,9 @@ fn compare(a: &IndexedEntry, b: &IndexedEntry, order_by: &[String]) -> Ordering 
     a.path.as_str().cmp(b.path.as_str())
 }
 
-/// Runs a query against the index (in its profile's view).
-pub(crate) fn find(index: &SiteIndex, q: &Query) -> Vec<EntrySummary> {
+/// Runs a query against the index (in its profile's view); URLs are
+/// relative to the page at logical path `page`.
+pub(crate) fn find(index: &SiteIndex, q: &Query, page: &str) -> Vec<EntrySummary> {
     let where_eq: Vec<(&str, Option<Value>)> = q
         .where_eq
         .iter()
@@ -123,7 +124,7 @@ pub(crate) fn find(index: &SiteIndex, q: &Query) -> Vec<EntrySummary> {
         .min(MAX_QUERY_RESULTS);
     hits.into_iter()
         .take(limit)
-        .filter_map(IndexedEntry::summary)
+        .filter_map(|e| e.summary(page))
         .collect()
 }
 

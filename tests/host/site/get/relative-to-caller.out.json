@@ -1,0 +1,76 @@
+[
+  {
+    "call": "site.get",
+    "result": {
+      "date": "2026-12-10",
+      "id": "e1",
+      "module": "t.echo@0",
+      "part": 1.0,
+      "path": "blog/one",
+      "series": "s",
+      "subtitle": null,
+      "tags": [
+        "a",
+        "b"
+      ],
+      "title": "One",
+      "url": "blog/one/"
+    }
+  },
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "site.get",
+    "result": {
+      "date": "2026-12-10",
+      "id": "e1",
+      "module": "t.echo@0",
+      "part": 1.0,
+      "path": "blog/one",
+      "series": "s",
+      "subtitle": null,
+      "tags": [
+        "a",
+        "b"
+      ],
+      "title": "One",
+      "url": "../../blog/one/"
+    }
+  },
+  {
+    "call": "site.get",
+    "result": {
+      "date": null,
+      "id": "home",
+      "module": "t.echo@0",
+      "part": null,
+      "path": "",
+      "series": null,
+      "subtitle": null,
+      "tags": [],
+      "title": "Home",
+      "url": "../../"
+    }
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": []
+  },
+  {
+    "call": "site.get",
+    "result": {
+      "date": null,
+      "id": "home",
+      "module": "t.echo@0",
+      "part": null,
+      "path": "",
+      "series": null,
+      "subtitle": null,
+      "tags": [],
+      "title": "Home",
+      "url": "./"
+    }
+  }
+]
