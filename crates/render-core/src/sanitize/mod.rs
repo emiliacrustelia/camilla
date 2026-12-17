@@ -368,6 +368,75 @@ pub fn assert_policy(input: &str, profile: &Profile<'_>) -> Result<(), Box<Diagn
     assert_policy_with(input, profile, LIMITS)
 }
 
+/// The attribute that hides a page's content when JavaScript is off (spec
+/// §3.9, requirement M7).
+const REQUIRES_JS: &str = "data-requires-js";
+
+/// Step 1 of page assembly (01 §3.2; 04 M6; spec §3.9; phase 12 decision
+/// I): sanitizes a module's page part with the `module` profile, then sets
+/// the noscript hook. With `requires_js`, the part's single root element
+/// gets `data-requires-js`, or the part is wrapped in a
+/// `<div data-requires-js="">` when it has several roots or bare text.
+/// Without it, every `data-requires-js` is removed, so a page that works
+/// without JavaScript hides nothing. Errors as [`sanitize`].
+pub(crate) fn sanitize_page_part(
+    input: &str,
+    custom_elements: &[String],
+    requires_js: bool,
+) -> Result<String, Box<Diagnostic>> {
+    let profile = Profile::Module { custom_elements };
+    let clean = sanitize_with(input, &profile, LIMITS)?;
+    let (mut tree, root) = parse_html(&clean, LIMITS)?;
+    let is_hook = |a: &html5ever::Attribute| a.name.ns == ns!() && &*a.name.local == REQUIRES_JS;
+    let roots: Vec<NodeId> = tree
+        .nodes
+        .get(root)
+        .map(|n| n.children.clone())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&c| match tree.nodes.get(c).map(|n| &n.data) {
+            Some(tree::Data::Element { .. }) => true,
+            Some(tree::Data::Text(t)) => !t.trim_ascii().is_empty(),
+            _ => false,
+        })
+        .collect();
+    let mut wrap = false;
+    if !requires_js {
+        for node in &mut tree.nodes {
+            if let tree::Data::Element { attrs, .. } = &mut node.data {
+                attrs.retain(|a| !is_hook(a));
+            }
+        }
+    } else if let [only] = roots.as_slice() {
+        match tree.nodes.get_mut(*only).map(|n| &mut n.data) {
+            Some(tree::Data::Element { attrs, .. }) => {
+                if !attrs.iter().any(is_hook) {
+                    attrs.push(html5ever::Attribute {
+                        name: QualName::new(None, ns!(), html5ever::LocalName::from(REQUIRES_JS)),
+                        value: StrTendril::new(),
+                    });
+                }
+            }
+            _ => wrap = true,
+        }
+    } else {
+        wrap = !roots.is_empty();
+    }
+    let walked =
+        Walk::new(&profile, Mode::Clean, Syntax::Html, LIMITS.bytes).run(&tree, root, Ctx::Html);
+    if walked.over_bytes || walked.out.len() > LIMITS.bytes {
+        return Err(budget(format!(
+            "the page part would be more than {} bytes",
+            LIMITS.bytes
+        )));
+    }
+    Ok(if wrap {
+        format!("<div {REQUIRES_JS}=\"\">{}</div>", walked.out)
+    } else {
+        walked.out
+    })
+}
+
 /// The tree `markup` parses to under `profile`'s parser, before any policy
 /// applies: one line per node in document order, as
 /// `<depth> element <ns> <name>`, `<depth> attr <name> <json value>` and

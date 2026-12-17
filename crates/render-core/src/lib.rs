@@ -160,7 +160,7 @@ pub struct RenderCore {
 }
 
 /// At most 64 bytes of an ID for a message.
-fn truncate_id(id: &str) -> &str {
+pub(crate) fn truncate_id(id: &str) -> &str {
     let mut end = id.len().min(64);
     while !id.is_char_boundary(end) {
         end -= 1;
@@ -501,6 +501,20 @@ impl RenderCore {
             return Err(doc.diagnostics);
         }
         transclude::fragments_json(&doc, self.citation_style())
+    }
+
+    /// `build.assemble-page` (01 §3.2, §4.1; phase 12 decision A): the
+    /// whole page of the entry with ID `id`, from what its module's
+    /// `render` returned and the shared files the host publishes. Publish
+    /// snapshots only.
+    pub fn assemble_page(
+        &self,
+        id: &str,
+        out: &Output,
+        resources: &[assemble::Resource],
+    ) -> Result<assemble::Assembled, Vec<Diagnostic>> {
+        let index = self.index.as_ref().ok_or_else(no_snapshot)?;
+        assemble::assemble_page(index, id, out, resources)
     }
 
     /// `content.bibliography` (01 §4.1; plan D1): the bibliography section

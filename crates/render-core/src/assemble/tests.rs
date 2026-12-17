@@ -1,0 +1,194 @@
+//! Page assembly tests (phase 12).
+
+use serde_json::json;
+
+use super::*;
+use crate::{Page, RenderCore};
+
+/// A root module that needs JavaScript and declares a custom element.
+const JS_ROOT: &str = "[module]\nid = \"t.page\"\nversion = \"1.0.0\"\nhost-api = \"^0.1\"\n\
+    format = \"page/1\"\nrequires-js = true\n[renderer]\nwasm = \"renderer.wasm\"\n\
+    sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\
+    [[libraries]]\nname = \"widget\"\nscript = \"widget.js\"\ncustom-elements = [\"x-widget\"]\n\
+    requires-js = true\n";
+/// A root module that works without JavaScript.
+const PLAIN_ROOT: &str = "[module]\nid = \"t.plain\"\nversion = \"1.0.0\"\nhost-api = \"^0.1\"\n\
+    format = \"plain/1\"\n[renderer]\nwasm = \"renderer.wasm\"\n\
+    sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n";
+
+fn lock() -> String {
+    let mut s = String::from("version = 1\n");
+    for (id, v) in [("t.page", "1.0.0"), ("t.plain", "1.0.0")] {
+        s.push_str(&format!(
+            "[[module]]\nid = \"{id}\"\nversion = \"{v}\"\nsha256 = \"{}\"\nsource = \"package\"\n",
+            "0".repeat(64)
+        ));
+    }
+    s
+}
+
+fn entry(id: &str, module: &str) -> String {
+    format!("+++\nid = \"{id}\"\nmodule = \"{module}\"\n+++\n::: title\nT\n:::\n::: body\nB\n:::\n")
+}
+
+pub(super) fn core_with(profile: &str) -> RenderCore {
+    let snap = json!({
+        "version": 1, "profile": profile, "config": null, "lock": lock(),
+        "manifests": [
+            {"id": "t.page", "version": "1.0.0", "source": JS_ROOT},
+            {"id": "t.plain", "version": "1.0.0", "source": PLAIN_ROOT},
+        ],
+        "files": [],
+        "entries": [
+            {"path": "_source/blog/js.md", "source": entry("js", "t.page@1")},
+            {"path": "_source/blog/plain.md", "source": entry("plain", "t.plain@1")},
+            {"path": "_source/index.md", "source": entry("home", "t.plain@1")},
+        ],
+    });
+    let mut rc = RenderCore::new();
+    let loaded = rc.load(&serde_json::to_vec(&snap).unwrap_or_default());
+    assert!(loaded.is_ok(), "{loaded:?}");
+    rc
+}
+
+fn output(main: &str) -> Output {
+    Output {
+        page: Some(Page {
+            main: main.to_owned(),
+            ..Page::default()
+        }),
+        aux_files: Vec::new(),
+    }
+}
+
+fn main_of(html: &str) -> &str {
+    let start = html.find("<main>").map_or(0, |i| i + "<main>".len());
+    let end = html.find("</main>").unwrap_or(html.len());
+    html.get(start..end).unwrap_or_default()
+}
+
+fn assemble(rc: &RenderCore, id: &str, main: &str) -> Result<Assembled, Vec<Diagnostic>> {
+    rc.assemble_page(id, &output(main), &[])
+}
+
+/// Phase 12 decision J: assembly is for publish snapshots only.
+#[test]
+fn j_assembly_refused_outside_the_publish_profile() {
+    let rc = core_with("editor");
+    let e = assemble(&rc, "plain", "<p>x</p>").expect_err("editor profile");
+    assert_eq!(e.first().map(|d| d.code.as_str()), Some(E_ASSEMBLY_PROFILE));
+}
+
+/// Spec §3.9, requirement M7: a requiring page's single root gets the
+/// hook; several roots or bare text are wrapped.
+#[test]
+fn m7_requires_js_root_marked_or_wrapped() {
+    let rc = core_with("publish");
+    let one = assemble(&rc, "js", "\n<article class=\"a\"><p>x</p></article>\n").expect("one root");
+    assert_eq!(
+        main_of(&one.html),
+        "\n<article class=\"a\" data-requires-js=\"\"><p>x</p></article>\n"
+    );
+    let kept = assemble(&rc, "js", "<div data-requires-js><p>x</p></div>").expect("marked");
+    assert_eq!(
+        main_of(&kept.html),
+        "<div data-requires-js=\"\"><p>x</p></div>"
+    );
+    let two = assemble(&rc, "js", "<p>a</p><p>b</p>").expect("two roots");
+    assert_eq!(
+        main_of(&two.html),
+        "<div data-requires-js=\"\"><p>a</p><p>b</p></div>"
+    );
+    let text = assemble(&rc, "js", "just text").expect("bare text");
+    assert_eq!(
+        main_of(&text.html),
+        "<div data-requires-js=\"\">just text</div>"
+    );
+    let empty = assemble(&rc, "js", "  ").expect("empty");
+    assert_eq!(main_of(&empty.html), "  ");
+}
+
+/// Phase 12 decision I: a page that works without JavaScript keeps no
+/// `data-requires-js`, at any depth.
+#[test]
+fn m7_hook_removed_on_pages_without_js() {
+    let rc = core_with("publish");
+    let a = assemble(
+        &rc,
+        "plain",
+        "<article class=\"ann-entry\" data-ann-entry data-requires-js><p data-requires-js>x</p></article>",
+    )
+    .expect("assembles");
+    assert_eq!(
+        main_of(&a.html),
+        "<article class=\"ann-entry\" data-ann-entry=\"\"><p>x</p></article>"
+    );
+}
+
+/// 04 M6: step 1 sanitizes the page part with the `module` profile; the
+/// chain's libraries' custom elements are kept, others dropped.
+#[test]
+fn m6_page_part_sanitized_with_the_chain_custom_elements() {
+    let rc = core_with("publish");
+    let js = assemble(
+        &rc,
+        "js",
+        "<div><x-widget onclick=\"a()\">w</x-widget><x-other>o</x-other><script>b()</script></div>",
+    )
+    .expect("assembles");
+    assert_eq!(
+        main_of(&js.html),
+        "<div data-requires-js=\"\"><x-widget>w</x-widget>o</div>"
+    );
+    let plain = assemble(&rc, "plain", "<x-widget>w</x-widget>").expect("assembles");
+    assert_eq!(main_of(&plain.html), "w");
+}
+
+/// 01 §2.6, 04 M8 and M9: aux names and sizes are checked again.
+#[test]
+fn m9_aux_files_checked_before_anything_is_written() {
+    let rc = core_with("publish");
+    let mut out = output("<p>x</p>");
+    out.aux_files = vec![
+        ("feed.xml".to_owned(), vec![b'x'; MAX_OUTPUT_BYTES]),
+        ("index.html".to_owned(), Vec::new()),
+        ("big.json".to_owned(), vec![b'x'; MAX_OUTPUT_BYTES + 1]),
+    ];
+    let e = rc.assemble_page("plain", &out, &[]).expect_err("refused");
+    let codes: Vec<&str> = e.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, [E_AUX_NAME, E_BUDGET]);
+    assert!(e.iter().any(|d| d.message.contains("big.json")));
+}
+
+/// 01 §4.3, phase 12 decision J: a page part that fits but makes the
+/// assembled page pass 16 MiB is `E-BUDGET`.
+#[test]
+fn m9_assembled_page_capped() {
+    let rc = core_with("publish");
+    let big = format!("<p>{}</p>", "x".repeat(MAX_OUTPUT_BYTES - 10));
+    let e = assemble(&rc, "plain", &big).expect_err("too big");
+    assert_eq!(e.first().map(|d| d.code.as_str()), Some(E_BUDGET));
+    assert!(
+        e.iter()
+            .any(|d| d.message.starts_with("the assembled page")),
+        "{e:?}"
+    );
+}
+
+/// An output with no page (`core.feed`) assembles to an empty page, and
+/// the page folder follows the entry path; the root page is `""`.
+#[test]
+fn a5_pageless_output_and_page_paths() {
+    let rc = core_with("publish");
+    let feed = rc
+        .assemble_page("plain", &Output::default(), &[])
+        .expect("no page");
+    assert_eq!(
+        (feed.path.as_str(), feed.html.as_str()),
+        ("blog/plain/", "")
+    );
+    let home = assemble(&rc, "home", "<p>h</p>").expect("root");
+    assert_eq!(home.path, "");
+    let missing = assemble(&rc, "nope", "<p>x</p>").expect_err("unknown");
+    assert_eq!(missing.first().map(|d| d.code.as_str()), Some(E_SNAPSHOT));
+}
