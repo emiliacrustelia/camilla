@@ -28,6 +28,7 @@ use crate::annotate::{self, Doc};
 use crate::envelope::PartName;
 use crate::index::{IndexedEntry, SiteIndex};
 use crate::render::{self, Embeds, esc};
+use crate::sanitize;
 use crate::snapshot::IndexProfile;
 
 /// A transclusion's source entry or anchor is missing (spec §7.2, TR2).
@@ -432,16 +433,22 @@ pub(crate) fn fragments_json(
     let mut bytes = 0usize;
     let mut map = serde_json::Map::new();
     for id in doc.anchors.keys() {
+        let at = |mut d: Diagnostic| {
+            d.message = format!("anchor '{id}': {}", d.message);
+            d
+        };
         let html = render::fragment_html(doc, id, style)
-            .map_err(|ds| {
-                ds.into_iter()
-                    .map(|mut d| {
-                        d.message = format!("anchor '{id}': {}", d.message);
-                        d
-                    })
-                    .collect::<Vec<_>>()
-            })?
+            .map_err(|ds| ds.into_iter().map(at).collect::<Vec<_>>())?
             .unwrap_or_default();
+        // `tx-refresh.js` swaps the copy into a page as it is, outside
+        // assembly's step 7: check it here (04 M6, M7; phase 11 review).
+        sanitize::assert_policy(
+            &html,
+            &sanitize::Profile::Module {
+                custom_elements: &[],
+            },
+        )
+        .map_err(|d| vec![at(*d)])?;
         bytes = bytes.saturating_add(html.len());
         if bytes > annotate::MAX_MAIN_BYTES {
             return Err(over());
