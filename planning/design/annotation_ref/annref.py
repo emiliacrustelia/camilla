@@ -1317,6 +1317,31 @@ def page_meta(doc):
     return meta
 
 
+def usable_image(src):
+    """Spec 3.9 (DEC-25): the head uses an image only when it is a relative path inside
+    the entry's folder; an external, absolute or data: image, or one whose `..` climbs
+    above the folder, is not used (the site's default image is not modelled here)."""
+    path = re.split(r"[#?]", src, maxsplit=1)[0]
+    if re.search(r"%(?![0-9A-Fa-f]{2})", path):
+        return False
+    try:
+        decoded = urllib.parse.unquote(path, errors="strict")
+    except UnicodeDecodeError:
+        return False
+    for p in (path, decoded):
+        if not p or p[0] in "/\\" or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", p):
+            return False
+    depth = 0
+    for seg in decoded.split("/"):
+        if seg == "..":
+            depth -= 1
+            if depth < 0:
+                return False
+        elif seg not in ("", "."):
+            depth += 1
+    return True
+
+
 NOTICE = "This entry needs JavaScript. Turn on JavaScript in your browser to read it."
 
 
@@ -1329,13 +1354,15 @@ def render_page(doc, script, style="chicago"):
             '<meta property="og:type" content="article">',
             '<meta property="og:title" content="%s">' % esc(m["title"]),
             '<meta property="og:description" content="%s">' % esc(m["description"])]
-    if "image" in m:
-        head += ['<meta property="og:image" content="%s">' % esc(m["image"]),
-                 '<meta property="og:image:alt" content="%s">' % esc(m["image_alt"])]
+    image = "image" in m and usable_image(m["image"])
+    if image:                      # spec 3.9 (DEC-25): an empty alt text counts as absent
+        head.append('<meta property="og:image" content="%s">' % esc(m["image"]))
+        if m["image_alt"]:
+            head.append('<meta property="og:image:alt" content="%s">' % esc(m["image_alt"]))
     for key, prop in (("published", "published_time"), ("modified", "modified_time")):
         if key in m:
             head.append('<meta property="article:%s" content="%s">' % (prop, esc(m[key])))
-    head += ['<meta name="twitter:card" content="%s">' % ("summary_large_image" if "image" in m else "summary"),
+    head += ['<meta name="twitter:card" content="%s">' % ("summary_large_image" if image else "summary"),
              "<noscript><style>[data-requires-js]{display:none!important}</style></noscript>"]
     return "\n".join(["<!doctype html>", "<html>", "<head>"] + ["  " + h for h in head] +
                       ["</head>", "<body>",
