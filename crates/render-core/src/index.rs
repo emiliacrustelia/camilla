@@ -29,8 +29,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use model::effective::{EffectiveManifest, MAX_CHAIN_LEN, fold};
 use model::header::{E_ENV, E_HEADER_TYPE};
-use model::{Diagnostic, EntryPath, Header, Manifest, ModulesLock, Origin, SafePath, SiteConfig};
+use model::{
+    Diagnostic, EntryPath, Header, Manifest, ModuleRef, ModulesLock, Origin, SafePath, SiteConfig,
+};
 use serde_json::Value;
 
 use crate::annotate;
@@ -41,6 +44,10 @@ use crate::markdown::{self, AtomKind, Markdown};
 use crate::render;
 use crate::snapshot::{Delta, IndexProfile, Op, Snapshot, VERSION};
 use crate::{EntrySummary, Profile};
+
+/// An entry's module can't be resolved through the site lock to a folded
+/// manifest chain (01 §2.4; phase 12).
+pub const E_ASSEMBLY_MODULE: &str = "E-ASSEMBLY-MODULE";
 
 /// A diagnostic and the file it is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,6 +321,9 @@ pub(crate) struct SiteIndex {
     // Derived by `rebuild`.
     /// ID -> logical path of the entry that keeps it.
     by_id: BTreeMap<String, String>,
+    /// Each entry `module` value -> its manifest folded with its ancestors'
+    /// through the site lock (01 §2.4), or why it can't be.
+    effective: BTreeMap<String, Result<EffectiveManifest, Box<Diagnostic>>>,
     diagnostics: Vec<FileDiagnostic>,
 }
 
@@ -431,6 +441,7 @@ impl SiteIndex {
             manifests,
             files,
             by_id: BTreeMap::new(),
+            effective: BTreeMap::new(),
             diagnostics: Vec::new(),
         };
         index.rebuild();
@@ -561,6 +572,17 @@ impl SiteIndex {
     /// Rebuilds the derived maps and the diagnostics from the entries.
     fn rebuild(&mut self) {
         self.by_id.clear();
+        self.effective = self
+            .entries
+            .values()
+            .filter_map(|e| e.header.as_ref()?.module.clone())
+            .collect::<BTreeSet<String>>()
+            .into_iter()
+            .map(|m| {
+                let r = self.resolve(&m);
+                (m, r)
+            })
+            .collect();
         self.diagnostics.clear();
         let site = |d: &Option<Diagnostic>, file: &str| {
             d.clone().map(|diagnostic| FileDiagnostic {
@@ -616,6 +638,97 @@ impl SiteIndex {
                     });
                 }
             }
+        }
+    }
+
+    /// The folded manifest of the module `reference` names (`core.blog@1`):
+    /// the lock's version of that id, which must have the major, then each
+    /// parent at the lock's version, which must match the parent's range
+    /// (01 §2.3, §2.4). A site uses one version per id, so the lock decides.
+    fn resolve(&self, reference: &str) -> Result<EffectiveManifest, Box<Diagnostic>> {
+        let fail = |m: String| Box::new(rc_error(E_ASSEMBLY_MODULE, m));
+        let r =
+            ModuleRef::parse(reference).map_err(|e| fail(format!("module {reference:?}: {e}")))?;
+        let lock = self
+            .lock
+            .as_ref()
+            .ok_or_else(|| fail(format!("{reference}: the site has no usable modules.lock")))?;
+        let row = lock
+            .get(&r.id)
+            .ok_or_else(|| fail(format!("{reference}: {} isn't in modules.lock", r.id)))?;
+        if row.version.major != r.major {
+            return Err(fail(format!(
+                "{reference}: modules.lock uses {} {}, another major version",
+                r.id, row.version
+            )));
+        }
+        let mut chain: Vec<&Manifest> = Vec::new();
+        let mut seen = BTreeSet::new();
+        let (mut id, mut version) = (r.id.clone(), row.version.clone());
+        loop {
+            if !seen.insert(id.clone()) {
+                return Err(fail(format!(
+                    "{reference}: the parent chain has a cycle at {id}"
+                )));
+            }
+            if chain.len() >= MAX_CHAIN_LEN {
+                return Err(fail(format!(
+                    "{reference}: the parent chain is longer than {MAX_CHAIN_LEN} modules"
+                )));
+            }
+            let m = self
+                .manifests
+                .get(&(id.to_string(), version.to_string()))
+                .and_then(|m| m.parsed.as_ref())
+                .ok_or_else(|| {
+                    fail(format!("{reference}: {id} {version} has no valid manifest"))
+                })?;
+            chain.push(m);
+            let Some(parent) = &m.module.parent else {
+                break;
+            };
+            let prow = lock.get(&parent.id).ok_or_else(|| {
+                fail(format!(
+                    "{reference}: {id}'s parent {} isn't in modules.lock",
+                    parent.id
+                ))
+            })?;
+            if !parent.version.matches(&prow.version) {
+                return Err(fail(format!(
+                    "{reference}: {id} needs its parent {} {}, but modules.lock uses {}",
+                    parent.id, parent.version, prow.version
+                )));
+            }
+            (id, version) = (parent.id.clone(), prow.version.clone());
+        }
+        fold(&chain).map_err(|e| fail(format!("{reference}: {e}")))
+    }
+
+    /// The folded manifest of `e`'s module (01 §2.4), resolved when the
+    /// snapshot loaded.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "page assembly, the next phase 12 commit, calls it"
+        )
+    )]
+    pub(crate) fn effective(
+        &self,
+        e: &IndexedEntry,
+    ) -> Result<&EffectiveManifest, Box<Diagnostic>> {
+        let m = e
+            .header
+            .as_ref()
+            .and_then(|h| h.module.as_deref())
+            .ok_or_else(|| Box::new(rc_error(E_ASSEMBLY_MODULE, "the entry names no module")))?;
+        match self.effective.get(m) {
+            Some(Ok(f)) => Ok(f),
+            Some(Err(d)) => Err(d.clone()),
+            None => Err(Box::new(rc_error(
+                E_ASSEMBLY_MODULE,
+                format!("{m}: not resolved"),
+            ))),
         }
     }
 
@@ -776,5 +889,106 @@ mod tests {
         assert!(e.is_draft());
         assert!(e.media.is_empty());
         assert!(e.diagnostics.iter().any(|d| d.code == annotate::E_BUDGET));
+    }
+}
+
+#[cfg(test)]
+mod module_tests {
+    use super::*;
+
+    const ROOT: &str = "[module]\nid = \"t.root\"\nversion = \"1.2.0\"\nhost-api = \"^0.1\"\n\
+        format = \"root/1\"\nrequires-js = true\n[renderer]\nwasm = \"renderer.wasm\"\n\
+        sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n\
+        [slots]\nprovides = [\"aside\"]\n";
+    const CHILD: &str = "[module]\nid = \"t.kid\"\nversion = \"0.3.1\"\n\
+        parent = { id = \"t.root\", version = \"^1.1\" }\nhost-api = \"^0.1\"\nformat = \"kid/1\"\n";
+
+    fn lock(rows: &[(&str, &str)]) -> String {
+        let mut s = String::from("version = 1\n");
+        for (id, v) in rows {
+            s.push_str(&format!(
+                "[[module]]\nid = \"{id}\"\nversion = \"{v}\"\nsha256 = \"{}\"\nsource = \"package\"\n",
+                "0".repeat(64)
+            ));
+        }
+        s
+    }
+
+    fn index(lock_src: Option<String>, module: &str) -> SiteIndex {
+        let entry = format!(
+            "+++\nid = \"e\"\nmodule = \"{module}\"\n+++\n::: title\nT\n:::\n::: body\nB\n:::\n"
+        );
+        let snap = serde_json::json!({
+            "version": 1, "profile": "publish", "config": null, "lock": lock_src,
+            "manifests": [
+                {"id": "t.root", "version": "1.2.0", "source": ROOT},
+                {"id": "t.kid", "version": "0.3.1", "source": CHILD},
+            ],
+            "files": [], "entries": [{"path": "_source/e.md", "source": entry}],
+        });
+        let data = serde_json::to_vec(&snap).unwrap_or_default();
+        let index = SiteIndex::load(&data);
+        assert!(index.is_ok(), "{index:?}");
+        index.unwrap_or_else(|_| unreachable!())
+    }
+
+    fn effective(i: &SiteIndex) -> Result<&EffectiveManifest, Box<Diagnostic>> {
+        let e = i.entries.get("e").expect("the entry");
+        i.effective(e)
+    }
+
+    /// 01 §2.4 (phase 12): an entry's module resolves through the lock to
+    /// its chain, and the fold carries the ancestors' slots and JS need.
+    #[test]
+    fn a5_entry_module_folds_through_the_lock() {
+        let i = index(
+            Some(lock(&[("t.kid", "0.3.1"), ("t.root", "1.2.0")])),
+            "t.kid@0",
+        );
+        let f = effective(&i).expect("resolves");
+        let chain: Vec<&str> = f.chain.iter().map(|m| m.as_str()).collect();
+        assert_eq!(chain, ["t.kid", "t.root"]);
+        assert!(f.requires_js);
+        assert_eq!(f.slots_provided, ["aside"]);
+    }
+
+    /// Each way resolution fails gives `E-ASSEMBLY-MODULE` with the reason.
+    #[test]
+    fn a5_unresolvable_modules_are_errors() {
+        let cases = [
+            (None, "t.kid@0", "no usable modules.lock"),
+            (
+                Some(lock(&[("t.root", "1.2.0")])),
+                "t.kid@0",
+                "isn't in modules.lock",
+            ),
+            (
+                Some(lock(&[("t.kid", "0.3.1"), ("t.root", "1.2.0")])),
+                "t.kid@1",
+                "another major",
+            ),
+            (
+                Some(lock(&[("t.kid", "0.3.1")])),
+                "t.kid@0",
+                "parent t.root isn't in",
+            ),
+            (
+                Some(lock(&[("t.kid", "0.3.1"), ("t.root", "1.0.0")])),
+                "t.kid@0",
+                "needs its parent",
+            ),
+            (
+                Some(lock(&[("t.kid", "0.3.2"), ("t.root", "1.2.0")])),
+                "t.kid@0",
+                "no valid manifest",
+            ),
+            (Some(lock(&[])), "nope", "module \"nope\""),
+        ];
+        for (l, m, want) in cases {
+            let i = index(l, m);
+            let d = effective(&i).expect_err(m);
+            assert_eq!(d.code, E_ASSEMBLY_MODULE);
+            assert!(d.message.contains(want), "{m}: {}", d.message);
+        }
     }
 }
