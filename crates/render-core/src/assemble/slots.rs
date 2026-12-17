@@ -347,7 +347,16 @@ fn render(
             html
         }),
         ContributionItem::Link => label.filter(|l| !l.trim().is_empty()).map(|label| {
-            let mut html = format!("<li><a href=\"{}\"", esc(&href));
+            // Only a page that loads JavaScript gets an item that needs
+            // it; marked, the noscript style hides it from a reader who
+            // has JavaScript off (requirement M7; phase 12 PROPOSAL,
+            // accepted 2026-12-17).
+            let li = if c.requires_js {
+                "<li data-requires-js=\"\">"
+            } else {
+                "<li>"
+            };
+            let mut html = format!("{li}<a href=\"{}\"", esc(&href));
             if let Some(rel) = rel {
                 html.push_str(&format!(" rel=\"{}\"", esc(rel)));
             }
@@ -558,8 +567,10 @@ mod tests {
             .unwrap_or_default()
             .iter()
             .map(|i| {
-                let start = i.find("\">").map_or(0, |s| s + 2);
+                // Labels are escaped, so the last `>` before `</a>` ends
+                // the `<a …>` tag.
                 let end = i.find("</a>").unwrap_or(i.len());
+                let start = i[..end].rfind('>').map_or(0, |s| s + 1);
                 &i[start..end]
             })
             .collect()
@@ -605,7 +616,8 @@ mod tests {
         assert_eq!(
             js.items.get("footer"),
             Some(&vec![
-                "<li><a href=\"../feeds/main/#live\">Live</a></li>".to_owned()
+                "<li data-requires-js=\"\"><a href=\"../feeds/main/#live\">Live</a></li>"
+                    .to_owned()
             ])
         );
         assert!(js.warnings.is_empty(), "{:?}", js.warnings);
@@ -613,7 +625,9 @@ mod tests {
 
     /// A5, requirement M7: a `requires-js` contribution is left off a page
     /// whose module doesn't require JavaScript, with one warning naming it,
-    /// its instance and the page; a page that requires JavaScript keeps it.
+    /// its instance and the page; a page that requires JavaScript keeps it,
+    /// marked `data-requires-js` so the noscript style hides it (phase 12
+    /// PROPOSAL, accepted 2026-12-17).
     #[test]
     fn a5_requires_js_contribution_dropped_with_warning() {
         let i = site(
@@ -634,6 +648,13 @@ mod tests {
         }
         let js = fill_at(&i, "js");
         assert_eq!(labels(js.items.get("footer")), ["Live"]);
+        assert!(
+            js.items.get("footer").is_some_and(|items| items
+                .iter()
+                .all(|li| li.starts_with("<li data-requires-js=\"\">"))),
+            "{:?}",
+            js.items
+        );
         assert!(js.warnings.is_empty());
     }
 
