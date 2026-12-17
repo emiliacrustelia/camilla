@@ -19,6 +19,11 @@
 //!   slot placeholders: 1.4 s.
 //! - 100 / 1,000 / 5,000 entries contributing to every page: 3 / 35 /
 //!   184 ms, for pages of 19 KB / 187 KB / 951 KB.
+//! - `.xml` aux files, checked at assembly (follow-up review, measured
+//!   2026-12-17): 16 MiB of `=` 76 ms, of CDATA sections 129 ms; 499,990
+//!   processing instructions 38 ms, elements 85 ms; 250,000 nested
+//!   elements 70 ms; 32 namespaces in scope of 499,950 elements 271 ms;
+//!   four files of 16 MiB of `=` 321 ms. No memory trap.
 //! - `site-outputs`, the one call for the whole site that `fragments`
 //!   replaced, grew with the site: 1 / 16 / 64 entries of about 1 MiB, each
 //!   with an anchor over its whole body, took 85 ms / 1.4 s / trap
@@ -194,6 +199,63 @@ fn patterns() -> Vec<Pattern> {
             call: Call::Assemble {
                 id: "plain",
                 out: Box::new(output("<p>x</p>".to_owned(), &[])),
+            },
+        });
+    }
+    // `.xml` aux files near the 16 MiB cap, each with a plain page
+    // (phase 12 follow-up review, 04 M9): text roxmltree reserves
+    // attribute slots for, many CDATA sections, processing instructions
+    // or elements at the node cap, deep nesting, the namespace cap times
+    // the node cap, and several files at once (render-core doesn't cap
+    // their number; phase 13's host does).
+    let xml_room = 16 * MIB - 64;
+    let fill = |open: &str, unit: &str, close: &str| {
+        let n = (xml_room - open.len() - close.len()) / unit.len();
+        format!("{open}{}{close}", unit.repeat(n))
+    };
+    let deep = 250_000;
+    let namespaces: String = (0..32)
+        .map(|i| format!(" xmlns:p{i}=\"urn:{i}\""))
+        .collect();
+    for (name, files) in [
+        ("xml aux 16 MiB of '='", vec![fill("<r>", "=", "</r>")]),
+        (
+            "xml aux 16 MiB of CDATA sections",
+            vec![fill("<r>", "<![CDATA[x]]>", "</r>")],
+        ),
+        (
+            "xml aux 499,990 processing instructions",
+            vec![format!("<r>{}</r>", "<?p?>".repeat(499_990))],
+        ),
+        (
+            "xml aux 499,990 elements",
+            vec![format!("<r>{}</r>", "<a/>".repeat(499_990))],
+        ),
+        (
+            "xml aux 250,000 nested elements",
+            vec![format!("{}{}", "<a>".repeat(deep), "</a>".repeat(deep))],
+        ),
+        (
+            "xml aux 32 namespaces x 499,950 elements",
+            vec![format!("<r{namespaces}>{}</r>", "<a/>".repeat(499_950))],
+        ),
+        (
+            "xml aux 4 files of 16 MiB of '='",
+            vec![fill("<r>", "=", "</r>"); 4],
+        ),
+    ] {
+        let mut out = output("<p>x</p>".to_owned(), &[]);
+        out.aux_files = files
+            .into_iter()
+            .enumerate()
+            .map(|(i, f)| (format!("f{i}.xml"), f.into_bytes()))
+            .collect();
+        v.push(Pattern {
+            name: name.to_owned(),
+            entries: Vec::new(),
+            call: Call::Assemble {
+                id: "plain",
+                out: Box::new(out),
             },
         });
     }

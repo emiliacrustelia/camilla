@@ -8,23 +8,28 @@
 //! `<?xml-stylesheet?>` names. A feed or sitemap needs none of these, so
 //! the check refuses:
 //!
-//! - an element or attribute in the XHTML, SVG or MathML namespace;
-//! - an `xml-stylesheet` processing instruction (target compared without
-//!   case);
+//! - a namespace declaration, used or not, of the XHTML, SVG or MathML
+//!   namespace, and a prefix bound to the empty URI (roxmltree binds it,
+//!   libxml2 skips it and keeps the outer binding, so the two would read
+//!   different namespaces; follow-up review);
+//! - a processing instruction whose target starts with `xml` in any case
+//!   (reserved, XML 1.0 §2.6): `xml-stylesheet`, and look-alikes of the
+//!   XML declaration that a browser's encoding sniff reads;
 //! - a DOCTYPE, whose entities and default attributes could add either;
-//! - an encoding other than UTF-8, which a browser could decode
+//! - an encoding other than UTF-8, sniffed as browsers sniff it, or more
+//!   than one byte order mark, since a browser could decode the bytes
 //!   differently from this check;
 //! - anything that isn't well-formed XML.
 //!
 //! The file is read with roxmltree under the sanitizer's caps, as the
-//! `svg` profile reads an SVG file: the [`super::scan`] pre-scan, the
+//! `svg` profile reads an SVG file: the [`super::scan`] pre-scan, an
 //! `xmlns` cap and roxmltree's node limit (04 M9). Atom `type="html"`
 //! content, escaped or in CDATA, is text in XML and passes.
 
 use roxmltree::{Document, ParsingOptions};
 
 use super::svg::{MATHML_NS, SVG_NS, XHTML_NS};
-use super::{LIMITS, MAX_SVG_NAMESPACES, budget, check_size, too_many_nodes};
+use super::{LIMITS, budget, check_size, too_many_nodes};
 use crate::diag::rc_error;
 use model::Diagnostic;
 
@@ -32,36 +37,64 @@ use model::Diagnostic;
 /// check can't read (04 M7, T4.3; phase 12 security review).
 pub const E_AUX_CONTENT: &str = "E-AUX-CONTENT";
 
+/// The most `xmlns` declarations an `.xml` aux file may carry (04 M9).
+/// Each element's in-scope bindings are checked, so the cost is elements
+/// times bindings; feeds and sitemaps use a handful. The text `xmlns` is
+/// counted wherever it appears.
+pub(crate) const MAX_XML_AUX_NAMESPACES: usize = 32;
+
+/// The longest name or value a message quotes, in characters.
+const SHOWN_CHARS: usize = 64;
+
 fn refused(why: impl Into<String>) -> Box<Diagnostic> {
     Box::new(rc_error(E_AUX_CONTENT, why))
 }
 
+/// `s`, cut to [`SHOWN_CHARS`] for a message.
+fn shown(s: &str) -> String {
+    match s.char_indices().nth(SHOWN_CHARS) {
+        Some((i, _)) => format!("{}…", &s[..i]),
+        None => s.to_owned(),
+    }
+}
+
 /// The namespaces whose elements a browser renders, or runs script
 /// from, in an XML document.
-fn active_namespace(ns: Option<&str>) -> Option<&'static str> {
-    match ns {
-        Some(XHTML_NS) => Some("XHTML"),
-        Some(SVG_NS) => Some("SVG"),
-        Some(MATHML_NS) => Some("MathML"),
+fn active_namespace(uri: &str) -> Option<&'static str> {
+    match uri {
+        XHTML_NS => Some("XHTML"),
+        SVG_NS => Some("SVG"),
+        MATHML_NS => Some("MathML"),
         _ => None,
     }
 }
 
-/// The `encoding` of the XML declaration at the start of `text`, if it
-/// has one. roxmltree has already checked the declaration's syntax.
-fn declared_encoding(text: &str) -> Option<&str> {
-    let rest = text.strip_prefix("<?xml")?;
-    if !rest.starts_with([' ', '\t', '\r', '\n']) {
-        return None;
+/// The encoding a browser reads from the start of `text` (after the byte
+/// order mark): Chromium and WebKit check only that it starts with
+/// `<?xml`, then take the first `encoding` before the first `>`, an `=`
+/// and a quoted value. `Err` when `encoding` is there but no value can
+/// be read, which fails closed.
+fn sniffed_encoding(text: &str) -> Result<Option<&str>, ()> {
+    if !text.starts_with("<?xml") {
+        return Ok(None);
     }
-    let decl = &rest[..rest.find("?>")?];
-    let after = decl[decl.find("encoding")? + "encoding".len()..]
-        .trim_start()
-        .strip_prefix('=')?
-        .trim_start();
-    let quote = after.chars().next()?;
-    let value = after.get(1..)?;
-    Some(&value[..value.find(quote)?])
+    let region = &text[..text.find('>').unwrap_or(text.len())];
+    let Some(at) = region.find("encoding") else {
+        return Ok(None);
+    };
+    let ws: &[char] = &[' ', '\t', '\r', '\n'];
+    let after = region[at + "encoding".len()..]
+        .trim_start_matches(ws)
+        .strip_prefix('=')
+        .ok_or(())?
+        .trim_start_matches(ws);
+    let quote = after
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '"' | '\''))
+        .ok_or(())?;
+    let value = &after[1..];
+    value.find(quote).map(|end| Some(&value[..end])).ok_or(())
 }
 
 /// Checks one `.xml` aux file: `E-AUX-CONTENT` for each case the module
@@ -69,11 +102,31 @@ fn declared_encoding(text: &str) -> Option<&str> {
 pub(crate) fn check_xml_aux(bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
     let text = std::str::from_utf8(bytes).map_err(|_| refused("the file isn't valid UTF-8"))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.starts_with('\u{feff}') {
+        return Err(refused(
+            "the file starts with more than one byte order mark",
+        ));
+    }
     check_size(text, LIMITS)?;
-    if text.matches("xmlns").count() > MAX_SVG_NAMESPACES {
+    if text.matches("xmlns").count() > MAX_XML_AUX_NAMESPACES {
         return Err(budget(format!(
-            "the file declares more than {MAX_SVG_NAMESPACES} namespaces (`xmlns`)"
+            "the file declares more than {MAX_XML_AUX_NAMESPACES} namespaces (`xmlns`)"
         )));
+    }
+    match sniffed_encoding(text) {
+        Ok(None) => {}
+        Ok(Some(e)) if e.eq_ignore_ascii_case("utf-8") => {}
+        Ok(Some(e)) => {
+            return Err(refused(format!(
+                "the file declares the encoding '{}'; only UTF-8 is published",
+                shown(e)
+            )));
+        }
+        Err(()) => {
+            return Err(refused(
+                "the file's encoding declaration can't be read; only UTF-8 is published",
+            ));
+        }
     }
     let opts = ParsingOptions {
         allow_dtd: false,
@@ -85,41 +138,49 @@ pub(crate) fn check_xml_aux(bytes: &[u8]) -> Result<(), Box<Diagnostic>> {
     let doc = Document::parse_with_options(text, opts).map_err(|e| match e {
         roxmltree::Error::NodesLimitReached => too_many_nodes(LIMITS),
         roxmltree::Error::DtdDetected => refused("the file has a DOCTYPE"),
-        e => refused(format!("the file isn't well-formed XML: {e}")),
+        e => refused(format!(
+            "the file isn't well-formed XML: {}",
+            shown(&e.to_string())
+        )),
     })?;
-    if let Some(encoding) = declared_encoding(text)
-        && !encoding.eq_ignore_ascii_case("utf-8")
-    {
-        return Err(refused(format!(
-            "the file declares the encoding '{encoding}'; only UTF-8 is published"
-        )));
-    }
     for node in doc.descendants() {
-        if let Some(pi) = node.pi()
-            && pi.target.eq_ignore_ascii_case("xml-stylesheet")
-        {
-            return Err(refused(
-                "the file has an `xml-stylesheet` instruction, which would make a browser \
-                 apply a stylesheet or XSLT to it",
-            ));
+        if let Some(pi) = node.pi() {
+            let target = pi.target.get(..3).unwrap_or_default();
+            if pi.target.eq_ignore_ascii_case("xml-stylesheet") {
+                return Err(refused(
+                    "the file has an `xml-stylesheet` instruction, which would make a \
+                     browser apply a stylesheet or XSLT to it",
+                ));
+            }
+            if target.eq_ignore_ascii_case("xml") {
+                return Err(refused(format!(
+                    "the file has a processing instruction '{}', a target reserved by XML",
+                    shown(pi.target)
+                )));
+            }
+            continue;
         }
         if !node.is_element() {
             continue;
         }
-        let name = node.tag_name();
-        if let Some(which) = active_namespace(name.namespace()) {
-            return Err(refused(format!(
-                "the element <{}> is in the {which} namespace, which a browser renders \
-                 and can run script from",
-                name.name()
-            )));
-        }
-        for a in node.attributes() {
-            if let Some(which) = active_namespace(a.namespace()) {
+        // Every binding in scope, so a declaration nothing uses counts
+        // too, and descendants() meets the declaring element first. An
+        // element that declares nothing shares its parent's bindings,
+        // and there are at most MAX_XML_AUX_NAMESPACES of them.
+        for ns in node.namespaces() {
+            if let Some(which) = active_namespace(ns.uri()) {
                 return Err(refused(format!(
-                    "the attribute {} on <{}> is in the {which} namespace",
-                    a.name(),
-                    name.name()
+                    "the element <{}> declares the {which} namespace, which a browser \
+                     renders and can run script from",
+                    shown(node.tag_name().name())
+                )));
+            }
+            if ns.name().is_some() && ns.uri().is_empty() {
+                return Err(refused(format!(
+                    "the element <{}> binds the prefix '{}' to an empty namespace, which \
+                     browsers read differently",
+                    shown(node.tag_name().name()),
+                    shown(ns.name().unwrap_or_default())
                 )));
             }
         }

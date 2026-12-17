@@ -191,6 +191,7 @@ fn t4_3_xml_aux_files_that_could_run_script_refused() {
         ),
         "<?xml version='1.0' encoding='UTF-8' standalone='yes'?><rss version=\"2.0\"/>".to_owned(),
         "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url/></urlset>".to_owned(),
+        "<r xmlns=\"urn:a\"><x xmlns=\"\"/></r>".to_owned(),
     ] {
         assert!(check("feed.xml", ok.as_bytes()).is_ok(), "{ok}");
     }
@@ -213,7 +214,45 @@ fn t4_3_xml_aux_files_that_could_run_script_refused() {
         ),
         (
             "<r xmlns:h=\"http://www.w3.org/1999/xhtml\" h:onclick=\"x\"/>".to_owned(),
-            "attribute",
+            "XHTML namespace",
+        ),
+        // A declaration nothing uses counts too.
+        (
+            "<r><x xmlns:h=\"http://www.w3.org/1999/xhtml\"/></r>".to_owned(),
+            "XHTML namespace",
+        ),
+        // Follow-up review: libxml2 skips an empty prefixed binding and
+        // keeps the outer one, so this <h:script> runs there.
+        (
+            "<r xmlns:h=\"http://www.w3.org/1999/xhtml\">\
+             <h:script xmlns:h=\"\">alert(1)</h:script></r>"
+                .to_owned(),
+            "XHTML namespace",
+        ),
+        ("<r><x xmlns:h=\"\"/></r>".to_owned(), "empty namespace"),
+        // Follow-up review: browsers sniff an encoding from any start
+        // `<?xml`, so a look-alike PI could make them read Shift_JIS and
+        // turn comment text into live markup.
+        (
+            "<?xml-x encoding=\"Shift_JIS\"?><r><![CDATA[\u{c1}]]><!-- ]]>\
+             <h:script xmlns:h=\"http://www.w3.org/1999/xhtml\">alert(1)</h:script> --></r>"
+                .to_owned(),
+            "Shift_JIS",
+        ),
+        ("<?xmlfoo encoding='GBK'?><r/>".to_owned(), "GBK"),
+        ("<?xml-x?><r/>".to_owned(), "reserved"),
+        ("<r><?XML-model href=\"s\"?></r>".to_owned(), "reserved"),
+        (
+            "\u{feff}<?xml version=\"1.0\" encoding=\"Shift_JIS\"?><r/>".to_owned(),
+            "Shift_JIS",
+        ),
+        (
+            "\u{feff}\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?><r/>".to_owned(),
+            "byte order mark",
+        ),
+        (
+            "<?xml version=\"1.0\" encoding=\"x>".to_owned(),
+            "can't be read",
         ),
         (
             "<r><svg xmlns=\"http://www.w3.org/2000/svg\" onload=\"x\"/></r>".to_owned(),
@@ -249,6 +288,13 @@ fn t4_3_xml_aux_files_that_could_run_script_refused() {
         assert!(e[0].message.starts_with("aux file \"feed.xml\": "), "{e:?}");
         assert!(e[0].message.contains(why), "{why}: {}", e[0].message);
     }
+    // Messages quote names shortened (follow-up review).
+    let long = format!(
+        "<{0} xmlns=\"http://www.w3.org/2000/svg\"/>",
+        "n".repeat(10_000)
+    );
+    let e = check("feed.xml", long.as_bytes()).expect_err("long name");
+    assert!(e[0].message.len() < 300, "{}", e[0].message.len());
     let e = check("feed.xml", b"<r>\xff</r>").expect_err("not UTF-8");
     assert!(e[0].message.contains("UTF-8"), "{e:?}");
     // Past the namespace cap: E-BUDGET, as for an SVG file (04 M9).
