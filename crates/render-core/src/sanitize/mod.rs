@@ -493,6 +493,39 @@ pub(crate) fn sanitize_page_part(
     Ok((part, uses))
 }
 
+/// [`sanitize`] with the `module` profile and no custom elements, then
+/// every `id` and `name` attribute removed: a transclusion copy that holds
+/// raw HTML is shown inside other pages, where its IDs could repeat
+/// theirs, which step 7 refuses (04 T8.7; phase 12 decision J). The
+/// fragment profile writes no IDs of its own (spec §7.1).
+pub(crate) fn sanitize_copy(input: &str) -> Result<String, Box<Diagnostic>> {
+    let profile = Profile::Module {
+        custom_elements: &[],
+    };
+    let clean = sanitize_with(input, &profile, LIMITS)?;
+    let (mut tree, root) = parse_html(&clean, LIMITS)?;
+    let mut changed = false;
+    for node in &mut tree.nodes {
+        if let tree::Data::Element { attrs, .. } = &mut node.data {
+            let before = attrs.len();
+            attrs.retain(|a| !(a.name.ns == ns!() && matches!(&*a.name.local, "id" | "name")));
+            changed |= attrs.len() != before;
+        }
+    }
+    if !changed {
+        return Ok(clean);
+    }
+    let walked =
+        Walk::new(&profile, Mode::Clean, Syntax::Html, LIMITS.bytes).run(&tree, root, Ctx::Html);
+    if walked.over_bytes || walked.out.len() > LIMITS.bytes {
+        return Err(budget(format!(
+            "the copy would be more than {} bytes",
+            LIMITS.bytes
+        )));
+    }
+    Ok(walked.out)
+}
+
 /// The tree `markup` parses to under `profile`'s parser, before any policy
 /// applies: one line per node in document order, as
 /// `<depth> element <ns> <name>`, `<depth> attr <name> <json value>` and

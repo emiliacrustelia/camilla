@@ -18,7 +18,9 @@
 //! swallow the embedding page's `div.tx`. A copy that holds raw HTML is
 //! therefore passed through the `module` sanitizer profile, which parses
 //! it on its own and writes it back balanced, as the page's module HTML is
-//! (01 §3.2 step 1; phase 11 security review).
+//! (01 §3.2 step 1; phase 11 security review), without its `id` and `name`
+//! attributes, which could repeat the embedding page's (phase 12 decision
+//! J).
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -72,10 +74,7 @@ pub fn fragment_html(
     if !has_html {
         return Ok(Some(html));
     }
-    let module = sanitize::Profile::Module {
-        custom_elements: &[],
-    };
-    sanitize::sanitize(&html, &module)
+    sanitize::sanitize_copy(&html)
         .map(Some)
         .map_err(|d| vec![*d])
 }

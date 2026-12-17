@@ -631,3 +631,47 @@ fn a5_contributions_assembled_into_head_and_slots() {
     );
     assert!(js.warnings.is_empty(), "{:?}", js.warnings);
 }
+
+fn anchored(profile: &str) -> RenderCore {
+    let e = |front: &str, body: &str| {
+        format!("+++\n{front}+++\n::: title\nT\n:::\n::: body\n{body}\n:::\n")
+    };
+    let snap = json!({
+        "version": 1, "profile": profile, "config": null, "lock": null, "manifests": [],
+        "files": [],
+        "entries": [
+            {"path": "_source/blog/a.md", "source": e("id = \"a\"\n",
+                "[]{anchor-start=x}One <span id=\"dup\" name=\"n\" class=\"k\">raw</span> \
+                 *two*.[]{anchor-end=x}\n\n[]{anchor-block=y}## Three")},
+            {"path": "_source/index.md", "source": e("id = \"home\"\n", "[]{anchor-block=h}Home.")},
+            {"path": "_source/blog/none.md", "source": e("id = \"none\"\n", "No anchors.")},
+            {"path": "_source/blog/d.md", "source": e("id = \"d\"\ndraft = true\n",
+                "[]{anchor-block=q}Secret.")},
+        ],
+    });
+    let mut rc = RenderCore::new();
+    let loaded = rc.load(&serde_json::to_vec(&snap).unwrap_or_default());
+    assert!(loaded.is_ok(), "{loaded:?}");
+    rc
+}
+
+/// Phase 12 decision J, 04 T8.7: a copy's raw HTML keeps its other
+/// attributes but loses `id` and `name`, which could repeat the
+/// embedding page's; every copy meets the policy.
+#[test]
+fn t8_7_copies_drop_raw_ids_and_names() {
+    let rc = anchored("publish");
+    let json: serde_json::Value =
+        serde_json::from_str(&rc.fragments_json("a").expect("made").unwrap_or_default())
+            .expect("JSON");
+    let html = json["x"]["html"].as_str().unwrap_or_default();
+    assert!(html.contains("<span class=\"k\">raw</span>"), "{html}");
+    assert!(!html.contains("id=") && !html.contains("name="), "{html}");
+    let profile = Profile::Module {
+        custom_elements: &[],
+    };
+    for (_, v) in json.as_object().into_iter().flatten() {
+        let copy = v["html"].as_str().unwrap_or_default();
+        assert!(sanitize::assert_policy(copy, &profile).is_ok(), "{copy}");
+    }
+}
