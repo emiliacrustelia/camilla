@@ -440,19 +440,11 @@ pub(crate) fn fragments_json(
         let html = render::fragment_html(doc, id, style)
             .map_err(|ds| ds.into_iter().map(at).collect::<Vec<_>>())?
             .unwrap_or_default();
-        // `tx-refresh.js` swaps the copy into a page as it is, outside
-        // assembly's step 7: check it here (04 M6, M7; phase 11 review).
-        sanitize::assert_policy(
-            &html,
-            &sanitize::Profile::Module {
-                custom_elements: &[],
-            },
-        )
-        .map_err(|d| vec![at(*d)])?;
         bytes = bytes.saturating_add(html.len());
         if bytes > annotate::MAX_MAIN_BYTES {
             return Err(over());
         }
+        check_copy(&html).map_err(|d| vec![at(*d)])?;
         map.insert(
             id.clone(),
             serde_json::json!({ "hash": hash(&html), "html": html }),
@@ -463,6 +455,19 @@ pub(crate) fn fragments_json(
     let mut out = Capped(Vec::new());
     serde_json::to_writer(&mut out, &serde_json::Value::Object(map)).map_err(|_| over())?;
     String::from_utf8(out.0).map(Some).map_err(|_| over())
+}
+
+/// `tx-refresh.js` swaps a copy into a page as it is, outside assembly's
+/// step 7, so each copy is checked against the `module` profile's policy
+/// before it goes into `fragments.json` (04 M6, M7; phase 11 review). An
+/// `E-POLICY` here is a render-core bug.
+fn check_copy(html: &str) -> Result<(), Box<Diagnostic>> {
+    sanitize::assert_policy(
+        html,
+        &sanitize::Profile::Module {
+            custom_elements: &[],
+        },
+    )
 }
 
 /// An in-memory buffer that refuses bytes past [`annotate::MAX_MAIN_BYTES`].
@@ -485,6 +490,22 @@ impl std::io::Write for Capped {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 04 M6, M7 (phase 12 security review): the check every copy passes
+    /// before `fragments.json` refuses markup the policy doesn't allow, so
+    /// a sanitizer or fragment-profile bug can't reach `tx-refresh.js`.
+    #[test]
+    fn m7_copy_check_refuses_policy_breaks() {
+        assert!(check_copy("<p>Fine <em>copy</em>.</p>").is_ok());
+        for bad in [
+            "<p onclick=\"x()\">copy</p>",
+            "<script>x()</script>",
+            "<p id=\"a\">1</p><p id=\"a\">2</p>",
+        ] {
+            let e = check_copy(bad).expect_err(bad);
+            assert_eq!(e.code, sanitize::E_POLICY, "{bad}");
+        }
+    }
 
     #[test]
     fn tr5_hash_is_sha256_hex() {

@@ -498,18 +498,49 @@ pub(crate) fn sanitize_page_part(
 /// raw HTML is shown inside other pages, where its IDs could repeat
 /// theirs, which step 7 refuses (04 T8.7; phase 12 decision J). The
 /// fragment profile writes no IDs of its own (spec §7.1).
+///
+/// The runtime vocabulary a copy's own markup never carries goes too
+/// (04 T4.5; phase 12 security review): `data-tx-src` and `data-tx-hash`
+/// (a copy's transclusions are inert `p.tx-ref`, one level, no cycles),
+/// `data-ann*`, `data-requires-js`, `data-field`, and the classes `tx`
+/// and `ann-*`. `math`, `tx-ref`, `data-tx-entry` and `data-tx-anchor`,
+/// which the fragment profile writes, stay.
 pub(crate) fn sanitize_copy(input: &str) -> Result<String, Box<Diagnostic>> {
     let profile = Profile::Module {
         custom_elements: &[],
     };
     let clean = sanitize_with(input, &profile, LIMITS)?;
     let (mut tree, root) = parse_html(&clean, LIMITS)?;
+    let dropped = |name: &str| {
+        matches!(
+            name,
+            "id" | "name" | "data-tx-src" | "data-tx-hash" | "data-requires-js" | "data-field"
+        ) || name.starts_with("data-ann")
+    };
+    let runtime_class = |t: &str| t == "tx" || t.starts_with("ann-");
     let mut changed = false;
     for node in &mut tree.nodes {
         if let tree::Data::Element { attrs, .. } = &mut node.data {
             let before = attrs.len();
-            attrs.retain(|a| !(a.name.ns == ns!() && matches!(&*a.name.local, "id" | "name")));
+            attrs.retain(|a| !(a.name.ns == ns!() && dropped(&a.name.local)));
             changed |= attrs.len() != before;
+            for a in attrs.iter_mut() {
+                if a.name.ns == ns!()
+                    && &*a.name.local == "class"
+                    && a.value.split_ascii_whitespace().any(runtime_class)
+                {
+                    let kept: Vec<&str> = a
+                        .value
+                        .split_ascii_whitespace()
+                        .filter(|t| !runtime_class(t))
+                        .collect();
+                    a.value = kept.join(" ").into();
+                    changed = true;
+                }
+            }
+            attrs.retain(|a| {
+                !(a.name.ns == ns!() && &*a.name.local == "class" && a.value.is_empty())
+            });
         }
     }
     if !changed {
