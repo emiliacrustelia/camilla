@@ -641,11 +641,11 @@ Result: these 55 checks pass (74/74 in total with the draft-3 citation and group
 |---|---|
 | `<title>`, `og:title` | Plain text of the title part. Markers are removed; formatting is dropped; formulas give their TeX source; code gives its text. Any site-name suffix comes from site configuration. |
 | `<meta name="description">`, `og:description` | Front matter `description` if present. Otherwise the plain text of the subtitle. Otherwise the plain text of the body, cut to at most 160 characters at a word boundary, ending in "…". |
-| `og:image`, `og:image:alt` | Front matter `image` and `image_alt` if present. Otherwise the first picture block in the body, with its alt text. Otherwise the site's default image from site configuration, or nothing. The path is resolved to an absolute URL against the site's domain (G2). |
+| `og:image`, `og:image:alt` | Front matter `image` and `image_alt` if present. Otherwise the first picture block in the body, with its alt text. Otherwise the site's default image from site configuration, or nothing. The path is resolved to an absolute URL against the site's domain (G2). *Amended by DEC-25 (2026-12-17):* an empty `image` or alt text counts as absent. An image that is external, absolute, `data:` or outside the entry's folder isn't used: the site's default image is, with no alt text. Without alt text, `og:image:alt` is left out. |
 | `og:type` | `article` |
 | `article:published_time`, `article:modified_time` | Front matter `date` and `updated` |
 | `twitter:card` | `summary_large_image` when there is an image, else `summary` |
-| `og:url`, `<link rel="canonical">`, `og:site_name`, `<html lang>` | Site configuration and the entry's slug. `lang` comes from front matter `lang` if present, else the site default. |
+| `og:url`, `<link rel="canonical">`, `og:site_name`, `<html lang>` | Site configuration and the entry's slug. `lang` comes from front matter `lang` if present, else the site default. *Amended by DEC-25 (2026-12-17):* `og:url` and canonical use the page's path, not its slug (DEC-20 D10, 01 §3.2), since the slug is only the path's last segment. |
 
 Notes, annotation IDs and numbers never reach the metadata.
 

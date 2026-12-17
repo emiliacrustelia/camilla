@@ -9,7 +9,7 @@ Camilla is a personal-website framework. One Rust binary, `site-editor`, runs on
 Authority, highest first. If two sources disagree, the higher one wins, and you raise a CONFLICT (below):
 
 1. `planning/REQUIREMENTS.md`: requirement IDs (G, P, R, E, S, M, W, TR, EX, D, B, AN, A, SEC, X).
-2. `planning/ARCHITECTURE_NOTES.md`: decisions DEC-1 to DEC-24. These are binding, and a later DEC amends an earlier one (DEC-14 holds D1–D18; DEC-15 holds the follow-up confirmations; DEC-16 to DEC-19 hold the spike results of phases 01 to 04; DEC-20 holds the phase 05 doc-review decisions, cited as DEC-20 D1 to D10; DEC-21 holds the phase 06 decisions; DEC-22 holds the phase 07 decisions; DEC-23 holds the phase 08 decisions; DEC-24 holds the phase 08 follow-up on the entry source cap).
+2. `planning/ARCHITECTURE_NOTES.md`: decisions DEC-1 to DEC-25. These are binding, and a later DEC amends an earlier one (DEC-14 holds D1–D18; DEC-15 holds the follow-up confirmations; DEC-16 to DEC-19 hold the spike results of phases 01 to 04; DEC-20 holds the phase 05 doc-review decisions, cited as DEC-20 D1 to D10; DEC-21 holds the phase 06 decisions; DEC-22 holds the phase 07 decisions; DEC-23 holds the phase 08 decisions; DEC-24 holds the phase 08 follow-up on the entry source cap; DEC-25 holds the phase 12 decisions).
 3. `planning/design/annotation-syntax.md`: the annotation spec, draft 3, approved (DEC-15). Its oracle is `planning/design/annotation_ref/`.
 4. `planning/design/01`–`04`: the design. A PROPOSAL in them is part of the design unless a DEC overrides it.
 5. `planning/design/05-simplifications.md` and `06-fact-check.md`: rationale and corrections.
