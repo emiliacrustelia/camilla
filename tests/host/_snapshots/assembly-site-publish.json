@@ -8,7 +8,7 @@
     },
     {
       "path": "_source/blog/margins.md",
-      "source": "+++\nid = \"margins\"\nmodule = \"t.page@1\"\nlang = \"de\"\n+++\n::: title\nOn margins\n:::\n::: body\nArea $x^2$.\n:::\n"
+      "source": "+++\nid = \"margins\"\nmodule = \"t.page@1\"\nlang = \"de\"\n+++\n::: title\nOn margins\n:::\n::: body\n[]{anchor-start=area}Area $x^2$ <span id=\"m\" name=\"n\" class=\"k\">raw</span>.[]{anchor-end=area}\n:::\n"
     },
     {
       "path": "_source/blog/plain.md",
@@ -16,11 +16,11 @@
     },
     {
       "path": "_source/index.md",
-      "source": "+++\nid = \"home\"\nmodule = \"t.plain@1\"\n+++\n::: title\nHome\n:::\n::: body\nWelcome.\n:::\n"
+      "source": "+++\nid = \"home\"\nmodule = \"t.plain@1\"\n+++\n::: title\nHome\n:::\n::: body\n[]{anchor-block=welcome}Welcome.\n:::\n"
     },
     {
       "path": "_source/drafts/d.md",
-      "source": "+++\nid = \"d\"\nmodule = \"t.contrib@0\"\ndraft = true\n+++\n::: title\nDraft\n:::\n::: body\nNo.\n:::\n"
+      "source": "+++\nid = \"d\"\nmodule = \"t.contrib@0\"\ndraft = true\n+++\n::: title\nDraft\n:::\n::: body\n[]{anchor-block=secret}No.\n:::\n"
     }
   ],
   "config": "url = \"https://example.org/notes/\"\ntitle = \"Margins\"\nlang = \"en\"\ncitation-style = \"chicago\"\ndefault-image = \"media/cover.png\"\n\n[slots]\nhide = [\"t.contrib/old\"]\nmove = { \"t.contrib/about\" = \"footer\" }\n",

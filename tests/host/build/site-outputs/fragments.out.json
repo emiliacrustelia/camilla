@@ -1,0 +1,8 @@
+[
+  {
+    "call": "build.site-outputs",
+    "result": {
+      "ok": "{\"fragments\":{\"\":\"{\\\"welcome\\\":{\\\"hash\\\":\\\"sha256-9546b53aa248132532f8feee8ea07c4263151fb1beafd4ca0be8fa583e96ccca\\\",\\\"html\\\":\\\"<p>Welcome.</p>\\\"}}\",\"blog/margins/\":\"{\\\"area\\\":{\\\"hash\\\":\\\"sha256-ae7827b4140ea8fc9dc9486a1374d7daab3018e6707c8a70c42e864649020104\\\",\\\"html\\\":\\\"<p>Area <span class=\\\\\\\"math math-inline\\\\\\\">x^2</span> <span class=\\\\\\\"k\\\\\\\">raw</span>.</p>\\\"}}\"}}"
+    }
+  }
+]

@@ -262,11 +262,6 @@ fn unimplemented(function: &str, phase: u8) -> WitDiagnostic {
     diagnostic_to_wit(unimplemented_in(function, phase))
 }
 
-/// [`unimplemented`] as the error list most functions return.
-fn unimplemented_list<T>(function: &str, phase: u8) -> Result<T, Vec<WitDiagnostic>> {
-    Err(vec![unimplemented(function, phase)])
-}
-
 // --- The component -------------------------------------------------------------
 
 /// The component: one implementation of every exported interface.
@@ -439,7 +434,7 @@ mod build_impl {
     use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
     use super::{
         Component, assembled_to_wit, diagnostics_to_wit, output_from_wit, publish_files_to_wit,
-        resource_from_wit, unimplemented_list, with_core,
+        resource_from_wit, with_core,
     };
 
     impl Guest for Component {
@@ -462,7 +457,7 @@ mod build_impl {
         }
 
         fn site_outputs() -> Result<Json, Vec<Diagnostic>> {
-            unimplemented_list("build.site-outputs", 12)
+            with_core(|core| core.site_outputs()).map_err(diagnostics_to_wit)
         }
     }
 }
@@ -656,18 +651,11 @@ mod tests {
     #[test]
     fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
         let s = String::new;
-        let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
-            (
-                "build.site-outputs",
-                12,
-                <Component as build::Guest>::site_outputs().unwrap_err(),
-            ),
-            (
-                "assets.resolve",
-                13,
-                vec![<Component as assets::Guest>::resolve(s()).unwrap_err()],
-            ),
-        ];
+        let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![(
+            "assets.resolve",
+            13,
+            vec![<Component as assets::Guest>::resolve(s()).unwrap_err()],
+        )];
         for (function, phase, errs) in cases {
             assert_unimplemented(&errs, function, phase);
         }

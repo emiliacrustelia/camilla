@@ -517,6 +517,14 @@ impl RenderCore {
         assemble::assemble_page(index, id, out, resources)
     }
 
+    /// `build.site-outputs` (01 §3.5; phase 12 decision J): every
+    /// published entry's `fragments.json`, by page folder. Publish
+    /// snapshots only.
+    pub fn site_outputs(&self) -> Result<String, Vec<Diagnostic>> {
+        let index = self.index.as_ref().ok_or_else(no_snapshot)?;
+        assemble::site_outputs(index, self.citation_style())
+    }
+
     /// `content.bibliography` (01 §4.1; plan D1): the bibliography section
     /// of `refs`, CSL-JSON items, in the site's style.
     pub fn bibliography(&self, refs: &str) -> Result<String, Vec<Diagnostic>> {
