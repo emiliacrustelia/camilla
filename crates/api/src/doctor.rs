@@ -88,10 +88,33 @@ pub async fn checks(data: &Path) -> Vec<Check> {
         Err(e) => check("listening", Level::Fail, e.to_string()),
     });
     out.push(match platform::harden_process() {
-        Ok(h) => check("process", Level::Ok, format!("{h:?}")),
+        Ok(h) => hardening(h),
         Err(e) => check("process", Level::Warn, format!("hardening failed: {e}")),
     });
     out
+}
+
+/// What [`platform::harden_process`] did, in words (04 M2).
+fn hardening(h: platform::Hardened) -> Check {
+    if cfg!(windows) {
+        return check("process", Level::Ok, "nothing to turn off on Windows yet");
+    }
+    let mut said = vec![if h.core_dumps_off {
+        "core dumps are off"
+    } else {
+        "core dumps are on"
+    }];
+    let mut ok = h.core_dumps_off;
+    if cfg!(target_os = "linux") {
+        said.push(if h.dumpable_off {
+            "other processes can't read its memory"
+        } else {
+            "other processes of yours can read its memory"
+        });
+        ok &= h.dumpable_off;
+    }
+    let level = if ok { Level::Ok } else { Level::Warn };
+    check("process", level, said.join("; "))
 }
 
 fn data_folder(data: &Path) -> Check {
@@ -133,4 +156,26 @@ fn data_folder(data: &Path) -> Check {
         }
     }
     check(name, Level::Ok, "private to this user")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 04 M2: the report says what hardening did, in words.
+    #[test]
+    fn m2_hardening_is_reported_in_words() {
+        let all = platform::Hardened {
+            dumpable_off: true,
+            core_dumps_off: true,
+        };
+        let c = hardening(all);
+        assert!(!c.detail.contains("Hardened"), "{}", c.detail);
+        if cfg!(unix) {
+            assert_eq!(c.level, Level::Ok);
+            assert!(c.detail.starts_with("core dumps are off"), "{}", c.detail);
+            let none = hardening(platform::Hardened::default());
+            assert_eq!(none.level, Level::Warn);
+        }
+    }
 }
