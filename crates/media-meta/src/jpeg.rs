@@ -299,6 +299,22 @@ fn with_prefix(prefix: &[u8], body: &[u8]) -> Vec<u8> {
     v
 }
 
+/// The length of every APP13 Photoshop segment and of its resources, for
+/// the strip's self-check (DEC-19: IPTC keeps its length).
+pub(crate) fn iptc_lengths(b: &[u8]) -> Result<Vec<usize>, MetaError> {
+    let l = parse(b)?;
+    let mut out = Vec::new();
+    for piece in &l.pieces {
+        if let Piece::Segment { marker, data, .. } = piece
+            && let Payload::Irb(r) = payload(*marker, &b[data.clone()])
+        {
+            out.push(data.len());
+            out.extend(iptc::lengths(r)?);
+        }
+    }
+    Ok(out)
+}
+
 pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> {
     let l = parse(b)?;
     // The trailer is always stripped; the MPF index describes its images.
@@ -318,7 +334,7 @@ pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> 
                         Some(new) => Edit::Replace(with_prefix(XMP_SIG, &new)),
                         None => Edit::Keep,
                     },
-                    // Shorter: the datasets go and the block is rebuilt.
+                    // Same length: values blanked, digest zeroed (DEC-19).
                     Payload::Irb(r) => match iptc::scrub_irb(r, opts)? {
                         Some(new) => Edit::Replace(with_prefix(iptc::PHOTOSHOP_SIG, &new)),
                         None => Edit::Keep,

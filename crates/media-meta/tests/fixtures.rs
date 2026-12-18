@@ -88,23 +88,96 @@ fn m12b_jpeg_gps_stripped_losslessly() {
     assert_stripped(&src, &out);
     assert_eq!(jpeg_coded(&out), jpeg_coded(&src));
     assert_eq!(orientation(&out).expect("o").exif, Some(6));
-    // Every segment keeps its place and length but APP13, whose IPTC block
-    // is rebuilt without the location datasets (S12: 7110 -> 7040).
+    // Every segment keeps its place and length, APP13 included: IPTC is
+    // blanked in place (DEC-19), so the file stays 7110 bytes.
     let (a, b) = (jpeg_segments(&src), jpeg_segments(&out));
     assert_eq!(a.len(), b.len());
     for ((ma, pa), (mb, pb)) in a.iter().zip(&b) {
         assert_eq!(ma, mb);
-        if *ma == 0xED {
-            assert!(pb.len() < pa.len());
-        } else {
-            assert_eq!(pa.len(), pb.len());
-        }
+        assert_eq!(pa.len(), pb.len());
         // ICC and JFIF are untouched.
         if *ma == 0xE0 || *ma == 0xE2 {
             assert_eq!(pa, pb);
         }
     }
-    assert_eq!(out.len(), 7040);
+    assert_eq!(src.len(), 7110);
+    assert_eq!(out.len(), 7110);
+}
+
+/// IIM datasets a strip blanks: location always, author credit when
+/// ticked (DEC-19, D10).
+const IPTC_LOCATION: &[u8] = &[26, 27, 90, 92, 95, 100, 101];
+const IPTC_AUTHOR: &[u8] = &[80, 85, 116, 118];
+
+/// The APP13 payload of a JPEG with exactly one.
+fn app13(b: &[u8]) -> Vec<u8> {
+    let segs: Vec<Vec<u8>> = jpeg_segments(b)
+        .into_iter()
+        .filter(|(m, _)| *m == 0xED)
+        .map(|(_, p)| p)
+        .collect();
+    assert_eq!(segs.len(), 1);
+    segs.into_iter().next().expect("APP13")
+}
+
+/// sensitive.jpg with an IPTC digest resource (0x0425) added after its
+/// IPTC resource; the fixture has none.
+fn with_digest(src: &[u8]) -> Vec<u8> {
+    let mut segs = jpeg_segments(src);
+    let scan_at = 2 + segs.iter().map(|(_, p)| 4 + p.len()).sum::<usize>();
+    for (m, p) in &mut segs {
+        if *m == 0xED {
+            p.extend_from_slice(b"8BIM\x04\x25\x00\x00\x00\x00\x00\x10");
+            p.extend_from_slice(&[0xAB; 16]);
+        }
+    }
+    let mut out = src[..2].to_vec();
+    for (m, p) in &segs {
+        out.extend(segment(*m, p));
+    }
+    out.extend_from_slice(&src[scan_at..]);
+    out
+}
+
+#[test]
+fn dec19_jpeg_iim_block_identical_but_blanked_values_and_zeroed_digest() {
+    let plain = fixture("sensitive.jpg");
+    for src in [plain.clone(), with_digest(&plain)] {
+        let before = app13(&src);
+        let sig = b"Photoshop 3.0\0".len();
+        let resources = irb_resources(&before[sig..]);
+        let (_, iim) = resources
+            .iter()
+            .find(|(id, _)| *id == 0x0404)
+            .expect("IPTC resource");
+        let digest = resources.iter().find(|(id, _)| *id == 0x0425);
+        for (opts, blanked) in [
+            (StripOptions::default(), IPTC_LOCATION.to_vec()),
+            (ALL, [IPTC_LOCATION, IPTC_AUTHOR].concat()),
+        ] {
+            let out = strip(&src, opts).expect("strip");
+            assert_eq!(out.len(), src.len());
+            let after = app13(&out);
+            // Each byte as it must be: blanked values are spaces, the
+            // digest is zeros, everything else is unchanged.
+            let mut want = before.clone();
+            let at = sig + iim.start;
+            let mut values = 0;
+            for (record, dataset, value) in iim_datasets(&before[at..sig + iim.end]) {
+                if record == 2 && blanked.contains(&dataset) {
+                    want[at + value.start..at + value.end].fill(b' ');
+                    values += 1;
+                }
+            }
+            if let Some((_, d)) = digest {
+                assert_eq!(d.len(), 16);
+                assert_eq!(before[sig + d.start..sig + d.end], [0xAB; 16]);
+                want[sig + d.start..sig + d.end].fill(0);
+            }
+            assert!(values >= 5, "{values} values blanked");
+            assert_eq!(after, want, "{opts:?}");
+        }
+    }
 }
 
 #[test]

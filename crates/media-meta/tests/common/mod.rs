@@ -315,6 +315,38 @@ pub fn png_data(b: &[u8], typ: &[u8; 4]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// Photoshop resources (after the "Photoshop 3.0" signature) as `(id,
+/// data range)`, read independently of the crate.
+pub fn irb_resources(irb: &[u8]) -> Vec<(u16, std::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 12 <= irb.len() && &irb[i..i + 4] == b"8BIM" {
+        let id = u16::from_be_bytes([irb[i + 4], irb[i + 5]]);
+        let name = irb[i + 6] as usize;
+        let size_at = i + 6 + (1 + name).next_multiple_of(2);
+        let size = u32::from_be_bytes(irb[size_at..size_at + 4].try_into().unwrap()) as usize;
+        let data = size_at + 4..size_at + 4 + size;
+        i = data.end + size % 2;
+        out.push((id, data));
+    }
+    out
+}
+
+/// IIM datasets as `(record, dataset, value range)`, standard lengths
+/// only (the fixtures use no extended lengths).
+pub fn iim_datasets(iim: &[u8]) -> Vec<(u8, u8, std::ops::Range<usize>)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 5 <= iim.len() && iim[i] == 0x1C {
+        let len = u16::from_be_bytes([iim[i + 3], iim[i + 4]]);
+        assert!(len & 0x8000 == 0, "extended length");
+        let value = i + 5..i + 5 + len as usize;
+        out.push((iim[i + 1], iim[i + 2], value.clone()));
+        i = value.end;
+    }
+    out
+}
+
 /// WebP chunks as `(fourcc, data range)`, inside the RIFF.
 pub fn webp_chunks(b: &[u8]) -> Vec<([u8; 4], std::ops::Range<usize>)> {
     assert_eq!(&b[0..4], b"RIFF");
