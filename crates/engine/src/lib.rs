@@ -17,6 +17,10 @@ mod strip;
 pub mod tree;
 mod workspace;
 
+/// The photo-metadata scanner and stripper the build and `strip_metadata`
+/// use, for the editor's upload findings and strip options (D10, DEC-19;
+/// phase 14 task 8), so the service reads them exactly as the build does.
+pub use media_meta;
 pub use site::{BUILD_JSON, Built, CHECK_PLAN_JSON, SITE_DIR, build};
 pub use snapshot::{editor_snapshot, file_item, manifest_item, publish_snapshot};
 pub use strip::strip_metadata;
