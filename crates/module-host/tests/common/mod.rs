@@ -16,10 +16,19 @@ pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The target folder, as `cargo xtask` finds it: `CARGO_TARGET_DIR` read
+/// from the workspace root, else `target/` (phase 14 decision N).
+pub fn target() -> PathBuf {
+    match std::env::var_os("CARGO_TARGET_DIR") {
+        Some(t) if !t.is_empty() => root().join(t),
+        _ => root().join("target"),
+    }
+}
+
 /// `target/render-core.wasm`. Missing is a failure with instructions,
 /// never a skip (phase 07 decision G).
 pub fn render_core_wasm() -> Vec<u8> {
-    let path = root().join("target/render-core.wasm");
+    let path = target().join("render-core.wasm");
     std::fs::read(&path).unwrap_or_else(|e| {
         panic!(
             "{}: {e}. Build it first with `cargo xtask build-wasm` \

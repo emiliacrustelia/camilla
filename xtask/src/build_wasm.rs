@@ -55,9 +55,21 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// The default target directory, `<root>/target`.
+    /// The target directory: `CARGO_TARGET_DIR` when set, else
+    /// `<root>/target` (phase 14 decision N).
     pub fn target_dir(&self) -> PathBuf {
-        self.root.join("target")
+        target_dir_from(&self.root, std::env::var_os("CARGO_TARGET_DIR"))
+    }
+}
+
+/// The target directory for `root` and the value of `CARGO_TARGET_DIR`. A
+/// relative value is read from the workspace root, as `crates/camilla/
+/// build.rs` reads it, so both find `render-core.wasm` in the same place
+/// (phase 14 decision N). An empty value counts as unset.
+pub fn target_dir_from(root: &Path, var: Option<OsString>) -> PathBuf {
+    match var {
+        Some(t) if !t.is_empty() => root.join(t),
+        _ => root.join("target"),
     }
 }
 
@@ -779,6 +791,24 @@ mod tests {
                 "--target-dir",
                 "/t"
             ]
+        );
+    }
+
+    #[test]
+    fn target_dir_follows_cargo_target_dir_from_the_root() {
+        let root = Path::new("/ws");
+        assert_eq!(target_dir_from(root, None), Path::new("/ws/target"));
+        assert_eq!(
+            target_dir_from(root, Some("".into())),
+            Path::new("/ws/target")
+        );
+        assert_eq!(
+            target_dir_from(root, Some("out/t".into())),
+            Path::new("/ws/out/t")
+        );
+        assert_eq!(
+            target_dir_from(root, Some("/cache/t".into())),
+            Path::new("/cache/t")
         );
     }
 
