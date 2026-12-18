@@ -223,14 +223,8 @@ fn open_log(path: &Path) -> io::Result<File> {
 
 impl LogFile {
     fn open(dir: &Path) -> io::Result<Self> {
-        let mut b = std::fs::DirBuilder::new();
-        b.recursive(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            b.mode(0o700);
-        }
-        b.create(dir)?;
+        // 0700, or an owner-only DACL on Windows; a link is refused (T5.5).
+        crate::platform::make_private_dir(dir)?;
         let path = dir.join("editor.log");
         let file = open_log(&path)?;
         let len = file.metadata()?.len();
