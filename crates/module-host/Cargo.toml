@@ -45,8 +45,9 @@ sha2 = "0.11.3"
 store = { version = "0.0.0", path = "../store" }
 thiserror = "2.0.21"
 # 04 M14: the LTS line, Cranelift only, sync API (no `async`), no WASI, no
-# cache or profiling features. Approved 2026-12-14 (phase 07, decision A/B).
-wasmtime = { version = "=48.0.11", default-features = false, features = ["cranelift", "runtime", "std", "component-model", "parallel-compilation"] }
+# cache or profiling features. Approved 2026-12-14 (phase 07, decision A/B);
+# 48.0.12 for RUSTSEC-2026-0691 to -0693, approved 2026-12-18.
+wasmtime = { version = "=48.0.12", default-features = false, features = ["cranelift", "runtime", "std", "component-model", "parallel-compilation"] }
 # `.sitemod` packages: pure-Rust deflate only (decision A).
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

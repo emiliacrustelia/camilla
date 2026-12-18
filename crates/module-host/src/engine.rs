@@ -16,8 +16,9 @@ use crate::limits::WASM_STACK_BYTES;
 use crate::ticker::EpochTicker;
 
 /// The exact wasmtime release this crate is built against (04 M14: the 48
-/// LTS line, approved 2026-12-14). A test checks it against `Cargo.lock`.
-pub const WASMTIME_VERSION: &str = "48.0.11";
+/// LTS line, approved 2026-12-14; 48.0.12 for RUSTSEC-2026-0691 to -0693,
+/// approved 2026-12-18). A test checks it against `Cargo.lock`.
+pub const WASMTIME_VERSION: &str = "48.0.12";
 
 /// The editor's version. Every workspace crate shares it, so this is the
 /// version of the `camilla` binary that links this crate.

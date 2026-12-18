@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Security
 
+- wasmtime 48.0.12 (from 48.0.11), the fix for RUSTSEC-2026-0691, -0692 and -0693. They concern GC roots across threads, a nested call's stack limit on async fibers, and Winch's table instructions. camilla enables none of those, but a RustSec advisory against wasmtime means a release within 7 days (04 M14). Precompiled modules are rebuilt once, as the version is part of their cache key.
 - Page assembly refuses an `.xml` aux file a browser could run script from: a declaration of the XHTML, SVG or MathML namespace, a prefix bound to an empty namespace, an `xml-stylesheet` or other `xml…` instruction, a DOCTYPE, an encoding other than UTF-8 or malformed XML (`E-AUX-CONTENT`; 04 M7, T4.3).
 - One HTML sanitizer with `module`, `excerpt` and `svg` profiles, each output its own fixed point, and budgets on input, output, depth, nodes and attributes (`E-BUDGET`). Later phases apply it to module output, uploaded SVG files and excerpts (04 M6, M9, EX4).
 - A build copies only media from the entry's own folder and files of the entry's modules, of the media types listed in the docs, after its own re-check of render-core's copy plan. Linked files, paths outside the folder and other file types fail the build (04 M8).

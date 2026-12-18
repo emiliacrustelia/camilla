@@ -1,6 +1,6 @@
 # Phase 09: the sanitizer's memory in wasm32 (04 M9, decision D)
 
-Measurement code for phase 09 decision D: "the node cap is set by measuring render-core.wasm at 256 MiB, starting from 500,000". This folder sits outside the root Cargo workspace (`exclude = ["spikes"]`) and has its own lockfile. It adds no crates: wasmtime `=48.0.11` is the version `module-host` pins, and render-core comes by path.
+Measurement code for phase 09 decision D: "the node cap is set by measuring render-core.wasm at 256 MiB, starting from 500,000". This folder sits outside the root Cargo workspace (`exclude = ["spikes"]`) and has its own lockfile. It adds no crates: wasmtime `=48.0.11` was the version `module-host` pinned when this was measured (it pins 48.0.12 since 2026-12-18), and render-core comes by path.
 
 | Folder | What it is |
 |---|---|
