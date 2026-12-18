@@ -105,24 +105,20 @@ pub async fn run(
     .map_err(std::io::Error::other)?;
     let (store, primary) = if marked {
         let run = store::DataLayout::new(&opts.data).run();
+        private_data_folder(&opts.data).await?;
         match instance::claim(&run)? {
             Claim::Primary(p) => (open_store(&opts.data).await?, p),
             Claim::Running => return ask_running(&run, opts.browser).await,
         }
     } else {
         let store = open_store(&opts.data).await?;
+        private_data_folder(store.layout().root()).await?;
         match instance::claim(&store.layout().run())? {
             Claim::Primary(p) => (store, p),
             Claim::Running => return ask_running(&store.layout().run(), opts.browser).await,
         }
     };
     let run_dir = store.layout().run();
-    // The store makes the data folder 0700 on unix. On Windows a folder
-    // inherits its parent's entries (`C:\` lets other users in), so give
-    // it an owner-only DACL, which its files inherit (T5.5).
-    if cfg!(windows) {
-        platform::make_private_dir(store.layout().root())?;
-    }
     // Boot files a crash left behind: their tokens died with it.
     remove_boot_files(&run_dir).await;
     if opts.log_file {
@@ -195,6 +191,27 @@ async fn open_store(data: &Path) -> Result<LocalFs, ServeError> {
         .map_err(std::io::Error::other)??)
 }
 
+/// Makes the data folder private before `run/` is made in it (T5.5,
+/// re-review S1). On Windows a folder inherits its parent's entries (`C:\`
+/// lets other users in), so it gets an owner-only DACL, which everything
+/// in it inherits; on unix the store already makes it 0700. A folder that
+/// is already private is left alone, as Windows would otherwise rewrite
+/// the entries of the whole tree at every start (re-review N3).
+async fn private_data_folder(data: &Path) -> std::io::Result<()> {
+    if !cfg!(windows) {
+        return Ok(());
+    }
+    let data = data.to_owned();
+    tokio::task::spawn_blocking(move || {
+        if platform::dir_is_private(&data)? {
+            return Ok(());
+        }
+        platform::make_private_dir(&data)
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}
+
 /// Another instance holds the folder: ask it for a boot file.
 async fn ask_running(run: &Path, browser: bool) -> Result<Outcome, ServeError> {
     let file = match instance::request(run, &Request::Boot).await {
@@ -206,38 +223,29 @@ async fn ask_running(run: &Path, browser: bool) -> Result<Outcome, ServeError> {
         Err(e) => return Err(ServeError::NoAnswer(e.to_string())),
     };
     // Only ever open or print our own kind of file in our own run folder,
-    // whoever answered (security review finding 1).
-    if !is_boot_file(run, &file) {
+    // whoever answered (security review finding 1, re-review S2).
+    let Some(file) = our_boot_file(run, &file) else {
         return Err(ServeError::NoAnswer(
             "its answer isn't a boot file in this data folder".into(),
         ));
-    }
+    };
     if browser {
         open_in_browser(&file)?;
     }
     Ok(Outcome::AskedRunning { file })
 }
 
-/// Whether `file` is a boot file this data folder's instance writes: a
-/// regular file `<run>/boot-<16 lowercase hex digits>.html`.
-fn is_boot_file(run: &Path, file: &Path) -> bool {
-    let named = file
-        .file_name()
-        .and_then(|n| n.to_str())
-        .and_then(|n| n.strip_prefix("boot-"))
-        .and_then(|n| n.strip_suffix(".html"))
-        .is_some_and(|h| {
-            h.len() == 16 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        });
-    let inside = match (
-        file.parent().map(std::fs::canonicalize),
-        std::fs::canonicalize(run),
-    ) {
-        (Some(Ok(parent)), Ok(run)) => parent == run,
-        _ => false,
-    };
-    let regular = std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file());
-    named && inside && regular
+/// The boot file an answer names, as `<run>/<name>`: only the answer's
+/// file name is read, and it must be `boot-<16 lowercase hex>.html`. The
+/// answer's folder is never touched (on Windows, a `\\host\share` path
+/// would make an SMB connection), and the result is a regular file in our
+/// own `run`, not a link.
+fn our_boot_file(run: &Path, answer: &Path) -> Option<PathBuf> {
+    let name = answer.file_name()?.to_str()?;
+    let hex = name.strip_prefix("boot-")?.strip_suffix(".html")?;
+    let named = hex.len() == 16 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let file = run.join(name);
+    (named && std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file())).then_some(file)
 }
 
 /// Answers a request from the owner's other `camilla` process.
@@ -395,8 +403,9 @@ mod tests {
         assert_eq!(args, [file.as_os_str()]);
     }
 
-    /// Security review finding 1: only `<run>/boot-<16 hex>.html`, a
-    /// regular file, is opened or printed.
+    /// Security review finding 1 and re-review S2: only `<run>/boot-<16
+    /// hex>.html`, a regular file, is opened or printed, and only the
+    /// answer's file name is used, never its folder.
     #[test]
     fn f_only_our_boot_files_are_opened() {
         let dir = tempfile::tempdir().unwrap();
@@ -404,30 +413,34 @@ mod tests {
         std::fs::create_dir(&run).unwrap();
         let good = run.join("boot-0123456789abcdef.html");
         std::fs::write(&good, b"x").unwrap();
-        assert!(is_boot_file(&run, &good));
-        let other = dir.path().join("boot-0123456789abcdef.html");
-        std::fs::write(&other, b"x").unwrap();
-        for bad in [
-            other,
-            run.join("boot-0123456789ABCDEF.html"),
-            run.join("boot-0123.html"),
-            run.join("evil.exe"),
-        ] {
-            std::fs::write(&bad, b"x").unwrap();
-            assert!(!is_boot_file(&run, &bad), "{}", bad.display());
-        }
-        // Not written: a missing folder, and a share on another machine.
-        for bad in [
+        assert_eq!(our_boot_file(&run, &good), Some(good.clone()));
+        // Another folder in the answer is ignored: the file is ours.
+        let elsewhere = dir.path().join("elsewhere");
+        for answer in [
+            elsewhere.join("boot-0123456789abcdef.html"),
             run.join("missing").join("boot-0123456789abcdef.html"),
-            PathBuf::from(r"\\server\share\boot-0123456789abcdef.html"),
         ] {
-            assert!(!is_boot_file(&run, &bad), "{}", bad.display());
+            assert_eq!(our_boot_file(&run, &answer), Some(good.clone()));
         }
+        assert!(!elsewhere.exists());
+        for name in ["boot-0123456789ABCDEF.html", "boot-0123.html", "evil.exe"] {
+            std::fs::write(run.join(name), b"x").unwrap();
+            assert_eq!(our_boot_file(&run, &run.join(name)), None, "{name}");
+        }
+        // Well named, but not in our run folder.
+        assert_eq!(
+            our_boot_file(&run, &run.join("boot-1111111111111111.html")),
+            None
+        );
+        // A share: on unix one odd file name, on Windows our own file.
+        let share = Path::new(r"\\server\share\boot-0123456789abcdef.html");
+        let got = our_boot_file(&run, share);
+        assert!(got.is_none() || got.as_ref() == Some(&good), "{got:?}");
         #[cfg(unix)]
         {
             let link = run.join("boot-fedcba9876543210.html");
             std::os::unix::fs::symlink(&good, &link).unwrap();
-            assert!(!is_boot_file(&run, &link));
+            assert_eq!(our_boot_file(&run, &link), None);
         }
     }
 
