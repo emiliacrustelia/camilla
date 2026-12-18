@@ -34,7 +34,6 @@ dependencies = [
  "futures",
  "getrandom",
  "libc",
- "media-meta",
  "model",
  "module-host",
  "rust-embed",

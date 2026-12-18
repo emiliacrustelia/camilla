@@ -133,7 +133,7 @@ fn metadata(i: &MediaInfo) -> Value {
 /// `serial`, `author-credit`, `maker-note` or `trailer`, by field, never
 /// by value. Only the formats media-meta reads are scanned; one it can't
 /// read gets `W-MEDIA-METADATA`, as in the build.
-fn findings(f: &[media_meta::Finding]) -> Value {
+fn findings(f: &[engine::media_meta::Finding]) -> Value {
     Value::Array(
         f.iter()
             .map(|x| json!({ "kind": x.kind.as_str(), "field": x.field, "container": x.container }))
@@ -142,10 +142,10 @@ fn findings(f: &[media_meta::Finding]) -> Value {
 }
 
 fn scan(bytes: &[u8], path: &str, diagnostics: &mut Vec<Diagnostic>) -> Value {
-    if media_meta::Format::sniff(bytes).is_none() {
+    if engine::media_meta::Format::sniff(bytes).is_none() {
         return json!([]);
     }
-    match media_meta::scan(bytes) {
+    match engine::media_meta::scan(bytes) {
         Ok(f) => findings(&f),
         Err(e) => {
             diagnostics.push(Diagnostic::warning(
@@ -310,7 +310,7 @@ async fn strip(
         .await
         .map_err(store_error)?
         .ok_or_else(missing)?;
-    let opts = media_meta::StripOptions {
+    let opts = engine::media_meta::StripOptions {
         author_credit: b.author_credit,
     };
     let left = engine::strip_metadata(ws.store(), &path, opts)
