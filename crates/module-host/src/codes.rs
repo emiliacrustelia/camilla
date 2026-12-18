@@ -39,6 +39,10 @@ pub const E_MODULE_CHAIN: &str = "E-MODULE-CHAIN";
 /// The component imports something outside its declared capabilities, or
 /// an interface no module may import (01 §4.2, 04 T4.7).
 pub const E_MODULE_IMPORTS: &str = "E-MODULE-IMPORTS";
+/// The renderer can't be turned into browser glue: jco refuses it, or its
+/// output isn't what the preview worker loads (01 §1.3, §2.2 "transpile
+/// for the browser"; phase 15 decision D, a PROPOSAL until approved).
+pub const E_MODULE_TRANSPILE: &str = "E-MODULE-TRANSPILE";
 /// `describe()` differs from the package's `schema.json` (01 §2.1).
 pub const E_MODULE_SCHEMA: &str = "E-MODULE-SCHEMA";
 /// A package's sha256 doesn't match the registry or the site lock

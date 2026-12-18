@@ -7,7 +7,8 @@
 //! - [`cache`]: precompiled components, read only from the editor's cache;
 //! - [`codes`] and [`limits`]: the diagnostic codes and the one budget;
 //! - [`limiter`]: the memory limiter that records `E-BUDGET-MEMORY`;
-//! - [`rc`]: render-core in its own Store.
+//! - [`rc`]: render-core in its own Store;
+//! - [`transpile`]: browser glue for the preview worker (01 §1.3, §3.5).
 
 pub mod cache;
 pub mod codes;
@@ -18,6 +19,7 @@ pub mod linker;
 pub mod pool;
 pub mod rc;
 pub mod ticker;
+pub mod transpile;
 
 // Packages, registry and site lock (phase 07 tasks 5, 7).
 pub mod install;
