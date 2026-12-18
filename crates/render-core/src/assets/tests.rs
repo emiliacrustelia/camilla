@@ -448,6 +448,34 @@ fn m8_copy_plan_refuses_what_doesnt_resolve() {
     assert_eq!(plan_codes(&rc, "top"), [E_ASSET_MISSING, E_ASSET_MISSING]);
 }
 
+/// Phase 13 security review: destinations fold as the host's output tree
+/// folds them (`SafePath::folded`), so `ß` and `SS` collide here, with this
+/// code, rather than later in the host.
+#[test]
+fn m8_copy_plan_folds_like_the_output_tree() {
+    let mut f = files();
+    if let Some(list) = f.as_array_mut() {
+        list.push(png("_source/blog/straße.png"));
+        list.push(png("_source/blog/STRASSE.png"));
+    }
+    let rc = site_with(
+        "publish",
+        f,
+        &[kid_entry(
+            "p",
+            "T",
+            "",
+            "![a](straße.png) ![b](STRASSE.png)",
+        )],
+    );
+    let e = rc.copy_plan("p").expect_err("collides");
+    assert_eq!(
+        e.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(),
+        [E_MEDIA_COLLISION],
+        "{e:?}"
+    );
+}
+
 /// 04 M8, phase 13 decision C: two sources on one `dest`, compared
 /// case-insensitively, are E-MEDIA-COLLISION.
 #[test]

@@ -357,11 +357,12 @@ pub(crate) fn copy_plan(
         }
     }
     copies.extend(resolved.into_iter().flatten().cloned());
-    // Case-folded destination -> the copy that claimed it first.
+    // Case-folded destination -> the copy that claimed it first, folded as
+    // the host folds its output paths (`SafePath::folded`).
     let mut folded: BTreeMap<String, &MediaCopy> = BTreeMap::new();
     let mut plan: BTreeMap<&str, &str> = BTreeMap::new();
     for c in &copies {
-        match folded.get(&c.dest.to_lowercase()) {
+        match folded.get(&model::fold(&c.dest)) {
             Some(first) if first.source != c.source => errors.push(rc_error(
                 E_MEDIA_COLLISION,
                 format!(
@@ -372,7 +373,7 @@ pub(crate) fn copy_plan(
             )),
             Some(_) => {}
             None => {
-                folded.insert(c.dest.to_lowercase(), c);
+                folded.insert(model::fold(&c.dest), c);
                 plan.insert(&c.dest, &c.source);
             }
         }
