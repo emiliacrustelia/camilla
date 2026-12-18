@@ -28,8 +28,9 @@ use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Instance, Linker, Type, Val};
 
 /// Functions without fixtures yet, with the phase that adds them. They
-/// return fixed values or `E-UNIMPLEMENTED` today.
-const PENDING_FUNCTIONS: [(&str, &str); 1] = [("editor/sanitize-svg", "13")];
+/// return fixed values or `E-UNIMPLEMENTED`. Empty since phase 13: every
+/// function has a fixture, and the list only shrinks.
+const PENDING_FUNCTIONS: [(&str, &str); 0] = [];
 
 const PACKAGE: &str = "site:module/";
 const VERSION: &str = "@0.1.0";
