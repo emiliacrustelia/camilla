@@ -50,7 +50,7 @@ Build the responsive-check harness (Playwright, three engines, every page × sev
    - `actions.lock` (regenerated and verified with GitHub's tool; see the rules);
    - the vendored `.github/site-checks/` (compiled `harness.mjs`, `verify.mjs`, probes, a `package.json` and npm `package-lock.json` with only `playwright`);
    - `.gitattributes` (02 §3.1); `README.md`;
-   - header comments `# Managed by site-editor (template <id> v1)`;
+   - header comments `# Managed by camilla (template <id> v1)`;
    - the parameters: visibility, harness version, Playwright version and image digest.
 6. **`templates.json`** generation (exact sha256 per owned file), and the drift classifier in Rust (`in sync`, `behind`, `modified`, `missing`: 02 §4.9). The upgrade-PR flow is phase 24.
 7. **Harness conformance suite** (02 §5.1): known-good and known-bad fixture pages per criterion × engine × viewport (extending the S08/S10 fixtures), calibrating 1 and 11.
@@ -63,7 +63,7 @@ Build the responsive-check harness (Playwright, three engines, every page × sev
 ## Acceptance criteria
 
 - `pnpm --filter site-checks test` passes (unit tests and harness conformance, three engines). Every criterion has at least one good and one bad fixture.
-- `node ui/site-checks/dist/harness.mjs run --engine chromium --shard 0` on `tests/sites/blog` (built by `site-editor build`) reports no failures. An intentionally broken fixture fails with the expected criterion ids.
+- `node ui/site-checks/dist/harness.mjs run --engine chromium --shard 0` on `tests/sites/blog` (built by `camilla build`) reports no failures. An intentionally broken fixture fails with the expected criterion ids.
 - `actionlint` and `zizmor` are clean on every rendered template variant. Lockfile verification passes.
 - `verify.mjs` detects a hand-edited `site/` file (provenance mismatch) in a test.
 

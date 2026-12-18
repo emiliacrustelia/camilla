@@ -68,7 +68,7 @@ Status: design review, 2026-12-11. Reviews 01, 02, 03, 04 and the approved annot
 - **Touches:** SEC5, EX4, A5; 01 §3.1–3.2; 04 M6. **04:** T4.4 and T4.5 keep their coverage.
 
 ### S7 · The workspace is the draft store
-- **Change:** `workspace/`, a Store namespace written atomically and portable to S3, serves as DEC-13's "server-side draft store". Discard keeps the save commit under `refs/site-editor/discarded/<job>`.
+- **Change:** `workspace/`, a Store namespace written atomically and portable to S3, serves as DEC-13's "server-side draft store". Discard keeps the save commit under `refs/camilla/discarded/<job>`.
 - **Removes:** `drafts/<id>/meta.json`, the zstd ring, write-ahead ordering, J8 reconciliation, 01's `Draft` entity, and the double meaning of "draft" (B6, B15).
 - **Cost:** no 20-version local history, which no requirement asks for. A 412 merge uses the HEAD blob as its base.
 - **Touches:** DEC-13(2), E4; 02 §2.1, J6.4, J8. **04:** fewer copies of unpublished content (T5.5, T5.6).
@@ -108,7 +108,7 @@ Status: design review, 2026-12-11. Reviews 01, 02, 03, 04 and the approved annot
 - **Removes:** two libraries with separate caches over one `.git`, and 02's CONFLICT. **Cost:** a C dependency, covered by cargo-deny. Revisit gix once it can push. **04:** unchanged; the M2 canary test covers the callback.
 
 ### S14 · Fewer crates (13 → 6)
-`render-core` (absorbing `model`), `render-core-wasm`, `module-sdk`, `site-editor` (lib + bin; api, engine, host, store, github, excerpts as modules), `xtask`, plus `ui/`. render-core stays separate because the crate boundary enforces its no-I/O rule. **Cost:** weaker layering inside the service (use `pub(crate)` and a dependency lint). 04: names only.
+`render-core` (absorbing `model`), `render-core-wasm`, `module-sdk`, `camilla` (lib + bin; api, engine, host, store, github, excerpts as modules), `xtask`, plus `ui/`. render-core stays separate because the crate boundary enforces its no-I/O rule. **Cost:** weaker layering inside the service (use `pub(crate)` and a dependency lint). 04: names only.
 
 ### S15 · One UI framework
 Use Lit for the host UI as well as the kit and module editors. **Removes** Vue, its interop with custom elements, and its npm tree (T12.2 is High). **Cost:** less app scaffolding. Candidate A's "Vue or React" isn't a decision.
@@ -167,3 +167,7 @@ Use Lit for the host UI as well as the kit and module editors. **Removes** Vue, 
 - GitHub GraphQL, `EnablePullRequestAutoMergeInput`: https://docs.github.com/en/graphql/reference/pulls
 - Workflow lockfiles GA: https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available ; operational notes (works alongside SHA pinning, `startup_failure`): https://dev.classmethod.jp/en/articles/github-actions-lockfile-ga-operations/
 - gitoxide status (push unchecked): https://raw.githubusercontent.com/GitoxideLabs/gitoxide/main/README.md
+
+## Revision 2026-12-17 (DEC-29)
+
+The binary and its names are `camilla`, not `site-editor` (DEC-29, asked by the user); the crate list in B21 and the S7 note use the new name.
