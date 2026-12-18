@@ -78,7 +78,7 @@ fn run(args: &[String]) -> Result<ExitCode> {
         }
     };
     report(&built.warnings);
-    out_dir::replace(&out, &built.tree)?;
+    out_dir::replace(&out, &[&workspace, &data], &built.tree)?;
     let site_tree = engine::tree::hex(&built.tree.tree_id_under(engine::SITE_DIR));
     let pages = built
         .tree

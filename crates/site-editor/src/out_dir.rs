@@ -37,10 +37,10 @@ pub fn check(out: &Path, keep: &[&Path]) -> Result<()> {
     }
     let resolved = resolve(out)?;
     for k in keep {
-        let Ok(k) = fs::canonicalize(k) else {
-            continue; // not there yet: nothing in it to lose
-        };
-        if resolved.starts_with(&k) || k.starts_with(&resolved) {
+        // Resolved even when missing: the build creates the data folder
+        // after this check.
+        let k = resolve(k)?;
+        if overlaps(&resolved, &k) {
             bail!(
                 "--out {} overlaps {}; give a folder outside it",
                 out.display(),
@@ -51,9 +51,10 @@ pub fn check(out: &Path, keep: &[&Path]) -> Result<()> {
     Ok(())
 }
 
-/// Replaces everything in `out` with the marker and `tree`'s files.
-pub fn replace(out: &Path, tree: &Tree) -> Result<()> {
-    check(out, &[])?;
+/// Replaces everything in `out` with the marker and `tree`'s files,
+/// checking `out` against `keep` again first (see [`check`]).
+pub fn replace(out: &Path, keep: &[&Path], tree: &Tree) -> Result<()> {
+    check(out, keep)?;
     let out = resolve(out)?;
     let (Some(parent), Some(name)) = (out.parent(), out.file_name()) else {
         bail!("--out {} has no parent folder", out.display());
@@ -68,8 +69,9 @@ pub fn replace(out: &Path, tree: &Tree) -> Result<()> {
         return Err(e);
     }
     let had_old = out.exists();
-    if had_old {
-        fs::rename(&out, &old).with_context(|| format!("cannot move {} aside", out.display()))?;
+    if had_old && let Err(e) = fs::rename(&out, &old) {
+        let _ = fs::remove_dir_all(&next);
+        return Err(e).with_context(|| format!("cannot move {} aside", out.display()));
     }
     if let Err(e) = fs::rename(&next, &out) {
         if had_old {
@@ -118,10 +120,23 @@ fn write_into(dir: &Path, tree: &Tree) -> Result<()> {
     Ok(())
 }
 
+/// Whether one path holds the other, comparing names case-folded as the
+/// output tree does, so a case variant can't get past on a case-folding
+/// file system. A false match only refuses an `--out`.
+fn overlaps(a: &Path, b: &Path) -> bool {
+    let folded = |p: &Path| -> Vec<String> {
+        p.components()
+            .map(|c| model::fold(&c.as_os_str().to_string_lossy()))
+            .collect()
+    };
+    let (a, b) = (folded(a), folded(b));
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
 /// `p` as an absolute path with links resolved: the canonical form of its
 /// nearest existing ancestor, then the rest as given.
 fn resolve(p: &Path) -> Result<PathBuf> {
-    let abs = std::path::absolute(p).with_context(|| format!("--out {}", p.display()))?;
+    let abs = std::path::absolute(p).with_context(|| p.display().to_string())?;
     let mut tail = Vec::new();
     let mut cur = abs.as_path();
     loop {
@@ -134,7 +149,7 @@ fn resolve(p: &Path) -> Result<PathBuf> {
                 tail.push(name);
                 cur = parent;
             }
-            _ => bail!("--out {} can't be resolved", p.display()),
+            _ => bail!("{} can't be resolved", p.display()),
         }
     }
 }
@@ -162,7 +177,7 @@ mod tests {
         fs::write(d.path().join("notes.txt"), "mine").unwrap();
         let e = check(d.path(), &[]).unwrap_err();
         assert!(e.to_string().contains(MARKER), "{e}");
-        assert!(replace(d.path(), &tree(&[])).is_err());
+        assert!(replace(d.path(), &[], &tree(&[])).is_err());
         assert_eq!(
             fs::read_to_string(d.path().join("notes.txt")).unwrap(),
             "mine"
@@ -177,11 +192,13 @@ mod tests {
         let out = d.path().join("out");
         replace(
             &out,
+            &[],
             &tree(&[("site/a/index.html", "a"), ("site/old.png", "o")]),
         )
         .unwrap();
         replace(
             &out,
+            &[],
             &tree(&[("site/index.html", "b"), (".site/build.json", "{}")]),
         )
         .unwrap();
@@ -228,6 +245,26 @@ mod tests {
         check(&d.path().join("out"), &[&ws, &data]).unwrap();
     }
 
+    /// Second security review: a data folder the build has yet to create
+    /// is kept apart too, and names compare case-folded.
+    #[test]
+    fn m8_out_overlap_sees_missing_and_case_variant_folders() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = d.path().join("Site");
+        fs::create_dir(&ws).unwrap();
+        let data = d.path().join("data-not-yet");
+        for inside in [data.join("x"), d.path().join("SITE/out")] {
+            let e = check(&inside, &[&ws, &data]).unwrap_err();
+            assert!(
+                e.to_string().contains("overlaps"),
+                "{}: {e}",
+                inside.display()
+            );
+            assert!(replace(&inside, &[&ws, &data], &tree(&[])).is_err());
+        }
+        assert!(!data.exists());
+    }
+
     /// Phase 13 security review: a failure while writing leaves the earlier
     /// build in place.
     #[cfg(unix)]
@@ -236,10 +273,10 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let out = d.path().join("out");
-        replace(&out, &tree(&[("site/index.html", "first")])).unwrap();
+        replace(&out, &[], &tree(&[("site/index.html", "first")])).unwrap();
         // The next build can't be written beside `out`.
         fs::set_permissions(d.path(), fs::Permissions::from_mode(0o555)).unwrap();
-        let failed = replace(&out, &tree(&[("site/index.html", "second")]));
+        let failed = replace(&out, &[], &tree(&[("site/index.html", "second")]));
         fs::set_permissions(d.path(), fs::Permissions::from_mode(0o755)).unwrap();
         assert!(failed.is_err());
         assert_eq!(
@@ -254,11 +291,11 @@ mod tests {
     fn h_only_our_leftovers_are_cleared() {
         let d = tempfile::tempdir().unwrap();
         let out = d.path().join("out");
-        replace(&out, &tree(&[("site/index.html", "first")])).unwrap();
+        replace(&out, &[], &tree(&[("site/index.html", "first")])).unwrap();
         let next = d.path().join(".out.site-editor-next");
         fs::create_dir(&next).unwrap();
         fs::write(next.join("mine.txt"), "keep").unwrap();
-        let e = replace(&out, &tree(&[("site/index.html", "second")])).unwrap_err();
+        let e = replace(&out, &[], &tree(&[("site/index.html", "second")])).unwrap_err();
         assert!(e.to_string().contains("in the way"), "{e}");
         assert_eq!(fs::read_to_string(next.join("mine.txt")).unwrap(), "keep");
         assert_eq!(
@@ -268,7 +305,7 @@ mod tests {
         fs::remove_file(next.join("mine.txt")).unwrap();
         fs::write(next.join(MARKER), MARKER_TEXT).unwrap();
         fs::write(next.join("half.html"), "x").unwrap();
-        replace(&out, &tree(&[("site/index.html", "second")])).unwrap();
+        replace(&out, &[], &tree(&[("site/index.html", "second")])).unwrap();
         assert_eq!(
             fs::read_to_string(out.join("site/index.html")).unwrap(),
             "second"
@@ -287,9 +324,9 @@ mod tests {
         fs::create_dir(&keep).unwrap();
         fs::write(keep.join("precious"), "p").unwrap();
         let out = d.path().join("out");
-        replace(&out, &tree(&[])).unwrap();
+        replace(&out, &[], &tree(&[])).unwrap();
         std::os::unix::fs::symlink(&keep, out.join("site")).unwrap();
-        replace(&out, &tree(&[("site/index.html", "x")])).unwrap();
+        replace(&out, &[], &tree(&[("site/index.html", "x")])).unwrap();
         assert_eq!(fs::read_to_string(keep.join("precious")).unwrap(), "p");
         assert!(fs::symlink_metadata(out.join("site")).unwrap().is_dir());
     }
