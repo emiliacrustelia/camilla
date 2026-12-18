@@ -963,3 +963,105 @@ fn t4_5_copies_drop_runtime_vocabulary() {
          <span>n</span><p class=\"tx-ref\" data-tx-entry=\"e\" data-tx-anchor=\"a\"></p></div>"
     );
 }
+
+/// A site with a blog listing page, two published posts and a draft.
+fn listing() -> RenderCore {
+    let post = |id: &str, extra: &str, parts: &str| {
+        format!(
+            "+++\nid = \"{id}\"\nmodule = \"t.plain@1\"\n{extra}+++\n::: title\nPost *{id}*\n:::\n\
+             {parts}::: body\nB\n:::\n"
+        )
+    };
+    let snap = json!({
+        "version": 1, "profile": "publish", "lock": lock(),
+        "config": "url = \"https://example.org/\"\ntitle = \"Margins\"\nlang = \"en\"\n\
+                   citation-style = \"chicago\"\n",
+        "manifests": [
+            {"id": "t.page", "version": "1.0.0", "source": JS_ROOT},
+            {"id": "t.plain", "version": "1.0.0", "source": PLAIN_ROOT},
+        ],
+        "entries": [
+            {"path": "_source/blog.md", "source": entry("blog", "t.plain@1")},
+            {"path": "_source/blog/one.md", "source": post(
+                "one", "date = 2026-12-01\ntags = [\"a\", \"b\"]\n", "::: subtitle\nFirst\n:::\n")},
+            {"path": "_source/blog/two.md", "source": post("two", "date = 2026-12-03\n", "")},
+            {"path": "_source/blog/three.md", "source": post(
+                "three", "date = 2026-12-05\ndraft = true\n", "")},
+            {"path": "_source/index.md", "source": entry("home", "t.plain@1")},
+        ],
+    });
+    let mut rc = RenderCore::new();
+    let loaded = rc.load(&serde_json::to_vec(&snap).unwrap_or_default());
+    assert!(loaded.is_ok(), "{loaded:?}");
+    rc
+}
+
+fn indexed(rc: &RenderCore, id: &str, q: Query) -> serde_json::Value {
+    let mut out = output("<p>List</p>");
+    if let Some(p) = &mut out.page {
+        p.search_index = Some(q);
+    }
+    let a = rc.assemble_page(id, &out, &table(&ALL)).expect("assembles");
+    serde_json::from_str(a.index.as_deref().unwrap_or("null")).expect("JSON")
+}
+
+/// A3, 01 §3.1, D9: `index.json` runs the page's query on the publish
+/// snapshot: in the query's order (a missing date last), drafts absent,
+/// URLs relative to the page (the listing itself is `./`), `subtitle` and
+/// `date` null when absent.
+#[test]
+fn a3_index_leaves_drafts_out() {
+    let rc = listing();
+    let q = Query {
+        path_prefix: Some("blog".into()),
+        order_by: vec!["-date".into()],
+        ..Query::default()
+    };
+    assert_eq!(
+        indexed(&rc, "blog", q.clone()),
+        json!([
+            {"id": "two", "url": "two/", "title": "Post two", "subtitle": null,
+             "date": "2026-12-03", "tags": []},
+            {"id": "one", "url": "one/", "title": "Post one", "subtitle": "First",
+             "date": "2026-12-01", "tags": ["a", "b"]},
+            {"id": "blog", "url": "./", "title": "T", "subtitle": null, "date": null,
+             "tags": []},
+        ])
+    );
+    // From the root page, and in path order without `order_by`.
+    let all = indexed(
+        &rc,
+        "home",
+        Query {
+            path_prefix: Some("blog/".into()),
+            ..Query::default()
+        },
+    );
+    let urls: Vec<&str> = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| i["url"].as_str())
+        .collect();
+    assert_eq!(urls, ["blog/", "blog/one/", "blog/two/"]);
+    // The query's limit applies.
+    let one = indexed(
+        &rc,
+        "blog",
+        Query {
+            limit: Some(1),
+            ..q
+        },
+    );
+    assert_eq!(one.as_array().map(Vec::len), Some(1));
+}
+
+/// A3: a page without `search-index` has no `index.json`.
+#[test]
+fn a3_no_index_without_a_query() {
+    let rc = listing();
+    let a = rc
+        .assemble_page("blog", &output("<p>List</p>"), &table(&ALL))
+        .expect("assembles");
+    assert_eq!(a.index, None);
+}

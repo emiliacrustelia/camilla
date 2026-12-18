@@ -1,0 +1,48 @@
+{
+  "about": "A listing page with an index and pictures (A3, R7, DEC-15; phase 13): index.json runs the page's query on the publish snapshot, newest first, the draft absent, URLs relative to the page, subtitle and date null when absent; pictures after the first load lazily; the entry's medium and its module's asset get width and height from the snapshot; a URL picture and a video without both are W-IMG-SIZE and W-VIDEO-SIZE.",
+  "snapshot": "assets-site-publish",
+  "calls": [
+    {
+      "call": "build.assemble-page",
+      "args": [
+        "home",
+        {
+          "page": {
+            "main": "<section><img src=\"cover.png\" alt=\"Cover\"><img src=\"shared/m/t.root/1.2.0/icons/rss.svg\" alt=\"Feed\"><img src=\"https://example.org/x.png\" alt=\"Far\"><video src=\"blog/on-margins/clip.mp4\" controls></video><ul class=\"list\"></ul></section>",
+            "head": {
+              "title": "Home",
+              "description": null,
+              "image": null,
+              "image-alt": null,
+              "published": null,
+              "modified": null
+            },
+            "libraries": [],
+            "search-index": {
+              "modules": [],
+              "path-prefix": "blog/",
+              "tags-all": [],
+              "series": null,
+              "where-eq": [],
+              "order-by": [
+                "-date"
+              ],
+              "limit": null
+            }
+          },
+          "aux-files": []
+        },
+        [
+          {
+            "key": "rt:list-search",
+            "path": "shared/rt/list-search.0d1e2f.js"
+          },
+          {
+            "key": "media:_source/media/site.png",
+            "path": "media/site.png"
+          }
+        ]
+      ]
+    }
+  ]
+}

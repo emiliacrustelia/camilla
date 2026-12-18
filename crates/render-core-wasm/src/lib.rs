@@ -211,7 +211,7 @@ pub fn assembled_to_wit(a: Assembled) -> WitAssembled {
         plan: a.plan,
         resources: a.resources,
         warnings: diagnostics_to_wit(a.warnings),
-        index: None,
+        index: a.index,
     }
 }
 
