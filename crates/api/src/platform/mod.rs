@@ -84,8 +84,10 @@ pub fn shared_filesystem(path: &Path) -> io::Result<Option<&'static str>> {
 ///   owner (an elevated run). A folder that is already private is left as it
 ///   is. Before a folder first becomes private, its whole tree must pass
 ///   [`check_private_tree`], so propagation never runs over a link or an
-///   entry another account made. A drive that can't keep permissions (FAT,
-///   exFAT) is an error that asks for NTFS.
+///   entry another account made; after propagation, the whole tree is
+///   checked again, reading every entry. If that second walk fails, the
+///   folder itself is private, and the error names the entry. A drive that
+///   can't keep permissions (FAT, exFAT) is an error that asks for NTFS.
 pub fn make_private_dir(path: &Path) -> io::Result<()> {
     imp::make_private_dir(path)
 }
@@ -119,13 +121,18 @@ pub fn make_private_dir(path: &Path) -> io::Result<()> {
 ///     are fine;
 ///   - it can't be opened to read its permissions.
 ///
-///   A refused folder isn't looked into.
+///   A refused folder isn't looked into. An allow entry for
+///   BUILTIN\Administrators is always accepted, since an administrator can
+///   reach any file anyway and the entry gives them nothing new.
+///   Administrators as the owner is trusted only in an elevated run, where
+///   Windows makes them the owner of what the run creates.
 ///
 /// `deep: false` is cheap enough for every start. Before [`make_private_dir`]
 /// first makes a folder private it walks the whole tree the same way, except
 /// that on an unprotected DACL it reads only the explicit entries, since
 /// propagation is about to replace the inherited ones; below a folder with a
 /// protected DACL, which propagation doesn't enter, it reads every entry.
+/// After propagation it walks the whole tree again, reading every entry.
 /// The error names the entry and says another account made or changed it.
 pub fn check_private_tree(dir: &Path, deep: bool) -> io::Result<()> {
     imp::check_private_tree(dir, deep)
