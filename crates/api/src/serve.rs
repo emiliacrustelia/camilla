@@ -95,6 +95,8 @@ pub async fn run(
     opts: Options,
     on_boot_file: impl Fn(&Path) + Send + 'static,
 ) -> Result<Outcome, ServeError> {
+    // First, before any secret exists in this process (security review).
+    let hardened = platform::harden_process();
     let data = opts.data.clone();
     let marked = tokio::task::spawn_blocking(move || {
         std::fs::symlink_metadata(data.join(store::DATA_FOLDER_MARKER)).is_ok_and(|m| m.is_file())
@@ -115,10 +117,12 @@ pub async fn run(
         }
     };
     let run_dir = store.layout().run();
+    // Boot files a crash left behind: their tokens died with it.
+    remove_boot_files(&run_dir).await;
     if opts.log_file {
         crate::redact::attach_log_file(&store.layout().root().join("logs"))?;
     }
-    match platform::harden_process() {
+    match hardened {
         Ok(h) => tracing::info!(hardened = ?h, "process hardened"),
         Err(e) => tracing::warn!(error = %e, "process hardening failed"),
     }
@@ -195,10 +199,39 @@ async fn ask_running(run: &Path, browser: bool) -> Result<Outcome, ServeError> {
         }
         Err(e) => return Err(ServeError::NoAnswer(e.to_string())),
     };
+    // Only ever open or print our own kind of file in our own run folder,
+    // whoever answered (security review finding 1).
+    if !is_boot_file(run, &file) {
+        return Err(ServeError::NoAnswer(
+            "its answer isn't a boot file in this data folder".into(),
+        ));
+    }
     if browser {
         open_in_browser(&file)?;
     }
     Ok(Outcome::AskedRunning { file })
+}
+
+/// Whether `file` is a boot file this data folder's instance writes: a
+/// regular file `<run>/boot-<16 lowercase hex digits>.html`.
+fn is_boot_file(run: &Path, file: &Path) -> bool {
+    let named = file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix("boot-"))
+        .and_then(|n| n.strip_suffix(".html"))
+        .is_some_and(|h| {
+            h.len() == 16 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        });
+    let inside = match (
+        file.parent().map(std::fs::canonicalize),
+        std::fs::canonicalize(run),
+    ) {
+        (Some(Ok(parent)), Ok(run)) => parent == run,
+        _ => false,
+    };
+    let regular = std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file());
+    named && inside && regular
 }
 
 /// Answers a request from the owner's other `camilla` process.
@@ -293,9 +326,10 @@ async fn remove_boot_files(run: &Path) {
     .await;
 }
 
-/// Opens a boot file with the OS's opener (`open`, `explorer`,
-/// `xdg-open`). Only the path is passed.
-pub fn open_in_browser(file: &Path) -> std::io::Result<()> {
+/// The OS's opener for a boot file (`open`, `explorer`, `xdg-open`): its
+/// only argument is the file's path, never the token (04 M2: no secret in
+/// argv).
+fn opener(file: &Path) -> std::process::Command {
     let program = if cfg!(target_os = "macos") {
         "open"
     } else if cfg!(windows) {
@@ -303,8 +337,14 @@ pub fn open_in_browser(file: &Path) -> std::io::Result<()> {
     } else {
         "xdg-open"
     };
-    std::process::Command::new(program)
-        .arg(file)
+    let mut cmd = std::process::Command::new(program);
+    cmd.arg(file);
+    cmd
+}
+
+/// Opens a boot file with [`opener`].
+pub fn open_in_browser(file: &Path) -> std::io::Result<()> {
+    opener(file)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -339,6 +379,51 @@ async fn stop_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 04 M2: the opener's argv is the boot file's path and nothing else.
+    #[test]
+    fn m2_opener_gets_only_the_path() {
+        let file = Path::new("run/boot-0123456789abcdef.html");
+        let cmd = opener(file);
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args, [file.as_os_str()]);
+    }
+
+    /// Security review finding 1: only `<run>/boot-<16 hex>.html`, a
+    /// regular file, is opened or printed.
+    #[test]
+    fn f_only_our_boot_files_are_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let run = dir.path().join("run");
+        std::fs::create_dir(&run).unwrap();
+        let good = run.join("boot-0123456789abcdef.html");
+        std::fs::write(&good, b"x").unwrap();
+        assert!(is_boot_file(&run, &good));
+        let other = dir.path().join("boot-0123456789abcdef.html");
+        std::fs::write(&other, b"x").unwrap();
+        for bad in [
+            other,
+            run.join("boot-0123456789ABCDEF.html"),
+            run.join("boot-0123.html"),
+            run.join("evil.exe"),
+        ] {
+            std::fs::write(&bad, b"x").unwrap();
+            assert!(!is_boot_file(&run, &bad), "{}", bad.display());
+        }
+        // Not written: a missing folder, and a share on another machine.
+        for bad in [
+            run.join("missing").join("boot-0123456789abcdef.html"),
+            PathBuf::from(r"\\server\share\boot-0123456789abcdef.html"),
+        ] {
+            assert!(!is_boot_file(&run, &bad), "{}", bad.display());
+        }
+        #[cfg(unix)]
+        {
+            let link = run.join("boot-fedcba9876543210.html");
+            std::os::unix::fs::symlink(&good, &link).unwrap();
+            assert!(!is_boot_file(&run, &link));
+        }
+    }
 
     /// 01 §6.4: the boot file only sends the browser on; no script.
     #[test]
