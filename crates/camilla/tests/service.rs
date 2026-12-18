@@ -339,9 +339,24 @@ fn f_open_boot_second_instance_doctor_stop_and_canary() {
         "{report}"
     );
 
-    let changes = api(port, &s, "GET", "/api/v1/changes", "", "");
-    assert_eq!(changes.status, 200);
+    // A write, then the feed from the rev at the start, so the canary grep
+    // below reads real events (security review finding 5b).
+    let at = status.body.find("\"rev\":\"").unwrap() + 7;
+    let rev = &status.body[at..at + status.body[at..].find('"').unwrap()];
     let origin = format!("Origin: http://127.0.0.1:{port}\r\nContent-Type: application/json\r\n");
+    let created = api(
+        port,
+        &s,
+        "POST",
+        "/api/v1/entries",
+        &origin,
+        "{\"module\":\"t.page@0\",\"path\":\"notes/a\",\"change\":\"c-1\"}",
+    );
+    assert_eq!(created.status, 201, "{}", created.body);
+    let since = format!("/api/v1/changes?since={rev}&wait=0");
+    let changes = api(port, &s, "GET", &since, "", "");
+    assert_eq!(changes.status, 200);
+    assert!(changes.body.contains("snapshot.delta"), "{}", changes.body);
     assert_eq!(
         api(port, &s2, "POST", "/api/v1/auth/logout", &origin, "{}").status,
         200

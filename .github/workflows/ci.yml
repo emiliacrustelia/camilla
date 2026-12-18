@@ -80,8 +80,14 @@ jobs:
       # 04 M1, T13.2: another OS user who can reach the instance socket gets
       # no answer (phase 14 plan M). The ignored test runs its probe as
       # `nobody` through passwordless sudo, which the Ubuntu runner has.
+      # The exact test, and a failure if it didn't run (a rename would
+      # otherwise pass with "0 passed").
       - name: instance socket refuses a second OS user
-        run: cargo test -p api --locked --test instance -- --ignored m1_second_os_user
+        shell: bash
+        run: |
+          cargo test -p api --locked --test instance -- --ignored --exact m1_second_os_user_is_refused \
+            2>&1 | tee "$RUNNER_TEMP/second-user.log"
+          grep -q 'test result: ok. 1 passed' "$RUNNER_TEMP/second-user.log"
       # render-core.wasm: built twice in fresh target folders, which must give
       # identical bytes, then checked to import nothing (01 §1.2; phase 06).
       - name: build render-core.wasm (reproducible)
