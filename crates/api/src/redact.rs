@@ -44,7 +44,10 @@ const HEADER_KEYS: [&str; 5] = [
 ];
 /// Keys whose value, one word, is masked.
 const WORD_KEYS: [&str; 3] = ["client_secret", "password", "token"];
-/// URL parameters whose values are masked after `?`, `&` or `#`.
+/// URL parameters whose values are masked after `?`, `&` or `#`, and at
+/// the start of a line or after a space when they look like a query or
+/// form body (`code=…&state=…`), so the service's own `code=<error code>`
+/// log fields stay readable.
 const URL_KEYS: [&str; 4] = ["code_verifier", "code", "state", "t"];
 const MIN_HEX_RUN: usize = 32;
 
@@ -95,14 +98,29 @@ fn key_at(bytes: &[u8], i: usize) -> Option<(usize, bool)> {
             }
         }
     }
-    if i > 0 && matches!(bytes[i - 1], b'?' | b'&' | b'#') {
+    let in_url = i > 0 && matches!(bytes[i - 1], b'?' | b'&' | b'#');
+    let line_or_word_start = i == 0 || bytes[i - 1].is_ascii_whitespace();
+    if in_url || line_or_word_start {
         for k in URL_KEYS {
             if lower(k) && bytes.get(i + k.len()) == Some(&b'=') {
-                return Some((i + k.len() + 1, false));
+                let v = i + k.len() + 1;
+                if in_url || value_then_ampersand(bytes, v) {
+                    return Some((v, false));
+                }
             }
         }
     }
     None
+}
+
+/// Whether the value starting at `v` is followed by `&`: a query string or
+/// form body, not a `key=value` log field.
+fn value_then_ampersand(bytes: &[u8], v: usize) -> bool {
+    let mut j = v;
+    while j < bytes.len() && !is_value_end(bytes[j]) {
+        j += 1;
+    }
+    bytes.get(j) == Some(&b'&')
 }
 
 /// Masks the secrets in `s` (see the module docs).
@@ -117,11 +135,11 @@ pub fn redact(s: &str) -> Cow<'_, str> {
         *copied = to;
     };
     while i < bytes.len() {
-        // Token prefixes.
-        if (i == 0 || !is_word(bytes[i - 1]))
-            && let Some(p) = TOKEN_PREFIXES
-                .iter()
-                .find(|p| bytes[i..].starts_with(p.as_bytes()))
+        // Token prefixes, wherever they start: after an escape (`\nghu_`)
+        // or a percent-encoding (`%3Dghu_`) too (security review finding 6).
+        if let Some(p) = TOKEN_PREFIXES
+            .iter()
+            .find(|p| bytes[i..].starts_with(p.as_bytes()))
         {
             let mut j = i + p.len();
             while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
@@ -152,13 +170,13 @@ pub fn redact(s: &str) -> Cow<'_, str> {
                 continue;
             }
         }
-        // Long hex runs.
-        if bytes[i].is_ascii_hexdigit() && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) {
+        // Long hex runs, whatever is next to them (`\n<hex>`, `%20<hex>`).
+        if bytes[i].is_ascii_hexdigit() {
             let mut j = i;
             while j < bytes.len() && bytes[j].is_ascii_hexdigit() {
                 j += 1;
             }
-            if j - i >= MIN_HEX_RUN && bytes.get(j).is_none_or(|b| !b.is_ascii_alphanumeric()) {
+            if j - i >= MIN_HEX_RUN {
                 flush(&mut out, i, j, &mut copied);
                 i = j;
                 continue;
@@ -191,7 +209,16 @@ fn open_log(path: &Path) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    o.open(path)
+    let file = o.open(path)?;
+    // `mode` applies only when the file is created: tighten an older one.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if file.metadata()?.permissions().mode() & 0o077 != 0 {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+    }
+    Ok(file)
 }
 
 impl LogFile {
@@ -385,13 +412,25 @@ mod tests {
             ),
             ("/boot#t=123", "/boot#t=[redacted]"),
             ("client_secret = s3cr3t", "client_secret = [redacted]"),
+            // Security review finding 6.
+            ("x\\nghu_TESTTEST y", "x\\n[redacted] y"),
+            ("a%3Dghu_TESTTEST", "a%3D[redacted]"),
+            ("code=XYZ&state=abc", "code=[redacted]&state=[redacted]"),
+            (
+                "body: state=abc&code=XYZ",
+                "body: state=[redacted]&code=[redacted]",
+            ),
         ];
         for (input, want) in cases {
             assert_eq!(redact(input), want, "{input}");
         }
         assert_eq!(redact(&format!("/p/{hex64}/x")), "/p/[redacted]/x");
+        assert_eq!(redact(&format!("%20{hex64}")), "%[redacted]");
+        assert_eq!(redact(&format!("\\n{hex64}z")), "\\n[redacted]z");
         let kept = [
             "request refused class=Api code=host",
+            "code=session",
+            "an entry can't be parsed path=_source/a.md code=E-ENV",
             "state of the job: build",
             "the session token is missing",
             "path=_source/blog/a.md id=01jabc",
@@ -427,6 +466,35 @@ mod tests {
             !logged.contains("ghu_TEST") && !logged.contains(&hex),
             "{logged}"
         );
+    }
+
+    /// 04 M2: [`init`] itself installs the redacting panic hook (security
+    /// review finding 5a). A child run of this test binary calls `init` and
+    /// panics with a fake token; only the redacted text may come out.
+    #[test]
+    fn m2_init_installs_the_redacting_panic_hook() {
+        const PROBE: &str = "CAMILLA_REDACT_PANIC_PROBE";
+        const TOKEN: &str = "ghu_TESTTESTTESTTESTPANIC";
+        if std::env::var_os(PROBE).is_some() {
+            init().unwrap();
+            panic!("probe leaked {TOKEN}");
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "redact::tests::m2_init_installs_the_redacting_panic_hook",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(PROBE, "1")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let all = format!("{stderr}{}", String::from_utf8_lossy(&out.stdout));
+        assert!(!out.status.success(), "the probe didn't panic: {all}");
+        assert!(stderr.contains("internal error"), "{all}");
+        assert!(stderr.contains("probe leaked [redacted]"), "{all}");
+        assert!(!all.contains(TOKEN), "{all}");
     }
 
     #[test]
