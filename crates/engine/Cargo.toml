@@ -23,7 +23,7 @@ serde_json = "1.0.157"
 sha2 = "0.11.3"
 # The module host's own wasmtime: components and render-core's Store
 # appear in its API (04 M14 posture is set by module-host's Config).
-wasmtime = { version = "=48.0.11", default-features = false, features = ["runtime", "component-model", "std"] }
+wasmtime = { version = "=48.0.12", default-features = false, features = ["runtime", "component-model", "std"] }
 # Image width and height from file headers (R7, DEC-15, 01 §3.4), only for
 # the image formats the copy allowlist publishes (plan-13 A, C).
 imagesize = { version = "=0.15.0", default-features = false, features = ["gif", "jpeg", "png", "webp", "heif"] }

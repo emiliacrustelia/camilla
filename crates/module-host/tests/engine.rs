@@ -93,14 +93,20 @@ fn m14_config_posture() {
 
 /// 04 M14 "Cranelift only": the crate enables no wasmtime feature beyond
 /// the approved five (no `winch`, `async`, `cache`, WASI or profiling).
+/// `engine` links the same wasmtime, and cargo unites the features both
+/// crates ask for, so its line is pinned too.
 #[test]
 fn m14_wasmtime_features_are_the_approved_set() {
-    let toml = include_str!("../Cargo.toml");
-    let line = toml.lines().find(|l| l.starts_with("wasmtime = ")).unwrap();
+    let line = |toml: &'static str| toml.lines().find(|l| l.starts_with("wasmtime = ")).unwrap();
     assert_eq!(
-        line,
-        "wasmtime = { version = \"=48.0.11\", default-features = false, features = \
+        line(include_str!("../Cargo.toml")),
+        "wasmtime = { version = \"=48.0.12\", default-features = false, features = \
          [\"cranelift\", \"runtime\", \"std\", \"component-model\", \"parallel-compilation\"] }"
+    );
+    assert_eq!(
+        line(include_str!("../../engine/Cargo.toml")),
+        "wasmtime = { version = \"=48.0.12\", default-features = false, features = \
+         [\"runtime\", \"component-model\", \"std\"] }"
     );
 }
 
@@ -262,13 +268,16 @@ async fn m14_other_config_has_another_key() {
 /// 04 M14, T4.9: an artifact from another build (another module-version
 /// string), even under our key, is refused by wasmtime and replaced. The
 /// second tag is the one every artifact had before DEC-29 renamed the
-/// binary, so such a cache is compiled again once, never loaded.
+/// binary, and the third an artifact from wasmtime 48.0.11, before the
+/// RUSTSEC-2026-0691 to -0693 upgrade: such a cache is compiled again once,
+/// never loaded.
 #[tokio::test]
 async fn m14_artifact_from_another_build_is_refused() {
     let h = host();
     for tag in [
         "wasmtime-0.0.0+camilla-x".to_owned(),
         format!("wasmtime-{WASMTIME_VERSION}+site-editor-{EDITOR_VERSION}"),
+        format!("wasmtime-48.0.11+camilla-{EDITOR_VERSION}"),
     ] {
         let mut other = posture_config().unwrap();
         other

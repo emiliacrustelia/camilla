@@ -175,6 +175,7 @@ Decisions the user made while answering checkpoints that the planning docs don't
 | 2026-12-12 | 01 | Plan approved, with installs: wasmtime 51.0.1, wit-bindgen 0.64.1, pulldown-cmark 0.13.6, comrak 1.4.0, hayagriva 0.10.1, serde/toml, wasm-tools 1.264.0 (cargo install), jco 1.43.0 and Playwright 1.66.0 (npm, local to the spike, scripts off), Playwright browsers. | `spikes/01-wasm/` |
 | 2026-12-12 | — | Claude turns on GitHub auto-merge for each PR it opens (merge commit), except while a checkpoint is open; `gh pr merge` stays denied. Requires a `main` ruleset with required checks. | CLAUDE.md "Git workflow", `/phase` step 9 |
 | 2026-12-12 | 00 | Install cargo-deny 0.22.3, actionlint 1.7.12, zizmor 1.33.1 and the `gh-actions-lock` v0.5.1 extension locally (user approved, 04 M21). | dev tooling |
+| 2026-12-18 | — | Upgrade wasmtime =48.0.11 to =48.0.12, with cranelift 0.135.12 and pulley 48.0.12 (same crates, patch releases), for RUSTSEC-2026-0691, -0692 and -0693 (user: "Upgrade wasmtime", 04 M21). `WASMTIME_VERSION`, and so every module cache key, follows. DEC-22's note, 01 §4.4's amendment and 04 M14's DEC-22 note still name 48.0.11. | 04 M14; `crates/engine`, `crates/module-host`; DEC-22 |
 
 ## Notes
 
