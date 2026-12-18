@@ -39,7 +39,8 @@ use windows_sys::Win32::Security::{
     EqualSid, GetAce, GetLengthSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl,
     GetTokenInformation, INHERITED_ACE, IsValidSid, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
-    SECURITY_ATTRIBUTES, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
+    SECURITY_ATTRIBUTES, TOKEN_ELEVATION, TOKEN_ELEVATION_TYPE, TOKEN_OWNER, TOKEN_QUERY,
+    TOKEN_USER, TokenElevation, TokenElevationType, TokenElevationTypeFull, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ALL_ACCESS, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
@@ -52,7 +53,7 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-use super::{Hardened, Incoming};
+use super::{Hardened, Incoming, Privilege};
 
 pub(crate) type ServerStream = NamedPipeServer;
 
@@ -157,6 +158,43 @@ fn process_token(process: HANDLE) -> io::Result<Owned> {
         return Err(io::Error::last_os_error());
     }
     Ok(Owned(token))
+}
+
+/// Reads one fixed-size value of an access token.
+fn token_value<T: Copy>(token: &Owned, class: i32, mut value: T) -> io::Result<T> {
+    let size = u32::try_from(size_of::<T>()).map_err(io::Error::other)?;
+    let mut len: u32 = 0;
+    // SAFETY: `value` is a plain value of `size` bytes, writable and alive
+    // for the call; GetTokenInformation writes at most `size` bytes to it,
+    // and `len` is a valid u32 to write the length to.
+    if unsafe { GetTokenInformation(token.0, class, (&raw mut value).cast(), size, &mut len) } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(value)
+}
+
+/// See [`super::privilege`]: `TokenElevation` says whether the token is
+/// elevated; `TokenElevationType` `Full` says a linked limited token exists,
+/// so an ordinary run was at hand and the user chose to elevate.
+pub(crate) fn privilege() -> io::Result<Privilege> {
+    // SAFETY: GetCurrentProcess has no preconditions and returns a
+    // pseudo-handle that needs no closing.
+    let token = process_token(unsafe { GetCurrentProcess() })?;
+    let elevation = token_value(
+        &token,
+        TokenElevation,
+        TOKEN_ELEVATION { TokenIsElevated: 0 },
+    )?;
+    if elevation.TokenIsElevated == 0 {
+        return Ok(Privilege::Normal);
+    }
+    let kind: TOKEN_ELEVATION_TYPE = token_value(&token, TokenElevationType, 0)?;
+    Ok(if kind == TokenElevationTypeFull {
+        Privilege::ElevatedByChoice
+    } else {
+        Privilege::Elevated
+    })
 }
 
 /// A SID this module holds or borrows.
@@ -317,6 +355,12 @@ impl Me {
         owner_is_trusted(owner, &self.user, &self.default_owner, &self.administrators)
     }
 
+    /// The owner rule for an entry inside a private folder: see
+    /// [`entry_owner_is_trusted`].
+    fn trusts_entry_owner(&self, owner: &dyn Sid) -> bool {
+        entry_owner_is_trusted(owner, &self.user, &self.administrators)
+    }
+
     /// Whether an allow entry for `sid` may stand in a private folder: the
     /// current user, LocalSystem or BUILTIN\Administrators (T5.5).
     fn may_be_allowed(&self, sid: &dyn Sid) -> bool {
@@ -346,6 +390,18 @@ fn owner_is_trusted(
 ) -> bool {
     same_sid(owner, user)
         || (same_sid(owner, administrators) && same_sid(default_owner, administrators))
+}
+
+/// The owner rule for an entry inside a private folder (phase 14 decision
+/// 6, option b): the current user, or BUILTIN\Administrators in any run.
+/// An elevated run, or an elevated editor or git, may leave entries that
+/// Administrators own; a later ordinary run must not refuse them. That
+/// weakens nothing against another ordinary account, which can neither
+/// create an object owned by Administrators nor set that owner, and an
+/// elevated administrator can read any file anyway. The folder itself and
+/// the pipe keep [`owner_is_trusted`].
+fn entry_owner_is_trusted(owner: &dyn Sid, user: &dyn Sid, administrators: &dyn Sid) -> bool {
+    same_sid(owner, user) || same_sid(owner, administrators)
 }
 
 /// A security descriptor made from SDDL: LocalAlloc'd, never written after
@@ -989,7 +1045,7 @@ fn check_entry(path: &Path, scope: Scope, me: &Me) -> io::Result<Option<Scope>> 
     let security = Security::of_handle(entry.as_handle(), SE_FILE_OBJECT).map_err(unreadable)?;
     let owner_trusted = security
         .owner()
-        .is_some_and(|owner| me.trusts_owner(&owner));
+        .is_some_and(|owner| me.trusts_entry_owner(&owner));
     if !owner_trusted {
         return Err(foreign_entry(path, "belongs to another account"));
     }
@@ -1280,6 +1336,29 @@ mod tests {
         // An elevated run: Administrators is the default owner.
         assert!(owner_is_trusted(&admins, &me.user, &admins, &admins));
         assert!(!owner_is_trusted(&system, &me.user, &admins, &admins));
+    }
+
+    /// Phase 14 decision 6 (b): an entry inside a private folder may be
+    /// owned by Administrators in an ordinary run too; LocalSystem and other
+    /// accounts may not, and the folder itself keeps the stricter rule.
+    #[test]
+    fn d6_administrators_may_own_entries_in_any_run() {
+        let me = Me::current().unwrap();
+        let admins = LocalSid::parse(ADMINISTRATORS).unwrap();
+        let system = LocalSid::parse(LOCAL_SYSTEM).unwrap();
+        assert!(entry_owner_is_trusted(&me.user, &me.user, &admins));
+        assert!(entry_owner_is_trusted(&admins, &me.user, &admins));
+        assert!(!entry_owner_is_trusted(&system, &me.user, &admins));
+        // In an ordinary run (default owner = the user), the folder's rule
+        // still refuses Administrators.
+        assert!(!owner_is_trusted(&admins, &me.user, &me.user, &admins));
+    }
+
+    /// `privilege` reads the token without failing; CI's answer depends on
+    /// how the runner is set up, so only the call is checked.
+    #[test]
+    fn d6_privilege_reads_the_token() {
+        privilege().unwrap();
     }
 
     #[test]

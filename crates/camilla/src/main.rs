@@ -96,6 +96,8 @@ fn service(boot: bool, browser: bool) -> Result<ExitCode> {
         boot,
         browser,
         render_core: Arc::from(RENDER_CORE),
+        // Phase 14 decision 6: only exactly `1` allows an elevated start.
+        allow_admin: std::env::var_os(api::serve::ALLOW_ADMIN_VAR).is_some_and(|v| v == "1"),
     };
     let print = move |file: &std::path::Path| {
         if !browser {
@@ -155,6 +157,13 @@ fn doctor() -> Result<ExitCode> {
 /// `build` (phase 13 decision H).
 fn build_command(workspace: PathBuf, out: PathBuf) -> Result<ExitCode> {
     need_render_core()?;
+    // Builds run as root in containers and CI, so only a warning (phase 14
+    // decision 6).
+    if let Ok(p) = api::platform::privilege()
+        && p != api::platform::Privilege::Normal
+    {
+        eprintln!("camilla: warning: {}", api::serve::admin_text(p));
+    }
     let data = store::data_dir().context("the data folder")?;
     out_dir::check(&out, &[&workspace, &data])?;
     let rt = tokio::runtime::Builder::new_current_thread()

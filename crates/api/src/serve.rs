@@ -19,6 +19,7 @@
 //! 5. Ctrl-C or SIGTERM stops it (decision N: `docker stop`, systemd and
 //!    logout send SIGTERM). The OS releases the lock with the process.
 
+use crate::platform::Privilege;
 use std::future::IntoFuture;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -58,6 +59,63 @@ pub enum ServeError {
     /// An OS error.
     #[error("{0}")]
     Io(#[from] std::io::Error),
+    /// Run as administrator or through `sudo` (phase 14 decision 6).
+    #[error("{0}")]
+    Elevated(&'static str),
+}
+
+/// The environment variable that lets `open` and `serve` start when the
+/// user chose to run them as administrator or through `sudo` (phase 14
+/// decision 6). Documented for unusual setups; the refusal doesn't name it.
+pub const ALLOW_ADMIN_VAR: &str = "CAMILLA_ALLOW_ADMIN";
+
+/// What `open` and `serve` do for a [`Privilege`] (phase 14 decision 6; 04
+/// M2, least privilege).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdminRule {
+    /// An ordinary user: start.
+    Run,
+    /// Start, with a warning: elevated with no ordinary way to run, or
+    /// elevated by choice with [`ALLOW_ADMIN_VAR`] set.
+    Warn,
+    /// Don't start: elevated by choice, when an ordinary run is at hand.
+    Refuse,
+}
+
+/// The rule for a [`Privilege`]; `allowed` is [`ALLOW_ADMIN_VAR`] set to `1`.
+pub fn admin_rule(privilege: Privilege, allowed: bool) -> AdminRule {
+    match privilege {
+        Privilege::Normal => AdminRule::Run,
+        Privilege::Elevated => AdminRule::Warn,
+        Privilege::ElevatedByChoice if allowed => AdminRule::Warn,
+        Privilege::ElevatedByChoice => AdminRule::Refuse,
+    }
+}
+
+/// What to tell the user about a [`Privilege`]: why it matters and what to
+/// do instead. Empty for [`Privilege::Normal`].
+pub fn admin_text(privilege: Privilege) -> &'static str {
+    match (privilege, cfg!(windows)) {
+        (Privilege::Normal, _) => "",
+        (Privilege::ElevatedByChoice, true) => {
+            "camilla is running as administrator. It doesn't need to, and files it makes would \
+             belong to Administrators. Close this window and run camilla from a normal terminal, \
+             not with \"Run as administrator\"."
+        }
+        (Privilege::ElevatedByChoice, false) => {
+            "camilla is running as root through sudo. It doesn't need to, and files it makes \
+             would belong to root, which your normal runs can't change. Run it again without sudo."
+        }
+        (Privilege::Elevated, true) => {
+            "camilla is running as administrator (UAC is off, or this is the built-in \
+             Administrator account). It works, but everything it does has administrator rights; \
+             run it as an ordinary user if you can."
+        }
+        (Privilege::Elevated, false) => {
+            "camilla is running as root. It works, but everything it does has root's rights and \
+             the files it makes belong to root; run it as an ordinary user if you can."
+        }
+    }
 }
 
 /// How to start.
@@ -74,6 +132,8 @@ pub struct Options {
     pub browser: bool,
     /// The `render-core.wasm` the binary embeds.
     pub render_core: Arc<[u8]>,
+    /// [`ALLOW_ADMIN_VAR`] is set to `1`.
+    pub allow_admin: bool,
 }
 
 /// What `run` did.
@@ -95,6 +155,18 @@ pub async fn run(
     opts: Options,
     on_boot_file: impl Fn(&Path) + Send + 'static,
 ) -> Result<Outcome, ServeError> {
+    // Before anything else: an elevated run would make files a later
+    // ordinary run can't use (phase 14 decision 6).
+    match platform::privilege() {
+        Ok(p) => match admin_rule(p, opts.allow_admin) {
+            AdminRule::Run => {}
+            AdminRule::Warn => tracing::warn!("{}", admin_text(p)),
+            AdminRule::Refuse => return Err(ServeError::Elevated(admin_text(p))),
+        },
+        Err(e) => {
+            tracing::warn!(error = %e, "can't tell whether camilla runs as administrator or root");
+        }
+    }
     // First, before any secret exists in this process (security review).
     let hardened = platform::harden_process();
     let data = opts.data.clone();
@@ -406,6 +478,27 @@ async fn stop_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Phase 14 decision 6: an ordinary user runs; a chosen elevation
+    /// (sudo, "Run as administrator") is refused unless allowed; one with
+    /// no ordinary alternative warns.
+    #[test]
+    fn d6_admin_rule() {
+        use Privilege::{Elevated, ElevatedByChoice, Normal};
+        for allowed in [false, true] {
+            assert_eq!(admin_rule(Normal, allowed), AdminRule::Run);
+            assert_eq!(admin_rule(Elevated, allowed), AdminRule::Warn);
+        }
+        assert_eq!(admin_rule(ElevatedByChoice, false), AdminRule::Refuse);
+        assert_eq!(admin_rule(ElevatedByChoice, true), AdminRule::Warn);
+        assert!(admin_text(Normal).is_empty());
+        for p in [Elevated, ElevatedByChoice] {
+            assert!(
+                admin_text(p).contains("doesn't need to") || admin_text(p).contains("It works")
+            );
+            assert!(!admin_text(p).contains(ALLOW_ADMIN_VAR));
+        }
+    }
 
     /// 04 M2: the opener's argv is the boot file's path and nothing else.
     #[test]

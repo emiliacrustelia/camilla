@@ -27,7 +27,23 @@ const SOCKET: &str = "api.sock";
 const SUN_PATH_LEN: usize =
     size_of::<libc::sockaddr_un>() - offset_of!(libc::sockaddr_un, sun_path);
 
-fn current_uid() -> libc::uid_t {
+/// See [`super::privilege`].
+pub(crate) fn privilege() -> io::Result<super::Privilege> {
+    if current_uid() != 0 {
+        return Ok(super::Privilege::Normal);
+    }
+    let by_choice = ["SUDO_USER", "DOAS_USER"]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some());
+    Ok(if by_choice {
+        super::Privilege::ElevatedByChoice
+    } else {
+        super::Privilege::Elevated
+    })
+}
+
+/// The effective uid, for `camilla doctor`'s ownership check.
+pub(crate) fn current_uid() -> libc::uid_t {
     // SAFETY: geteuid takes no arguments, reads no memory of ours and cannot
     // fail (POSIX).
     unsafe { libc::geteuid() }

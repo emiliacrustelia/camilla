@@ -15,7 +15,7 @@ mod unix;
 #[cfg(unix)]
 use unix as imp;
 #[cfg(unix)]
-pub(crate) use unix::{Listener, ServerStream, bind, connect, prepare};
+pub(crate) use unix::{Listener, ServerStream, bind, connect, current_uid, prepare};
 
 #[cfg(windows)]
 mod windows;
@@ -47,6 +47,34 @@ pub struct Hardened {
 /// Process-wide. Returns what it did, for `camilla doctor`.
 pub fn harden_process() -> io::Result<Hardened> {
     imp::harden_process()
+}
+
+/// How much privilege this process has (04 M2, least privilege; phase 14
+/// decision 6). camilla never needs to run as root or administrator, and a
+/// run that does makes files a later ordinary run can't use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Privilege {
+    /// An ordinary user: neither root nor elevated.
+    Normal,
+    /// Elevated by choice, with an ordinary way to run at hand: root through
+    /// `sudo` or `doas` on unix; on Windows "Run as administrator" or an
+    /// administrator terminal (a full token linked to a limited one).
+    ElevatedByChoice,
+    /// Elevated with no ordinary way to run: logged in as root on unix (a
+    /// container, say); on Windows an administrator with UAC turned off, or
+    /// the built-in Administrator account.
+    Elevated,
+}
+
+/// This process's [`Privilege`].
+///
+/// - Unix: the effective user is root; `SUDO_USER` or `DOAS_USER` set
+///   means it came through `sudo` or `doas`.
+/// - Windows: the token's `TokenElevation`, then `TokenElevationType`
+///   (`Full` means a linked limited token exists, so the user chose to
+///   elevate).
+pub fn privilege() -> io::Result<Privilege> {
+    imp::privilege()
 }
 
 /// Whether `path` is on a file system where `flock` and file watching aren't
