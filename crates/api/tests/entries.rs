@@ -682,3 +682,27 @@ async fn g_missing_site_config_is_404() {
         .await;
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
 }
+
+/// Security review nit: an `If-Match` on DELETE must name the current
+/// version (412 with it otherwise); without one, delete goes ahead.
+#[tokio::test]
+async fn g_delete_with_if_match_checks_the_version() {
+    let svc = svc(&[("_source/a.md", entry("a", "A", "Text."))]).await;
+    let s = svc.session().await;
+    let got = svc.send(s.get("/api/v1/entries/a")).await;
+    assert_eq!(got.status(), StatusCode::OK);
+    let etag = header(got.headers(), "etag").to_owned();
+    let del = |tag: &str| {
+        s.api(Method::DELETE, "/api/v1/entries/a")
+            .header("content-type", "application/json")
+            .header("if-match", tag)
+            .body(Body::empty())
+            .unwrap()
+    };
+    let res = svc.send(del("\"0000\"")).await;
+    assert_eq!(res.status(), StatusCode::PRECONDITION_FAILED);
+    assert_eq!(json(res).await["error"]["etag"], etag.trim_matches('"'));
+    assert!(on_disk(&svc, "_source/a.md").is_some());
+    assert_eq!(svc.send(del(&etag)).await.status(), StatusCode::OK);
+    assert!(on_disk(&svc, "_source/a.md").is_none());
+}

@@ -804,10 +804,13 @@ struct DeleteQuery {
 }
 
 /// `DELETE /entries/{id}?force=&change=` (01 §6.1): 409 `dependents` with
-/// `{inbound}` unless `force`. Its media stay.
+/// `{inbound}` unless `force`. Its media stay. An `If-Match` header, when
+/// sent, must name the current version (412 otherwise), so a client never
+/// deletes a version it hasn't seen (security review nit).
 async fn remove(
     State(st): State<Arc<AppState>>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     q: Result<Query<DeleteQuery>, QueryRejection>,
 ) -> ApiResult<Json<Value>> {
     let id = entry_id(&id)?;
@@ -825,10 +828,24 @@ async fn remove(
             ));
         }
     }
-    ws.store()
-        .delete(&key(&file)?, Precondition::None)
-        .await
-        .map_err(store_error)?;
+    let k = key(&file)?;
+    let pre = if headers.contains_key(IF_MATCH) {
+        let tags = if_match(&headers)?;
+        let now = current(ws, &k).await?;
+        match now {
+            Some(now) if tags.iter().any(|t| t == now.as_str()) => Precondition::IfMatch(now),
+            other => return Err(stale(other.as_ref())),
+        }
+    } else {
+        Precondition::None
+    };
+    match ws.store().delete(&k, pre).await {
+        Ok(()) => {}
+        Err(store::Error::PreconditionFailed { .. }) => {
+            return Err(stale(current(ws, &k).await?.as_ref()));
+        }
+        Err(e) => return Err(store_error(e)),
+    }
     ws.refresh(std::slice::from_ref(&file), change.as_deref())
         .await?;
     tracing::info!(id = %id, path = %file, "entry deleted");
