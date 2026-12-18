@@ -1,0 +1,17 @@
+{
+  "name": "@camilla/page-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The published site's page runtime scripts (01 §1.1, 04 M7). Phase 18 fills it.",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

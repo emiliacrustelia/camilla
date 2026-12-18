@@ -1,0 +1,21 @@
+{
+  "name": "@camilla/preview-worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The preview worker and sandboxed frame host (01 §7.1–§7.5; E5, DEC-10).",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "build": "vite build",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

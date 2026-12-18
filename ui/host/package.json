@@ -1,0 +1,17 @@
+{
+  "name": "@camilla/host",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The host editor app, Vue 3 (01 §1.1, DEC-4). Phase 16 fills it.",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
