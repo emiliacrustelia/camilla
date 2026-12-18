@@ -69,6 +69,21 @@ impl Tree {
             }
             None => {}
         }
+        // A git tree can't hold a file and a folder of one name, and the
+        // second would fail to write (phase 13 security review).
+        let mut prefix = folded.as_str();
+        while let Some((parent, _)) = prefix.rsplit_once('/') {
+            if let Some(file) = self.folded.get(parent) {
+                return Err(refuse(format!("{file} is a file")));
+            }
+            prefix = parent;
+        }
+        let below = format!("{folded}/");
+        if let Some((k, file)) = self.folded.range(below.clone()..).next()
+            && k.starts_with(&below)
+        {
+            return Err(refuse(format!("{file} is below it")));
+        }
         self.folded.insert(folded, path.to_owned());
         self.files.insert(path.to_owned(), data);
         Ok(())
@@ -227,6 +242,22 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    /// Phase 13 security review: a file and a folder of one name are
+    /// refused, in either order.
+    #[test]
+    fn m8_tree_refuses_a_file_and_a_folder_of_one_name() {
+        let mut t = Tree::new();
+        t.insert("site/a", b"1".to_vec()).unwrap();
+        let d = t.insert("site/a/b.png", b"2".to_vec()).unwrap_err();
+        assert_eq!(d.code, E_OUTPUT_COLLISION);
+        assert!(d.message.contains("site/a is a file"), "{d:?}");
+        let mut t = Tree::new();
+        t.insert("site/b/c/d.png", b"1".to_vec()).unwrap();
+        t.insert("site/b.png", b"1".to_vec()).unwrap();
+        let d = t.insert("site/B", b"2".to_vec()).unwrap_err();
+        assert!(d.message.contains("site/b/c/d.png is below it"), "{d:?}");
     }
 
     #[test]
