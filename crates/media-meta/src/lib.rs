@@ -90,9 +90,16 @@
 //!   stale. Readers that check it may ignore the extended packet.
 //! - **XMP in UTF-16 or UTF-32** is [`MetaError::Unsupported`]. Every
 //!   writer the spike met uses UTF-8.
-//! - **A compressed XMP item in HEIC** (`content_encoding` set) is scanned,
-//!   but stripping it is [`MetaError::Unsupported`]: it can't be rewritten
-//!   at the same length.
+//! - **A compressed XMP item in HEIC** (`content_encoding` `deflate`) is
+//!   scanned, but stripping anything from it is [`MetaError::Unsupported`]:
+//!   it can't be rewritten at the same length. Other content encodings are
+//!   unsupported.
+//! - **HEIC layout:** metadata is read from the top-level `meta` box only; a
+//!   file without one (an image sequence) is [`MetaError::Unsupported`]. A
+//!   metadata item must lie inside `mdat` (or `idat`) and overlap no other
+//!   item, or the file is refused, so the strip can't touch boxes or coded
+//!   data. Items stored as references to other items or files are
+//!   unsupported for Exif and XMP.
 //! - **Unreadable metadata is an error**, not a finding: a malformed EXIF,
 //!   XMP or IPTC payload makes [`scan`] and [`strip`] fail, since the crate
 //!   can't tell what it holds.
@@ -108,6 +115,7 @@
 
 mod bytes;
 mod error;
+mod heif;
 mod iptc;
 mod jpeg;
 mod png;
@@ -279,9 +287,7 @@ fn scan_format(format: Format, bytes: &[u8]) -> Result<Vec<Finding>, MetaError> 
         Format::Jpeg => jpeg::scan(bytes, &mut out)?,
         Format::Png => png::scan(bytes, &mut out)?,
         Format::Webp => webp::scan(bytes, &mut out)?,
-        Format::Heic => {
-            return Err(MetaError::Unsupported("format not built yet"));
-        }
+        Format::Heic => heif::scan(bytes, &mut out)?,
     }
     out.sort();
     out.dedup();
@@ -301,9 +307,7 @@ pub fn strip(bytes: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> {
         Format::Jpeg => jpeg::strip(bytes, opts)?,
         Format::Png => png::strip(bytes, opts)?,
         Format::Webp => webp::strip(bytes, opts)?,
-        Format::Heic => {
-            return Err(MetaError::Unsupported("format not built yet"));
-        }
+        Format::Heic => heif::strip(bytes, opts)?,
     };
     check(format, bytes, &out, opts)?;
     Ok(out)
@@ -344,7 +348,7 @@ fn orientation_format(format: Format, bytes: &[u8]) -> Result<Orientation, MetaE
         Format::Jpeg => jpeg::orientation(bytes),
         Format::Png => png::orientation(bytes),
         Format::Webp => webp::orientation(bytes),
-        Format::Heic => Err(MetaError::Unsupported("format not built yet")),
+        Format::Heic => heif::orientation(bytes),
     }
 }
 

@@ -273,3 +273,67 @@ fn dec19_webp_clean_control_is_byte_identical() {
     assert_eq!(strip(&src, StripOptions::default()).expect("strip"), src);
     assert_eq!(strip(&src, ALL).expect("strip"), src);
 }
+
+/// Where sensitive.heic keeps its items, from its `iloc` (S12's dump, and
+/// `boxes`/`iloc` by hand): item 2 (Exif) at 572, 466 bytes; item 3 (XMP)
+/// at 1038, 4748 bytes; item 1 (hvc1, the coded image) at 5786, 513 bytes,
+/// to the end of the file. Everything before 572 is boxes: `ftyp`, `meta`
+/// with `iloc` and the `irot` property, and the `mdat` header.
+const HEIC_EXIF: std::ops::Range<usize> = 572..1038;
+const HEIC_XMP: std::ops::Range<usize> = 1038..5786;
+const HEIC_HVC1: std::ops::Range<usize> = 5786..6299;
+
+/// Only the Exif and XMP item payloads changed.
+fn assert_heic_in_place(src: &[u8], out: &[u8]) {
+    assert_eq!(src.len(), 6299);
+    assert_eq!(out.len(), src.len(), "HEIC length unchanged");
+    assert_eq!(out[..HEIC_EXIF.start], src[..HEIC_EXIF.start], "boxes");
+    assert_eq!(out[HEIC_HVC1], src[HEIC_HVC1], "coded image data");
+    assert_ne!(out[HEIC_EXIF], src[HEIC_EXIF]);
+    assert_ne!(out[HEIC_XMP], src[HEIC_XMP]);
+}
+
+#[test]
+fn m12b_heic_detection_matches_s12() {
+    let f = scan(&fixture("sensitive.heic")).expect("scan");
+    assert_eq!(s12_counts(&f), [10, 6, 3, 6, 4]);
+    let containers: Vec<&str> = f.iter().map(|x| x.container.as_str()).collect();
+    for c in ["Exif item", "XMP item"] {
+        assert!(containers.contains(&c), "{c}");
+    }
+}
+
+#[test]
+fn m12b_heic_gps_stripped_in_place() {
+    let src = fixture("sensitive.heic");
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    assert_stripped(&src, &out);
+    assert_heic_in_place(&src, &out);
+    let o = orientation(&out).expect("o");
+    assert_eq!(
+        (o.exif, o.heif_rotation, o.heif_mirror),
+        (Some(6), Some(3), None)
+    );
+}
+
+#[test]
+fn d10_heic_author_credit_kept_by_default_removed_when_ticked() {
+    let src = fixture("sensitive.heic");
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    assert_eq!(
+        of_kind(&scan(&out).expect("rescan"), FindingKind::AuthorCredit).len(),
+        4
+    );
+    let all = assert_stripped_all(&src);
+    assert_heic_in_place(&src, &all);
+}
+
+#[test]
+fn dec19_heic_clean_control_is_byte_identical() {
+    let src = fixture("clean.heic");
+    assert!(scan(&src).expect("scan").is_empty());
+    let o = orientation(&src).expect("o");
+    assert_eq!((o.exif, o.heif_rotation), (Some(6), Some(3)));
+    assert_eq!(strip(&src, StripOptions::default()).expect("strip"), src);
+    assert_eq!(strip(&src, ALL).expect("strip"), src);
+}
