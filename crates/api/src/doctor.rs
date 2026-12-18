@@ -102,9 +102,11 @@ pub async fn checks(data: &Path) -> Vec<Check> {
 fn privileges(p: std::io::Result<platform::Privilege>) -> Check {
     let name = "privileges";
     match p {
-        Ok(platform::Privilege::Normal) => {
-            check(name, Level::Ok, "an ordinary user, as camilla should run")
-        }
+        Ok(platform::Privilege::Normal) => check(
+            name,
+            Level::Ok,
+            "this command runs as an ordinary user, as camilla should",
+        ),
         Ok(p @ platform::Privilege::ElevatedByChoice) => check(
             name,
             Level::Warn,
@@ -120,45 +122,119 @@ fn privileges(p: std::io::Result<platform::Privilege>) -> Check {
 
 /// Whether every item directly inside the data folder is the user's
 /// (phase 14 decision 6; T5.5). Unix: an item another user (root, after a
-/// `sudo` run) owns can't be changed by camilla. Windows: the check the
-/// service runs at every start ([`platform::check_private_tree`]).
+/// `sudo` run) owns can't be changed by camilla ([`foreign_items`]).
+/// Windows: the check the service runs at every start
+/// ([`platform::check_private_tree`]).
 fn data_items(data: &Path) -> Check {
-    let name = "data folder items";
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let me = platform::current_uid();
+        if me == 0 {
+            return check(
+                ITEMS,
+                Level::Warn,
+                "run `camilla doctor` as yourself, without sudo, to check who owns them",
+            );
+        }
         let entries = match std::fs::read_dir(data) {
             Ok(e) => e,
-            Err(e) => return check(name, Level::Warn, format!("can't be listed: {e}")),
+            Err(e) => return check(ITEMS, Level::Warn, format!("can't be listed: {e}")),
         };
-        let mut foreign: Vec<String> = entries
+        // DirEntry::metadata doesn't follow a symlink on unix.
+        let items = entries
             .filter_map(Result::ok)
-            .filter(|e| e.metadata().is_ok_and(|m| m.uid() != me))
-            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter_map(|e| {
+                let m = e.metadata().ok()?;
+                Some(Item {
+                    name: e.file_name().to_string_lossy().into_owned(),
+                    uid: m.uid(),
+                    hard_link: m.is_file() && m.nlink() > 1,
+                })
+            })
             .collect();
-        foreign.sort();
-        if foreign.is_empty() {
-            return check(name, Level::Ok, "all of them are yours");
-        }
-        check(
-            name,
-            Level::Warn,
-            format!(
-                "{} belong to another user (root, after a run with sudo?), so camilla can't \
-                 change them; fix it with: sudo chown -R \"$(id -un)\" '{}'",
-                foreign.join(", "),
-                data.display()
-            ),
-        )
+        foreign_items(data, me, items)
     }
     #[cfg(windows)]
     {
         match platform::check_private_tree(data, false) {
-            Ok(()) => check(name, Level::Ok, "all of them are private to you"),
-            Err(e) => check(name, Level::Fail, e.to_string()),
+            Ok(()) => check(ITEMS, Level::Ok, "all of them are private to you"),
+            Err(e) => check(ITEMS, Level::Fail, e.to_string()),
         }
     }
+}
+
+const ITEMS: &str = "data folder items";
+
+/// One item directly inside the data folder (unix), for [`foreign_items`].
+#[cfg(unix)]
+#[derive(Debug)]
+struct Item {
+    name: String,
+    uid: u32,
+    /// A regular file with more than one name.
+    hard_link: bool,
+}
+
+/// The data folder items check (unix, phase 14 decision 6), for the user
+/// `me`. Items another user owns are named, with what to do:
+///
+/// - a hard link to another user's file: delete it with `rm`, which needs
+///   no sudo in the user's own folder. It is never offered to `chown`:
+///   giving the user a hard link to a file root runs would give them root
+///   (macOS has no `protected_hardlinks`; security review of decision 6);
+/// - an item root owns: a `chown` as root of what root owns in the data
+///   folder, skipping hard links and symlinks and staying on its file
+///   system, never `chown -R`;
+/// - an item another ordinary user owns: named only.
+#[cfg(unix)]
+fn foreign_items(data: &Path, me: u32, items: Vec<Item>) -> Check {
+    let (mut links, mut root, mut other) = (Vec::new(), Vec::new(), Vec::new());
+    for item in items.into_iter().filter(|i| i.uid != me) {
+        if item.hard_link {
+            links.push(item.name);
+        } else if item.uid == 0 {
+            root.push(item.name);
+        } else {
+            other.push(item.name);
+        }
+    }
+    if links.is_empty() && root.is_empty() && other.is_empty() {
+        return check(ITEMS, Level::Ok, "all of them are yours");
+    }
+    let list = |mut names: Vec<String>| {
+        names.sort();
+        names.join(", ")
+    };
+    let mut says = Vec::new();
+    if !links.is_empty() {
+        says.push(format!(
+            "{} are hard links to another user's files; delete them with rm (no sudo)",
+            list(links)
+        ));
+    }
+    if !root.is_empty() {
+        says.push(format!(
+            "{} belong to root (after a run with sudo?), so camilla can't change them; give \
+             them back with: sudo find {} -xdev -user 0 \\( -type d -o -type f -links 1 \\) \
+             -exec chown -h \"$(id -un)\" {{}} +",
+            list(root),
+            sh_quote(&data.to_string_lossy())
+        ));
+    }
+    if !other.is_empty() {
+        says.push(format!(
+            "{} belong to another user, so camilla can't change them",
+            list(other)
+        ));
+    }
+    check(ITEMS, Level::Warn, says.join("; "))
+}
+
+/// `s` as one single-quoted shell word.
+#[cfg(unix)]
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 /// What [`platform::harden_process`] did in this process, in words (04
@@ -256,8 +332,7 @@ mod tests {
         assert_eq!(err.level, Level::Warn);
     }
 
-    /// Phase 14 decision 6 (unix): items another user owns are named, with
-    /// the fix; an ordinary data folder passes.
+    /// Phase 14 decision 6 (unix): an ordinary data folder passes.
     #[cfg(unix)]
     #[test]
     fn d6_data_items_are_ours() {
@@ -265,6 +340,44 @@ mod tests {
         std::fs::create_dir(dir.path().join("workspace")).unwrap();
         let c = data_items(dir.path());
         assert_eq!(c.level, Level::Ok, "{}", c.detail);
+    }
+
+    /// Phase 14 decision 6 and its security review (unix): hard links are
+    /// to be deleted, never chowned; root's items get a non-recursive,
+    /// link-skipping chown; the path is quoted for the shell.
+    #[cfg(unix)]
+    #[test]
+    fn d6_foreign_items_say_what_to_do() {
+        let item = |name: &str, uid, hard_link| Item {
+            name: name.into(),
+            uid,
+            hard_link,
+        };
+        let data = Path::new("/home/a/it's data");
+        let ok = foreign_items(data, 501, vec![item("workspace", 501, false)]);
+        assert_eq!(ok.level, Level::Ok);
+        let c = foreign_items(
+            data,
+            501,
+            vec![
+                item("workspace", 501, false),
+                item("run", 0, false),
+                item("state", 0, false),
+                item("evil", 0, true),
+                item("x", 502, false),
+            ],
+        );
+        assert_eq!(c.level, Level::Warn);
+        let d = &c.detail;
+        assert!(d.starts_with("evil are hard links"), "{d}");
+        assert!(d.contains("delete them with rm (no sudo)"), "{d}");
+        assert!(d.contains("run, state belong to root"), "{d}");
+        assert!(d.contains("x belong to another user"), "{d}");
+        assert!(!d.contains("-R"), "{d}");
+        assert!(d.contains("-type f -links 1"), "{d}");
+        assert!(d.contains("chown -h"), "{d}");
+        assert!(d.contains(r"'/home/a/it'\''s data'"), "{d}");
+        assert!(!d.contains("workspace"), "{d}");
     }
 
     /// 04 M2: the report says what hardening did, in words.

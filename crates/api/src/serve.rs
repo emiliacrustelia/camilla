@@ -157,16 +157,20 @@ pub async fn run(
 ) -> Result<Outcome, ServeError> {
     // Before anything else: an elevated run would make files a later
     // ordinary run can't use (phase 14 decision 6).
-    match platform::privilege() {
-        Ok(p) => match admin_rule(p, opts.allow_admin) {
-            AdminRule::Run => {}
-            AdminRule::Warn => tracing::warn!("{}", admin_text(p)),
-            AdminRule::Refuse => return Err(ServeError::Elevated(admin_text(p))),
-        },
+    let privilege = platform::privilege();
+    let warn_privilege = || match &privilege {
+        Ok(p) if *p != Privilege::Normal => tracing::warn!("{}", admin_text(*p)),
+        Ok(_) => {}
         Err(e) => {
             tracing::warn!(error = %e, "can't tell whether camilla runs as administrator or root");
         }
+    };
+    if let Ok(p) = privilege
+        && admin_rule(p, opts.allow_admin) == AdminRule::Refuse
+    {
+        return Err(ServeError::Elevated(admin_text(p)));
     }
+    warn_privilege();
     // First, before any secret exists in this process (security review).
     let hardened = platform::harden_process();
     let data = opts.data.clone();
@@ -202,6 +206,8 @@ pub async fn run(
     remove_boot_files(&run_dir).await;
     if opts.log_file {
         crate::redact::attach_log_file(&store.layout().root().join("logs"))?;
+        // Again, so `editor.log` records an elevated run too.
+        warn_privilege();
     }
     match hardened {
         Ok(h) => tracing::info!(hardened = ?h, "process hardened"),

@@ -27,14 +27,20 @@ const SOCKET: &str = "api.sock";
 const SUN_PATH_LEN: usize =
     size_of::<libc::sockaddr_un>() - offset_of!(libc::sockaddr_un, sun_path);
 
-/// See [`super::privilege`].
+/// See [`super::privilege`]. A real uid that isn't root (a setuid-root
+/// binary) can't be forged; the environment variables are a steer only, as
+/// only root can clear them.
 pub(crate) fn privilege() -> io::Result<super::Privilege> {
     if current_uid() != 0 {
         return Ok(super::Privilege::Normal);
     }
-    let by_choice = ["SUDO_USER", "DOAS_USER"]
-        .iter()
-        .any(|k| std::env::var_os(k).is_some());
+    // SAFETY: getuid takes no arguments, reads no memory of ours and cannot
+    // fail (POSIX).
+    let real = unsafe { libc::getuid() };
+    let by_choice = real != 0
+        || ["SUDO_USER", "SUDO_UID", "DOAS_USER", "PKEXEC_UID"]
+            .iter()
+            .any(|k| std::env::var_os(k).is_some());
     Ok(if by_choice {
         super::Privilege::ElevatedByChoice
     } else {

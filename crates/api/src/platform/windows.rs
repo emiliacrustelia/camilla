@@ -39,8 +39,9 @@ use windows_sys::Win32::Security::{
     EqualSid, GetAce, GetLengthSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl,
     GetTokenInformation, INHERITED_ACE, IsValidSid, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
-    SECURITY_ATTRIBUTES, TOKEN_ELEVATION, TOKEN_ELEVATION_TYPE, TOKEN_OWNER, TOKEN_QUERY,
-    TOKEN_USER, TokenElevation, TokenElevationType, TokenElevationTypeFull, TokenOwner, TokenUser,
+    SECURITY_ATTRIBUTES, TOKEN_ELEVATION, TOKEN_ELEVATION_TYPE, TOKEN_INFORMATION_CLASS,
+    TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenElevationType,
+    TokenElevationTypeFull, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ALL_ACCESS, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
@@ -160,16 +161,58 @@ fn process_token(process: HANDLE) -> io::Result<Owned> {
     Ok(Owned(token))
 }
 
-/// Reads one fixed-size value of an access token.
-fn token_value<T: Copy>(token: &Owned, class: i32, mut value: T) -> io::Result<T> {
+/// A fixed-size value of an access token, which [`token_value`] reads.
+///
+/// # Safety
+///
+/// `Self` holds only integers, so any bytes the OS writes are a valid value,
+/// and it is exactly the structure `GetTokenInformation` writes for `CLASS`.
+unsafe trait TokenFixed: Copy {
+    /// The information class that returns `Self`.
+    const CLASS: TOKEN_INFORMATION_CLASS;
+    /// A value to start from.
+    const ZERO: Self;
+}
+
+// SAFETY: TOKEN_ELEVATION is one u32 field (`TokenIsElevated`), the
+// structure TokenElevation returns.
+unsafe impl TokenFixed for TOKEN_ELEVATION {
+    const CLASS: TOKEN_INFORMATION_CLASS = TokenElevation;
+    const ZERO: Self = TOKEN_ELEVATION { TokenIsElevated: 0 };
+}
+
+/// `TOKEN_ELEVATION_TYPE` (an i32) as a type of its own, so that its class
+/// follows from the type.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct ElevationType(TOKEN_ELEVATION_TYPE);
+
+// SAFETY: one i32, the TOKEN_ELEVATION_TYPE that TokenElevationType
+// returns; `repr(transparent)` gives it the same layout.
+unsafe impl TokenFixed for ElevationType {
+    const CLASS: TOKEN_INFORMATION_CLASS = TokenElevationType;
+    const ZERO: Self = Self(0);
+}
+
+/// Reads one fixed-size value of an access token. An answer of any other
+/// length is an error.
+fn token_value<T: TokenFixed>(token: &Owned) -> io::Result<T> {
     let size = u32::try_from(size_of::<T>()).map_err(io::Error::other)?;
+    let mut value = T::ZERO;
     let mut len: u32 = 0;
-    // SAFETY: `value` is a plain value of `size` bytes, writable and alive
-    // for the call; GetTokenInformation writes at most `size` bytes to it,
-    // and `len` is a valid u32 to write the length to.
-    if unsafe { GetTokenInformation(token.0, class, (&raw mut value).cast(), size, &mut len) } == 0
+    // SAFETY: `value` is writable for `size` bytes, the length passed, and
+    // alive for the call; GetTokenInformation writes at most that many, and
+    // any bytes are a valid `T` ([`TokenFixed`]). `len` is a u32 to write
+    // the length to.
+    if unsafe { GetTokenInformation(token.0, T::CLASS, (&raw mut value).cast(), size, &mut len) }
+        == 0
     {
         return Err(io::Error::last_os_error());
+    }
+    if len != size {
+        return Err(io::Error::other(format!(
+            "the token answered {len} bytes, not {size}"
+        )));
     }
     Ok(value)
 }
@@ -181,15 +224,11 @@ pub(crate) fn privilege() -> io::Result<Privilege> {
     // SAFETY: GetCurrentProcess has no preconditions and returns a
     // pseudo-handle that needs no closing.
     let token = process_token(unsafe { GetCurrentProcess() })?;
-    let elevation = token_value(
-        &token,
-        TokenElevation,
-        TOKEN_ELEVATION { TokenIsElevated: 0 },
-    )?;
+    let elevation: TOKEN_ELEVATION = token_value(&token)?;
     if elevation.TokenIsElevated == 0 {
         return Ok(Privilege::Normal);
     }
-    let kind: TOKEN_ELEVATION_TYPE = token_value(&token, TokenElevationType, 0)?;
+    let ElevationType(kind) = token_value(&token)?;
     Ok(if kind == TokenElevationTypeFull {
         Privilege::ElevatedByChoice
     } else {
@@ -392,14 +431,16 @@ fn owner_is_trusted(
         || (same_sid(owner, administrators) && same_sid(default_owner, administrators))
 }
 
-/// The owner rule for an entry inside a private folder (phase 14 decision
-/// 6, option b): the current user, or BUILTIN\Administrators in any run.
-/// An elevated run, or an elevated editor or git, may leave entries that
-/// Administrators own; a later ordinary run must not refuse them. That
-/// weakens nothing against another ordinary account, which can neither
-/// create an object owned by Administrators nor set that owner, and an
-/// elevated administrator can read any file anyway. The folder itself and
-/// the pipe keep [`owner_is_trusted`].
+/// The owner rule for an entry inside a folder that is already private
+/// (phase 14 decision 6, option b): the current user, or
+/// BUILTIN\Administrators in any run. An elevated run, or an elevated
+/// editor or git, may leave entries that Administrators own; a later
+/// ordinary run must not refuse them. Another ordinary account can neither
+/// create an object owned by Administrators nor set that owner (that needs
+/// SeRestorePrivilege), and can add nothing to a private folder. Before a
+/// folder is first made private it could move in an existing file that
+/// Administrators own, so [`make_private_dir`]'s walks keep
+/// [`owner_is_trusted`], as do the folder itself and the pipe.
 fn entry_owner_is_trusted(owner: &dyn Sid, user: &dyn Sid, administrators: &dyn Sid) -> bool {
     same_sid(owner, user) || same_sid(owner, administrators)
 }
@@ -915,7 +956,11 @@ pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
     // Before propagation runs over the tree: nothing inside may be a link
     // for it to follow, belong to another account, or carry an entry of its
     // own that lets another account in (T5.5).
-    check_tree(path, true, Scope::ExplicitUnlessProtected, &me)?;
+    let strict = |scope| Rules {
+        scope,
+        owners: Owners::Strict,
+    };
+    check_tree(path, true, strict(Scope::ExplicitUnlessProtected), &me)?;
     let descriptor = Descriptor::from_sddl(&format!("D:P(A;OICI;FA;;;{})", sid_text(&me.user)?))?;
     set_protected_dacl(dir.as_handle(), &descriptor, new_owner)
         .map_err(|e| security_failed(path, e))?;
@@ -923,7 +968,7 @@ pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
     // (set raw, without auto-inheritance) may have been kept as explicit, and
     // propagation may have stopped partway. The folder itself is private by
     // now; an error here still names the entry.
-    check_tree(path, true, Scope::Every, &me)
+    check_tree(path, true, strict(Scope::Every), &me)
 }
 
 /// Sets the protected DACL of `descriptor` on the file or folder behind
@@ -963,9 +1008,31 @@ fn set_protected_dacl(
 
 /// Checks the entries inside the private folder `dir` (see the docs in
 /// `platform`): the direct ones, or with `deep` the whole tree. The folder
-/// is private, so every DACL entry is read ([`Scope::Every`]).
+/// is private, so every DACL entry is read ([`Scope::Every`]), and an entry
+/// may belong to Administrators ([`Owners::AdministratorsToo`]).
 pub(crate) fn check_private_tree(dir: &Path, deep: bool) -> io::Result<()> {
-    check_tree(dir, deep, Scope::Every, &Me::current()?)
+    let rules = Rules {
+        scope: Scope::Every,
+        owners: Owners::AdministratorsToo,
+    };
+    check_tree(dir, deep, rules, &Me::current()?)
+}
+
+/// Which owners [`check_entry`] accepts (phase 14 decision 6).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owners {
+    /// [`owner_is_trusted`]: before and while a folder is first made
+    /// private.
+    Strict,
+    /// [`entry_owner_is_trusted`]: inside a folder that is already private.
+    AdministratorsToo,
+}
+
+/// How [`check_tree`] checks entries.
+#[derive(Clone, Copy)]
+struct Rules {
+    scope: Scope,
+    owners: Owners,
 }
 
 /// Which DACL entries [`check_entry`] reads (T5.5).
@@ -983,17 +1050,17 @@ enum Scope {
     ExplicitUnlessProtected,
 }
 
-fn check_tree(dir: &Path, deep: bool, scope: Scope, me: &Me) -> io::Result<()> {
+fn check_tree(dir: &Path, deep: bool, rules: Rules, me: &Me) -> io::Result<()> {
     // A stack, not recursion: a deep tree can't overflow it. Each folder
     // carries the scope for its entries.
-    let mut folders = vec![(dir.to_path_buf(), scope)];
+    let mut folders = vec![(dir.to_path_buf(), rules.scope)];
     while let Some((folder, scope)) = folders.pop() {
         let listing_failed = |e: io::Error| {
             io::Error::new(e.kind(), format!("can't list {}: {e}", folder.display()))
         };
         for entry in fs::read_dir(&folder).map_err(listing_failed)? {
             let path = entry.map_err(listing_failed)?.path();
-            if let Some(inner) = check_entry(&path, scope, me)?
+            if let Some(inner) = check_entry(&path, scope, rules.owners, me)?
                 && deep
             {
                 folders.push((path, inner));
@@ -1005,13 +1072,13 @@ fn check_tree(dir: &Path, deep: bool, scope: Scope, me: &Me) -> io::Result<()> {
 
 /// Checks one entry inside a private folder through a handle to the entry
 /// itself (`FILE_FLAG_OPEN_REPARSE_POINT`), opened only to read. Refuses a
-/// reparse point, an owner that fails [`owner_is_trusted`], a null DACL, and
+/// reparse point, an owner that `owners` doesn't accept, a null DACL, and
 /// an allow entry (or an entry of a type it doesn't read) for anyone but the
 /// current user, LocalSystem and BUILTIN\Administrators, among the entries
 /// `scope` covers: inherited ones are read too for [`Scope::Every`] or a
 /// protected DACL. For a folder, returns the scope for its entries: every
 /// entry under a protected folder.
-fn check_entry(path: &Path, scope: Scope, me: &Me) -> io::Result<Option<Scope>> {
+fn check_entry(path: &Path, scope: Scope, owners: Owners, me: &Me) -> io::Result<Option<Scope>> {
     let entry = fs::OpenOptions::new()
         .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
@@ -1043,9 +1110,10 @@ fn check_entry(path: &Path, scope: Scope, me: &Me) -> io::Result<Option<Scope>> 
         )
     };
     let security = Security::of_handle(entry.as_handle(), SE_FILE_OBJECT).map_err(unreadable)?;
-    let owner_trusted = security
-        .owner()
-        .is_some_and(|owner| me.trusts_entry_owner(&owner));
+    let owner_trusted = security.owner().is_some_and(|owner| match owners {
+        Owners::Strict => me.trusts_owner(&owner),
+        Owners::AdministratorsToo => me.trusts_entry_owner(&owner),
+    });
     if !owner_trusted {
         return Err(foreign_entry(path, "belongs to another account"));
     }
