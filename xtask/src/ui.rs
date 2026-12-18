@@ -349,8 +349,191 @@ pub fn run(root: &Path, target: &Path, args: &UiArgs) -> Result<(), String> {
     Ok(())
 }
 
+/// The 04 M4 grep behind the `m4_no_post_message_star` test (phase 15
+/// task 1): no `postMessage(…, "*")` in any ui/ source file, including
+/// the `.html` and `.vue` files ESLint doesn't read.
+#[cfg(test)]
+mod m4_grep {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    /// 04 M4: the 1-based lines in `text` that post a message to the target
+    /// origin `"*"`: a `postMessage` call whose second argument is `"*"`,
+    /// `'*'` or `` `*` ``, or a `targetOrigin` property set to one of them.
+    /// Lines that start as comments are skipped, so the rule can be named in
+    /// prose. This is a text scan, kept simple on purpose; ESLint's
+    /// `no-restricted-syntax` rule (ui/eslint.config.js) is the exact check
+    /// for the files it reads.
+    pub fn post_message_star_lines(text: &str) -> Vec<usize> {
+        let line_starts: Vec<usize> = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        let line_of = |at: usize| line_starts.partition_point(|&start| start <= at);
+        let is_comment = |line: usize| {
+            let start = line_starts.get(line - 1).copied().unwrap_or(0);
+            let rest = text.get(start..).unwrap_or("").trim_start();
+            ["//", "/*", "*", "<!--"]
+                .iter()
+                .any(|p| rest.starts_with(p))
+        };
+        let mut lines = Vec::new();
+        for (word, check) in [
+            ("postMessage", second_argument_is_star as fn(&str) -> bool),
+            ("targetOrigin", property_is_star),
+        ] {
+            for (at, _) in text.match_indices(word) {
+                let before = text[..at].chars().next_back();
+                let after_at = at + word.len();
+                let after = text[after_at..].chars().next();
+                if before.is_some_and(is_ident) || after.is_some_and(is_ident) {
+                    continue;
+                }
+                let line = line_of(at);
+                if !is_comment(line) && check(&text[after_at..]) && !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+        lines.sort_unstable();
+        lines
+    }
+
+    fn is_ident(c: char) -> bool {
+        c.is_alphanumeric() || c == '_' || c == '$'
+    }
+
+    /// How far the argument scan looks; a call longer than this isn't checked.
+    const SCAN_LIMIT: usize = 4096;
+
+    /// Skips whitespace and comments.
+    fn skip_blank(mut s: &str) -> &str {
+        loop {
+            let t = s.trim_start();
+            if let Some(rest) = t.strip_prefix("//") {
+                s = rest.find('\n').map_or("", |i| &rest[i..]);
+            } else if let Some(rest) = t.strip_prefix("/*") {
+                s = rest.find("*/").map_or("", |i| &rest[i + 2..]);
+            } else {
+                return t;
+            }
+        }
+    }
+
+    /// Whether `s` starts with a string literal holding just `*`, after which
+    /// the argument or property ends.
+    fn starts_with_star(s: &str) -> bool {
+        ["\"*\"", "'*'", "`*`"].iter().any(|lit| {
+            s.strip_prefix(lit).is_some_and(|rest| {
+                matches!(skip_blank(rest).chars().next(), Some(',' | ')' | '}'))
+            })
+        })
+    }
+
+    /// After `postMessage`: whether this is a call whose second argument is
+    /// `"*"`. Also takes `x["postMessage"](…)` and `x.postMessage?.(…)`.
+    fn second_argument_is_star(after: &str) -> bool {
+        let mut s = after;
+        if let Some(rest) = s.strip_prefix(['"', '\'', '`']) {
+            match rest.trim_start().strip_prefix(']') {
+                Some(rest) => s = rest,
+                None => return false,
+            }
+        }
+        s = skip_blank(s);
+        s = s.strip_prefix("?.").map_or(s, skip_blank);
+        let Some(args) = s.strip_prefix('(') else {
+            return false;
+        };
+        // Skip the first argument: up to a comma outside brackets and strings.
+        let mut depth = 0usize;
+        let mut chars = args.char_indices().take_while(|(i, _)| *i < SCAN_LIMIT);
+        while let Some((i, c)) = chars.next() {
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' if depth == 0 => return false,
+                ')' | ']' | '}' => depth -= 1,
+                '"' | '\'' | '`' => {
+                    let mut escaped = false;
+                    for (_, d) in chars.by_ref() {
+                        if escaped {
+                            escaped = false;
+                        } else if d == '\\' {
+                            escaped = true;
+                        } else if d == c {
+                            break;
+                        }
+                    }
+                }
+                ',' if depth == 0 => return starts_with_star(skip_blank(&args[i + 1..])),
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// After `targetOrigin`: whether the property's value is `"*"`. Takes a
+    /// quoted key too (`"targetOrigin": "*"`).
+    fn property_is_star(after: &str) -> bool {
+        let s = after.strip_prefix(['"', '\'']).unwrap_or(after);
+        skip_blank(s)
+            .strip_prefix(':')
+            .is_some_and(|rest| starts_with_star(skip_blank(rest)))
+    }
+
+    /// File types the M4 grep reads, and folders it never enters.
+    const SCAN_EXTENSIONS: [&str; 10] = [
+        "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "html", "vue",
+    ];
+    const SKIP_DIRS: [&str; 5] = [
+        "node_modules",
+        "dist",
+        "coverage",
+        "test-results",
+        "playwright-report",
+    ];
+
+    /// Every `(file, line)` under `dir` that [`post_message_star_lines`]
+    /// flags, with paths relative to `dir`. Links are not followed.
+    pub fn scan_post_message_star(dir: &Path) -> Result<Vec<(PathBuf, usize)>, String> {
+        let mut hits = Vec::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(folder) = stack.pop() {
+            let entries = fs::read_dir(&folder)
+                .map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
+            for entry in entries {
+                let entry = entry.map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
+                let path = entry.path();
+                let kind = entry
+                    .file_type()
+                    .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+                let name = entry.file_name();
+                if kind.is_dir() {
+                    if !SKIP_DIRS.iter().any(|d| name == *d) {
+                        stack.push(path);
+                    }
+                } else if kind.is_file()
+                    && path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| SCAN_EXTENSIONS.contains(&e))
+                {
+                    let text = fs::read_to_string(&path)
+                        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                    let rel = path.strip_prefix(dir).unwrap_or(&path).to_path_buf();
+                    for line in post_message_star_lines(&text) {
+                        hits.push((rel.clone(), line));
+                    }
+                }
+            }
+        }
+        hits.sort();
+        Ok(hits)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::m4_grep::{post_message_star_lines, scan_post_message_star};
     use super::*;
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -657,6 +840,70 @@ mod tests {
         assert!(
             manifest.contains(&format!("\"packageManager\": \"pnpm@{version}\"")),
             "ui/package.json packageManager must match the image's pnpm {version}"
+        );
+    }
+
+    #[test]
+    fn m4_grep_finds_star_targets() {
+        for (code, lines) in [
+            ("window.postMessage(data, \"*\");", vec![1]),
+            ("frame.contentWindow.postMessage(data, '*')", vec![1]),
+            ("parent.postMessage(data, `*`, [buf]);", vec![1]),
+            ("w?.postMessage?.(data, '*')", vec![1]),
+            ("w[\"postMessage\"](data, \"*\")", vec![1]),
+            ("postMessage({ a: [1, 2], b: \"x,y\" }, \"*\")", vec![1]),
+            ("postMessage(f(a, b), /* any */ '*')", vec![1]),
+            ("x;\nw.postMessage(\n  data,\n  \"*\",\n);", vec![2]),
+            ("w.postMessage(data, { targetOrigin: \"*\" })", vec![1]),
+            ("const o = { \"targetOrigin\": '*' };", vec![1]),
+            ("a.postMessage(d, '*'); b.postMessage(d, '*');", vec![1]),
+            ("<script>top.postMessage(msg, '*')</script>", vec![1]),
+        ] {
+            assert_eq!(post_message_star_lines(code), lines, "{code}");
+        }
+    }
+
+    #[test]
+    fn m4_grep_allows_other_targets() {
+        for code in [
+            "port.postMessage(data);",
+            "port.postMessage(data, [buffer]);",
+            "w.postMessage(data, origin);",
+            "w.postMessage(data, \"https://example.org\");",
+            "w.postMessage(data, '*.example.org');",
+            "w.postMessage(\"*\");",
+            "w.postMessage(\"*\", origin);",
+            "w.postMessage(data, { targetOrigin: origin });",
+            "myPostMessage(data, '*'); postMessages(data, '*');",
+            "// never postMessage(data, \"*\")",
+            " * postMessage(…, \"*\") is refused (04 M4)",
+            "const name = 'postMessage';",
+        ] {
+            assert_eq!(post_message_star_lines(code), Vec::<usize>::new(), "{code}");
+        }
+    }
+
+    /// 04 M4: no `postMessage(…, "*")` anywhere under ui/. The ESLint rule's
+    /// own fixture test is the one known file: the grep must find its
+    /// snippets, which shows that it reads real files.
+    #[test]
+    fn m4_no_post_message_star() {
+        let ui = crate::workspace_root().join("ui");
+        let hits = scan_post_message_star(&ui).expect("scan ui/");
+        let fixture = Path::new("tests").join("eslint-m4.test.ts");
+        let (known, found): (Vec<_>, Vec<_>) = hits.into_iter().partition(|(p, _)| *p == fixture);
+        let listed: Vec<String> = found
+            .iter()
+            .map(|(p, line)| format!("ui/{}:{line}", p.display()))
+            .collect();
+        assert!(
+            listed.is_empty(),
+            "postMessage to \"*\" (04 M4); use the MessageChannel port: {listed:?}"
+        );
+        assert!(
+            known.len() >= 8,
+            "the grep should find the ESLint fixture's snippets in ui/{}, found {known:?}",
+            fixture.display()
         );
     }
 }
