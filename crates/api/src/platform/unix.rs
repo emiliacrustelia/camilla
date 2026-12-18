@@ -10,7 +10,7 @@
 use std::fs::{self, DirBuilder, Permissions};
 use std::io;
 use std::mem::offset_of;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use tokio::net::{UnixListener, UnixStream};
@@ -52,26 +52,53 @@ fn socket_path(run: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-/// Checks that the socket path fits, then creates `run` with mode 0700, or
-/// tightens it to 0700 if it exists. Refuses a run folder that another OS
-/// user owns (04 M1, T5.5).
+/// Checks that the socket path fits, then makes `run` private (04 M1, T5.5).
 pub(crate) fn prepare(run: &Path) -> io::Result<()> {
     socket_path(run)?;
-    DirBuilder::new().recursive(true).mode(0o700).create(run)?;
-    let meta = fs::metadata(run)?;
+    make_private_dir(run)
+}
+
+/// Creates `path` (and missing parents) with mode 0700, or tightens an
+/// existing folder to 0700. Refuses a symbolic link and a folder that another
+/// OS user owns (04 M1, T5.5).
+///
+/// The checks and the `chmod` go through one handle opened with
+/// `O_NOFOLLOW | O_DIRECTORY`, so the folder can't be swapped for a link
+/// between them.
+pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(super::symlink_refused(path));
+    }
+    DirBuilder::new().recursive(true).mode(0o700).create(path)?;
+    let dir = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(path)
+        .map_err(|e| {
+            if e.raw_os_error() == Some(libc::ELOOP) {
+                super::symlink_refused(path)
+            } else {
+                e
+            }
+        })?;
+    let meta = dir.metadata()?;
     if meta.uid() != current_uid() {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
-            format!(
-                "the run folder {} belongs to another OS user",
-                run.display()
-            ),
+            format!("the folder {} belongs to another OS user", path.display()),
         ));
     }
     if meta.mode() & 0o777 != 0o700 {
-        fs::set_permissions(run, Permissions::from_mode(0o700))?;
+        dir.set_permissions(Permissions::from_mode(0o700))?;
     }
     Ok(())
+}
+
+/// Whether the folder `path` names (a link is followed) is owned by the
+/// current OS user and has no group or other permission bits.
+pub(crate) fn dir_is_private(path: &Path) -> io::Result<bool> {
+    let meta = fs::metadata(path)?;
+    Ok(meta.is_dir() && meta.uid() == current_uid() && meta.mode() & 0o077 == 0)
 }
 
 /// The listening socket. Dropping it removes the socket file.

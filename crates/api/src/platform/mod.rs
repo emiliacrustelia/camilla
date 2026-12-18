@@ -66,6 +66,44 @@ pub fn shared_filesystem(path: &Path) -> io::Result<Option<&'static str>> {
     imp::shared_filesystem(path)
 }
 
+/// Makes the folder `path` private to the current OS user, creating it and
+/// its missing parents if needed (04 M1, M2; T5.5). A symbolic link (on
+/// Windows, any link or junction) is refused.
+///
+/// - Unix: mode 0700, set through a handle opened with `O_NOFOLLOW`. A folder
+///   that another OS user owns is refused.
+/// - Windows: the current user becomes the owner, and the folder gets a
+///   protected DACL (inherited entries removed) with one entry: full access
+///   for the current user, inherited by the files and folders created in it.
+///   A folder whose owner doesn't let us change its security is refused.
+pub fn make_private_dir(path: &Path) -> io::Result<()> {
+    imp::make_private_dir(path)
+}
+
+/// Whether the folder `path` names is private to the current OS user, for
+/// `camilla doctor` (04 M1, T5.5). A link is followed.
+///
+/// - Unix: owned by the current user, with no group or other permission
+///   bits.
+/// - Windows: owned by the current user, with a protected DACL whose only
+///   entry allows the current user.
+///
+/// `false` for a file. An error means `path` couldn't be examined.
+pub fn dir_is_private(path: &Path) -> io::Result<bool> {
+    imp::dir_is_private(path)
+}
+
+/// The error for a symbolic link where a private folder must be.
+fn symlink_refused(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!(
+            "{} is a symbolic link; camilla needs a real folder there",
+            path.display()
+        ),
+    )
+}
+
 /// An accepted local connection (04 M1, T13.2).
 #[derive(Debug)]
 pub(crate) struct Incoming {
