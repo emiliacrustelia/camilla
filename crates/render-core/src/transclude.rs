@@ -120,6 +120,8 @@ enum Why {
 struct Found {
     /// The source entry's logical path.
     path: String,
+    /// The source entry's file, whose media size the copy's pictures.
+    file: Rc<str>,
     html: Rc<str>,
     hash: Rc<str>,
 }
@@ -207,16 +209,26 @@ impl<'a> Site<'a> {
         self.notes.take()
     }
 
-    /// Resolves `tx:entry#anchor` (spec §7.2).
+    /// Resolves `tx:entry#anchor` (spec §7.2). The copy's pictures point
+    /// at the source page's files ([`sanitize::rebase_copy_pictures`];
+    /// phase 13 decision E); `data-tx-hash` stays the hash of the copy as
+    /// `fragments.json` holds it, before that rewrite (TR5).
     pub(crate) fn resolve(&self, entry: &str, anchor: &str) -> Resolved {
-        match self.copy(entry, anchor) {
-            Ok(c) => Resolved {
-                attrs: format!(
-                    " data-tx-src=\"{}\" data-tx-hash=\"{}\"",
-                    esc(&relative_url(&self.page, &c.path)),
-                    c.hash
-                ),
-                children: c.html.to_string(),
+        let found = self.copy(entry, anchor).and_then(|c| {
+            let src = relative_url(&self.page, &c.path);
+            let children = if c.html.contains("<img") {
+                let size = |s: &str| crate::assets::media_size(self.index, &c.file, s);
+                sanitize::rebase_copy_pictures(&c.html, &src, &size)
+                    .map_err(|_| (Why::Copy, self.index.by_id_any(entry)))?
+            } else {
+                c.html.to_string()
+            };
+            Ok((src, children, c.hash))
+        });
+        match found {
+            Ok((src, children, hash)) => Resolved {
+                attrs: format!(" data-tx-src=\"{}\" data-tx-hash=\"{hash}\"", esc(&src)),
+                children,
                 missing: None,
             },
             Err((why, source)) => self.missing(entry, anchor, why, source),
@@ -324,6 +336,7 @@ impl<'a> Site<'a> {
         };
         let c = Found {
             path: e.path.as_str().to_owned(),
+            file: e.file.as_str().into(),
             hash: hash(&html).into(),
             html: html.into(),
         };

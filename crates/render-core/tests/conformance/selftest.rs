@@ -574,3 +574,41 @@ fn an6_fragments_compare_cites_by_place() {
     let other = check(&want, |_| Ok(div("<p>See <cite>(S)</cite>!</p>")));
     assert!(other.is_err());
 }
+
+/// Phase 13 decision E (spec §7.1 amendment): the embedded copy's relative
+/// pictures point at the source page's files, `data-tx-src` first, so the
+/// expectation is compared in that form; a URL, an absolute path and a
+/// fragment stay, and a copy that kept `cat.png` fails.
+#[test]
+fn an6_fragments_pictures_point_at_the_source_page() {
+    use crate::runner::fragments::{check, tx_src, with_pictures_from};
+    use serde_json::json;
+    let hash = format!("sha256-{}", "0".repeat(64));
+    let div = |copy: &str| {
+        format!(
+            "<div class=\"tx\" data-tx-entry=\"e\" data-tx-anchor=\"k\" data-tx-src=\"../e/\" \
+             data-tx-hash=\"{hash}\">{copy}</div>"
+        )
+    };
+    assert_eq!(tx_src(&div("")), Some("../e/"));
+    assert_eq!(
+        with_pictures_from(
+            "<p><img src=\"a b.png\" alt=\"\"><img src=\"https://x.example/c.png\" alt=\"\">\
+             <img src=\"/d.png\" alt=\"\"><img src=\"#e\" alt=\"\"></p>",
+            "../e/"
+        ),
+        "<p><img src=\"../e/a b.png\" alt=\"\"><img src=\"https://x.example/c.png\" alt=\"\">\
+         <img src=\"/d.png\" alt=\"\"><img src=\"#e\" alt=\"\"></p>"
+    );
+    let want = json!({"k": "<figure><img src=\"cat.png\" alt=\"A cat\"></figure>"});
+    let moved = check(&want, |_| {
+        Ok(div(
+            "<figure><img src=\"../e/cat.png\" alt=\"A cat\"></figure>",
+        ))
+    });
+    assert_eq!(moved, Ok(()));
+    let kept = check(&want, |_| {
+        Ok(div("<figure><img src=\"cat.png\" alt=\"A cat\"></figure>"))
+    });
+    assert!(kept.is_err());
+}

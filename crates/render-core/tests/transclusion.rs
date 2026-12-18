@@ -423,7 +423,9 @@ fn tr5_raw_html_in_a_copy_is_balanced() {
     let bold = rc.embed("raw", "bold").unwrap();
     assert!(bold.contains("<b>bold</b>"), "{bold}");
     let img = rc.embed("raw", "img").unwrap();
-    assert!(img.contains("<img src=\"x.png\">"), "{img}");
+    // From the root (no caller), the picture points at the source page's
+    // file (phase 13 decision E).
+    assert!(img.contains("<img src=\"blog/raw/x.png\">"), "{img}");
     assert!(!img.contains("onerror"), "{img}");
     let main = rc.render_preview("page").unwrap().page.unwrap().main;
     assert!(main.contains("<p>After.</p>"), "{main}");

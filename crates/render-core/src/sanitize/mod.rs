@@ -584,6 +584,61 @@ pub(crate) fn sanitize_copy(input: &str) -> Result<String, Box<Diagnostic>> {
     Ok(walked.out)
 }
 
+/// A transclusion copy's pictures, made right for the embedding page
+/// (phase 13 decision E; spec §7.1 as amended; 04 M12(a)). A copy's
+/// relative picture `src` is relative to the source page; on the
+/// embedding page it becomes `base` (the source page from the embedding
+/// page, as `data-tx-src` gives it) followed by the `src`, so it names the
+/// file the source page publishes, never one in the embedding entry's
+/// folder. A picture with neither `width` nor `height` gets the size
+/// `size` gives for its original `src` (R7). URLs, absolute paths and
+/// fragment-only `src` stay as they are. `fragments.json` keeps the copy
+/// as the source page has it. `copy` is render-core's own copy markup,
+/// which meets the `module` profile; `E-BUDGET` if the result would pass
+/// the byte cap.
+pub(crate) fn rebase_copy_pictures(
+    copy: &str,
+    base: &str,
+    size: &dyn Fn(&str) -> Option<(u32, u32)>,
+) -> Result<String, Box<Diagnostic>> {
+    let profile = Profile::Module {
+        custom_elements: &[],
+    };
+    let (mut tree, root) = parse_html(copy, LIMITS)?;
+    for (id, _) in media::elements(&tree, root) {
+        let Some(tree::Data::Element { name, attrs, .. }) =
+            tree.nodes.get_mut(id).map(|n| &mut n.data)
+        else {
+            continue;
+        };
+        if name.ns != ns!(html) || &*name.local != "img" {
+            continue;
+        }
+        let Some(src) = media::attr(attrs, "src").map(str::to_owned) else {
+            continue;
+        };
+        if crate::publish::is_external(&src) {
+            continue;
+        }
+        let unsized_picture =
+            media::attr(attrs, "width").is_none() && media::attr(attrs, "height").is_none();
+        if unsized_picture && let Some((w, h)) = size(&src) {
+            media::set(attrs, "width", &w.to_string());
+            media::set(attrs, "height", &h.to_string());
+        }
+        media::set(attrs, "src", &format!("{base}{src}"));
+    }
+    let walked =
+        Walk::new(&profile, Mode::Clean, Syntax::Html, LIMITS.bytes).run(&tree, root, Ctx::Html);
+    if walked.over_bytes || walked.out.len() > LIMITS.bytes {
+        return Err(budget(format!(
+            "the copy would be more than {} bytes",
+            LIMITS.bytes
+        )));
+    }
+    Ok(walked.out)
+}
+
 /// The tree `markup` parses to under `profile`'s parser, before any policy
 /// applies: one line per node in document order, as
 /// `<depth> element <ns> <name>`, `<depth> attr <name> <json value>` and

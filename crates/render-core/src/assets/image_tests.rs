@@ -222,3 +222,54 @@ fn m12_copy_pictures_not_sized_against_the_embedding_entry() {
     assert!(main.contains("<img src=\"fig.png\" alt=\"c\">"), "{main}");
     assert_eq!(warning_codes(&a), [W_IMG_SIZE]);
 }
+
+/// Phase 13 decision E (spec §7.1 amendment), 04 M12(a), R7: in a copy on
+/// another page, a relative picture points at the file the source page
+/// publishes, through `data-tx-src`, and takes its size from the source
+/// entry's media; a URL stays and a missing file stays unsized.
+/// `fragments.json` keeps the copy as the source page has it, and
+/// `data-tx-hash` is its hash.
+#[test]
+fn m12_copy_pictures_point_at_the_source_page() {
+    let body = "[]{anchor-block=fig}![c](a%20b.png) ![n](gone.png) \
+                ![f](https://example.org/x.png)";
+    let top = |id: &str, body: &str| {
+        (
+            format!("_source/{id}.md"),
+            format!(
+                "+++\nid = \"{id}\"\nmodule = \"t.root@1\"\n+++\n::: title\nT\n:::\n\
+                 ::: body\n{body}\n:::\n"
+            ),
+        )
+    };
+    let mut rc = site_with(
+        "publish",
+        files(),
+        &[
+            kid_entry("src", "S", "", body),
+            kid_entry("near", "N", "", "![](tx:src#fig)"),
+            top("notes", "![](tx:src#fig)"),
+        ],
+    );
+    let json = rc.fragments_json("src").ok().flatten().unwrap_or_default();
+    let frag: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+    let copy = frag["fig"]["html"].as_str().unwrap_or_default();
+    assert!(copy.contains("<img src=\"a%20b.png\" alt=\"c\">"), "{copy}");
+    let hash = frag["fig"]["hash"].as_str().unwrap_or_default();
+    for (page, base) in [("notes", "../blog/src/"), ("near", "../src/")] {
+        let out = rc.render_preview(page).expect("rendered");
+        let main = out.page.map(|p| p.main).unwrap_or_default();
+        for want in [
+            format!("data-tx-src=\"{base}\" data-tx-hash=\"{hash}\""),
+            format!("<img src=\"{base}a%20b.png\" alt=\"c\" width=\"640\" height=\"480\">"),
+            format!("<img src=\"{base}gone.png\" alt=\"n\">"),
+            "<img src=\"https://example.org/x.png\" alt=\"f\">".to_owned(),
+        ] {
+            assert!(main.contains(&want), "{want}\n{main}");
+        }
+    }
+    // A module's own embed, for the caller's page.
+    call(&mut rc, "t.root", Some("notes"));
+    let div = rc.embed("src", "fig").unwrap_or_default();
+    assert!(div.contains("<img src=\"../blog/src/a%20b.png\""), "{div}");
+}
