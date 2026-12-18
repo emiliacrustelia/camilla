@@ -72,10 +72,17 @@ pub fn shared_filesystem(path: &Path) -> io::Result<Option<&'static str>> {
 ///
 /// - Unix: mode 0700, set through a handle opened with `O_NOFOLLOW`. A folder
 ///   that another OS user owns is refused.
-/// - Windows: the current user becomes the owner, and the folder gets a
-///   protected DACL (inherited entries removed) with one entry: full access
-///   for the current user, inherited by the files and folders created in it.
-///   A folder whose owner doesn't let us change its security is refused.
+/// - Windows: everything after creation goes through one handle to the
+///   folder itself, opened without following reparse points and without
+///   `FILE_SHARE_DELETE`. The current user becomes the owner, and the folder
+///   gets a protected DACL (inherited entries removed) with one entry: full
+///   access for the current user, inherited by the files and folders created
+///   in it and propagated to those already there. A folder owned by anyone
+///   but the current user is refused; so is one owned by
+///   BUILTIN\Administrators, unless they are the process token's default
+///   owner (an elevated run). A folder that is already private is left as it
+///   is. A drive that can't keep permissions (FAT, exFAT) is an error that
+///   asks for NTFS.
 pub fn make_private_dir(path: &Path) -> io::Result<()> {
     imp::make_private_dir(path)
 }
@@ -86,14 +93,17 @@ pub fn make_private_dir(path: &Path) -> io::Result<()> {
 /// - Unix: owned by the current user, with no group or other permission
 ///   bits.
 /// - Windows: owned by the current user, with a protected DACL whose only
-///   entry allows the current user.
+///   entry gives the current user full access, inherited by the files and
+///   folders made inside.
 ///
 /// `false` for a file. An error means `path` couldn't be examined.
 pub fn dir_is_private(path: &Path) -> io::Result<bool> {
     imp::dir_is_private(path)
 }
 
-/// The error for a symbolic link where a private folder must be.
+/// The error for a symbolic link where a private folder must be. (Windows
+/// has its own, which names junctions too.)
+#[cfg(unix)]
 fn symlink_refused(path: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
