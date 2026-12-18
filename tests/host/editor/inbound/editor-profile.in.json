@@ -1,0 +1,77 @@
+{
+  "about": "01 §5.1, TR6 (phase 14 decision B): the entries that embed an entry, for one anchor or all, in anchor then path order; neither the anchor nor the entry need exist. The editor profile lists drafts, and an embedding entry without an id has none.",
+  "snapshot": "transclusion-site",
+  "calls": [
+    {
+      "call": "editor.inbound",
+      "args": [
+        "src",
+        null
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "src",
+        "x"
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "src",
+        "y"
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "page",
+        null
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "home",
+        null
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "gone",
+        "x"
+      ]
+    },
+    {
+      "call": "snapshot.apply-delta",
+      "args": [
+        {
+          "json": {
+            "version": 1,
+            "ops": [
+              {
+                "op": "put-entry",
+                "path": "_source/drafts/dr.md",
+                "source": "+++\nid = \"dr\"\nmodule = \"t.echo@0\"\ndraft = true\n+++\n::: title\nT\n:::\n::: body\n![](tx:src#y)\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/blog/noid.md",
+                "source": "+++\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\n![](tx:src#x)\n:::\n"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "src",
+        null
+      ]
+    }
+  ]
+}

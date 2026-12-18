@@ -1,0 +1,70 @@
+[
+  {
+    "call": "editor.inbound",
+    "result": [
+      {
+        "anchor": "x",
+        "id": "page",
+        "path": "blog/page"
+      }
+    ]
+  },
+  {
+    "call": "editor.inbound",
+    "result": [
+      {
+        "anchor": "x",
+        "id": "page",
+        "path": "blog/page"
+      }
+    ]
+  },
+  {
+    "call": "editor.inbound",
+    "result": []
+  },
+  {
+    "call": "editor.inbound",
+    "result": [
+      {
+        "anchor": "w",
+        "id": "src",
+        "path": "blog/src"
+      }
+    ]
+  },
+  {
+    "call": "editor.inbound",
+    "result": []
+  },
+  {
+    "call": "editor.inbound",
+    "result": []
+  },
+  {
+    "call": "snapshot.apply-delta",
+    "result": {
+      "ok": null
+    }
+  },
+  {
+    "call": "editor.inbound",
+    "result": [
+      {
+        "anchor": "x",
+        "id": null,
+        "path": "blog/noid"
+      },
+      {
+        "anchor": "x",
+        "id": "page",
+        "path": "blog/page"
+      },
+      {
+        "anchor": "y",
+        "id": "dr",
+        "path": "drafts/dr"
+      }
+    ]
+  }
+]
