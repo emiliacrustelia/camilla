@@ -21,16 +21,18 @@ wit_bindgen::generate!({
 use std::cell::RefCell;
 
 use exports::site::module::build::{
-    Assembled as WitAssembled, PublishFiles as WitPublishFiles, SharedFile as WitSharedFile,
+    Assembled as WitAssembled, BuildEntry as WitBuildEntry, PublishFiles as WitPublishFiles,
+    SharedFile as WitSharedFile,
 };
 use exports::site::module::content::{AnnotatedEntry as WitAnnotatedEntry, Profile as WitProfile};
 use exports::site::module::site::EntrySummary as WitEntrySummary;
 use exports::site::module::snapshot::Caller as WitCaller;
 use exports::site::module::types::{
-    Diagnostic as WitDiagnostic, HeadMeta as WitHeadMeta, Output as WitOutput, Page as WitPage,
-    Query as WitQuery, Severity as WitSeverity,
+    Diagnostic as WitDiagnostic, HeadMeta as WitHeadMeta, Instance as WitInstance,
+    Output as WitOutput, Page as WitPage, Query as WitQuery, Severity as WitSeverity,
 };
 use render_core::assemble::{Assembled, Resource};
+use render_core::build::{BuildEntry, Instance};
 use render_core::{
     AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Output, Page, Profile,
     PublishFiles, Query, RenderCore, Severity, unimplemented_in,
@@ -257,6 +259,26 @@ pub fn publish_files_to_wit(p: PublishFiles) -> WitPublishFiles {
     }
 }
 
+/// render-core's [`BuildEntry`] as the WIT `build.build-entry` (01 §2.6).
+pub fn build_entry_to_wit(e: BuildEntry) -> WitBuildEntry {
+    WitBuildEntry {
+        id: e.id,
+        file: e.file,
+        module: e.module,
+        version: e.version,
+    }
+}
+
+/// render-core's [`Instance`] as the WIT `types.instance` (01 §2.6, A7).
+pub fn instance_to_wit(i: Instance) -> WitInstance {
+    WitInstance {
+        id: i.id,
+        path: i.path,
+        header: i.header,
+        sections: i.sections,
+    }
+}
+
 /// The `E-UNIMPLEMENTED` error for a function `phase` builds, as WIT
 /// (phase 06 task 2).
 fn unimplemented(function: &str, phase: u8) -> WitDiagnostic {
@@ -436,18 +458,30 @@ mod snapshot_impl {
 
 mod build_impl {
     use super::exports::site::module::build::{
-        Assembled, Guest, MediaCopy, PublishFiles, SharedFile,
+        Assembled, BuildEntry, EntryInstance, Guest, MediaCopy, PublishFiles, SharedFile,
     };
     use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
     use super::{
-        Component, assembled_to_wit, diagnostics_to_wit, output_from_wit, publish_files_to_wit,
-        resource_from_wit, unimplemented, with_core,
+        Component, assembled_to_wit, build_entry_to_wit, diagnostics_to_wit, instance_to_wit,
+        output_from_wit, publish_files_to_wit, resource_from_wit, unimplemented, with_core,
     };
 
     impl Guest for Component {
         fn publish_view() -> Result<PublishFiles, Vec<Diagnostic>> {
             with_core(|core| core.publish_view())
                 .map(publish_files_to_wit)
+                .map_err(diagnostics_to_wit)
+        }
+
+        fn entries() -> Result<Vec<BuildEntry>, Vec<Diagnostic>> {
+            with_core(|core| core.entries())
+                .map(|es| es.into_iter().map(build_entry_to_wit).collect())
+                .map_err(diagnostics_to_wit)
+        }
+
+        fn instance(id: EntryId) -> Result<EntryInstance, Vec<Diagnostic>> {
+            with_core(|core| core.instance(&id))
+                .map(instance_to_wit)
                 .map_err(diagnostics_to_wit)
         }
 
@@ -850,6 +884,67 @@ mod tests {
                 .publish_view()
                 .map(publish_files_to_wit)
                 .map_err(diagnostics_to_wit)
+        );
+    }
+
+    /// 01 §2.6, A7 (phase 13): `build.entries` and `build.instance` answer
+    /// as render-core does, refusals included.
+    #[test]
+    fn a7_build_entries_and_instance_delegate_to_render_core() {
+        reset_core();
+        let mut expected = RenderCore::new();
+        let check = |expected: &RenderCore| {
+            assert_eq!(
+                <Component as build::Guest>::entries(),
+                expected
+                    .entries()
+                    .map(|es| es.into_iter().map(build_entry_to_wit).collect())
+                    .map_err(diagnostics_to_wit)
+            );
+            for id in ["e1", "gone"] {
+                assert_eq!(
+                    <Component as build::Guest>::instance(id.to_owned()),
+                    expected
+                        .instance(id)
+                        .map(instance_to_wit)
+                        .map_err(diagnostics_to_wit)
+                );
+            }
+        };
+        check(&expected);
+        let snap = br#"{"version":1,"profile":"publish","entries":[{"path":"_source/e.md",
+            "source":"+++\nid = \"e1\"\n+++\n::: title\nT\n:::\n::: body\nB\n:::\n"}]}"#;
+        assert_eq!(<Component as snapshot::Guest>::load(snap.to_vec()), Ok(()));
+        expected.load(snap).expect("loads");
+        check(&expected);
+        let inst = <Component as build::Guest>::instance("e1".to_owned()).expect("instance");
+        assert_eq!((inst.id.as_str(), inst.path.as_str()), ("e1", "e"));
+        assert_eq!(inst.header, r#"{"id":"e1"}"#);
+        assert_eq!(
+            inst.sections,
+            [
+                ("title".to_owned(), "T\n".to_owned()),
+                ("body".to_owned(), "B\n".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn a7_build_entry_to_wit_maps_every_field() {
+        let e = build_entry_to_wit(BuildEntry {
+            id: "e1".to_owned(),
+            file: "_source/e.md".to_owned(),
+            module: "core.blog".to_owned(),
+            version: "1.0.0".to_owned(),
+        });
+        assert_eq!(
+            (e.id, e.file, e.module, e.version),
+            (
+                "e1".to_owned(),
+                "_source/e.md".to_owned(),
+                "core.blog".to_owned(),
+                "1.0.0".to_owned()
+            )
         );
     }
 

@@ -1,0 +1,10 @@
+{
+  "about": "Every published entry, sorted by file, with its module and version as the lock resolves them; the draft is absent (01 §2.2, §2.6; D9, 04 M12(a); phase 13).",
+  "snapshot": "assembly-site-publish",
+  "calls": [
+    {
+      "call": "build.entries",
+      "args": []
+    }
+  ]
+}

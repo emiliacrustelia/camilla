@@ -1,0 +1,37 @@
+{
+  "about": "The build's entries come only from a publish snapshot (E-ASSEMBLY-PROFILE), and E-SNAPSHOT before any is loaded (phase 13).",
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "build.entries",
+      "args": []
+    },
+    {
+      "call": "snapshot.load",
+      "args": [
+        {
+          "json": {
+            "version": 1,
+            "profile": "editor",
+            "entries": [
+              {
+                "path": "_source/e.md",
+                "source": "+++\nid = \"e1\"\n+++\n::: title\nT\n:::\n::: body\nB\n:::\n"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "call": "build.entries",
+      "args": []
+    },
+    {
+      "call": "build.instance",
+      "args": [
+        "e1"
+      ]
+    }
+  ]
+}

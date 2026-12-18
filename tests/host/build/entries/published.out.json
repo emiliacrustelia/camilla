@@ -1,0 +1,33 @@
+[
+  {
+    "call": "build.entries",
+    "result": {
+      "ok": [
+        {
+          "file": "_source/blog/margins.md",
+          "id": "margins",
+          "module": "t.page",
+          "version": "1.0.0"
+        },
+        {
+          "file": "_source/blog/plain.md",
+          "id": "plain",
+          "module": "t.plain",
+          "version": "1.0.0"
+        },
+        {
+          "file": "_source/index.md",
+          "id": "home",
+          "module": "t.plain",
+          "version": "1.0.0"
+        },
+        {
+          "file": "_source/news.md",
+          "id": "news",
+          "module": "t.contrib",
+          "version": "0.1.0"
+        }
+      ]
+    }
+  }
+]
