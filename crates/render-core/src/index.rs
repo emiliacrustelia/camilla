@@ -439,6 +439,9 @@ pub(crate) struct ManifestEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SiteIndex {
     pub profile: IndexProfile,
+    /// The capability prefix of a `preview` snapshot, `/p/<cap>/` (phase
+    /// 15; 01 §6.2, §7.5); `None` in every other profile.
+    pub prefix: Option<String>,
     /// Entries by logical path.
     pub entries: BTreeMap<String, IndexedEntry>,
     pub config: Option<SiteConfig>,
@@ -461,6 +464,50 @@ pub(crate) struct SiteIndex {
 
 fn snapshot_error(message: impl Into<String>) -> Vec<Diagnostic> {
     vec![rc_error(E_SNAPSHOT, message)]
+}
+
+/// The most bytes a preview's capability prefix may have.
+const MAX_PREFIX_BYTES: usize = 256;
+
+/// A `preview` snapshot's capability prefix, checked (phase 15; 01 §6.2):
+/// required there and refused elsewhere; a rooted path of one or more
+/// segments of ASCII letters, digits, `-` and `_`, ending in `/`
+/// (`/p/<cap>/`). It goes into URLs and the `<base>` element render-core
+/// writes, so nothing else may be in it.
+fn preview_prefix(
+    profile: IndexProfile,
+    prefix: Option<String>,
+) -> Result<Option<String>, Vec<Diagnostic>> {
+    match (profile, prefix) {
+        (IndexProfile::Preview, Some(p)) => {
+            let ok = p.len() <= MAX_PREFIX_BYTES
+                && p.strip_prefix('/')
+                    .and_then(|r| r.strip_suffix('/'))
+                    .is_some_and(|r| {
+                        r.split('/').all(|seg| {
+                            !seg.is_empty()
+                                && seg
+                                    .bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                        })
+                    });
+            if ok {
+                Ok(Some(p))
+            } else {
+                Err(snapshot_error(
+                    "the preview prefix must be a rooted path of letters, digits, - and _ \
+                     segments ending in / (/p/<cap>/)",
+                ))
+            }
+        }
+        (IndexProfile::Preview, None) => Err(snapshot_error(
+            "a preview snapshot needs its capability prefix",
+        )),
+        (_, Some(_)) => Err(snapshot_error(
+            "only a preview snapshot has a capability prefix",
+        )),
+        (_, None) => Ok(None),
+    }
 }
 
 /// Validates an entry file path: a safe path that maps to an entry.
@@ -568,10 +615,12 @@ impl SiteIndex {
             let assets = asset_list(&m.id, &m.version, &m.assets)?;
             manifests.insert(key, parse_manifest(&m.id, &m.version, &m.source, assets));
         }
+        let prefix = preview_prefix(snap.profile, snap.prefix)?;
         let (config, config_error) = parse_config(snap.config.as_deref());
         let (lock, lock_error) = parse_lock(snap.lock.as_deref());
         let mut index = SiteIndex {
             profile: snap.profile,
+            prefix,
             entries,
             config,
             config_error,
@@ -929,7 +978,7 @@ impl SiteIndex {
     /// Whether this entry is in the profile's view (DEC-14 D9).
     pub(crate) fn visible(&self, e: &IndexedEntry) -> bool {
         match self.profile {
-            IndexProfile::Editor => true,
+            IndexProfile::Editor | IndexProfile::Preview => true,
             IndexProfile::Publish => e.blocking_errors().next().is_none() && !e.is_draft(),
         }
     }

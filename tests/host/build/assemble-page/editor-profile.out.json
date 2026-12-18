@@ -7,7 +7,7 @@
           "code": "E-ASSEMBLY-PROFILE",
           "entry": "e1",
           "field": null,
-          "message": "pages are assembled only from a publish snapshot",
+          "message": "pages are assembled only from a publish or preview snapshot",
           "part": null,
           "range": null,
           "severity": "error"

@@ -352,7 +352,8 @@ impl RenderCore {
     }
 
     /// `build.instance` (01 §2.6, A7): the published entry with ID `id` as
-    /// its module renders it. Publish snapshots only.
+    /// its module renders it. Publish and preview snapshots only (phase 15:
+    /// in a preview one, drafts too).
     pub fn instance(&self, id: &str) -> Result<build::Instance, Vec<Diagnostic>> {
         match self.index.as_ref() {
             Some(index) => build::instance(index, id),
@@ -632,7 +633,8 @@ impl RenderCore {
     /// `build.assemble-page` (01 §3.2, §4.1; phase 12 decision A): the
     /// whole page of the entry with ID `id`, from what its module's
     /// `render` returned and the shared files the host publishes. Publish
-    /// snapshots only.
+    /// and preview snapshots only; a preview one assembles in the preview
+    /// output profile (phase 15, 01 §7.5).
     pub fn assemble_page(
         &self,
         id: &str,
