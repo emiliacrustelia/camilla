@@ -1,18 +1,20 @@
-//! The preview capability route `/p/{cap}/…` (04 M4, M8, T3.1, T3.2; 01
-//! §6.4, §7.4; DEC-14 D6; phase 14 task 10).
+//! The preview capability route `/p/{cap}/…` and preview delivery,
+//! `/preview/bundle` and `/preview/snapshot` (04 M4, M8, T3.1, T3.2; 01
+//! §6.2, §6.4, §7.1, §7.4; DEC-14 D6, D9; phase 14 task 10 and plan
+//! decision I).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;
 
-use std::io::Write;
+use std::io::{Read, Write};
 
 use api::routes::cap::IMMUTABLE;
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use common::{Session, Svc, body, header, req};
+use common::{Session, Svc, body, header, json, req};
 use module_host::cache::sha256_hex;
 use secrecy::ExposeSecret;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const ENTRY_A: &[u8] = b"+++\nid = \"01jd0000000000000000000000\"\nmodule = \"t.page\"\n+++\n::: title\nA\n:::\n::: body\nText.\n:::\n";
 const DRAFT_B: &[u8] = b"+++\nid = \"01jd0000000000000000000001\"\nmodule = \"t.page\"\ndraft = true\n+++\n::: title\nB\n:::\n::: body\nDraft.\n:::\n";
@@ -349,4 +351,100 @@ async fn m4_p_works_cross_site_without_a_cookie() {
         )
         .await;
     assert_eq!(no_session.status(), StatusCode::UNAUTHORIZED);
+}
+
+// Preview delivery (01 §6.2, §7.1; plan decision I).
+
+async fn bundle(svc: &Svc, s: &Session) -> Value {
+    let res = svc.send(s.get("/api/v1/preview/bundle")).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    json(res).await
+}
+
+async fn current_rev(svc: &Svc, s: &Session) -> String {
+    let j = json(svc.send(s.get("/api/v1/changes")).await).await;
+    j["rev"].as_str().unwrap().to_owned()
+}
+
+/// Plan decision I, D6, D9: the snapshot is gzip JSON `{rev, snapshot}`
+/// in the Editor profile, drafts included, its rev the feed's, and media
+/// only as metadata.
+#[tokio::test]
+async fn i_snapshot_is_gzip_editor_profile_without_media_bytes() {
+    let svc = site().await;
+    let s = svc.session().await;
+    let res = svc.send(s.get("/api/v1/preview/snapshot")).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(header(res.headers(), "content-encoding"), "gzip");
+    assert_eq!(header(res.headers(), "content-type"), "application/json");
+    let gz = body(res).await;
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(gz.as_slice())
+        .read_to_string(&mut text)
+        .unwrap();
+    let v: Value = serde_json::from_str(&text).unwrap();
+
+    assert_eq!(v["rev"], current_rev(&svc, &s).await);
+    let snap = &v["snapshot"];
+    assert_eq!(snap["profile"], "editor");
+    let entries = snap["entries"].as_array().unwrap();
+    let draft = entries
+        .iter()
+        .find(|e| e["path"] == "_source/b.md")
+        .expect("the draft is in the Editor snapshot");
+    assert!(draft["source"].as_str().unwrap().contains("draft = true"));
+    assert!(entries.iter().any(|e| e["path"] == "_source/a.md"));
+
+    let pic = snap["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"] == PNG_PATH)
+        .expect("the PNG's metadata");
+    assert_eq!(pic["mime"], "image/png");
+    assert_eq!(pic["bytes"], png().len());
+    assert_eq!(
+        (pic["width"].clone(), pic["height"].clone()),
+        (json!(2), json!(3))
+    );
+    for k in pic.as_object().unwrap().keys() {
+        assert!(
+            ["path", "bytes", "mime", "width", "height"].contains(&k.as_str()),
+            "unexpected {k}"
+        );
+    }
+    assert!(
+        !text.contains(CANARY),
+        "media bytes leaked into the snapshot"
+    );
+}
+
+/// 01 §6.2, §7.1: the bundle names the session's own capability prefix,
+/// the rev, and a render-core URL that serves the embedded bytes; the jco
+/// glue and the modules are phase 15's.
+#[tokio::test]
+async fn i_bundle_names_the_session_cap_and_a_working_wasm_url() {
+    let svc = site().await;
+    let s = svc.session().await;
+    let b = bundle(&svc, &s).await;
+    let p = prefix(&svc, &s);
+    assert_eq!(b["prefix"], p);
+    assert_eq!(b["rev"], current_rev(&svc, &s).await);
+    assert_eq!(b["render-core"]["glue"], json!([]));
+    assert_eq!(b["modules"], json!([]));
+    let sha = sha256_hex(&svc.state.render_core);
+    let url = b["render-core"]["wasm"].as_str().unwrap();
+    assert_eq!(url, format!("{p}rc/{sha}.wasm"));
+
+    let res = svc.send(frame(Method::GET, url)).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(header(res.headers(), "content-type"), "application/wasm");
+    assert_eq!(header(res.headers(), "cache-control"), IMMUTABLE);
+    assert_contained(res.headers(), url);
+    assert_eq!(body(res).await, &*svc.state.render_core);
+
+    let other = svc.session().await;
+    let theirs = bundle(&svc, &other).await;
+    assert_eq!(theirs["prefix"], prefix(&svc, &other));
+    assert_ne!(theirs["prefix"], b["prefix"]);
 }
