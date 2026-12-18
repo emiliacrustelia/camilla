@@ -24,6 +24,8 @@ const XMP_SIG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const MAX_CHUNK: usize = 0x7FFF_FFFF;
 /// The largest decoded raw profile: 16 MiB.
 const MAX_PROFILE: usize = 16 << 20;
+/// At most this many chunks, far above a real file's (04 M9).
+const MAX_CHUNKS: usize = 1 << 20;
 
 #[derive(Debug)]
 struct Chunk {
@@ -41,6 +43,9 @@ fn parse(b: &[u8]) -> Result<(Vec<Chunk>, usize), MetaError> {
     let mut chunks = Vec::new();
     let mut p = crate::PNG_SIGNATURE.len();
     loop {
+        if chunks.len() >= MAX_CHUNKS {
+            return Err(MetaError::Malformed("PNG chunk count"));
+        }
         let len = crate::bytes::be_u32_at(b, p).ok_or(MetaError::Truncated("PNG chunk"))?;
         let len = crate::bytes::to_usize(len, "PNG chunk length")?;
         if len > MAX_CHUNK {
@@ -442,6 +447,20 @@ pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 04 M9 (phase 13 security review): a file of more empty chunks than
+    /// the cap is refused before its list grows further.
+    #[test]
+    fn m9_png_chunk_count_is_capped() {
+        let mut b = crate::PNG_SIGNATURE.to_vec();
+        for _ in 0..=MAX_CHUNKS {
+            b.extend_from_slice(&[0, 0, 0, 0, b't', b'E', b'X', b't', 0, 0, 0, 0]);
+        }
+        assert_eq!(
+            parse(&b).err(),
+            Some(MetaError::Malformed("PNG chunk count"))
+        );
+    }
 
     /// A raw profile text in ImageMagick's layout.
     fn encode_raw(name_line: &[u8], payload: &[u8]) -> Vec<u8> {
