@@ -36,5 +36,5 @@ Sources: 01 §1.1, §7; DEC-4, DEC-5, DEC-14 D2; research/module-editor-ui.md §
 
 ## Tests
 
-- Unit tests with Vitest. End-to-end with Playwright against `site-editor serve` running a fixture workspace in a temporary data directory.
+- Unit tests with Vitest. End-to-end with Playwright against `camilla serve` running a fixture workspace in a temporary data directory.
 - Before opening a PR, run the `design-reviewer` agent on the screens you changed, at the viewports 03 lists for that design.

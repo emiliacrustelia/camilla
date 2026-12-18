@@ -2,14 +2,14 @@
 
 ## The project in brief
 
-Camilla is a personal-website framework. One Rust binary, `site-editor`, runs on the author's desktop and listens on loopback only. It serves a Vue 3 editor UI, hosts content modules as WASM components in wasmtime, builds a static site into `site/`, and publishes it to GitHub Pages. Each Save makes a commit on a `save/*` branch and opens a PR; the PR auto-merges once the `site-checks` responsive checks pass, and then a deploy workflow publishes `site/`. `render-core` ships as one artifact, `render-core.wasm`, which runs in wasmtime on the server and through jco in the browser preview worker. Iteration 1 is local mode only, and modules are written by the author, so the module threat model is bugs, not malice (SEC5). The look and feel come from Figma (G6).
+Camilla is a personal-website framework. One Rust binary, `camilla`, runs on the author's desktop and listens on loopback only. It serves a Vue 3 editor UI, hosts content modules as WASM components in wasmtime, builds a static site into `site/`, and publishes it to GitHub Pages. Each Save makes a commit on a `save/*` branch and opens a PR; the PR auto-merges once the `site-checks` responsive checks pass, and then a deploy workflow publishes `site/`. `render-core` ships as one artifact, `render-core.wasm`, which runs in wasmtime on the server and through jco in the browser preview worker. Iteration 1 is local mode only, and modules are written by the author, so the module threat model is bugs, not malice (SEC5). The look and feel come from Figma (G6).
 
 ## Planning documents: what to read, and what wins
 
 Authority, highest first. If two sources disagree, the higher one wins, and you raise a CONFLICT (below):
 
 1. `planning/REQUIREMENTS.md`: requirement IDs (G, P, R, E, S, M, W, TR, EX, D, B, AN, A, SEC, X).
-2. `planning/ARCHITECTURE_NOTES.md`: decisions DEC-1 to DEC-28. These are binding, and a later DEC amends an earlier one (DEC-14 holds D1–D18; DEC-15 holds the follow-up confirmations; DEC-16 to DEC-19 hold the spike results of phases 01 to 04; DEC-20 holds the phase 05 doc-review decisions, cited as DEC-20 D1 to D10; DEC-21 holds the phase 06 decisions; DEC-22 holds the phase 07 decisions; DEC-23 holds the phase 08 decisions; DEC-24 holds the phase 08 follow-up on the entry source cap; DEC-25 holds the phase 12 decisions; DEC-26 to DEC-28 hold the phase 09 to 11 decisions, folded after DEC-25).
+2. `planning/ARCHITECTURE_NOTES.md`: decisions DEC-1 to DEC-29. These are binding, and a later DEC amends an earlier one (DEC-14 holds D1–D18; DEC-15 holds the follow-up confirmations; DEC-16 to DEC-19 hold the spike results of phases 01 to 04; DEC-20 holds the phase 05 doc-review decisions, cited as DEC-20 D1 to D10; DEC-21 holds the phase 06 decisions; DEC-22 holds the phase 07 decisions; DEC-23 holds the phase 08 decisions; DEC-24 holds the phase 08 follow-up on the entry source cap; DEC-25 holds the phase 12 decisions; DEC-26 to DEC-28 hold the phase 09 to 11 decisions, folded after DEC-25; DEC-29 renames the binary and its names from `site-editor` to `camilla`).
 3. `planning/design/annotation-syntax.md`: the annotation spec, draft 3, approved (DEC-15). Its oracle is `planning/design/annotation_ref/`.
 4. `planning/design/01`–`04`: the design. A PROPOSAL in them is part of the design unless a DEC overrides it.
 5. `planning/design/05-simplifications.md` and `06-fact-check.md`: rationale and corrections.
@@ -57,7 +57,7 @@ The rules in `.claude/rules/` load automatically for matching paths. Follow them
 - `workflows.md`: pinned actions plus `actions.lock`, least privilege, no `pull_request_target` (M15).
 - `rust.md`, `ui-frontend.md`, `docs-style.md`, `planning-docs.md`.
 
-Always, whatever the path: never read, print or commit secrets (`.env*`, keys, tokens, the keychain, the site-editor data directory). Never add a dependency or run a network install without asking (04 M21). Use a throwaway data directory for dev runs (`SITE_EDITOR_DATA_DIR`), never the real one.
+Always, whatever the path: never read, print or commit secrets (`.env*`, keys, tokens, the keychain, the camilla data directory). Never add a dependency or run a network install without asking (04 M21). Use a throwaway data directory for dev runs (`CAMILLA_DATA_DIR`), never the real one.
 
 ## Testing and verification: nothing is done until checks pass
 

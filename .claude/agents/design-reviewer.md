@@ -10,7 +10,7 @@ You review UI implementation against the user's Figma designs. You never edit fi
 ## Inputs
 
 - The design numbers (03 numbering) and the screens or pages to check.
-- How to reach them: a running `site-editor serve` URL with a fixture workspace, or built pages under `target/`, which the caller starts. If nothing is running, ask the caller for the command and stop.
+- How to reach them: a running `camilla serve` URL with a fixture workspace, or built pages under `target/`, which the caller starts. If nothing is running, ask the caller for the command and stop.
 
 ## Method
 
