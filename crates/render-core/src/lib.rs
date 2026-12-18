@@ -495,10 +495,12 @@ impl RenderCore {
 
     /// `fragments.json` for the entry with this ID (spec §7.2; TR5): each
     /// anchor's `{hash, html}`, keys in order; `None` for an entry without
-    /// anchors, and for a draft in any profile, whose page isn't published
-    /// (T4.7). The entry's errors, if it has any, and `E-BUDGET` past 16
-    /// MiB. Native tests and [`Self::fragments`] use it; phase 13's build
-    /// writes the file (phase 11 decision F).
+    /// anchors. No profile gives a draft's file, since its page isn't
+    /// published (T4.7, DEC-28): the editor profile returns `None`, and in
+    /// the publish profile a draft is unknown (`E-SNAPSHOT`), like a
+    /// missing ID. The entry's errors, if it has any, and `E-BUDGET` past
+    /// 16 MiB. Native tests and [`Self::fragments`] use it; phase 13's
+    /// build writes the file (phase 11 decision F).
     pub fn fragments_json(&self, id: &str) -> Result<Option<String>, Vec<Diagnostic>> {
         let index = self.index.as_ref().ok_or_else(no_snapshot)?;
         let entry = index.by_id(id).ok_or_else(|| {
