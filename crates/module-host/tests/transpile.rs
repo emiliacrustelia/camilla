@@ -178,12 +178,49 @@ fn s05_transpile_is_deterministic() {
     }
 }
 
+/// `(component (import "<name>" (instance)))` in the binary format: the
+/// component header, a type section with one empty instance type, and an
+/// import section with `name` of that type. Names stay under 128 bytes, so
+/// every length is one LEB128 byte. Written out instead of parsing WAT, so
+/// the tests need no text-format crate (04 M21).
+fn component_importing(name: &str) -> Vec<u8> {
+    let name = name.as_bytes();
+    let n = u8::try_from(name.len()).unwrap();
+    assert!(n < 0x80);
+    let mut out = vec![0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00]; // \0asm, component
+    out.extend([0x07, 0x03, 0x01, 0x42, 0x00]); // type section: (instance)
+    out.extend([0x0a, n + 5, 0x01, 0x00, n]); // import section, one plain name
+    out.extend(name);
+    out.extend([0x05, 0x00]); // (instance (type 0))
+    out
+}
+
+/// `(module (func (export "f")))`: a core module, not a component.
+const CORE_MODULE: [u8; 31] = [
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // \0asm, version 1
+    0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type: (func)
+    0x03, 0x02, 0x01, 0x00, // func 0 of type 0
+    0x07, 0x05, 0x01, 0x01, 0x66, 0x00, 0x00, // export "f" func 0
+    0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b, // code: empty body
+];
+
+/// The helper writes what the text format means (checked once against
+/// `wat` 1.264.0 when this replaced it).
+#[test]
+fn component_importing_matches_the_text_format() {
+    let mut want = vec![
+        0, 97, 115, 109, 13, 0, 1, 0, 7, 3, 1, 66, 0, 10, 15, 1, 0, 10,
+    ];
+    want.extend(b"env:host/x");
+    want.extend([5, 0]);
+    assert_eq!(component_importing("env:host/x"), want);
+}
+
 /// A component importing WASI is refused before the transpiler runs: no
 /// WASI is ever provided (01 §4.2, rules "no WASI is ever linked").
 #[test]
 fn m4_wasi_import_is_refused() {
-    let wasm =
-        wat::parse_str(r#"(component (import "wasi:cli/environment@0.2.0" (instance)))"#).unwrap();
+    let wasm = component_importing("wasi:cli/environment@0.2.0");
     let e = transpile(&wasm).unwrap_err();
     let TranspileError::Import(name, why) = &e else {
         panic!("{e:?}");
@@ -192,14 +229,13 @@ fn m4_wasi_import_is_refused() {
     assert!(why.contains("WASI"), "{why}");
     assert!(e.to_string().contains("wasi:cli/environment@0.2.0"), "{e}");
 
-    let other = wat::parse_str(r#"(component (import "env:host/x" (instance)))"#).unwrap();
+    let other = component_importing("env:host/x");
     assert!(matches!(
         transpile(&other).unwrap_err(),
         TranspileError::Import(..)
     ));
     // An import of site:module passes the check (install checks which).
-    let ok =
-        wat::parse_str(r#"(component (import "site:module/content@0.1.0" (instance)))"#).unwrap();
+    let ok = component_importing("site:module/content@0.1.0");
     assert!(!matches!(
         transpile(&ok),
         Err(TranspileError::Import(..) | TranspileError::NotAComponent(_))
@@ -210,9 +246,8 @@ fn m4_wasi_import_is_refused() {
 /// refused with an error, never a panic.
 #[test]
 fn m4_non_component_inputs_are_refused() {
-    let core = wat::parse_str("(module (func (export \"f\")))").unwrap();
     for (what, bytes) in [
-        ("a core module", core),
+        ("a core module", CORE_MODULE.to_vec()),
         ("garbage", b"\0asm garbage".to_vec()),
         (
             "render-core's own core module",
