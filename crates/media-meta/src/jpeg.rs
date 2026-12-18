@@ -1,5 +1,5 @@
-//! JPEG: APP1 Exif, APP1 XMP and Extended XMP, and the data after the end
-//! marker (S12, DEC-19).
+//! JPEG: APP1 Exif, APP1 XMP and Extended XMP, APP13 IPTC, and the data
+//! after the end marker (S12, DEC-19).
 //!
 //! The file is read as a list of pieces from SOI to EOI: marker segments,
 //! and raw spans (entropy-coded data, standalone markers). Metadata segments
@@ -10,13 +10,14 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::{Finding, FindingKind, MetaError, Orientation, StripOptions, tiff, xmp};
+use crate::{Finding, FindingKind, MetaError, Orientation, StripOptions, iptc, tiff, xmp};
 
 const SOS: u8 = 0xDA;
 const EOI: u8 = 0xD9;
 const SOI: u8 = 0xD8;
 const APP1: u8 = 0xE1;
 const APP2: u8 = 0xE2;
+const APP13: u8 = 0xED;
 const MPF_SIG: &[u8] = b"MPF\0";
 const XMP_SIG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const XMP_EXT_SIG: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
@@ -55,6 +56,8 @@ enum Payload<'a> {
     Xmp(&'a [u8]),
     /// One chunk of an Extended XMP packet.
     XmpExt,
+    /// Photoshop resources, after the "Photoshop 3.0" signature.
+    Irb(&'a [u8]),
     Mpf,
     Other,
 }
@@ -65,6 +68,9 @@ fn payload(marker: u8, d: &[u8]) -> Payload<'_> {
         APP1 if d.starts_with(XMP_SIG) => Payload::Xmp(&d[XMP_SIG.len()..]),
         APP1 if d.starts_with(XMP_EXT_SIG) => Payload::XmpExt,
         APP2 if d.starts_with(MPF_SIG) => Payload::Mpf,
+        APP13 if d.starts_with(iptc::PHOTOSHOP_SIG) => {
+            Payload::Irb(&d[iptc::PHOTOSHOP_SIG.len()..])
+        }
         _ => Payload::Other,
     }
 }
@@ -247,6 +253,7 @@ pub(crate) fn scan(b: &[u8], out: &mut Vec<Finding>) -> Result<(), MetaError> {
         match payload(*marker, &b[data.clone()]) {
             Payload::Exif(t) => tiff::scan(t, "APP1 Exif", out)?,
             Payload::Xmp(x) => xmp::scan(x, "APP1 XMP", out)?,
+            Payload::Irb(r) => iptc::scan_irb(r, "APP13 IPTC", out)?,
             Payload::XmpExt | Payload::Mpf | Payload::Other => {}
         }
     }
@@ -309,6 +316,11 @@ pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> 
                     },
                     Payload::Xmp(x) => match xmp::scrub(x, opts)? {
                         Some(new) => Edit::Replace(with_prefix(XMP_SIG, &new)),
+                        None => Edit::Keep,
+                    },
+                    // Shorter: the datasets go and the block is rebuilt.
+                    Payload::Irb(r) => match iptc::scrub_irb(r, opts)? {
+                        Some(new) => Edit::Replace(with_prefix(iptc::PHOTOSHOP_SIG, &new)),
                         None => Edit::Keep,
                     },
                     Payload::Mpf if drops_trailer => Edit::Drop,
