@@ -306,8 +306,8 @@ impl RenderCore {
     /// anchors with `None`, in anchor then path order (01 §5.1; TR6):
     /// before an anchor that other pages use is renamed or deleted the
     /// editor warns (phase 28), and `move` and `delete` answer `409` with
-    /// them (phase 14). In the publish profile drafts are left out. Not a
-    /// WIT function yet (phase 11 decision F).
+    /// them (phase 14). In the publish profile drafts are left out. WIT
+    /// `editor.inbound` (phase 14 decision B).
     pub fn inbound(&self, id: &str, anchor: Option<&str>) -> Vec<Inbound> {
         self.index
             .as_ref()

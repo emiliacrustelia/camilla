@@ -105,6 +105,15 @@ interface editor {         // DEC-8, 05 B8: the editor loads and saves through r
   // 04 T8.3): the build applies it to every `.svg` it copies, the upload
   // endpoint (phase 14) to every upload. `E-SVG` for a file it can't read.
   sanitize-svg: func(svg: string) -> result<string, list<diagnostic>>;      // phase 13
+  // An entry whose body embeds an anchor of another (01 §5.1, TR6): its
+  // logical path (`blog/on-margins`), its ID if its header has one, and the
+  // anchor it embeds.
+  record inbound-ref { path: string, id: option<entry-id>, anchor: string }
+  // The entries that embed entry `id`'s `anchor`, or any of its anchors
+  // with none, in anchor then path order; drafts are absent from a publish
+  // snapshot. `move` and `delete` answer 409 with them (phase 14), and the
+  // editor warns before an anchor they use is renamed (phase 28).
+  inbound: func(id: entry-id, anchor: option<string>) -> list<inbound-ref>; // phase 14
 }
 
 interface snapshot {       // DEC-10, 05 S1: the one way to build a SiteIndex

@@ -1,0 +1,30 @@
+{
+  "about": "01 §5.1, TR6, D9 (phase 14 decision B): a publish snapshot leaves out drafts, so a draft's embed isn't listed.",
+  "snapshot": "transclusion-site-publish",
+  "calls": [
+    {
+      "call": "snapshot.apply-delta",
+      "args": [
+        {
+          "json": {
+            "version": 1,
+            "ops": [
+              {
+                "op": "put-entry",
+                "path": "_source/drafts/dr.md",
+                "source": "+++\nid = \"dr\"\nmodule = \"t.echo@0\"\ndraft = true\n+++\n::: title\nT\n:::\n::: body\n![](tx:src#y)\n:::\n"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "src",
+        null
+      ]
+    }
+  ]
+}

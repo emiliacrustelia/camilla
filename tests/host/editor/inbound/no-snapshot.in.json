@@ -1,0 +1,13 @@
+{
+  "about": "Phase 14 decision B: with no snapshot loaded, nothing embeds anything.",
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "editor.inbound",
+      "args": [
+        "src",
+        null
+      ]
+    }
+  ]
+}
