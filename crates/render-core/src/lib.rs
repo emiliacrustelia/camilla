@@ -422,6 +422,15 @@ impl RenderCore {
         assets::copy_plan(index, id, self.resolved.get(id))
     }
 
+    /// `editor.sanitize-svg` (01 §3.4; 04 M6, T8.3; phase 13): an SVG file
+    /// through the `svg` profile, as the build applies it to every `.svg`
+    /// it copies and the upload endpoint (phase 14) to every upload.
+    /// `E-SVG` for a file the profile can't read, `E-BUDGET` over a cap,
+    /// `E-POLICY` if the result doesn't read back as itself.
+    pub fn sanitize_svg(&self, svg: &str) -> Result<String, Vec<Diagnostic>> {
+        sanitize::sanitize(svg, &sanitize::Profile::Svg).map_err(|d| vec![*d])
+    }
+
     /// `editor.parse-entry` (spec §4.6, DEC-8; [`editor::parse_entry`]):
     /// the model JSON and the warnings of a valid entry, or every error
     /// (RT4).

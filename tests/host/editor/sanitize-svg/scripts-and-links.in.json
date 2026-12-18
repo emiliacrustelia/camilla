@@ -1,0 +1,24 @@
+{
+  "about": "An SVG file through the svg profile (01 §3.4; 04 M6, T8.3; phase 13): a script, an event handler, a foreignObject and an external reference are gone and the drawing stays; a file that isn't SVG, and one that isn't well-formed, are E-SVG. Needs no snapshot.",
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "editor.sanitize-svg",
+      "args": [
+        "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 10 10\"><script>alert(1)</script><rect width=\"10\" height=\"10\" fill=\"#cc0\" onload=\"alert(2)\"/><foreignObject><p>x</p></foreignObject><use xlink:href=\"https://example.org/a.svg#x\"/><a href=\"javascript:alert(3)\"><circle cx=\"5\" cy=\"5\" r=\"2\"/></a></svg>"
+      ]
+    },
+    {
+      "call": "editor.sanitize-svg",
+      "args": [
+        "<html><body><p>not an SVG</p></body></html>"
+      ]
+    },
+    {
+      "call": "editor.sanitize-svg",
+      "args": [
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect>"
+      ]
+    }
+  ]
+}

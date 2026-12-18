@@ -37,7 +37,7 @@ use render_core::assets::{Asset, MediaCopy};
 use render_core::build::{BuildEntry, Instance};
 use render_core::{
     AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Output, Page, Profile,
-    PublishFiles, Query, RenderCore, Severity, unimplemented_in,
+    PublishFiles, Query, RenderCore, Severity,
 };
 
 thread_local! {
@@ -300,12 +300,6 @@ pub fn media_copy_to_wit(c: MediaCopy) -> WitMediaCopy {
     }
 }
 
-/// The `E-UNIMPLEMENTED` error for a function `phase` builds, as WIT
-/// (phase 06 task 2).
-fn unimplemented(function: &str, phase: u8) -> WitDiagnostic {
-    diagnostic_to_wit(unimplemented_in(function, phase))
-}
-
 // --- The component -------------------------------------------------------------
 
 /// The component: one implementation of every exported interface.
@@ -437,7 +431,7 @@ mod diagnostics_impl {
 mod editor_impl {
     use super::exports::site::module::editor::Guest;
     use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
-    use super::{Component, diagnostics_to_wit, output_to_wit, unimplemented, with_core};
+    use super::{Component, diagnostics_to_wit, output_to_wit, with_core};
 
     impl Guest for Component {
         fn parse_entry(source: String) -> Result<Json, Vec<Diagnostic>> {
@@ -454,8 +448,9 @@ mod editor_impl {
                 .map_err(diagnostics_to_wit)
         }
 
-        fn sanitize_svg(_svg: String) -> Result<String, Vec<Diagnostic>> {
-            Err(vec![unimplemented("editor.sanitize-svg", 13)])
+        /// 01 §3.4, 04 M6, T8.3 (phase 13): the `svg` profile.
+        fn sanitize_svg(svg: String) -> Result<String, Vec<Diagnostic>> {
+            with_core(|core| core.sanitize_svg(&svg)).map_err(diagnostics_to_wit)
         }
     }
 }
@@ -544,7 +539,7 @@ mod tests {
         assets, build, content, diagnostics, editor, site, snapshot, transclusion,
     };
     use super::*;
-    use render_core::{E_UNIMPLEMENTED, Origin};
+    use render_core::Origin;
 
     /// A fresh render-core for a stateful test (tests may share a thread).
     fn reset_core() {
@@ -709,32 +704,33 @@ mod tests {
         assert_eq!(p.local_only, ["_source/drafts/y.md"]);
     }
 
-    /// Asserts `errs` is exactly one `E-UNIMPLEMENTED` naming `function`
-    /// and `phase` (phase 06 task 2).
-    fn assert_unimplemented(errs: &[WitDiagnostic], function: &str, phase: u8) {
-        assert_eq!(errs.len(), 1, "{function}");
-        let d = &errs[0];
-        assert_eq!(d.severity, WitSeverity::Error, "{function}");
-        assert_eq!(d.code, E_UNIMPLEMENTED, "{function}");
-        assert!(d.message.contains(function), "{}", d.message);
-        assert!(
-            d.message.contains(&format!("phase {phase:02}")),
-            "{}",
-            d.message
-        );
-    }
-
+    /// 04 M6, T8.3 (phase 13): `editor.sanitize-svg` answers as
+    /// render-core's `svg` profile does: a script is gone, a file that
+    /// isn't SVG is E-SVG. Phase 13 implements the last function phase 06
+    /// left `E-UNIMPLEMENTED`.
     #[test]
-    fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
-        let s = String::new;
-        let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![(
-            "editor.sanitize-svg",
-            13,
-            <Component as editor::Guest>::sanitize_svg(s()).unwrap_err(),
-        )];
-        for (function, phase, errs) in cases {
-            assert_unimplemented(&errs, function, phase);
+    fn m6_sanitize_svg_delegates_to_render_core() {
+        let core = RenderCore::new();
+        for svg in [
+            "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script>\
+             <rect width=\"1\" height=\"1\" onclick=\"x()\"/></svg>",
+            "<html><body>not svg</body></html>",
+            "",
+        ] {
+            let got = <Component as editor::Guest>::sanitize_svg(svg.to_owned());
+            assert_eq!(
+                got,
+                core.sanitize_svg(svg).map_err(diagnostics_to_wit),
+                "{svg}"
+            );
+            if let Ok(out) = &got {
+                assert!(!out.contains("script") && !out.contains("onclick"), "{out}");
+            }
         }
+        let e =
+            <Component as editor::Guest>::sanitize_svg("<p>x</p>".to_owned()).expect_err("not SVG");
+        assert_eq!(e[0].code, render_core::sanitize::E_SVG);
+        assert_eq!(e[0].severity, WitSeverity::Error);
     }
 
     const ENTRY: &str = "+++\nformat = \"blog-entry/1\"\nid = \"e1\"\n+++\n::: title\nT\n:::\n\

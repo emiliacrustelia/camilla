@@ -374,3 +374,26 @@ fn m9_svg_namespaces_and_nodes_are_capped() {
     let r = sanitize_with(&pis, &Profile::Svg, limits);
     assert_eq!(r.map_err(|d| d.code), Err(E_BUDGET.to_owned()));
 }
+
+/// 04 M6, T8.3 (phase 13; WIT `editor.sanitize-svg`): an uploaded or
+/// published SVG file goes through the `svg` profile: a script and an
+/// event handler are gone, the drawing stays; a file that isn't SVG is
+/// E-SVG, whole, as the sanitizer gives it.
+#[test]
+fn m6_sanitize_svg_refuses_a_script() {
+    let core = crate::RenderCore::new();
+    let out = core
+        .sanitize_svg(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 2 2\">\
+             <script>alert(1)</script><rect width=\"1\" height=\"1\" onload=\"x()\"/></svg>",
+        )
+        .expect("sanitized");
+    assert!(!out.contains("script") && !out.contains("onload"), "{out}");
+    assert!(out.contains("<rect"), "{out}");
+    assert_eq!(svg(&out).ok().as_deref(), Some(out.as_str()));
+    for bad in ["<p>x</p>", "", "<svg"] {
+        let e = core.sanitize_svg(bad).expect_err(bad);
+        assert_eq!(e.len(), 1, "{bad}");
+        assert_eq!(e[0].code, E_SVG, "{bad}");
+    }
+}

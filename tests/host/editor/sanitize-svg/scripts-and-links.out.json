@@ -1,0 +1,40 @@
+[
+  {
+    "call": "editor.sanitize-svg",
+    "result": {
+      "ok": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#cc0\"></rect><use></use><circle cx=\"5\" cy=\"5\" r=\"2\"></circle></svg>"
+    }
+  },
+  {
+    "call": "editor.sanitize-svg",
+    "result": {
+      "err": [
+        {
+          "code": "E-SVG",
+          "entry": null,
+          "field": null,
+          "message": "the file's root element isn't `<svg>` in the SVG namespace",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "editor.sanitize-svg",
+    "result": {
+      "err": [
+        {
+          "code": "E-SVG",
+          "entry": null,
+          "field": null,
+          "message": "the file isn't well-formed XML: the root node was opened but never closed",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]
