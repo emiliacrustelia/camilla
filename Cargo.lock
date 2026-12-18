@@ -533,8 +533,14 @@ dependencies = [
  "imagesize",
  "media-meta",
  "model",
+ "module-host",
  "roxmltree",
+ "semver",
+ "serde_json",
  "sha1",
+ "sha2 0.11.3",
+ "store",
+ "wasmtime",
 ]
 
 [[package]]
