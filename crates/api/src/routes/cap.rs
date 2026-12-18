@@ -29,6 +29,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::rejection::PathRejection;
@@ -46,6 +47,12 @@ use crate::state::AppState;
 /// `Cache-Control` of every resource served here: they are addressed by
 /// content hash, so they never change (01 §7.4).
 pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
+/// A miss rescans the workspace's media only if the change feed moved
+/// since the last scan, or after this long: a scan hashes every file, up to
+/// the 1 GB site cap, so a preview asking again and again for a missing
+/// hash mustn't keep the CPU busy (04 M9 spirit, SEC5 bugs).
+const RESCAN_FLOOR: Duration = Duration::from_secs(10);
 
 /// The capability prefix, `/p/<cap>/` (01 §6.2).
 pub fn prefix(cap: &str) -> String {
@@ -129,7 +136,10 @@ async fn media(
     if !st.sessions.cap_is_valid(&cap) || !is_sha256_hex(&hash) {
         return Err(not_found());
     }
-    match index.find(st.workspace.store(), &hash).await {
+    match index
+        .find(st.workspace.store(), &hash, &st.changes.rev())
+        .await
+    {
         Ok(Some((mime, body))) => Ok(immutable(mime, body)),
         Ok(None) => Err(not_found()),
         Err(e) => Err(ApiError::internal(&e)),
@@ -150,8 +160,10 @@ fn servable(path: &str) -> Option<&'static str> {
 
 /// Workspace media by content hash. The store's ETag is the sha256 hex
 /// of a file's bytes, but a listing has no ETags, so the index hashes the
-/// servable files once and again only on a miss, one rebuild at a time.
-/// A hit is read again and served only if its bytes still have the hash.
+/// servable files once, and again on a miss when the change feed's rev
+/// moved since (an upload or an outside edit) or [`RESCAN_FLOOR`] passed,
+/// one rebuild at a time. A hit is read again and served only if its bytes
+/// still have the hash.
 #[derive(Debug, Default)]
 pub(crate) struct MediaIndex {
     inner: tokio::sync::Mutex<IndexState>,
@@ -164,6 +176,8 @@ struct IndexState {
     generation: u64,
     /// sha256 hex → repository path.
     by_hash: HashMap<String, String>,
+    /// The feed's rev at the last scan, and when it ran.
+    scanned: Option<(String, Instant)>,
 }
 
 impl MediaIndex {
@@ -171,6 +185,7 @@ impl MediaIndex {
         &self,
         store: &dyn Store,
         hash: &str,
+        rev: &str,
     ) -> store::Result<Option<(&'static str, Bytes)>> {
         let (generation, known) = {
             let state = self.inner.lock().await;
@@ -185,14 +200,20 @@ impl MediaIndex {
         }
         let path = {
             let mut state = self.inner.lock().await;
-            if state.generation == generation {
+            let stale = state
+                .scanned
+                .as_ref()
+                .is_none_or(|(at_rev, at)| at_rev != rev || at.elapsed() >= RESCAN_FLOOR);
+            if state.generation == generation && stale {
                 state.by_hash = scan(store).await?;
                 state.generation += 1;
+                state.scanned = Some((rev.to_owned(), Instant::now()));
             }
             state.by_hash.get(hash).cloned()
         };
         match path {
-            Some(path) => read(store, &path, hash).await,
+            // Refused (now a link) or gone since the scan: the same 404.
+            Some(path) => Ok(read(store, &path, hash).await.ok().flatten()),
             None => Ok(None),
         }
     }
