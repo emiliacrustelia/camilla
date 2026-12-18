@@ -28,3 +28,7 @@ pub const E_MEDIA_COPY: &str = "E-MEDIA-COPY";
 /// A carried image has location, owner or camera metadata, or can't be
 /// read for it (D10, DEC-19).
 pub const W_MEDIA_METADATA: &str = "W-MEDIA-METADATA";
+/// Photo details can't be stripped from a file: not an image this build
+/// reads, malformed, too large, or changed while it was being stripped
+/// (D10, DEC-19, 04 M12(b)).
+pub const E_MEDIA_STRIP: &str = "E-MEDIA-STRIP";

@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: render-core parses an entry's title, subtitle and body once instead of twice, so a site loads about 11% faster, and up to a third faster with dense entries near the 1 MiB cap (04 M9, DEC-24 follow-up).
 - Internal: a deterministic `.sitemod` writer and `cargo xtask test-modules --install <dir>`, which installs the test modules into a data folder (phase 13 H).
 - Internal: the site fixtures in `tests/sites/` are built on Linux, macOS and Windows, and their site tree ids must match (01 §3.6).
+- Internal: `engine::strip_metadata` rewrites one workspace image without its location, owner and camera details, losslessly, when called; the editor offers it from phase 14 (DEC-14 D10, DEC-19, 04 M12(b)).
 
 ### Security
 
