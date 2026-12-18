@@ -186,6 +186,16 @@ fn texts(dir: &Path) -> Vec<(PathBuf, String)> {
 fn f_open_boot_second_instance_doctor_stop_and_canary() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
+    // The canary in the site config, on a line that doesn't parse: the
+    // author's own text goes to the editor (the snapshot, later its
+    // errors), but no log or state file holds it.
+    std::fs::create_dir_all(data.join("workspace/_source/_site")).unwrap();
+    std::fs::write(data.join(store::DATA_FOLDER_MARKER), b"").unwrap();
+    std::fs::write(
+        data.join("workspace/_source/_site/config.toml"),
+        format!("title = \"T\"\ngithub-token = {CANARY}\n"),
+    )
+    .unwrap();
     let mut child = camilla(&data)
         .args(["open", "--no-browser"])
         .stdout(Stdio::piped())
@@ -241,6 +251,8 @@ fn f_open_boot_second_instance_doctor_stop_and_canary() {
     let status = api(port, &s, "GET", "/api/v1/status", "", "");
     assert_eq!(status.status, 200);
     assert!(status.body.contains("\"rev\""), "{}", status.body);
+    // The config holding the canary was gathered (its only file).
+    assert!(status.body.contains("\"files\":1"), "{}", status.body);
 
     // The canary goes in everywhere a client can put it.
     let refused = [

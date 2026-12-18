@@ -402,6 +402,33 @@ mod tests {
         }
     }
 
+    /// 04 M2: a panic's text reaches the log redacted, through the hook
+    /// [`init`] installs, never as the default hook would print it.
+    #[test]
+    #[allow(clippy::panic)]
+    fn m2_panic_hook_redacts() {
+        let sink = Sink::memory();
+        let sub = tracing_subscriber::fmt()
+            .with_writer(MakeRedacting(Arc::clone(&sink)))
+            .with_target(false)
+            .finish();
+        let hex = "b".repeat(64);
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(panic_hook));
+        let caught = tracing::subscriber::with_default(sub, || {
+            std::panic::catch_unwind(|| panic!("leaked ghu_TESTTESTTESTTEST and {hex}"))
+        });
+        std::panic::set_hook(previous);
+        assert!(caught.is_err());
+        let logged = sink.lines().concat();
+        assert!(logged.contains("internal error"), "{logged}");
+        assert!(logged.contains("[redacted]"), "{logged}");
+        assert!(
+            !logged.contains("ghu_TEST") && !logged.contains(&hex),
+            "{logged}"
+        );
+    }
+
     #[test]
     fn m2_writer_redacts_whole_events() {
         let sink = Sink::memory();
