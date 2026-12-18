@@ -17,6 +17,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Page assembly with standard slots, head metadata, noscript treatment and a content security policy (A5, AN20, requirement M7, 04 M7).
 - `config.toml [slots]` hides, moves and orders the items modules contribute to slots (A5, DEC-20 D8).
 - On a page whose module needs JavaScript, a slot item that needs JavaScript is hidden when the reader has JavaScript off (requirement M7).
+- `site-editor build <workspace> --out <dir>` builds a whole site from the command line with the modules installed in the data folder: pages, aux files, shared libraries, module files, `.site/build.json` and `.site/check-plan.json`. Two builds of the same sources give the same bytes (02 §2.2, §3.4, 01 §3.6).
+- A build copies the pictures, video, sound and PDFs each entry uses into its page folder, gives pictures their width and height, and loads every picture after the first lazily (R6, R7, DEC-15).
+- A build warns about pictures over 1 MiB and files over 50 MiB, and fails on a file of 100 MiB or more or a `site/` of 1 GB or more (`W-MEDIA-LARGE`, `W-MEDIA-VERY-LARGE`, `E-MEDIA-SIZE`, `E-SITE-SIZE`; 02 §2.6).
+- A build warns about saved pictures that carry location, owner, author credit or camera details (`W-MEDIA-METADATA`; DEC-14 D10, DEC-19).
+- `default-image` in `config.toml` is published once under `site/shared/media/`, with a content hash in its name, as the link-preview image of pages without their own (DEC-14 D9).
 
 ### Changed
 
@@ -47,8 +52,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: render-core collects a Markdown part's nodes in fixed-size chunks instead of one growing vector, so an entry of paragraphs near the 1 MiB cap needs 94 MiB instead of 110 MiB, and an entry's peak memory no longer depends on where that vector finds room (04 M9, DEC-24 follow-up).
 - Internal: render-core keeps only the points where a part's text shifts against the stored file instead of an entry per line, so most entries near the 1 MiB cap need less memory (75 MiB instead of 98 MiB for a body of paragraphs), and a site of 1,024 ordinary entries and a dense one 157 MiB instead of 183 MiB (04 M9, DEC-24 follow-up).
 - Internal: render-core parses an entry's title, subtitle and body once instead of twice, so a site loads about 11% faster, and up to a third faster with dense entries near the 1 MiB cap (04 M9, DEC-24 follow-up).
+- Internal: a deterministic `.sitemod` writer and `cargo xtask test-modules --install <dir>`, which installs the test modules into a data folder (phase 13 H).
+- Internal: the site fixtures in `tests/sites/` are built on Linux, macOS and Windows, and their site tree ids must match (01 §3.6).
 
 ### Security
 
 - Page assembly refuses an `.xml` aux file a browser could run script from: a declaration of the XHTML, SVG or MathML namespace, a prefix bound to an empty namespace, an `xml-stylesheet` or other `xml…` instruction, a DOCTYPE, an encoding other than UTF-8 or malformed XML (`E-AUX-CONTENT`; 04 M7, T4.3).
 - One HTML sanitizer with `module`, `excerpt` and `svg` profiles, each output its own fixed point, and budgets on input, output, depth, nodes and attributes (`E-BUDGET`). Later phases apply it to module output, uploaded SVG files and excerpts (04 M6, M9, EX4).
+- A build copies only media from the entry's own folder and files of the entry's modules, of the media types listed in the docs, after its own re-check of render-core's copy plan. Linked files, paths outside the folder and other file types fail the build (04 M8).
+- Uploaded SVG files pass the `svg` sanitizer profile before they're published (04 M6, T8.3).
+- Draft entries, the media only drafts use and files no entry uses stay out of `site/` and the saved `_source/` (04 M12(a), D9).

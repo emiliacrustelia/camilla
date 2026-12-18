@@ -17,7 +17,7 @@ One row per feature. Status moves from **planned** to **in progress** (partly bu
 | Math (KaTeX) | planned | 0.1 (target) | — | B2, AN8, DEC-7 |
 | Citations and references (APA, Chicago) | in progress | 0.1 (target) | [citations](features/citations.md) | B1, B4, B5, B6, DEC-15 |
 | Same-site transclusion and anchors | in progress | 0.1 (target) | [transclusion](features/transclusion.md) | M1c, TR1–TR6 |
-| Pictures and media (sizes, lazy loading, large-file and location warnings) | planned | 0.1 (target) | — | R6, R7, DEC-14 D10, DEC-15 |
+| Pictures and media (sizes, lazy loading, large-file and location warnings) | in progress | 0.1 (target) | [media](features/media.md) | R6, R7, DEC-14 D9, D10, DEC-15, DEC-19 |
 | Pages without JavaScript | in progress | 0.1 (target) | [noscript](features/noscript.md) | M7, AN20, DEC-14 D7 |
 | Blog feed list with search and filters | planned | 0.1 (target) | — | A1, A2, A3 |
 | RSS/Atom feed module | planned | 0.1 (target) | — | A4, A5 |
