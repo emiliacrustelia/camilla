@@ -175,6 +175,23 @@ fn t5_5_make_private_dir_makes_a_folder_private() {
     assert!(dir_is_private(&dir.path().join("missing")).is_err());
 }
 
+/// T5.5, 04 M1: a private folder's own entries pass the tree check, shallow
+/// and deep (on unix it checks nothing; the Windows refusals have unit tests
+/// in `platform::windows`).
+#[test]
+fn t5_5_check_private_tree_passes_an_ordinary_tree() {
+    use api::platform::{check_private_tree, make_private_dir};
+
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(data.join("sources").join("notes")).unwrap();
+    std::fs::write(data.join("sources").join("notes").join("a.md"), b"x").unwrap();
+    make_private_dir(&data.join("logs")).unwrap();
+    make_private_dir(&data).unwrap();
+    check_private_tree(&data, false).unwrap();
+    check_private_tree(&data, true).unwrap();
+}
+
 /// 04 M1, T5.5: a symbolic link where `run/` (or any private folder) should
 /// be is refused, and its target is left as it was.
 #[cfg(unix)]
