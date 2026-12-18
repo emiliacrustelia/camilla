@@ -341,13 +341,14 @@ fn is_link_error(_: &io::Error) -> bool {
 
 /// Creates one folder, mode 0700 on unix (T5.5).
 pub(super) fn create_dir(path: &Path) -> io::Result<()> {
-    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
+        fs::DirBuilder::new().mode(0o700).create(path)
     }
-    builder.create(path)
+    // No `mut` binding: on Windows it would be unused (clippy -D warnings).
+    #[cfg(not(unix))]
+    fs::DirBuilder::new().create(path)
 }
 
 /// Creates a new file, mode 0600 on unix; fails if anything exists there
