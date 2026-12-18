@@ -530,25 +530,40 @@ impl Security {
         Ok(control & SE_DACL_PROTECTED != 0)
     }
 
+    /// The DACL's AceCount and AclSize, or `None` for a null DACL.
+    fn acl_header(&self) -> Option<(u16, u16)> {
+        if self.dacl.is_null() {
+            return None;
+        }
+        // SAFETY: the DACL is non-null and points into the descriptor, which
+        // lives as long as `self`, and starts with the 8-byte ACL header.
+        Some(unsafe { ((*self.dacl).AceCount, (*self.dacl).AclSize) })
+    }
+
     /// The DACL's entries in order, or `None` for a null DACL (everyone
     /// allowed everything).
     fn entries(&self) -> io::Result<Option<Vec<Ace<'_>>>> {
-        if self.dacl.is_null() {
+        let Some((count, _)) = self.acl_header() else {
             return Ok(None);
-        }
-        // SAFETY: the DACL points into the descriptor, which lives as long as
-        // `self`, and starts with the 8-byte ACL header.
-        let (count, acl_size) = unsafe { ((*self.dacl).AceCount, (*self.dacl).AclSize) };
+        };
         (0..u32::from(count))
-            .map(|index| self.entry(index, usize::from(acl_size)))
+            .map(|index| self.entry(index))
             .collect::<io::Result<Vec<_>>>()
             .map(Some)
     }
 
     /// The DACL's entry at `index`, below its AceCount. Each read is checked
-    /// against the ACL's `acl_size` bytes first; an entry that fails a check
-    /// is [`Grant::Other`].
-    fn entry(&self, index: u32, acl_size: usize) -> io::Result<Ace<'_>> {
+    /// against the ACL's AclSize first; an entry that fails a check is
+    /// [`Grant::Other`] with no flags.
+    fn entry(&self, index: u32) -> io::Result<Ace<'_>> {
+        let unreadable = Ace {
+            flags: 0,
+            grant: Grant::Other,
+        };
+        let Some((_, acl_size)) = self.acl_header() else {
+            return Ok(unreadable);
+        };
+        let acl_size = usize::from(acl_size);
         let mut ace: *mut c_void = ptr::null_mut();
         // SAFETY: the DACL is non-null and lives as long as `self`; GetAce
         // checks `index` against its AceCount and stores a pointer to that
@@ -557,38 +572,36 @@ impl Security {
             return Err(io::Error::last_os_error());
         }
         let ace = ace.cast::<ACCESS_ALLOWED_ACE>().cast_const();
-        let unreadable = Ace {
-            flags: 0,
-            grant: Grant::Other,
-        };
         // Where the entry starts in the ACL, so each read below can be kept
         // inside AclSize.
         let Some(offset) = ace.addr().checked_sub(self.dacl.addr()) else {
             return Ok(unreadable);
         };
         let within_acl = |len: usize| offset.checked_add(len).is_some_and(|end| end <= acl_size);
-        if !within_acl(size_of::<ACE_HEADER>()) {
+        // Nothing promises that an entry after one of a type Windows doesn't
+        // check starts DWORD-aligned, as ACE_HEADER and ACCESS_ALLOWED_ACE
+        // need.
+        if !ace.is_aligned() || !within_acl(size_of::<ACE_HEADER>()) {
             return Ok(unreadable);
         }
-        // SAFETY (alignment and bounds): Windows validated this ACL when it
-        // stored it and when it returned it. An ACL starts DWORD-aligned, its
-        // header is 8 bytes and every entry's AceSize is a multiple of 4, so
-        // every entry starts DWORD-aligned, as ACE_HEADER and
-        // ACCESS_ALLOWED_ACE need. The 4-byte header lies inside AclSize
-        // (checked just above).
+        // SAFETY: Windows validated this ACL when it was set. The entry is
+        // aligned for ACCESS_ALLOWED_ACE, and its 4-byte header lies inside
+        // AclSize (both checked just above).
         let header = unsafe { (*ace).Header };
-        let flags = header.AceFlags;
         let ace_size = usize::from(header.AceSize);
-        let grant = if !within_acl(ace_size) {
-            Grant::Other
-        } else if header.AceType == ACCESS_DENIED_ACE_TYPE {
+        if !within_acl(ace_size) {
+            return Ok(unreadable);
+        }
+        let flags = header.AceFlags;
+        let grant = if header.AceType == ACCESS_DENIED_ACE_TYPE {
             Grant::Deny
         } else if header.AceType == ACCESS_ALLOWED_ACE_TYPE
             && ace_size >= size_of::<ACCESS_ALLOWED_ACE>()
         {
             // SAFETY: an access-allowed entry has ACCESS_ALLOWED_ACE's
-            // layout. Its AceSize, which lies inside AclSize (both checked
-            // just above), covers all 12 bytes of it: the mask, and the SID's
+            // layout, and this one is aligned for it. Its AceSize, which lies
+            // inside AclSize (all checked above), covers all 12 bytes of it:
+            // the mask, and the SID's
             // first 4 bytes at `ACE_SID_OFFSET`, which hold the revision and
             // sub-authority count, the only bytes that IsValidSid and
             // GetLengthSid read.
@@ -774,9 +787,10 @@ fn keeps_permissions(dir: &fs::File) -> io::Result<bool> {
 /// another user owns is refused ([`owner_is_trusted`]). A folder that is
 /// already private is left alone: setting the DACL again would walk the
 /// whole tree to re-propagate it. The first time, the whole tree is checked
-/// ([`check_private_tree`] with `deep`), so propagation never runs over a
-/// link or another account's entry. Then SetSecurityInfo propagates the
-/// entry to the files and folders already inside.
+/// ([`check_tree`], deep), so propagation never runs over a link or another
+/// account's entry. Then SetSecurityInfo propagates the entry to the files
+/// and folders already inside, and the whole tree is checked again, reading
+/// every DACL entry.
 pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
     // Checked before creating, so no folder is made through a link.
     if fs::symlink_metadata(path)
@@ -848,7 +862,12 @@ pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
     check_tree(path, true, Scope::ExplicitUnlessProtected, &me)?;
     let descriptor = Descriptor::from_sddl(&format!("D:P(A;OICI;FA;;;{})", sid_text(&me.user)?))?;
     set_protected_dacl(dir.as_handle(), &descriptor, new_owner)
-        .map_err(|e| security_failed(path, e))
+        .map_err(|e| security_failed(path, e))?;
+    // After propagation, every entry: one that only claimed to be inherited
+    // (set raw, without auto-inheritance) may have been kept as explicit, and
+    // propagation may have stopped partway. The folder itself is private by
+    // now; an error here still names the entry.
+    check_tree(path, true, Scope::Every, &me)
 }
 
 /// Sets the protected DACL of `descriptor` on the file or folder behind
@@ -1454,6 +1473,64 @@ mod tests {
         assert!(err.to_string().contains("null DACL"), "{err}");
     }
 
+    /// An object entry is a type the check doesn't read, so it counts as
+    /// letting another account in, even with no object type set (T5.5,
+    /// 04 M1).
+    #[test]
+    fn t5_5_private_tree_refuses_an_object_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let sources = data.join("sources");
+        fs::create_dir_all(&sources).unwrap();
+        make_private_dir(&data).unwrap();
+        set_dacl_raw(
+            &sources,
+            &format!("D:(OA;;FA;;;WD)(A;OICI;FA;;;{})", my_sid()),
+        );
+        let err = check_private_tree(&data, false).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+        assert!(err.to_string().contains("sources"), "{err}");
+        assert!(err.to_string().contains("permission entry"), "{err}");
+    }
+
+    /// A deny entry lets no one in, so one for Everyone passes. Its mask
+    /// (FILE_WRITE_EA) is one the tests never need, since the user is in
+    /// Everyone too (T5.5).
+    #[test]
+    fn t5_5_private_tree_accepts_a_deny_entry_for_everyone() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let sources = data.join("sources");
+        fs::create_dir_all(&sources).unwrap();
+        make_private_dir(&data).unwrap();
+        set_dacl_raw(
+            &sources,
+            &format!("D:(D;;0x10;;;WD)(A;OICI;FA;;;{})", my_sid()),
+        );
+        check_private_tree(&data, false).unwrap();
+        check_private_tree(&data, true).unwrap();
+    }
+
+    /// A protected child that lets in only LocalSystem, Administrators and
+    /// the user passes (T5.5).
+    #[test]
+    fn t5_5_private_tree_accepts_system_and_administrators() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let sources = data.join("sources");
+        fs::create_dir_all(&sources).unwrap();
+        make_private_dir(&data).unwrap();
+        set_dacl(
+            &sources,
+            &format!(
+                "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{})",
+                my_sid()
+            ),
+        );
+        check_private_tree(&data, false).unwrap();
+        check_private_tree(&data, true).unwrap();
+    }
+
     /// A tree made before the folder was private, whose entries inherit
     /// SYSTEM, Administrators and Authenticated Users (as under
     /// `%LOCALAPPDATA%` or `C:\`), passes the deep check, since propagation
@@ -1501,6 +1578,36 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
         assert!(err.to_string().contains("inner"), "{err}");
         assert!(!dir_is_private(&data).unwrap());
+    }
+
+    /// An entry for Everyone flagged inherited but set raw, two levels down
+    /// in a folder that isn't private yet, passes the walk before
+    /// propagation, which skips inherited entries on an unprotected DACL.
+    /// Either propagation replaces it, and the deep check passes after; or
+    /// it is kept, and the walk after propagation names the folder. Never
+    /// `Ok` with the entry still there (T5.5, 04 M1, M2).
+    #[test]
+    fn t5_5_private_dir_strips_a_forged_inherited_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let notes = data.join("sources").join("notes");
+        fs::create_dir_all(&notes).unwrap();
+        set_dacl_raw(
+            &notes,
+            &format!("D:(A;OICIID;FA;;;WD)(A;OICIID;FA;;;{})", my_sid()),
+        );
+
+        let made = make_private_dir(&data);
+        // Either way the walk before propagation passed, so the folder
+        // itself is private.
+        assert!(dir_is_private(&data).unwrap());
+        match made {
+            Ok(()) => check_private_tree(&data, true).unwrap(),
+            Err(err) => {
+                assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+                assert!(err.to_string().contains("notes"), "{err}");
+            }
+        }
     }
 
     /// A junction planted two levels down in a folder that isn't private yet
