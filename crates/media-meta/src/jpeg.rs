@@ -26,6 +26,10 @@ const XMP_EXT_SIG: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
 const XMP_EXT_HEADER: usize = 32 + 4 + 4;
 /// The largest payload a marker segment can hold.
 const MAX_SEGMENT_PAYLOAD: usize = 0xFFFF - 2;
+/// At most this many pieces: a real JPEG has dozens. Without it, a file
+/// of empty segments or standalone markers costs about ten times its size
+/// in memory (04 M9; phase 13 security review).
+const MAX_PIECES: usize = 65_536;
 
 #[derive(Debug)]
 enum Piece {
@@ -142,6 +146,18 @@ fn assemble(b: &[u8], e: &Extended) -> Vec<u8> {
     v
 }
 
+/// Appends `r`, merged into the previous piece when that is raw bytes
+/// ending where `r` starts, so runs of standalone markers stay one piece.
+fn push_raw(pieces: &mut Vec<Piece>, r: Range<usize>) {
+    if let Some(Piece::Raw(last)) = pieces.last_mut()
+        && last.end == r.start
+    {
+        last.end = r.end;
+        return;
+    }
+    pieces.push(Piece::Raw(r));
+}
+
 fn has_length(marker: u8) -> bool {
     !matches!(marker, 0x01 | 0xD0..=0xD9)
 }
@@ -154,6 +170,9 @@ fn parse(b: &[u8]) -> Result<Layout, MetaError> {
     let mut p = 2;
     let mut in_scans = false;
     loop {
+        if pieces.len() > MAX_PIECES {
+            return Err(MetaError::Malformed("JPEG segment count"));
+        }
         if p >= b.len() {
             if in_scans {
                 // A truncated scan: the image ends with the data.
@@ -182,7 +201,7 @@ fn parse(b: &[u8]) -> Result<Layout, MetaError> {
             }
             SOI | 0x00 => return Err(MetaError::Malformed("JPEG marker")),
             m if !has_length(m) => {
-                pieces.push(Piece::Raw(start..p));
+                push_raw(&mut pieces, start..p);
                 continue;
             }
             _ => {}
@@ -394,6 +413,33 @@ pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 04 M9 (phase 13 security review): a run of standalone markers is one
+    /// piece, and a file of empty segments past the cap is refused, so a
+    /// parse never costs memory out of proportion to a real file.
+    #[test]
+    fn m9_jpeg_pieces_stay_few() {
+        let mut b = vec![0xFF, SOI];
+        for _ in 0..100_000 {
+            b.extend_from_slice(&[0xFF, 0xD0]);
+        }
+        b.extend_from_slice(&[0xFF, EOI]);
+        let l = parse(&b).expect("standalone markers parse");
+        assert_eq!(
+            l.pieces.len(),
+            2,
+            "SOI and the markers are one run, then EOI"
+        );
+        let mut b = vec![0xFF, SOI];
+        for _ in 0..=MAX_PIECES {
+            b.extend_from_slice(&[0xFF, 0xE1, 0x00, 0x02]);
+        }
+        b.extend_from_slice(&[0xFF, EOI]);
+        assert_eq!(
+            parse(&b).err(),
+            Some(MetaError::Malformed("JPEG segment count"))
+        );
+    }
 
     #[test]
     fn m9_jpeg_garbage_is_an_error() {

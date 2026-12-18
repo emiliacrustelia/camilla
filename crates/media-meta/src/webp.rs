@@ -18,6 +18,9 @@ enum Kind {
 }
 
 /// The chunks inside the RIFF, as (kind, data range).
+/// At most this many chunks, far above a real file's (04 M9).
+const MAX_CHUNKS: usize = 1 << 20;
+
 fn chunks(b: &[u8]) -> Result<Vec<(Kind, Range<usize>)>, MetaError> {
     if b.len() < 12 {
         return Err(MetaError::Truncated("WebP header"));
@@ -39,6 +42,9 @@ fn chunks(b: &[u8]) -> Result<Vec<(Kind, Range<usize>)>, MetaError> {
     let mut out = Vec::new();
     let mut p = 12;
     while p < end {
+        if out.len() >= MAX_CHUNKS {
+            return Err(MetaError::Malformed("WebP chunk count"));
+        }
         let fourcc = b.get(p..p + 4).ok_or(MetaError::Truncated("WebP chunk"))?;
         let size = le_u32_at(b, p + 4).ok_or(MetaError::Truncated("WebP chunk"))?;
         let size = to_usize(size, "WebP chunk size")?;
@@ -124,6 +130,17 @@ mod tests {
         b.extend_from_slice(&(body.len() as u32).to_le_bytes());
         b.extend(body);
         b
+    }
+
+    /// 04 M9 (phase 13 security review): more empty chunks than the cap
+    /// are refused.
+    #[test]
+    fn m9_webp_chunk_count_is_capped() {
+        let empty: Vec<(&[u8; 4], &[u8])> = vec![(b"JUNK", &[]); MAX_CHUNKS + 1];
+        assert_eq!(
+            chunks(&riff(&empty)).err(),
+            Some(MetaError::Malformed("WebP chunk count"))
+        );
     }
 
     #[test]
