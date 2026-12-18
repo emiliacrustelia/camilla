@@ -1,0 +1,34 @@
+[package]
+name = "t-page"
+description = "Test module t.page (phase 13): renders Markdown and, by header flag, a module asset, a library, a feed and a search index (R6, R7, M5, A3)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The workspace lints, except `unsafe_code`: `deny` instead of `forbid`,
+# as in module-sdk, because `export_module!` allows it on the export glue it
+# generates. This crate has no `allow(unsafe_code)` of its own; xtask's
+# lint-guard tests check the table and the allows.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+# Built for wasm32 and wrapped as a component by `cargo xtask test-modules`.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+module-sdk = { version = "0.0.0", path = "../../../crates/module-sdk" }

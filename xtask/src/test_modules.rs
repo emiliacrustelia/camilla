@@ -1,6 +1,9 @@
-//! `cargo xtask test-modules [--build-only]` (phase 07 task 10): builds the
-//! test modules in `tests/modules/*` and, without `--build-only`, runs the
-//! module host's tests against them.
+//! `cargo xtask test-modules [--build-only | --install <dir>]` (phase 07
+//! task 10, phase 13 decision H): builds the test modules in
+//! `tests/modules/*` and, without an option, runs the module host's tests
+//! against them. `--install <dir>` instead puts every package into the data
+//! folder `<dir>` (created if missing), as `modules/<id>/<version>/
+//! package.sitemod`, for `site-editor build` and the site fixtures.
 //!
 //! Each test module is a `cdylib` crate. All are built in one cargo run for
 //! `wasm32-unknown-unknown` with the `wasm` profile and the same path
@@ -14,7 +17,13 @@
 //! - `module.toml`: the manifest, its `[renderer] sha256` set to the
 //!   component's hash (the source manifests hold a placeholder);
 //! - `schema.json`: the crate's `schema.json`, which the renderer's
-//!   `describe()` returns with `include_str!`.
+//!   `describe()` returns with `include_str!`;
+//! - the crate's `assets/` and `lib/` files, if it has them (phase 13).
+//!
+//! and packages that folder as
+//! `target/test-modules/packages/<id>/<version>/package.sitemod`
+//! ([`crate::sitemod`]: the same files always give the same bytes, so the
+//! site fixtures' `modules.lock` can pin their sha256).
 //!
 //! It prints each component's sha256 and its imports. Without
 //! `--build-only` it then builds `target/render-core.wasm` and runs
@@ -33,7 +42,7 @@ use model::Manifest;
 use wasmparser::{Parser, Payload};
 
 use crate::build_wasm::{self, Machine, PROFILE, TARGET};
-use crate::check_imports;
+use crate::{check_imports, sitemod};
 
 /// Where the artifacts go, under the target directory.
 pub const OUT_DIR: &str = "test-modules";
@@ -282,6 +291,87 @@ fn build_components(machine: &Machine, crates: &[TestCrate]) -> Result<Vec<Built
     Ok(built)
 }
 
+/// Where the packages go, inside `target/test-modules/`.
+pub const PACKAGES_DIR: &str = "packages";
+/// A package's file name in a data folder (01 §2.2, phase 07 decision D).
+pub const PACKAGE_FILE: &str = "package.sitemod";
+/// A crate's folders that go into its packages as they are (01 §2.1).
+const EXTRA_FOLDERS: [&str; 2] = ["assets", "lib"];
+/// The data folder's marker and its content, as the `store` crate writes
+/// them (D5): `LocalFs::open` accepts a folder that holds it.
+const DATA_MARKER: (&str, &[u8]) = (".site-editor-data", b"site-editor data folder, format 1\n");
+
+/// Every regular file under `dir`, as (`prefix/<relative path>`, bytes),
+/// sorted. A missing `dir` adds nothing; a link or other special file is
+/// refused.
+fn read_tree(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("cannot read {}: {e}", dir.display())),
+    };
+    let mut names: Vec<_> = entries
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    names.sort();
+    for name in names {
+        let path = dir.join(&name);
+        let shown = name
+            .to_str()
+            .ok_or_else(|| format!("{}: a name isn't UTF-8", dir.display()))?;
+        let meta = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let rel = format!("{prefix}/{shown}");
+        if meta.is_dir() {
+            read_tree(&path, &rel, out)?;
+        } else if meta.is_file() {
+            let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            out.push((rel, bytes));
+        } else {
+            return Err(format!("{} is a link or a special file", path.display()));
+        }
+    }
+    Ok(())
+}
+
+/// Copies every package under `packages` into the data folder `dir`, as
+/// `modules/<id>/<version>/package.sitemod`, replacing the same package
+/// and leaving everything else. `dir` must be missing, empty, or a data
+/// folder already (it holds the marker); the marker is written if needed.
+fn install(packages: &Path, dir: &Path) -> Result<(), String> {
+    let (marker, content) = DATA_MARKER;
+    let shown = dir.display();
+    match fs::read_dir(dir) {
+        Ok(mut entries) => {
+            let empty = entries.next().is_none();
+            if !empty && !dir.join(marker).is_file() {
+                return Err(format!(
+                    "{shown} isn't empty and isn't a data folder (no {marker}); give a new folder"
+                ));
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            fs::create_dir_all(dir).map_err(|e| format!("cannot create {shown}: {e}"))?;
+        }
+        Err(e) => return Err(format!("cannot read {shown}: {e}")),
+    }
+    if !dir.join(marker).is_file() {
+        fs::write(dir.join(marker), content).map_err(|e| format!("cannot write {marker}: {e}"))?;
+    }
+    let mut files = Vec::new();
+    read_tree(packages, "modules", &mut files)?;
+    for (rel, bytes) in &files {
+        let to = dir.join(rel);
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
+        fs::write(&to, bytes).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
+    }
+    let _ = writeln!(io::stdout(), "{shown}: {} packages installed", files.len());
+    Ok(())
+}
+
 /// "a, b", or "none".
 fn list(items: &[String]) -> String {
     if items.is_empty() {
@@ -301,6 +391,10 @@ fn write_modules(
 ) -> Result<(), String> {
     let schema = fs::read(root.join(&c.dir).join(SCHEMA_FILE))
         .map_err(|e| format!("cannot read {}/{SCHEMA_FILE}: {e}", c.dir.display()))?;
+    let mut extras = Vec::new();
+    for folder in EXTRA_FOLDERS {
+        read_tree(&root.join(&c.dir).join(folder), folder, &mut extras)?;
+    }
     let mut written = Vec::new();
     for path in &c.manifests {
         let shown = path.display();
@@ -324,22 +418,47 @@ fn write_modules(
         let dir = out_dir.join(&id);
         fs::create_dir_all(&dir)
             .map_err(|e| format!("cannot create target/{OUT_DIR}/{id}: {e}"))?;
-        for (name, bytes) in [
-            (RENDERER_FILE, built.bytes.as_slice()),
-            ("module.toml", filled.as_bytes()),
-            (SCHEMA_FILE, schema.as_slice()),
-        ] {
-            fs::write(dir.join(name), bytes)
+        let mut files = vec![
+            (RENDERER_FILE.to_owned(), built.bytes.clone()),
+            ("module.toml".to_owned(), filled.clone().into_bytes()),
+            (SCHEMA_FILE.to_owned(), schema.clone()),
+        ];
+        files.extend(extras.iter().cloned());
+        for (name, bytes) in &files {
+            let path = dir.join(name);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create target/{OUT_DIR}/{id}: {e}"))?;
+            }
+            fs::write(&path, bytes)
                 .map_err(|e| format!("cannot write target/{OUT_DIR}/{id}/{name}: {e}"))?;
         }
+        let version = manifest.module.version.to_string();
+        let package = sitemod::write(&files).map_err(|e| format!("{id}: {e}"))?;
+        let pkg_dir = out_dir.join(PACKAGES_DIR).join(&id).join(&version);
+        fs::create_dir_all(&pkg_dir)
+            .map_err(|e| format!("cannot create target/{OUT_DIR}/{PACKAGES_DIR}/{id}: {e}"))?;
+        fs::write(pkg_dir.join(PACKAGE_FILE), package)
+            .map_err(|e| format!("cannot write the package of {id}: {e}"))?;
         written.push(id);
     }
     let _ = writeln!(io::stdout(), "  modules: {}", written.join(", "));
     Ok(())
 }
 
-/// `cargo xtask test-modules [--build-only]`.
-pub fn run(machine: &Machine, build_only: bool) -> Result<(), String> {
+/// What `test-modules` does after building.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum After {
+    /// Runs the module host's tests (no option).
+    Test,
+    /// Stops (`--build-only`).
+    Nothing,
+    /// Installs the packages into a data folder (`--install <dir>`).
+    Install(PathBuf),
+}
+
+/// `cargo xtask test-modules [--build-only | --install <dir>]`.
+pub fn run(machine: &Machine, after: &After) -> Result<(), String> {
     let root = &machine.root;
     let crates = discover(root)?;
     let built = build_components(machine, &crates)?;
@@ -365,8 +484,10 @@ pub fn run(machine: &Machine, build_only: bool) -> Result<(), String> {
         ids.len(),
         crates.len()
     );
-    if build_only {
-        return Ok(());
+    match after {
+        After::Nothing => return Ok(()),
+        After::Install(dir) => return install(&out_dir.join(PACKAGES_DIR), dir),
+        After::Test => {}
     }
     if !root.join(HOST_TEST).is_file() {
         return Err(format!(
@@ -490,7 +611,7 @@ mod tests {
     /// exist for come later (imports, limits, aux names, chain depth).
     #[test]
     fn m4_test_manifests_are_valid_packages_with_the_expected_capabilities() {
-        use Capability::{Diagnostics, Parent, Site};
+        use Capability::{Assets, Content, Diagnostics, Parent, Site};
         let crates = discover(&root()).unwrap();
         let mut seen = Vec::new();
         for c in &crates {
@@ -546,6 +667,12 @@ mod tests {
                 vec![Site, Diagnostics],
             ),
             ("t-loop".into(), "t.loop".into(), None, vec![]),
+            (
+                "t-page".into(),
+                "t.page".into(),
+                None,
+                vec![Site, Content, Assets],
+            ),
             (
                 "t-rcimport".into(),
                 "t.rcimport".into(),
