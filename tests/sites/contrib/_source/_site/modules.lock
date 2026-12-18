@@ -1,0 +1,13 @@
+version = 1
+
+[[module]]
+id = "t.contrib"
+version = "0.1.0"
+sha256 = "57b167c3be498a73c31af8c52423d2d5d14f7ad09209731dd8f1989fd1ca9bbc"
+source = "package"
+
+[[module]]
+id = "t.page"
+version = "0.1.0"
+sha256 = "b92dd03810a1f69c6fdd77a4e914c9c83e562752575b3a391ea54434c3f823d7"
+source = "package"

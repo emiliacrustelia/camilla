@@ -32,3 +32,8 @@ roxmltree = { version = "=0.21.3", default-features = false, features = ["std"] 
 # Git blob and tree ids for .site/build.json and the determinism tests
 # (02 §3.4, 01 §3.6 item 4; plan-13 A).
 sha1 = { version = "=0.11.0", default-features = false }
+
+[dev-dependencies]
+bytes = "1.11.1"
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["macros", "rt"] }

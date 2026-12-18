@@ -1,0 +1,5 @@
+url = "https://example.org/"
+title = "Basic fixture"
+lang = "en"
+citation-style = "chicago"
+default-image = "img/default.jpg"

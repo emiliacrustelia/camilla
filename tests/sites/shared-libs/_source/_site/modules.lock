@@ -1,0 +1,7 @@
+version = 1
+
+[[module]]
+id = "t.page"
+version = "0.1.0"
+sha256 = "b92dd03810a1f69c6fdd77a4e914c9c83e562752575b3a391ea54434c3f823d7"
+source = "package"

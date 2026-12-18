@@ -530,6 +530,7 @@ dependencies = [
 name = "engine"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "imagesize",
  "media-meta",
  "model",
@@ -540,6 +541,8 @@ dependencies = [
  "sha1",
  "sha2 0.11.3",
  "store",
+ "tempfile",
+ "tokio",
  "wasmtime",
 ]
 
