@@ -394,12 +394,6 @@ impl Me {
         owner_is_trusted(owner, &self.user, &self.default_owner, &self.administrators)
     }
 
-    /// The owner rule for an entry inside a private folder: see
-    /// [`entry_owner_is_trusted`].
-    fn trusts_entry_owner(&self, owner: &dyn Sid) -> bool {
-        entry_owner_is_trusted(owner, &self.user, &self.administrators)
-    }
-
     /// Whether an allow entry for `sid` may stand in a private folder: the
     /// current user, LocalSystem or BUILTIN\Administrators (T5.5).
     fn may_be_allowed(&self, sid: &dyn Sid) -> bool {
@@ -1028,6 +1022,27 @@ enum Owners {
     AdministratorsToo,
 }
 
+impl Owners {
+    /// Whether `owner` may own an entry, for the current user `me`.
+    fn accept(self, owner: &dyn Sid, me: &Me) -> bool {
+        self.accepts(owner, &me.user, &me.default_owner, &me.administrators)
+    }
+
+    /// [`Self::accept`] with the SIDs given, for tests.
+    fn accepts(
+        self,
+        owner: &dyn Sid,
+        user: &dyn Sid,
+        default_owner: &dyn Sid,
+        administrators: &dyn Sid,
+    ) -> bool {
+        match self {
+            Self::Strict => owner_is_trusted(owner, user, default_owner, administrators),
+            Self::AdministratorsToo => entry_owner_is_trusted(owner, user, administrators),
+        }
+    }
+}
+
 /// How [`check_tree`] checks entries.
 #[derive(Clone, Copy)]
 struct Rules {
@@ -1110,10 +1125,9 @@ fn check_entry(path: &Path, scope: Scope, owners: Owners, me: &Me) -> io::Result
         )
     };
     let security = Security::of_handle(entry.as_handle(), SE_FILE_OBJECT).map_err(unreadable)?;
-    let owner_trusted = security.owner().is_some_and(|owner| match owners {
-        Owners::Strict => me.trusts_owner(&owner),
-        Owners::AdministratorsToo => me.trusts_entry_owner(&owner),
-    });
+    let owner_trusted = security
+        .owner()
+        .is_some_and(|owner| owners.accept(&owner, me));
     if !owner_trusted {
         return Err(foreign_entry(path, "belongs to another account"));
     }
@@ -1420,6 +1434,27 @@ mod tests {
         // In an ordinary run (default owner = the user), the folder's rule
         // still refuses Administrators.
         assert!(!owner_is_trusted(&admins, &me.user, &me.user, &admins));
+    }
+
+    /// Phase 14 decision 6 re-review: which rule each walk uses. `Strict`
+    /// (make_private_dir's walks) refuses Administrators in an ordinary
+    /// run; `AdministratorsToo` (check_private_tree) accepts them; both
+    /// refuse LocalSystem. A fixed user SID, so an elevated CI runner gives
+    /// the same answers. Which walk passes which rule is checked by
+    /// reading the code: the runner can't tell the two apart.
+    #[test]
+    fn d6_owners_rules() {
+        let user = LocalSid::parse("S-1-5-21-1-2-3-1001").unwrap();
+        let admins = LocalSid::parse(ADMINISTRATORS).unwrap();
+        let system = LocalSid::parse(LOCAL_SYSTEM).unwrap();
+        for owners in [Owners::Strict, Owners::AdministratorsToo] {
+            assert!(owners.accepts(&user, &user, &user, &admins));
+            assert!(!owners.accepts(&system, &user, &user, &admins));
+        }
+        assert!(!Owners::Strict.accepts(&admins, &user, &user, &admins));
+        assert!(Owners::AdministratorsToo.accepts(&admins, &user, &user, &admins));
+        // In an elevated run both accept Administrators.
+        assert!(Owners::Strict.accepts(&admins, &user, &admins, &admins));
     }
 
     /// `privilege` reads the token without failing; CI's answer depends on
