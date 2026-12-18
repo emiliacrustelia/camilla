@@ -263,7 +263,8 @@ async fn m4_media_by_hash_never_sources() {
 }
 
 /// D6: a changed file is found under its new hash, and its old hash is
-/// gone; a new file is found without a restart.
+/// gone; a new file is found without a restart, once the change feed
+/// moves (the watcher's refresh), not on every miss.
 #[tokio::test]
 async fn d6_media_index_follows_the_workspace() {
     let svc = site().await;
@@ -280,6 +281,17 @@ async fn d6_media_index_follows_the_workspace() {
     new.extend_from_slice(b"trailing");
     std::fs::write(svc.data().join("workspace").join(PNG_PATH), &new).unwrap();
     std::fs::write(svc.data().join("workspace/_source/b.svg"), b"<svg/>").unwrap();
+    // Until the feed moves, a miss doesn't rescan (RESCAN_FLOOR).
+    assert_eq!(
+        svc.send(get(sha256_hex(b"<svg/>"))).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    // What the watcher does on these edits: the feed moves.
+    svc.state
+        .workspace
+        .refresh(&[PNG_PATH.to_owned(), "_source/b.svg".to_owned()], None)
+        .await
+        .unwrap();
     assert_eq!(
         svc.send(get(sha256_hex(&old))).await.status(),
         StatusCode::NOT_FOUND
@@ -322,6 +334,12 @@ async fn m8_linked_media_is_never_served() {
         let res = svc.send(get(hash)).await;
         assert_eq!(res.status(), StatusCode::NOT_FOUND);
         assert_contained(res.headers(), "link");
+    }
+    // And after the watcher's refresh, which rescans.
+    let paths = ["_source/img/link.png".to_owned(), PNG_PATH.to_owned()];
+    svc.state.workspace.refresh(&paths, None).await.unwrap();
+    for hash in [sha256_hex(&secret), sha256_hex(&png)] {
+        assert_eq!(svc.send(get(hash)).await.status(), StatusCode::NOT_FOUND);
     }
 }
 
