@@ -510,6 +510,17 @@ async fn m9_oversized_files_are_never_read() {
     };
     let site = copy_of("basic");
     big(&site.path().join("_source/disk.img"));
+    // Listed by size, never read: this holds as root too, where mode 000
+    // doesn't stop a read (second security review).
+    let (_dir, store) = data_folder().await;
+    let (registry, _) = Registry::scan(&store).await.unwrap();
+    let engine = HostEngine::new().unwrap();
+    let ws = WorkspaceFolder::open(site.path()).unwrap();
+    let inputs = engine::gather(Workspace::Folder(&ws), &store, &registry, &engine)
+        .await
+        .unwrap();
+    assert_eq!(inputs.oversized.get("_source/disk.img"), Some(&(100 << 20)));
+    assert!(!inputs.files.contains_key("_source/disk.img"));
     let b = build_in_place(site.path())
         .await
         .expect("an unread file stays local");

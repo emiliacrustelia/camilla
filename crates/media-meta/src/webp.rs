@@ -17,10 +17,10 @@ enum Kind {
     Other,
 }
 
-/// The chunks inside the RIFF, as (kind, data range).
 /// At most this many chunks, far above a real file's (04 M9).
 const MAX_CHUNKS: usize = 1 << 20;
 
+/// The chunks inside the RIFF, as (kind, data range).
 fn chunks(b: &[u8]) -> Result<Vec<(Kind, Range<usize>)>, MetaError> {
     if b.len() < 12 {
         return Err(MetaError::Truncated("WebP header"));
