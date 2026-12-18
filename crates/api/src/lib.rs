@@ -6,6 +6,7 @@
 pub mod audit;
 pub mod bind;
 pub mod changes;
+pub mod code;
 pub mod doctor;
 pub mod error;
 pub mod guard;
