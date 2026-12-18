@@ -656,6 +656,15 @@ fn entry_state(source: String, etag: Option<ETag>, p: Parsed) -> EntryState {
     }
 }
 
+impl Workspace {
+    /// The editor's one call pool, for other module hosts of the service
+    /// (the install's `describe()`), so its bounds hold for all of them
+    /// (04 M9, DEC-22).
+    pub fn pool(&self) -> &Arc<CallPool> {
+        &self.pool
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
