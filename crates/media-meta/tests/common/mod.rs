@@ -215,3 +215,40 @@ pub fn s12_counts(f: &[Finding]) -> [usize; 5] {
         of_kind(f, FindingKind::AuthorCredit).len(),
     ]
 }
+
+pub const NS_EXIF: &str = "http://ns.adobe.com/exif/1.0/";
+pub const NS_AUX: &str = "http://ns.adobe.com/exif/1.0/aux/";
+pub const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
+pub const NS_PHOTOSHOP: &str = "http://ns.adobe.com/photoshop/1.0/";
+pub const NS_XMP_NOTE: &str = "http://ns.adobe.com/xmp/note/";
+pub const NS_GCAMERA: &str = "http://ns.google.com/photos/1.0/camera/";
+
+/// The APP1 XMP signature.
+pub const XMP_SIG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+/// The APP1 Extended XMP signature.
+pub const EXT_XMP_SIG: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
+
+/// An XMP packet with one property element per `(namespace, prefix, name,
+/// value)`.
+pub fn xmp_packet(props: &[(&str, &str, &str, &str)]) -> Vec<u8> {
+    let mut s = String::from(
+        "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about=''>",
+    );
+    for (ns, prefix, name, value) in props {
+        s.push_str(&format!(
+            "<{prefix}:{name} xmlns:{prefix}='{ns}'>{value}</{prefix}:{name}>"
+        ));
+    }
+    s.push_str("</rdf:Description></rdf:RDF></x:xmpmeta>");
+    s.into_bytes()
+}
+
+/// One APP1 Extended XMP chunk.
+pub fn ext_xmp_chunk(guid: &[u8; 32], full: usize, off: usize, data: &[u8]) -> Vec<u8> {
+    let mut p = EXT_XMP_SIG.to_vec();
+    p.extend_from_slice(guid);
+    p.extend_from_slice(&(full as u32).to_be_bytes());
+    p.extend_from_slice(&(off as u32).to_be_bytes());
+    p.extend_from_slice(data);
+    segment(0xE1, &p)
+}

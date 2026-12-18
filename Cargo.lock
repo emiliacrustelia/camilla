@@ -1109,6 +1109,7 @@ dependencies = [
 name = "media-meta"
 version = "0.0.0"
 dependencies = [
+ "roxmltree",
  "thiserror",
 ]
 

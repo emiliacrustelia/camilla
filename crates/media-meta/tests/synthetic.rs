@@ -1,5 +1,6 @@
 //! Synthetic inputs for what no S12 fixture has: a MakerNote, a JPEG
-//! trailer and an MPF index (DEC-19, D10, 04 M12(b)).
+//! trailer and an MPF index, metadata between scans, Extended XMP (DEC-19,
+//! D10, 04 M12(b), S12 follow-ups).
 
 mod common;
 
@@ -117,4 +118,52 @@ fn m12b_jpeg_exif_between_scans_is_found_and_stripped() {
     let at = 2 + JPEG_SCAN.len() - 2;
     assert_eq!(out[..at + 10], src[..at + 10]);
     assert_eq!(out[at + exif.len()..], src[at + exif.len()..]);
+}
+
+#[test]
+fn dec19_extended_xmp_found_and_blanked_at_the_same_length() {
+    let guid = *b"0123456789ABCDEF0123456789ABCDEF";
+    let mut main = XMP_SIG.to_vec();
+    main.extend(xmp_packet(&[
+        (
+            NS_XMP_NOTE,
+            "xmpNote",
+            "HasExtendedXMP",
+            "0123456789ABCDEF0123456789ABCDEF",
+        ),
+        (NS_DC, "dc", "format", "image/jpeg"),
+    ]));
+    let ext = xmp_packet(&[
+        (NS_EXIF, "exif", "GPSLatitude", "0,30.0N"),
+        (NS_AUX, "aux", "SerialNumber", "SN-TEST-0001"),
+        (NS_GCAMERA, "GCamera", "MicroVideo", "1"),
+    ]);
+    // Two chunks, the second one first in the file.
+    let cut = ext.len() / 2;
+    let src = jpeg(
+        &[
+            segment(0xE1, &main),
+            ext_xmp_chunk(&guid, ext.len(), cut, &ext[cut..]),
+            ext_xmp_chunk(&guid, ext.len(), 0, &ext[..cut]),
+        ],
+        &[],
+    );
+    let found = scan(&src).expect("scan");
+    assert_eq!(found.len(), 2);
+    assert!(found.iter().all(|f| f.container == "APP1 Extended XMP"));
+
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    assert_eq!(out.len(), src.len());
+    assert!(scan(&out).expect("rescan").is_empty());
+    assert!(!contains(&out, b"0,30.0N") && !contains(&out, b"SN-TEST-0001"));
+    assert!(contains(&out, b"GCamera:MicroVideo"));
+    // The main packet and the chunk headers are unchanged.
+    let (a, b) = (jpeg_segments(&src), jpeg_segments(&out));
+    assert_eq!(a[0], b[0]);
+    for i in [1, 2] {
+        assert_eq!(
+            a[i].1[..EXT_XMP_SIG.len() + 40],
+            b[i].1[..EXT_XMP_SIG.len() + 40]
+        );
+    }
 }
