@@ -1,0 +1,27 @@
+# Test module t.page (phase 13): what the site-build fixtures in
+# tests/sites/ publish. `cargo xtask test-modules` writes the built
+# component's sha256 into [renderer], copies assets/ and lib/, and packages
+# the result in target/test-modules/packages/.
+[module]
+id = "t.page"
+version = "0.1.0"
+host-api = "^0.1"
+format = "page/1"
+
+[renderer]
+wasm = "renderer.wasm"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+
+[capabilities]
+imports = ["site", "content", "assets"]
+
+[header]
+"page.icon" = { type = "boolean" }
+"page.lib" = { type = "boolean" }
+"page.feed" = { type = "boolean" }
+"page.list" = { type = "boolean" }
+
+[[libraries]]
+name = "badge"
+script = "lib/badge.js"
+css = ["lib/badge.css"]

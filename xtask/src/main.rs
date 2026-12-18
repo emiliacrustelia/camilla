@@ -8,9 +8,10 @@
 //! - `cargo xtask check-imports [path]` fails unless the component imports
 //!   nothing and holds no relaxed-SIMD instruction ([`check_imports`];
 //!   DEC-16, S05).
-//! - `cargo xtask test-modules [--build-only]` builds the test modules into
-//!   `target/test-modules/` and runs the module host's tests against them
-//!   ([`test_modules`], phase 07).
+//! - `cargo xtask test-modules [--build-only | --install <dir>]` builds the
+//!   test modules and their packages into `target/test-modules/` and runs
+//!   the module host's tests against them, or installs the packages into
+//!   the data folder `<dir>` ([`test_modules`], phases 07 and 13).
 //! - `cargo xtask conformance` builds `target/render-core.wasm` and runs the
 //!   annotation conformance suite against it and against native
 //!   render-core, which must agree byte for byte ([`CONFORMANCE_TEST`];
@@ -22,6 +23,7 @@
 
 mod build_wasm;
 mod check_imports;
+mod sitemod;
 mod test_modules;
 
 use std::env;
@@ -108,8 +110,8 @@ enum Task {
     BuildWasm { verify_reproducible: bool },
     /// `check-imports [path]`; `None` is `target/render-core.wasm`.
     CheckImports { path: Option<PathBuf> },
-    /// `test-modules [--build-only]`.
-    TestModules { build_only: bool },
+    /// `test-modules [--build-only | --install <dir>]`.
+    TestModules { after: test_modules::After },
     /// `conformance`.
     Conformance,
 }
@@ -154,8 +156,15 @@ fn parse_args(args: &[String]) -> Result<Task, String> {
             [extra, ..] => Err(format!("check-imports: unexpected argument {extra:?}")),
         },
         "test-modules" => match rest {
-            [] => Ok(Task::TestModules { build_only: false }),
-            [flag] if flag == "--build-only" => Ok(Task::TestModules { build_only: true }),
+            [] => Ok(Task::TestModules {
+                after: test_modules::After::Test,
+            }),
+            [flag] if flag == "--build-only" => Ok(Task::TestModules {
+                after: test_modules::After::Nothing,
+            }),
+            [flag, dir] if flag == "--install" && !dir.starts_with('-') => Ok(Task::TestModules {
+                after: test_modules::After::Install(PathBuf::from(dir)),
+            }),
             [extra, ..] => Err(format!("test-modules: unexpected argument {extra:?}")),
         },
         "conformance" => match rest {
@@ -313,7 +322,7 @@ fn run_task(task: Task) -> Result<(), String> {
                 &format!("target/{}", build_wasm::COMPONENT_FILE),
             ),
         },
-        Task::TestModules { build_only } => test_modules::run(&machine(root, cargo), build_only),
+        Task::TestModules { after } => test_modules::run(&machine(root, cargo), &after),
         Task::Conformance => {
             build_wasm::run(&machine(root.clone(), cargo.clone()), false)?;
             let step = Step {
@@ -503,12 +512,24 @@ mod tests {
         );
         assert_eq!(
             parse_args(&args(&["test-modules"])),
-            Ok(Task::TestModules { build_only: false })
+            Ok(Task::TestModules {
+                after: test_modules::After::Test
+            })
         );
         assert_eq!(
             parse_args(&args(&["test-modules", "--build-only"])),
-            Ok(Task::TestModules { build_only: true })
+            Ok(Task::TestModules {
+                after: test_modules::After::Nothing
+            })
         );
+        assert_eq!(
+            parse_args(&args(&["test-modules", "--install", "target/fixture-data"])),
+            Ok(Task::TestModules {
+                after: test_modules::After::Install(PathBuf::from("target/fixture-data"))
+            })
+        );
+        assert!(parse_args(&args(&["test-modules", "--install"])).is_err());
+        assert!(parse_args(&args(&["test-modules", "--install", "--build-only"])).is_err());
         assert_eq!(parse_args(&args(&["conformance"])), Ok(Task::Conformance));
     }
 
