@@ -112,7 +112,7 @@ async fn d5_open_leaves_git_and_run_alone() {
     assert_eq!(
         names(fs.root()),
         [
-            ".site-editor-data",
+            ".camilla-data",
             "cache",
             "git",
             "modules",
@@ -126,5 +126,5 @@ async fn d5_open_leaves_git_and_run_alone() {
     assert!(fs.layout().run().join("lock").is_file());
     assert_eq!(fs.layout().workspace(), fs.root().join("workspace"));
     assert_eq!(fs.layout().tmp(), fs.root().join("tmp"));
-    assert_eq!(fs.layout().marker(), fs.root().join(".site-editor-data"));
+    assert_eq!(fs.layout().marker(), fs.root().join(".camilla-data"));
 }

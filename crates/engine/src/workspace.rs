@@ -33,7 +33,7 @@ pub const LOCK_PATH: &str = "_source/_site/modules.lock";
 pub enum Workspace<'a> {
     /// The data folder's `workspace` namespace: the editor's own site.
     Store(&'a dyn Store),
-    /// A plain folder read as that namespace (`site-editor build <folder>`,
+    /// A plain folder read as that namespace (`camilla build <folder>`,
     /// phase 13 H).
     Folder(&'a WorkspaceFolder),
 }

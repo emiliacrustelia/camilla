@@ -119,7 +119,7 @@ fn m14_wasmtime_version_matches_the_lockfile() {
     assert_eq!(found, Some(format!("version = \"{WASMTIME_VERSION}\"")));
     assert_eq!(
         module_version_tag(),
-        format!("wasmtime-{WASMTIME_VERSION}+site-editor-{EDITOR_VERSION}")
+        format!("wasmtime-{WASMTIME_VERSION}+camilla-{EDITOR_VERSION}")
     );
 }
 
@@ -267,7 +267,7 @@ async fn m14_artifact_from_another_build_is_refused() {
     let mut other = posture_config().unwrap();
     other
         .module_version(ModuleVersionStrategy::Custom(
-            "wasmtime-0.0.0+site-editor-x".into(),
+            "wasmtime-0.0.0+camilla-x".into(),
         ))
         .unwrap();
     let other = HostEngine::from_config(&other).unwrap();

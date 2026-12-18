@@ -15,7 +15,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.lints.rust]
-# Crates that need `unsafe` (platform calls in `api`/`site-editor`) opt out
+# Crates that need `unsafe` (platform calls in `api`/`camilla`) opt out
 # per crate with a `// SAFETY:` comment and a security review (.claude/rules/rust.md).
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

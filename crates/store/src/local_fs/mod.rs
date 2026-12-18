@@ -64,7 +64,7 @@ impl LocalFs {
     /// it must hold the marker file [`DATA_FOLDER_MARKER`](crate::DATA_FOLDER_MARKER),
     /// or be empty (or missing), in which case the marker is written. Any
     /// other folder, such as `$HOME` named by a mistaken
-    /// `SITE_EDITOR_DATA_DIR`, is refused with [`Error::DataFolder`] before
+    /// `CAMILLA_DATA_DIR`, is refused with [`Error::DataFolder`] before
     /// anything in it changes (D5).
     ///
     /// Then sets the folder to mode 0700 on unix (T5.5), creates the
@@ -494,8 +494,8 @@ fn claim(root: &Path) -> Result<()> {
     if foreign.map_err(at)? {
         return Err(Error::DataFolder {
             entry: ".".to_owned(),
-            problem: "the folder is not empty and has no .site-editor-data marker, so it is \
-                      not a site-editor data folder (check SITE_EDITOR_DATA_DIR)",
+            problem: "the folder is not empty and has no .camilla-data marker, so it is \
+                      not a camilla data folder (check CAMILLA_DATA_DIR)",
         });
     }
     let mut marker = confine::create_new_file(&root.join(DATA_FOLDER_MARKER)).map_err(at)?;

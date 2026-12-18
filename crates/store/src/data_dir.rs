@@ -4,7 +4,7 @@
 //!
 //! | Entry | What | Reached through |
 //! |---|---|---|
-//! | `.site-editor-data` | marker file: this folder is a data folder (D5) | `LocalFs::open` only |
+//! | `.camilla-data` | marker file: this folder is a data folder (D5) | `LocalFs::open` only |
 //! | `workspace/`, `modules/`, `cache/`, `state/` | the store namespaces (01 §5.3) | [`Store`](crate::Store) keys |
 //! | `tmp/` | temp files of atomic writes; the store's own are deleted at open (D6, 02 J8.1) | `LocalFs` only |
 //! | `git/` | the repository's git directory; its work tree is `workspace/` (D5) | [`DataLayout::git`], for git2 |
@@ -12,7 +12,7 @@
 //!
 //! `LocalFs::open` keeps the folder at mode 0700 on unix (T5.5). It opens
 //! only a folder that holds the marker or is empty (then writes the marker),
-//! so a mistaken `SITE_EDITOR_DATA_DIR` such as `$HOME` or `.` is refused
+//! so a mistaken `CAMILLA_DATA_DIR` such as `$HOME` or `.` is refused
 //! before anything in it changes (D5). The marker is outside every
 //! namespace, so no key reaches it.
 
@@ -24,26 +24,26 @@ use crate::key::Namespace;
 
 /// The environment variable that overrides the data folder, for
 /// development and tests (phase 05 task 3.4).
-pub const DATA_DIR_ENV: &str = "SITE_EDITOR_DATA_DIR";
+pub const DATA_DIR_ENV: &str = "CAMILLA_DATA_DIR";
 
 /// The folder name under the platform's per-user data location.
-const APP_DIR: &str = "site-editor";
+const APP_DIR: &str = "camilla";
 
 /// The marker file at the top of every data folder (D5).
-pub const DATA_FOLDER_MARKER: &str = ".site-editor-data";
+pub const DATA_FOLDER_MARKER: &str = ".camilla-data";
 
 /// The marker's content: a fixed format line.
-pub(crate) const MARKER_CONTENT: &[u8] = b"site-editor data folder, format 1\n";
+pub(crate) const MARKER_CONTENT: &[u8] = b"camilla data folder, format 1\n";
 
 /// The platform whose conventions [`data_dir_from`] follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
-    /// `$HOME/Library/Application Support/site-editor`.
+    /// `$HOME/Library/Application Support/camilla`.
     MacOs,
-    /// `%LOCALAPPDATA%\site-editor` (never the roaming `%APPDATA%`).
+    /// `%LOCALAPPDATA%\camilla` (never the roaming `%APPDATA%`).
     Windows,
-    /// Linux and other unix: `$XDG_DATA_HOME/site-editor`, else
-    /// `$HOME/.local/share/site-editor`.
+    /// Linux and other unix: `$XDG_DATA_HOME/camilla`, else
+    /// `$HOME/.local/share/camilla`.
     OtherUnix,
 }
 
@@ -65,13 +65,13 @@ impl Platform {
 #[non_exhaustive]
 pub enum DataDirError {
     /// `HOME` is unset or empty (macOS, Linux).
-    #[error("HOME is not set, so the data folder can't be found; set SITE_EDITOR_DATA_DIR")]
+    #[error("HOME is not set, so the data folder can't be found; set CAMILLA_DATA_DIR")]
     NoHome,
     /// `LOCALAPPDATA` is unset or empty (Windows).
-    #[error("LOCALAPPDATA is not set, so the data folder can't be found; set SITE_EDITOR_DATA_DIR")]
+    #[error("LOCALAPPDATA is not set, so the data folder can't be found; set CAMILLA_DATA_DIR")]
     NoLocalAppData,
     /// The current folder, needed for a relative override, can't be read.
-    #[error("can't read the current folder to resolve SITE_EDITOR_DATA_DIR: {0}")]
+    #[error("can't read the current folder to resolve CAMILLA_DATA_DIR: {0}")]
     CurrentDir(#[source] io::Error),
 }
 
@@ -89,7 +89,7 @@ pub fn data_dir() -> Result<PathBuf, DataDirError> {
 /// current folder through `current_dir` (injected so tests never touch the
 /// process environment).
 ///
-/// 1. `SITE_EDITOR_DATA_DIR`, if set and not empty; a relative value is
+/// 1. `CAMILLA_DATA_DIR`, if set and not empty; a relative value is
 ///    resolved against `current_dir`.
 /// 2. Otherwise the platform's per-user location (see [`Platform`]).
 ///    `XDG_DATA_HOME` counts only if it is absolute (XDG Base Directory
@@ -166,7 +166,7 @@ impl DataLayout {
         self.root.join(ns.as_str())
     }
 
-    /// `<data>/.site-editor-data`: the marker that makes this a data folder
+    /// `<data>/.camilla-data`: the marker that makes this a data folder
     /// (D5).
     pub fn marker(&self) -> PathBuf {
         self.root.join(DATA_FOLDER_MARKER)

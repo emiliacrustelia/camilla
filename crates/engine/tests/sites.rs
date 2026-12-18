@@ -11,7 +11,7 @@
 //! the determinism job, so each build runs on a copy of the fixture whose
 //! lock pins the packages built on this machine (04 M11 still checks
 //! them). The site tree doesn't depend on those bytes. The checked-in locks
-//! pin the macOS aarch64 build, so `site-editor build` runs on the fixtures
+//! pin the macOS aarch64 build, so `camilla build` runs on the fixtures
 //! as they are there; [`h_fixture_locks_pin_the_packages_built_here`]
 //! keeps them current.
 
@@ -478,7 +478,7 @@ async fn dec25_assembly_failure_fails_the_build() {
 }
 
 /// Phase 13 H: the checked-in locks pin the test packages as this
-/// machine's OS builds them, so `site-editor build` runs on the fixtures
+/// machine's OS builds them, so `camilla build` runs on the fixtures
 /// unchanged. Renderer bytes differ by OS, so this holds on macOS aarch64
 /// only, where the locks were made.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
