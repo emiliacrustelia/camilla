@@ -260,30 +260,35 @@ async fn m14_other_config_has_another_key() {
 }
 
 /// 04 M14, T4.9: an artifact from another build (another module-version
-/// string), even under our key, is refused by wasmtime and replaced.
+/// string), even under our key, is refused by wasmtime and replaced. The
+/// second tag is the one every artifact had before DEC-29 renamed the
+/// binary, so such a cache is compiled again once, never loaded.
 #[tokio::test]
 async fn m14_artifact_from_another_build_is_refused() {
     let h = host();
-    let mut other = posture_config().unwrap();
-    other
-        .module_version(ModuleVersionStrategy::Custom(
-            "wasmtime-0.0.0+camilla-x".into(),
-        ))
-        .unwrap();
-    let other = HostEngine::from_config(&other).unwrap();
-    let foreign = Component::new(other.engine(), EMPTY_COMPONENT)
-        .unwrap()
-        .serialize()
-        .unwrap();
-    let (_dir, fs) = cache_store().await;
-    let key = cache_key(&h, EMPTY_COMPONENT).unwrap();
-    fs.put(&key, foreign.into(), Precondition::None)
-        .await
-        .unwrap();
-    let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
-    assert_eq!(o, CacheOutcome::Compiled);
-    let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
-    assert_eq!(o, CacheOutcome::Loaded, "the replacement wasn't written");
+    for tag in [
+        "wasmtime-0.0.0+camilla-x".to_owned(),
+        format!("wasmtime-{WASMTIME_VERSION}+site-editor-{EDITOR_VERSION}"),
+    ] {
+        let mut other = posture_config().unwrap();
+        other
+            .module_version(ModuleVersionStrategy::Custom(tag.clone()))
+            .unwrap();
+        let other = HostEngine::from_config(&other).unwrap();
+        let foreign = Component::new(other.engine(), EMPTY_COMPONENT)
+            .unwrap()
+            .serialize()
+            .unwrap();
+        let (_dir, fs) = cache_store().await;
+        let key = cache_key(&h, EMPTY_COMPONENT).unwrap();
+        fs.put(&key, foreign.into(), Precondition::None)
+            .await
+            .unwrap();
+        let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
+        assert_eq!(o, CacheOutcome::Compiled, "{tag}");
+        let (_, o) = load_component(&h, &fs, EMPTY_COMPONENT).await.unwrap();
+        assert_eq!(o, CacheOutcome::Loaded, "the replacement wasn't written");
+    }
 }
 
 /// A corrupt entry is compiled again and replaced, never trusted.
