@@ -39,8 +39,12 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// As `cargo xtask` finds it (phase 14 decision N).
 fn target() -> PathBuf {
-    std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| repo().join("target"), PathBuf::from)
+    match std::env::var_os("CARGO_TARGET_DIR") {
+        Some(t) if !t.is_empty() => repo().join(t),
+        _ => repo().join("target"),
+    }
 }
 
 fn read_artifact(path: &Path, how: &str) -> Vec<u8> {

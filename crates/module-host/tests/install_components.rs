@@ -34,17 +34,10 @@ const SCHEMA: &str = r#"{"fields":[]}"#;
 /// `target/test-modules/<id>/renderer.wasm`, or a failure that says how
 /// to build it (decision G).
 fn test_module(id: &str) -> Vec<u8> {
-    let path: PathBuf = [
-        env!("CARGO_MANIFEST_DIR"),
-        "..",
-        "..",
-        "target",
-        "test-modules",
-        id,
-        "renderer.wasm",
-    ]
-    .iter()
-    .collect();
+    let path: PathBuf = common::target()
+        .join("test-modules")
+        .join(id)
+        .join("renderer.wasm");
     std::fs::read(&path).unwrap_or_else(|e| {
         panic!(
             "{} is missing ({e}): run `cargo xtask test-modules --build-only` first \
