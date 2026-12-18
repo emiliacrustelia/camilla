@@ -22,6 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A build warns about pictures over 1 MiB and files over 50 MiB, and fails on a file of 100 MiB or more or a `site/` of 1 GB or more (`W-MEDIA-LARGE`, `W-MEDIA-VERY-LARGE`, `E-MEDIA-SIZE`, `E-SITE-SIZE`; 02 §2.6).
 - A build warns about saved pictures that carry location, owner, author credit or camera details (`W-MEDIA-METADATA`; DEC-14 D10, DEC-19).
 - `default-image` in `config.toml` is published once under `site/shared/media/`, with a content hash in its name, as the link-preview image of pages without their own (DEC-14 D9).
+- `camilla open` starts the local editor service on `127.0.0.1` and opens it in your browser; `--no-browser` prints a one-time sign-in file instead. A second `camilla open` reuses the running service. `camilla serve` runs it without a browser, and Ctrl-C or `SIGTERM` stops it. The editor UI is a placeholder until a later version (E1, E5, DEC-2, DEC-29).
+- `camilla doctor` checks the data folder, the running service, listening on `127.0.0.1` and process hardening, and warns when the data folder is on a network or shared file system (E1; phase 14 decision N).
+- The editor service's interface for the coming editor: entries (list, create, open, save with a version check, give an older entry an ID, move, delete with a warning about entries that embed it), media uploads with size, SVG and photo-detail checks and stripping, site configuration, module install and removal, the live preview's data and a change feed of edits made inside or outside the editor (01 §6.1–§6.3; R6, R7, TR6, requirement M2, DEC-14 D10, DEC-19).
 
 ### Changed
 
@@ -34,6 +37,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: a cap on the changes kept between snapshot loads, 256 deltas or 32 MiB, after which a change is refused with E-SNAPSHOT (DEC-22).
 - Internal: every top-level module call runs on the host's call pool, and a full pool refuses at once; at install the refusal is `E-HOST-BUSY` (DEC-22, 04 M9).
 - Internal: a render-core property test and fuzz target (04 T4.6).
+- `camilla build --out` on a mount point now says to give a folder inside it (phase 14 decision N).
+- Internal: xtask, the build script and the tests all read `CARGO_TARGET_DIR` the same way (phase 14 decision N).
+- Internal: render-core exports `editor.inbound`, the entries that embed an entry (TR6, DEC-10).
 - Internal: Markdown golden tests beyond the reference checker's subset (spec §5.7).
 - Internal: the annotation oracle runs on a pinned Python 3.11 whose Unicode version must match render-core's tables (04 M15).
 - An entry's source may be at most 1 MiB, down from 4 MiB; a larger entry is refused with `E-BUDGET`. At 4 MiB, one entry of dense Markdown could exhaust render-core's memory and stop the editor loading the site (04 M9, DEC-24).
@@ -63,5 +69,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Page assembly refuses an `.xml` aux file a browser could run script from: a declaration of the XHTML, SVG or MathML namespace, a prefix bound to an empty namespace, an `xml-stylesheet` or other `xml…` instruction, a DOCTYPE, an encoding other than UTF-8 or malformed XML (`E-AUX-CONTENT`; 04 M7, T4.3).
 - One HTML sanitizer with `module`, `excerpt` and `svg` profiles, each output its own fixed point, and budgets on input, output, depth, nodes and attributes (`E-BUDGET`). Later phases apply it to module output, uploaded SVG files and excerpts (04 M6, M9, EX4).
 - A build copies only media from the entry's own folder and files of the entry's modules, of the media types listed in the docs, after its own re-check of render-core's copy plan. Linked files, paths outside the folder and other file types fail the build (04 M8).
-- Uploaded SVG files pass the `svg` sanitizer profile before they're published (04 M6, T8.3).
+- Uploaded SVG files pass the `svg` sanitizer profile before they're published, and again when the editor stores an upload (04 M6, T8.3).
 - Draft entries, the media only drafts use and files no entry uses stay out of `site/` and the saved `_source/` (04 M12(a), D9).
+- The editor service accepts only your own browser session: every request must name `127.0.0.1:<port>` exactly, come from the editor's own pages, and carry the session cookie and a header token; changes also need the editor's exact origin and a JSON body. Other websites, other ports on your machine and other users of your computer are refused (04 M1, T1.1–T1.4, T13.1).
+- The editor's pages forbid scripts from elsewhere and framing by other sites; the live preview runs in a sandbox under a per-session secret path (04 M3, M4).
+- Logs and crash reports mask tokens, cookies, sign-in codes and secret paths, and never hold entry text; core dumps are off on Linux and macOS (04 M2).
+- Uploads can't overwrite entries or the site's own files (04 M8).
