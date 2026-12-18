@@ -175,6 +175,67 @@ pub(crate) fn entry_medium<'a>(
     })
 }
 
+/// The pixel size of picture `src` of the entry in `entry_file`, when it
+/// resolves to a medium of the entry whose width and height the snapshot
+/// gives (R7, DEC-15): what `<img>` `width` and `height` take.
+pub(crate) fn media_size(index: &SiteIndex, entry_file: &str, src: &str) -> Option<(u32, u32)> {
+    if publish::is_external(src) {
+        return None;
+    }
+    let path = publish::resolve(entry_file, src)?;
+    if !is_media(&path) || !index.files.contains(&path) {
+        return None;
+    }
+    index.meta.get(&path)?.size()
+}
+
+/// The site path a page-relative `src` names from the page at logical
+/// path `page` (`blog/a`): `None` for a URL, an absolute path or one that
+/// climbs above the site root.
+fn site_path(page: &str, src: &str) -> Option<String> {
+    if publish::is_external(src) {
+        return None;
+    }
+    let src = src.split(['#', '?']).next().unwrap_or_default();
+    let src = publish::percent_decode(src)?;
+    let mut segs: Vec<&str> = page.split('/').filter(|s| !s.is_empty()).collect();
+    for seg in src.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                segs.pop()?;
+            }
+            s => segs.push(s),
+        }
+    }
+    Some(segs.join("/"))
+}
+
+/// The pixel size of picture `src` on the page of `entry` (R7, DEC-15;
+/// phase 13): a medium of the entry ([`media_size`]), or an asset of a
+/// module in its chain, published under `shared/m/<id>/<version>/`.
+pub(crate) fn page_media_size(
+    index: &SiteIndex,
+    entry: &IndexedEntry,
+    src: &str,
+) -> Option<(u32, u32)> {
+    if let Some(size) = media_size(index, &entry.file, src) {
+        return Some(size);
+    }
+    let path = site_path(entry.path.as_str(), src)?;
+    let (id, rest) = path.strip_prefix("shared/m/")?.split_once('/')?;
+    let (version, asset) = rest.split_once('/')?;
+    let module = index.effective(entry).ok()?.id.to_string();
+    let chain = index.module_chain(&module).ok()?;
+    let (key, _) = chain
+        .into_iter()
+        .find(|((i, v), _)| i == id && v == version)?;
+    if !is_media(asset) {
+        return None;
+    }
+    index.manifests.get(key)?.assets.get(asset)?.size()
+}
+
 /// The asset `path` of module `module_id` or its nearest ancestor that has
 /// it (01 §2.4; requirement M5), with its copy.
 fn module_asset<'a>(
@@ -334,3 +395,6 @@ pub(crate) fn copy_plan(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod image_tests;

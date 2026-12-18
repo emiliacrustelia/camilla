@@ -135,6 +135,7 @@ fn write(doc: &Doc, part: &PartDoc, segs: &[Segment], cites: Option<&Markup>) ->
         numbers: &numbers,
         annotated: false,
         cites,
+        media: None,
     };
     let mut out = String::new();
     let mut k = 0;
@@ -166,7 +167,10 @@ fn write(doc: &Doc, part: &PartDoc, segs: &[Segment], cites: Option<&Markup>) ->
                     .image(a)
                     .map_or(("", ""), |i| (i.dest.as_str(), i.title.as_str()));
                 let alt = md.image_alt(clean, a);
-                out.push_str(&format!("<figure>{}</figure>", img_html(src, &alt, title)));
+                out.push_str(&format!(
+                    "<figure>{}</figure>",
+                    img_html(src, &alt, title, None)
+                ));
             }
             (Leaf::Node(_), Some(BlockKind::DisplayMath)) => out.push_str(&format!(
                 "<div class=\"math math-display\">{}</div>",

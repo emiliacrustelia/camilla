@@ -32,6 +32,7 @@
 //! markup moves to placeholders (`<site-frag>`, like `<site-slot>`) and
 //! `module` strips the vocabulary too.
 
+pub(crate) mod media;
 mod policy;
 mod scan;
 mod svg;
@@ -421,13 +422,16 @@ impl Uses {
 /// without JavaScript hides nothing. Each inner-slot placeholder is
 /// written exactly as `<site-slot name="NAME"></site-slot>` (its other
 /// attributes and its content dropped), the form step 2 replaces (phase
-/// 12 decision D). Also returns the vocabulary the part uses, read from
-/// the same parse. Errors as [`sanitize`].
+/// 12 decision D). Pictures get lazy loading and, when `size` knows
+/// their file, `width` and `height` ([`media`]; R7, DEC-15). Also returns
+/// the vocabulary the part uses and the pictures and videos left unsized,
+/// read from the same parse. Errors as [`sanitize`].
 pub(crate) fn sanitize_page_part(
     input: &str,
     custom_elements: &[String],
     requires_js: bool,
-) -> Result<(String, Uses), Box<Diagnostic>> {
+    size: &dyn Fn(&str) -> Option<(u32, u32)>,
+) -> Result<PagePart, Box<Diagnostic>> {
     let profile = Profile::Module { custom_elements };
     let clean = sanitize_with(input, &profile, LIMITS)?;
     let (mut tree, root) = parse_html(&clean, LIMITS)?;
@@ -484,6 +488,7 @@ pub(crate) fn sanitize_page_part(
             _ => wrap = true,
         }
     }
+    let unsized_media = media::pass(&mut tree, root, size);
     let walked =
         Walk::new(&profile, Mode::Clean, Syntax::Html, LIMITS.bytes).run(&tree, root, Ctx::Html);
     if walked.over_bytes || walked.out.len() > LIMITS.bytes {
@@ -492,12 +497,27 @@ pub(crate) fn sanitize_page_part(
             LIMITS.bytes
         )));
     }
-    let part = if wrap {
+    let html = if wrap {
         format!("<div {REQUIRES_JS}=\"\">{}</div>", walked.out)
     } else {
         walked.out
     };
-    Ok((part, uses))
+    Ok(PagePart {
+        html,
+        uses,
+        unsized_media,
+    })
+}
+
+/// What step 1 makes of a module's page part ([`sanitize_page_part`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PagePart {
+    /// The sanitized part.
+    pub html: String,
+    /// The runtime vocabulary it uses.
+    pub uses: Uses,
+    /// Its pictures and videos without both `width` and `height`.
+    pub unsized_media: media::Unsized,
 }
 
 /// [`sanitize`] with the `module` profile and no custom elements, then
