@@ -13,10 +13,10 @@ Pictures, videos, sound and PDFs sit next to the entry that uses them in `_sourc
 3. Build the site. The editor's Save will do this for you in a later phase. Until then, build from the command line with modules installed in a data folder:
 
    ```bash
-   SITE_EDITOR_DATA_DIR=<data folder> site-editor build <site folder> --out <output folder>
+   CAMILLA_DATA_DIR=<data folder> camilla build <site folder> --out <output folder>
    ```
 
-   The output folder must be empty or hold an earlier build's output, which has a `.site-editor-build` file. The build replaces its contents exactly. It writes nothing when the build has an error.
+   The output folder must be empty or hold an earlier build's output, which has a `.camilla-build` file. The build replaces its contents exactly. It writes nothing when the build has an error.
 
 An entry at `_source/blog/on-margins.md` that uses `fig.png` and `img/photo.jpg` publishes them as `site/blog/on-margins/fig.png` and `site/blog/on-margins/img/photo.jpg`.
 
@@ -50,8 +50,8 @@ An entry at `_source/blog/on-margins.md` that uses `fig.png` and `img/photo.jpg`
 |---|---|---|---|
 | `default-image` | `_source/_site/config.toml` | none | The picture link previews show for pages without their own `image`. |
 | `image` | an entry's header | none | That page's own picture for link previews. |
-| `SITE_EDITOR_DATA_DIR` | environment, for `site-editor build` | the per-user data folder | The data folder whose installed modules the build uses. |
-| `--out` | `site-editor build` | required | The output folder: empty, or an earlier build's. |
+| `CAMILLA_DATA_DIR` | environment, for `camilla build` | the per-user data folder | The data folder whose installed modules the build uses. |
+| `--out` | `camilla build` | required | The output folder: empty, or an earlier build's. |
 
 ## Limitations
 

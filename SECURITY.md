@@ -24,7 +24,7 @@ Only the latest minor release gets security fixes. Camilla has no release yet; u
 
 In scope:
 
-- the `site-editor` editor service and its UI;
+- the `camilla` editor service and its UI;
 - `render-core` (including `render-core.wasm`);
 - the built-in modules;
 - the site workflow templates and the `site-checks` harness written into site repos;

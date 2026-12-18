@@ -10,7 +10,7 @@ paths:
 # Rust conventions
 
 - **Toolchain:** pinned in `rust-toolchain.toml`. Always build with `--locked`. Edition and lint levels live in `[workspace.package]` and `[workspace.lints]`.
-- **Lints:** `cargo clippy --workspace --all-targets --locked -- -D warnings` stays clean. Set `unsafe_code = "forbid"` in every crate except where a crate needs `unsafe` (platform calls in `api`/`site-editor`, such as `prctl` or pipe DACLs). There, use the smallest `unsafe` block with a `// SAFETY:` comment, and get a `security-reviewer` pass.
+- **Lints:** `cargo clippy --workspace --all-targets --locked -- -D warnings` stays clean. Set `unsafe_code = "forbid"` in every crate except where a crate needs `unsafe` (platform calls in `api`/`camilla`, such as `prctl` or pipe DACLs). There, use the smallest `unsafe` block with a `// SAFETY:` comment, and get a `security-reviewer` pass.
 - **Errors:** libraries use `thiserror` and typed errors; binaries and `xtask` may use `anyhow`. No `unwrap`/`expect` outside tests, except for proven invariants, and then with a message that says why it holds. Never panic on user, network or module input.
 - **Logging:** `tracing` only, never `println!` in libraries. Respect the redaction rules in `security-editor-service.md`.
 - **Determinism:** in `model` and `render-core`, use `BTreeMap`/`BTreeSet`/`IndexMap`, and no `HashMap` iteration into output. No `SystemTime`, `Instant` or `rand` (01 §1.2).

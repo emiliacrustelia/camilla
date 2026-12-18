@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Page assembly with standard slots, head metadata, noscript treatment and a content security policy (A5, AN20, requirement M7, 04 M7).
 - `config.toml [slots]` hides, moves and orders the items modules contribute to slots (A5, DEC-20 D8).
 - On a page whose module needs JavaScript, a slot item that needs JavaScript is hidden when the reader has JavaScript off (requirement M7).
-- `site-editor build <workspace> --out <dir>` builds a whole site from the command line with the modules installed in the data folder: pages, aux files, shared libraries, module files, `.site/build.json` and `.site/check-plan.json`. Two builds of the same sources give the same bytes (02 §2.2, §3.4, 01 §3.6).
+- `camilla build <workspace> --out <dir>` builds a whole site from the command line with the modules installed in the data folder: pages, aux files, shared libraries, module files, `.site/build.json` and `.site/check-plan.json`. Two builds of the same sources give the same bytes (02 §2.2, §3.4, 01 §3.6).
 - A build copies the pictures, video, sound and PDFs each entry uses into its page folder, gives pictures their width and height, and loads every picture after the first lazily (R6, R7, DEC-15).
 - A build warns about pictures over 1 MiB and files over 50 MiB, and fails on a file of 100 MiB or more or a `site/` of 1 GB or more (`W-MEDIA-LARGE`, `W-MEDIA-VERY-LARGE`, `E-MEDIA-SIZE`, `E-SITE-SIZE`; 02 §2.6).
 - A build warns about saved pictures that carry location, owner, author credit or camera details (`W-MEDIA-METADATA`; DEC-14 D10, DEC-19).
@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The command-line tool is now called `camilla`, not `site-editor`: the data folder is `…/camilla`, set with `CAMILLA_DATA_DIR`, and published pages name `camilla` in their generator tag (DEC-29).
 - Internal: repository scaffolding, CI and security policy.
 - Internal: data model and storage layer with path confinement (M8).
 - Internal: render-core base (envelope, Markdown, site index) and the WIT host API v0.1.

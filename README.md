@@ -1,6 +1,6 @@
 # Camilla
 
-Camilla is a framework for personal websites. A desktop editor service, `site-editor`, runs on your own computer, builds a static site and publishes it to GitHub Pages. Content types such as the blog and the single-page site are modules that run as WebAssembly components.
+Camilla is a framework for personal websites. A desktop editor service, `camilla`, runs on your own computer, builds a static site and publishes it to GitHub Pages. Content types such as the blog and the single-page site are modules that run as WebAssembly components.
 
 ## Status
 

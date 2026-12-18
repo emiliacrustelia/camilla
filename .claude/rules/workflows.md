@@ -44,7 +44,7 @@ Sources: 02 §4.1–§4.9, §5.1; 04 M15, T7.1–T7.8; DEC-11; DEC-14 D16–D18.
 
 ## Extra rules for site templates (`templates/`, `ui/site-checks/`)
 
-- Each owned file starts with `# Managed by site-editor (template <id> v<N>)` where the format allows comments. Any change bumps `N`, and `.site/templates.json` records the exact sha256 (02 §4.9). Nothing else edits pins (D17), and the site repo has no `dependabot.yml`.
+- Each owned file starts with `# Managed by camilla (template <id> v<N>)` where the format allows comments. Any change bumps `N`, and `.site/templates.json` records the exact sha256 (02 §4.9). Nothing else edits pins (D17), and the site repo has no `dependabot.yml`.
 - The required check's name, `site-checks`, is a stable contract and never changes. The aggregator job uses `if: always()` and fails unless `plan` succeeded and `responsive` succeeded or was skipped for an empty site. No path filters (02 §4.2).
 - Non-waivable checks (2 `blank-screen`, 12 `broken-resources`) are hard-coded in the harness. A plan that waives them fails as `invalid-waiver` (P5e).
 - `site-deploy` has no build step, no Jekyll and no `configure-pages` (G3, DEC-11). `verify.mjs` runs first. The private-repo variant omits `actions/attest`.

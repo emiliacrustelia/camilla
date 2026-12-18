@@ -6,7 +6,7 @@ paths:
   - "crates/store/**"
   - "crates/engine/**"
   - "crates/excerpts/**"
-  - "crates/site-editor/**"
+  - "crates/camilla/**"
   - "ui/host/**"
   - "ui/preview-worker/**"
 ---
@@ -22,7 +22,7 @@ Sources: 04 §4 (M1–M4, M8, M10, M12, M13, M17, M18), 01 §6.4, research/local
 - Reject `Sec-Fetch-Site: cross-site`, except on `/p/{cap}/…` (opaque-origin frames count as cross-site).
 - Send no CORS headers, except `/p/{cap}/…`: `Access-Control-Allow-Origin: *`, never with credentials.
 - **Session bootstrap:** a one-time boot token, valid 60 s, written to a 0600 HTML file. `POST /boot` swaps it for a `sid` cookie (`HttpOnly; SameSite=Strict; Path=/`) and a session header token.
-- **Every `/api` request, GETs and long-polls included,** needs both the cookie and `X-Site-Editor-Token`. No GET ever returns the session token.
+- **Every `/api` request, GETs and long-polls included,** needs both the cookie and `X-Camilla-Token`. No GET ever returns the session token.
 - **Mutations** also need an exact `Origin` (scheme, host and port) and `Content-Type: application/json`. `Origin: null`, `text/plain` and form encodings are refused.
 - Send `Content-Security-Policy: frame-ancestors 'none'` on every UI response.
 - **Single instance:** a lock file plus a local socket in a per-user 0700 directory, with a peer-UID check. On Windows, a named pipe with an explicit DACL for the current user and `PIPE_REJECT_REMOTE_CLIENTS`. Only the owner can ask it for a fresh boot token.
@@ -53,7 +53,7 @@ Sources: 04 §4 (M1–M4, M8, M10, M12, M13, M17, M18), 01 §6.4, research/local
 
 ## Logging and redaction
 
-- A tracing redaction layer drops or masks `Authorization`, `Cookie`, `Set-Cookie`, `X-Site-Editor-Token`, boot tokens, capability prefixes, OAuth `code`/`state`/`code_verifier`, client secrets and anything matching `gh[uorsp]_`, `ghr_` or `github_pat_`.
+- A tracing redaction layer drops or masks `Authorization`, `Cookie`, `Set-Cookie`, `X-Camilla-Token`, boot tokens, capability prefixes, OAuth `code`/`state`/`code_verifier`, client secrets and anything matching `gh[uorsp]_`, `ghr_` or `github_pat_`.
 - Never log entry content, draft text or excerpt HTML. Log entry IDs and paths.
 - Errors shown in the UI, toasts and the change feed carry no secrets. The **canary test** (M2) runs a full flow with a fake token, then greps logs, `state/`, `.git/config`, dumps, argv and the change feed for it.
 - Keep an append-only audit log of publish, install, setup and permission changes (T1.5).
@@ -69,7 +69,7 @@ Sources: 04 §4 (M1–M4, M8, M10, M12, M13, M17, M18), 01 §6.4, research/local
 ## Publishing (M10, M12, M13, T6.x)
 
 - The commit's `_source/` is the **publish view**. Draft entries, and media used only by drafts, never leave the machine (D9, DEC-15).
-- A push names exactly one ref, `refs/heads/save/…`. `refs/site-editor/*` is never pushed (T6.9).
+- A push names exactly one ref, `refs/heads/save/…`. `refs/camilla/*` is never pushed (T6.9).
 - Before any push, scan for `ghu_`, `ghr_`, `gho_`, `ghp_`, `github_pat_` and private-key headers. A match blocks the push.
 - Enable auto-merge with `expectedHeadOid` on every enable, including after each force-push (M10).
 - Setup-only permissions are dropped after setup and after each re-grant (M13, 02 J7).
