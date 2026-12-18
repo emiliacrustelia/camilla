@@ -8,6 +8,8 @@
 //! Each locked module's manifest lists its media files as `module:`
 //! assets (requirement M5).
 
+use std::collections::BTreeSet;
+
 use model::Diagnostic;
 use serde_json::{Map, Value, json};
 
@@ -19,16 +21,31 @@ pub fn publish_snapshot(inputs: &Inputs) -> Result<Vec<u8>, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut entries = Vec::new();
     let mut files = Vec::new();
-    for (path, data) in &inputs.files {
+    let paths: BTreeSet<&String> = inputs.files.keys().chain(inputs.oversized.keys()).collect();
+    for path in paths {
         if is_entry_file(path) {
             match inputs.text(path) {
                 Ok(Some(source)) => entries.push(json!({ "path": path, "source": source })),
                 Ok(None) => {}
                 Err(d) => errors.push(*d),
             }
-        } else {
+        } else if let Some(data) = inputs.file(path) {
             files.push(match media::info(path, data) {
                 Some(info) => described(path, &info),
+                None => Value::String(path.clone()),
+            });
+        } else {
+            // Too large to read (04 M9): its type and size, no picture size.
+            let bytes = inputs.size(path).unwrap_or_default();
+            files.push(match media::mime(path) {
+                Some(mime) => described(
+                    path,
+                    &MediaInfo {
+                        bytes,
+                        mime,
+                        size: None,
+                    },
+                ),
                 None => Value::String(path.clone()),
             });
         }
@@ -107,6 +124,7 @@ mod tests {
                 .iter()
                 .map(|(p, d)| ((*p).to_owned(), Arc::from(*d)))
                 .collect(),
+            oversized: BTreeMap::new(),
             lock: ModulesLock::empty(),
             modules: BTreeMap::new(),
             warnings: Vec::new(),
