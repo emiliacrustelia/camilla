@@ -35,17 +35,17 @@ use windows_sys::Win32::Security::Authorization::{
     SE_FILE_OBJECT, SE_KERNEL_OBJECT, SE_OBJECT_TYPE, SetSecurityInfo,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
-    GetLengthSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetTokenInformation,
-    IsValidSid, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION,
+    EqualSid, GetAce, GetLengthSid, GetSecurityDescriptorControl, GetSecurityDescriptorDacl,
+    GetTokenInformation, IsValidSid, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SE_DACL_PROTECTED,
     SECURITY_ATTRIBUTES, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ALL_ACCESS, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, GetDriveTypeW, GetVolumeInformationByHandleW,
-    GetVolumePathNameW, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDriveTypeW,
+    GetVolumeInformationByHandleW, GetVolumePathNameW, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
 };
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
 use windows_sys::Win32::System::Threading::{
@@ -302,10 +302,12 @@ impl Me {
     }
 }
 
-/// Whether a pipe whose server process runs as `server` is served by `user`
-/// (04 M1, T13.1). LocalSystem and every other user are refused.
-fn served_by(server: &dyn Sid, user: &dyn Sid) -> bool {
-    same_sid(server, user)
+/// The client's decision on a pipe (04 M1, T13.1): its server process runs
+/// as the current user (LocalSystem and every other user are refused), and
+/// the pipe object's owner passes [`owner_is_trusted`]. A pipe with no
+/// owner is refused.
+fn pipe_is_ours(server: &dyn Sid, owner: Option<&dyn Sid>, me: &Me) -> bool {
+    same_sid(server, &me.user) && owner.is_some_and(|owner| me.trusts_owner(owner))
 }
 
 /// The owner rule for private folders and the pipe (04 M1, T5.5, T13.1):
@@ -491,8 +493,9 @@ impl Security {
             return Ok(None);
         }
         // SAFETY: the DACL points into the descriptor, which lives as long as
-        // `self`.
-        if unsafe { (*self.dacl).AceCount } != 1 {
+        // `self`, and starts with the 8-byte ACL header.
+        let (count, acl_size) = unsafe { ((*self.dacl).AceCount, (*self.dacl).AclSize) };
+        if count != 1 {
             return Ok(None);
         }
         let mut ace: *mut c_void = ptr::null_mut();
@@ -502,34 +505,46 @@ impl Security {
             return Err(io::Error::last_os_error());
         }
         let ace = ace.cast::<ACCESS_ALLOWED_ACE>().cast_const();
+        // Where the entry starts in the ACL, so each read below can be kept
+        // inside AclSize.
+        let Some(offset) = ace.addr().checked_sub(self.dacl.addr()) else {
+            return Ok(None);
+        };
+        let within_acl = |len: usize| offset + len <= usize::from(acl_size);
+        if !within_acl(size_of::<ACE_HEADER>()) {
+            return Ok(None);
+        }
         // SAFETY (alignment and bounds): Windows validated this ACL when it
         // stored it and when it returned it. An ACL starts DWORD-aligned, its
         // header is 8 bytes and every entry's AceSize is a multiple of 4, so
         // every entry starts DWORD-aligned, as ACE_HEADER and
-        // ACCESS_ALLOWED_ACE need. Every entry starts with a 4-byte
-        // ACE_HEADER inside the ACL's AclSize.
+        // ACCESS_ALLOWED_ACE need. The 4-byte header lies inside AclSize
+        // (checked just above).
         let header = unsafe { (*ace).Header };
+        let ace_size = usize::from(header.AceSize);
         if header.AceType != ACCESS_ALLOWED_ACE_TYPE
-            || usize::from(header.AceSize) < size_of::<ACCESS_ALLOWED_ACE>()
+            || ace_size < size_of::<ACCESS_ALLOWED_ACE>()
+            || !within_acl(ace_size)
         {
             return Ok(None);
         }
-        // SAFETY: an access-allowed entry has ACCESS_ALLOWED_ACE's layout,
-        // and its AceSize (checked just above) covers all 12 bytes of it: the
-        // mask, and the SID's first 4 bytes at `ACE_SID_OFFSET`, which hold
-        // the revision and sub-authority count, the only bytes that
-        // IsValidSid and GetLengthSid read.
+        // SAFETY: an access-allowed entry has ACCESS_ALLOWED_ACE's layout.
+        // Its AceSize, which lies inside AclSize (both checked just above),
+        // covers all 12 bytes of it: the mask, and the SID's first 4 bytes at
+        // `ACE_SID_OFFSET`, which hold the revision and sub-authority count,
+        // the only bytes that IsValidSid and GetLengthSid read.
         let (mask, sid, sid_fits) = unsafe {
             let sid: PSID = (&raw const (*ace).SidStart).cast_mut().cast();
-            let fits = IsValidSid(sid) != 0
-                && ACE_SID_OFFSET + GetLengthSid(sid) as usize <= usize::from(header.AceSize);
+            let fits =
+                IsValidSid(sid) != 0 && ACE_SID_OFFSET + GetLengthSid(sid) as usize <= ace_size;
             ((*ace).Mask, sid, fits)
         };
         if !sid_fits {
             return Ok(None);
         }
-        // SAFETY: the entry's SID is valid and lies wholly inside the entry
-        // (checked above); the user's SID is valid while borrowed (`Sid`).
+        // SAFETY: the entry's SID is valid and lies wholly inside the entry,
+        // and so inside the ACL (checked above); the user's SID is valid
+        // while borrowed (`Sid`).
         let allows_user = unsafe { EqualSid(user.psid(), sid) } != 0;
         Ok(allows_user.then_some((header.AceFlags, mask)))
     }
@@ -550,13 +565,15 @@ impl Drop for Security {
     }
 }
 
-/// The error for a link or other reparse point where a private folder must
-/// be.
+/// The error for a reparse point where a private folder must be. Every kind
+/// is refused, cloud-sync placeholders too: failing closed is safer than
+/// telling the harmless kinds from the links.
 fn reparse_refused(path: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
         format!(
-            "{} is a link or junction (a reparse point); camilla needs a real folder there",
+            "{} is a link, junction or cloud-sync placeholder (a reparse point); camilla needs \
+             a real folder there",
             path.display()
         ),
     )
@@ -659,8 +676,10 @@ fn keeps_permissions(dir: &fs::File) -> io::Result<bool> {
 /// ([`open_dir`]), so a junction swapped in can't redirect it. A folder that
 /// another user owns is refused ([`owner_is_trusted`]). A folder that is
 /// already private is left alone: setting the DACL again would walk the
-/// whole tree to re-propagate it. The first time, SetSecurityInfo
-/// propagates the entry to the files and folders already inside.
+/// whole tree to re-propagate it. The first time, the whole tree is checked
+/// ([`check_private_tree`] with `deep`), so propagation never runs over a
+/// link or another account's entry. Then SetSecurityInfo propagates the
+/// entry to the files and folders already inside.
 pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
     // Checked before creating, so no folder is made through a link.
     if fs::symlink_metadata(path)
@@ -713,13 +732,10 @@ pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
     }
     // Owned by Administrators (an elevated run): make the user the owner, so
     // a later run that isn't elevated accepts the folder.
-    let (what, owner) = if owned {
-        (DACL_SECURITY_INFORMATION, ptr::null_mut())
+    let new_owner: Option<&dyn Sid> = if owned {
+        None
     } else if can_set_owner {
-        (
-            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-            me.user.psid(),
-        )
+        Some(&me.user)
     } else {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -729,15 +745,38 @@ pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
             ),
         ));
     };
+    // Before propagation runs over the tree: nothing inside may be a link
+    // for it to follow, or belong to another account (T5.5).
+    check_tree(path, true, &me)?;
     let descriptor = Descriptor::from_sddl(&format!("D:P(A;OICI;FA;;;{})", sid_text(&me.user)?))?;
+    set_protected_dacl(dir.as_handle(), &descriptor, new_owner)
+        .map_err(|e| security_failed(path, e))
+}
+
+/// Sets the protected DACL of `descriptor` on the file or folder behind
+/// `handle`, and makes `owner` its owner if given. SetSecurityInfo
+/// propagates the DACL's inheritable entries to the entries already inside a
+/// folder. The handle needs WRITE_DAC, and WRITE_OWNER for an owner.
+fn set_protected_dacl(
+    handle: BorrowedHandle<'_>,
+    descriptor: &Descriptor,
+    owner: Option<&dyn Sid>,
+) -> io::Result<()> {
     let dacl = descriptor.dacl()?;
-    // SAFETY: the borrow of `dir` keeps the handle open for the call, with
-    // WRITE_DAC (and WRITE_OWNER when `owner` isn't null). The owner SID (in
-    // `me`, or null when the owner stays) and the DACL (in `descriptor`)
-    // outlive the call. The group and SACL are null: left as they are.
+    let (what, owner) = match owner {
+        Some(owner) => (
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            owner.psid(),
+        ),
+        None => (DACL_SECURITY_INFORMATION, ptr::null_mut()),
+    };
+    // SAFETY: the borrow keeps `handle` open for the call. The owner SID is
+    // null (the owner stays) or valid while borrowed (`Sid`), and the DACL
+    // points into `descriptor`, which outlives the call. The group and SACL
+    // are null: left as they are.
     let status = unsafe {
         SetSecurityInfo(
-            dir.as_raw_handle(),
+            handle.as_raw_handle(),
             SE_FILE_OBJECT,
             what | PROTECTED_DACL_SECURITY_INFORMATION,
             owner,
@@ -746,7 +785,90 @@ pub(crate) fn make_private_dir(path: &Path) -> io::Result<()> {
             ptr::null(),
         )
     };
-    win32(status).map_err(|e| security_failed(path, e))
+    win32(status)
+}
+
+/// Checks the entries inside the private folder `dir` (see the docs in
+/// `platform`): the direct ones, or with `deep` the whole tree.
+pub(crate) fn check_private_tree(dir: &Path, deep: bool) -> io::Result<()> {
+    check_tree(dir, deep, &Me::current()?)
+}
+
+fn check_tree(dir: &Path, deep: bool, me: &Me) -> io::Result<()> {
+    // A stack, not recursion: a deep tree can't overflow it.
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let entries = fs::read_dir(&folder).map_err(|e| {
+            io::Error::new(e.kind(), format!("can't list {}: {e}", folder.display()))
+        })?;
+        for entry in entries {
+            let path = entry?.path();
+            if check_entry(&path, me)? && deep {
+                folders.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks one entry inside a private folder through a handle to the entry
+/// itself (`FILE_FLAG_OPEN_REPARSE_POINT`), opened only to read: refuses a
+/// reparse point, an owner that fails [`owner_is_trusted`], and a protected
+/// DACL (one that doesn't inherit the folder's entry) unless its only entry
+/// allows the current user. Returns whether the entry is a folder to look
+/// inside.
+fn check_entry(path: &Path, me: &Me) -> io::Result<bool> {
+    let entry = fs::OpenOptions::new()
+        .access_mode(READ_CONTROL | FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|e| {
+            if e.kind() == io::ErrorKind::PermissionDenied {
+                foreign_entry(path, "doesn't let this user read its permissions")
+            } else {
+                io::Error::new(e.kind(), format!("can't open {}: {e}", path.display()))
+            }
+        })?;
+    let attributes = entry.metadata()?.file_attributes();
+    if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(foreign_entry(
+            path,
+            "is a link, junction or cloud-sync placeholder",
+        ));
+    }
+    let security = Security::of_handle(entry.as_handle(), SE_FILE_OBJECT).map_err(|e| {
+        io::Error::new(
+            e.kind(),
+            format!("can't read the permissions of {}: {e}", path.display()),
+        )
+    })?;
+    let owner_trusted = security
+        .owner()
+        .is_some_and(|owner| me.trusts_owner(&owner));
+    if !owner_trusted {
+        return Err(foreign_entry(path, "belongs to another account"));
+    }
+    if security.dacl_is_protected()? && security.sole_entry_for(&me.user)?.is_none() {
+        return Err(foreign_entry(
+            path,
+            "has permissions of its own that don't keep it private to this user",
+        ));
+    }
+    Ok(attributes & FILE_ATTRIBUTE_DIRECTORY != 0)
+}
+
+/// The error for an entry of a private folder that another account made or
+/// changed.
+fn foreign_entry(path: &Path, what: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!(
+            "{} {what}: another account made or changed it, so camilla won't keep data in \
+             this folder until that entry is removed",
+            path.display()
+        ),
+    )
 }
 
 /// Whether `path` is a folder that the current user owns, with a protected
@@ -851,7 +973,7 @@ fn server_user(pipe: &NamedPipeClient) -> io::Result<TokenSid> {
 }
 
 /// Refuses a pipe whose server process runs as another OS user, or whose
-/// pipe object another user owns ([`owner_is_trusted`]): a squatter on the
+/// pipe object another user owns ([`pipe_is_ours`]): a squatter on the
 /// predictable name could otherwise answer `Boot` with a path of its choosing
 /// (04 M1, T13.1).
 fn check_server(pipe: &NamedPipeClient, me: &Me) -> io::Result<()> {
@@ -863,10 +985,8 @@ fn check_server(pipe: &NamedPipeClient, me: &Me) -> io::Result<()> {
     };
     let server = server_user(pipe).map_err(unknown)?;
     let security = Security::of_handle(pipe.as_handle(), SE_KERNEL_OBJECT).map_err(unknown)?;
-    let owner_trusted = security
-        .owner()
-        .is_some_and(|owner| me.trusts_owner(&owner));
-    if served_by(&server, &me.user) && owner_trusted {
+    let owner = security.owner();
+    if pipe_is_ours(&server, owner.as_ref().map(|owner| owner as &dyn Sid), me) {
         Ok(())
     } else {
         Err(io::Error::new(
@@ -922,6 +1042,7 @@ pub(crate) fn shared_filesystem(path: &Path) -> io::Result<Option<&'static str>>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::process::{Command, Stdio};
 
     /// LocalSystem.
@@ -973,16 +1094,23 @@ mod tests {
         assert!(only_entry_allows(&security, &me.user));
     }
 
-    /// The comparison `connect` makes with the server process's user, and
-    /// the owner rule it applies to the pipe object (04 M1, T13.1).
+    /// The decision `check_server` makes, with LocalSystem in each SID slot
+    /// (04 M1, T13.1).
     #[test]
     fn m1_pipe_of_another_user_is_refused() {
         let me = Me::current().unwrap();
         let system = LocalSid::parse(LOCAL_SYSTEM).unwrap();
-        assert!(served_by(&me.user, &me.user));
-        assert!(!served_by(&system, &me.user));
-        assert!(me.trusts_owner(&me.user));
-        assert!(!me.trusts_owner(&system));
+        assert!(pipe_is_ours(&me.user, Some(&me.user), &me));
+        assert!(
+            !pipe_is_ours(&system, Some(&me.user), &me),
+            "served by LocalSystem"
+        );
+        assert!(
+            !pipe_is_ours(&me.user, Some(&system), &me),
+            "owned by LocalSystem"
+        );
+        assert!(!pipe_is_ours(&system, Some(&system), &me), "both");
+        assert!(!pipe_is_ours(&me.user, None, &me), "no owner");
     }
 
     /// Administrators may own the folder or pipe only when the token makes
@@ -1061,26 +1189,108 @@ mod tests {
         );
     }
 
-    /// Microsoft's docs don't say whether propagating the folder's entry to
-    /// the existing children follows a junction inside the tree to a target
-    /// outside it. This settles it: the target and its file keep their DACLs
-    /// (04 M1, T5.5).
-    #[test]
-    fn m1_private_dir_propagation_stays_out_of_a_junction() {
-        let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join("data");
-        let outside = dir.path().join("outside");
-        fs::create_dir(&data).unwrap();
+    /// A folder `outside` with a file in it, and their DACLs' bytes.
+    fn outside_tree(root: &Path) -> (PathBuf, Vec<u8>, Vec<u8>) {
+        let outside = root.join("outside");
         fs::create_dir(&outside).unwrap();
         let note = outside.join("note.txt");
         fs::write(&note, b"x").unwrap();
-        junction(&data.join("link"), &outside);
         let folder = dacl_bytes(&Security::of_path(&outside).unwrap());
         let file = dacl_bytes(&Security::of_path(&note).unwrap());
+        (outside, folder, file)
+    }
+
+    /// Asserts that `outside_tree`'s DACLs are as they were.
+    fn assert_untouched(outside: &Path, folder: &[u8], file: &[u8]) {
+        let now = dacl_bytes(&Security::of_path(outside).unwrap());
+        assert_eq!(now, folder, "the junction's target is untouched");
+        let now = dacl_bytes(&Security::of_path(&outside.join("note.txt")).unwrap());
+        assert_eq!(now, file, "the file in the junction's target is untouched");
+    }
+
+    /// Gives `path` a protected DACL from `sddl`, as another account could.
+    fn set_dacl(path: &Path, sddl: &str) {
+        let folder = open_dir(path, READ_AND_SET_DACL).unwrap();
+        let descriptor = Descriptor::from_sddl(sddl).unwrap();
+        set_protected_dacl(folder.as_handle(), &descriptor, None).unwrap();
+    }
+
+    /// An ordinary tree passes, with a folder camilla made private inside
+    /// (as `run` and `logs` are), before and after the folder becomes
+    /// private (T5.5).
+    #[test]
+    fn t5_5_private_tree_passes_an_ordinary_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::create_dir_all(data.join("sources").join("notes")).unwrap();
+        fs::write(data.join("sources").join("notes").join("a.md"), b"x").unwrap();
+        fs::write(data.join(".camilla-data"), b"").unwrap();
+        make_private_dir(&data.join("run")).unwrap();
+        check_private_tree(&data, true).unwrap();
 
         make_private_dir(&data).unwrap();
         assert!(dir_is_private(&data).unwrap());
-        assert_eq!(dacl_bytes(&Security::of_path(&outside).unwrap()), folder);
-        assert_eq!(dacl_bytes(&Security::of_path(&note).unwrap()), file);
+        check_private_tree(&data, false).unwrap();
+        check_private_tree(&data, true).unwrap();
+    }
+
+    /// A child folder whose protected DACL lets Everyone in, set after the
+    /// folder became private, is found on the next start's shallow check
+    /// and named (T5.5, 04 M1, M2).
+    #[test]
+    fn t5_5_private_tree_refuses_a_child_with_its_own_dacl() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let sources = data.join("sources");
+        fs::create_dir_all(&sources).unwrap();
+        make_private_dir(&data).unwrap();
+        check_private_tree(&data, false).unwrap();
+
+        set_dacl(&sources, "D:P(A;OICI;FA;;;WD)");
+        let err = check_private_tree(&data, false).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+        assert!(err.to_string().contains("sources"), "{err}");
+        assert!(err.to_string().contains("another account"), "{err}");
+    }
+
+    /// A junction planted two levels down in a folder that isn't private yet
+    /// stops `make_private_dir` before propagation runs: the folder stays
+    /// as it was, and so does the junction's target. A shallow check doesn't
+    /// look that far; a deep one does (T5.5, 04 M1).
+    #[test]
+    fn t5_5_private_dir_refuses_a_tree_with_a_junction() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let deep = data.join("sources").join("deep");
+        fs::create_dir_all(&deep).unwrap();
+        let (outside, folder, file) = outside_tree(dir.path());
+        junction(&deep.join("link"), &outside);
+
+        let err = make_private_dir(&data).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+        assert!(err.to_string().contains("junction"), "{err}");
+        assert!(!dir_is_private(&data).unwrap());
+        assert_untouched(&outside, &folder, &file);
+
+        check_private_tree(&data, false).unwrap();
+        check_private_tree(&data, true).unwrap_err();
+    }
+
+    /// What the race window in `make_private_dir` would cost: a junction
+    /// planted after the tree check, before propagation. Microsoft's docs
+    /// don't say whether propagation follows it; this does, by setting the
+    /// DACL without the check and looking at the target (04 M1, T5.5).
+    #[test]
+    fn m1_propagation_alone_stays_out_of_a_junction() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::create_dir(&data).unwrap();
+        let (outside, folder, file) = outside_tree(dir.path());
+        junction(&data.join("link"), &outside);
+
+        let me = Me::current().unwrap();
+        let sddl = format!("D:P(A;OICI;FA;;;{})", sid_text(&me.user).unwrap());
+        set_dacl(&data, &sddl);
+        assert_untouched(&outside, &folder, &file);
     }
 }

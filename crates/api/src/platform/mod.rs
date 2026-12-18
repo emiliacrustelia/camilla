@@ -68,7 +68,8 @@ pub fn shared_filesystem(path: &Path) -> io::Result<Option<&'static str>> {
 
 /// Makes the folder `path` private to the current OS user, creating it and
 /// its missing parents if needed (04 M1, M2; T5.5). A symbolic link (on
-/// Windows, any link or junction) is refused.
+/// Windows, any reparse point: a link, junction or cloud-sync placeholder)
+/// is refused.
 ///
 /// - Unix: mode 0700, set through a handle opened with `O_NOFOLLOW`. A folder
 ///   that another OS user owns is refused.
@@ -81,10 +82,36 @@ pub fn shared_filesystem(path: &Path) -> io::Result<Option<&'static str>> {
 ///   but the current user is refused; so is one owned by
 ///   BUILTIN\Administrators, unless they are the process token's default
 ///   owner (an elevated run). A folder that is already private is left as it
-///   is. A drive that can't keep permissions (FAT, exFAT) is an error that
-///   asks for NTFS.
+///   is. Before a folder first becomes private, its whole tree must pass
+///   [`check_private_tree`], so propagation never runs over a link or an
+///   entry another account made. A drive that can't keep permissions (FAT,
+///   exFAT) is an error that asks for NTFS.
 pub fn make_private_dir(path: &Path) -> io::Result<()> {
     imp::make_private_dir(path)
+}
+
+/// Checks the entries inside the private folder `dir`: the direct entries,
+/// or with `deep` the whole tree (04 M1, M2; T5.5). The folder's own
+/// permissions don't cover an entry that another account made before the
+/// folder became private, or changed since: propagation keeps an entry's
+/// owner and explicit entries, and skips an entry with a protected DACL.
+///
+/// - Unix: `Ok(())`, checking nothing; a 0700 folder already keeps other
+///   users from reaching anything inside it.
+/// - Windows: each entry is opened without following reparse points, only to
+///   read, and refused if it is a reparse point (a link, junction or
+///   cloud-sync placeholder), if its owner isn't the current user (or
+///   BUILTIN\Administrators when they are the process token's default
+///   owner), or if its DACL is protected (it doesn't inherit the folder's
+///   entry) and its only entry doesn't allow the current user. An entry that
+///   can't be opened to read its permissions is refused too. A refused
+///   folder isn't looked into. An unprotected DACL is fine: it inherits.
+///
+/// `deep: false` is cheap enough for every start; [`make_private_dir`] walks
+/// the whole tree before it first makes a folder private. The error names
+/// the entry and says another account made or changed it.
+pub fn check_private_tree(dir: &Path, deep: bool) -> io::Result<()> {
+    imp::check_private_tree(dir, deep)
 }
 
 /// Whether the folder `path` names is private to the current OS user, for
