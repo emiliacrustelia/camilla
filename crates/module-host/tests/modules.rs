@@ -489,6 +489,50 @@ fn m9_build_call_stops_at_the_build_limit() {
     assert_eq!(after.unwrap(), "b");
 }
 
+/// 04 M9, plan-13 F (phase 13 security review): a `build.*` call that
+/// outlives its own deadline, with the build's time left, stops with
+/// `E-BUDGET-DEADLINE` naming the call and the entry, and render-core works
+/// afterwards.
+#[test]
+fn m9_build_call_stops_at_its_own_deadline() {
+    let f = Fixture::new();
+    let text = "*a* ".repeat(250_000);
+    let slow = f
+        .host
+        .build_call(
+            &BuildBudget::with_limit_ms(300_000).with_call_limit_ms(5),
+            "build.assemble-page",
+            Some("e1"),
+            |rc, s| {
+                rc.site_module_content().call_plain_text(
+                    s,
+                    &text,
+                    module_host::rc::bindings::exports::site::module::content::Profile::Block,
+                )
+            },
+        )
+        .unwrap();
+    let d = slow.map(|_| ()).unwrap_err();
+    assert_eq!(d.code, E_BUDGET_DEADLINE, "{d:?}");
+    assert!(d.message.contains("build.assemble-page for e1"), "{d:?}");
+    let after = f
+        .host
+        .build_call(
+            &BuildBudget::start(),
+            "build.publish-view",
+            None,
+            |rc, s| {
+                rc.site_module_content().call_plain_text(
+                    s,
+                    "*b*",
+                    module_host::rc::bindings::exports::site::module::content::Profile::Block,
+                )
+            },
+        )
+        .unwrap();
+    assert_eq!(after.unwrap(), "b");
+}
+
 /// A5 (phase 12): t.contrib loads with its contributions, and its render
 /// gives `feed.xml` and no page, as `core.feed` will (01 §2.6).
 #[test]
