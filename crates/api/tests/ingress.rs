@@ -353,6 +353,63 @@ async fn m3_ui_csp_and_frame_ancestors() {
     assert_eq!(header(res.headers(), "cache-control"), "no-store");
 }
 
+/// Phase 15 task 9 (04 M3): the UI document can't compile wasm; the
+/// preview worker's scripts carry their own CSP, which can, and which
+/// reaches only the preview route. Reads only, same-origin only.
+#[tokio::test]
+async fn m3_wasm_only_in_the_worker_csp() {
+    let svc = Svc::new().await;
+    let s = svc.session().await;
+    let r = req(Method::GET, "/")
+        .header("cookie", &s.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let ui = svc.send(r).await;
+    assert!(!header(ui.headers(), "content-security-policy").contains("wasm-unsafe-eval"));
+    assert!(
+        header(ui.headers(), "content-security-policy")
+            .contains("worker-src http://127.0.0.1:4321/ui/worker/;")
+    );
+    let w = svc
+        .send(
+            req(Method::GET, "/ui/worker/preview.js")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(
+        header(w.headers(), "content-security-policy"),
+        "default-src 'none'; script-src http://127.0.0.1:4321/ui/worker/ \
+         http://127.0.0.1:4321/p/ 'wasm-unsafe-eval'; connect-src http://127.0.0.1:4321/p/"
+    );
+    assert_eq!(header(w.headers(), "x-content-type-options"), "nosniff");
+    assert_eq!(
+        header(w.headers(), "cross-origin-resource-policy"),
+        "same-origin"
+    );
+    for site in ["cross-site", "same-site", "none"] {
+        let res = svc
+            .send(
+                req(Method::GET, "/ui/worker/preview.js")
+                    .header("sec-fetch-site", site)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{site}");
+    }
+    let post = req(Method::POST, "/ui/worker/preview.js")
+        .header("origin", "http://127.0.0.1:4321")
+        .header("content-type", "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    assert_eq!(
+        svc.send(post).await.status(),
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+}
+
 /// 04 M3: no GET response ever carries the session's header token.
 #[tokio::test]
 async fn m3_no_get_returns_the_session_token() {

@@ -56,9 +56,16 @@ pub enum Class {
     Boot,
     /// `/p/{cap}/…`, the preview capability route (M4).
     Cap,
+    /// `/ui/worker/…`, the preview worker's scripts (01 §7.3; phase 15
+    /// task 9): the only responses whose CSP allows compiling wasm.
+    Worker,
     /// Everything else: UI documents and their assets.
     Ui,
 }
+
+/// Where the preview worker's scripts are served (01 §7.3). Their own CSP
+/// ([`worker_csp`]) is the only one with `'wasm-unsafe-eval'`.
+pub const WORKER_PATH: &str = "/ui/worker/";
 
 /// Classifies a request path.
 pub fn classify(path: &str) -> Class {
@@ -68,6 +75,8 @@ pub fn classify(path: &str) -> Class {
         Class::Boot
     } else if path == "/api" || path.starts_with("/api/") {
         Class::Api
+    } else if path.starts_with(WORKER_PATH) {
+        Class::Worker
     } else {
         Class::Ui
     }
@@ -137,7 +146,7 @@ fn fetch_site_ok(headers: &HeaderMap, class: Class) -> bool {
     };
     match class {
         Class::Cap | Class::Boot => true,
-        Class::Api => matches!(site, None | Some("same-origin")),
+        Class::Api | Class::Worker => matches!(site, None | Some("same-origin")),
         Class::Ui => matches!(site, None | Some("same-origin" | "none")),
     }
 }
@@ -202,7 +211,9 @@ fn admit(req: &Request, st: &AppState, class: Class) -> Result<(), ApiError> {
         ));
     }
     match class {
-        Class::Cap | Class::Boot | Class::Ui if !is_read(m) => Err(ApiError::method_not_allowed()),
+        Class::Cap | Class::Boot | Class::Ui | Class::Worker if !is_read(m) => {
+            Err(ApiError::method_not_allowed())
+        }
         Class::Api => {
             let path = req.uri().path();
             let boot = path == "/api/v1/boot" && m == Method::POST;
@@ -241,12 +252,28 @@ fn set(h: &mut HeaderMap, name: HeaderName, value: &str) {
 /// replay, so no cookie-only response may carry the capability (user
 /// decision 2026-12-18, security review finding 4, option b). The editor
 /// gets its capability from the API, which also needs the header token.
+/// No `'wasm-unsafe-eval'`: only the worker compiles wasm ([`worker_csp`];
+/// phase 15 task 9).
 pub fn ui_csp(origin: &str) -> String {
     format!(
-        "default-src 'self'; script-src {origin}/ui/ {origin}/modules/ 'wasm-unsafe-eval'; \
-         worker-src {origin}/ui/; connect-src 'self'; frame-src {origin}/p/; \
+        "default-src 'self'; script-src {origin}/ui/ {origin}/modules/; \
+         worker-src {origin}{WORKER_PATH}; connect-src 'self'; frame-src {origin}/p/; \
          img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; \
          form-action 'none'; frame-ancestors 'none'"
+    )
+}
+
+/// The preview worker's CSP (01 §7.3; 04 M3, M4; phase 15 task 9): a
+/// worker gets its policy from its own script's response. It may compile
+/// wasm and import the transpiled glue and fetch the core wasm from the
+/// preview route; nothing else. It never reaches `/api`: the main thread
+/// fetches the snapshot and hands the worker its bytes, so the session
+/// token stays out of the worker. Like [`ui_csp`], it names `<origin>/p/`,
+/// never a capability.
+pub fn worker_csp(origin: &str) -> String {
+    format!(
+        "default-src 'none'; script-src {origin}{WORKER_PATH} {origin}/p/ 'wasm-unsafe-eval'; \
+         connect-src {origin}/p/"
     )
 }
 
@@ -306,6 +333,13 @@ fn finish(res: &mut Response, st: &AppState, class: Class) {
             set(h, CACHE_CONTROL, "no-store");
             set(h, CORP, "same-origin");
             set(h, X_FRAME_OPTIONS, "DENY");
+        }
+        Class::Worker => {
+            set(h, CONTENT_SECURITY_POLICY, &worker_csp(&st.origin));
+            set(h, CORP, "same-origin");
+            if !h.contains_key(CACHE_CONTROL) {
+                set(h, CACHE_CONTROL, "no-store");
+            }
         }
         Class::Ui | Class::Boot => {
             set(h, CONTENT_SECURITY_POLICY, &ui_csp(&st.origin));
@@ -372,6 +406,9 @@ mod tests {
         assert_eq!(classify("/api/v1/status"), Class::Api);
         assert_eq!(classify("/apix"), Class::Ui);
         assert_eq!(classify("/"), Class::Ui);
+        assert_eq!(classify("/ui/worker/preview.js"), Class::Worker);
+        assert_eq!(classify("/ui/workers"), Class::Ui);
+        assert_eq!(classify("/ui/x.js"), Class::Ui);
     }
 
     #[test]
@@ -402,10 +439,26 @@ mod tests {
             "base-uri 'none'",
             "connect-src 'self'",
             "frame-src http://127.0.0.1:9/p/;",
-            "script-src http://127.0.0.1:9/ui/ http://127.0.0.1:9/modules/ 'wasm-unsafe-eval'",
+            "script-src http://127.0.0.1:9/ui/ http://127.0.0.1:9/modules/;",
+            "worker-src http://127.0.0.1:9/ui/worker/;",
         ] {
             assert!(c.contains(part), "{part}");
         }
-        assert!(!c.contains("unsafe-inline") && !c.contains("'unsafe-eval'"));
+        assert!(!c.contains("unsafe-inline") && !c.contains("unsafe-eval"));
+    }
+
+    /// Phase 15 task 9 (04 M3): only the worker's own CSP may compile
+    /// wasm, and it reaches nothing but the preview route and its own
+    /// scripts; neither policy names a capability.
+    #[test]
+    fn m3_wasm_only_in_the_worker_csp() {
+        let w = worker_csp("http://127.0.0.1:9");
+        assert_eq!(
+            w,
+            "default-src 'none'; script-src http://127.0.0.1:9/ui/worker/ \
+             http://127.0.0.1:9/p/ 'wasm-unsafe-eval'; connect-src http://127.0.0.1:9/p/"
+        );
+        assert!(!ui_csp("http://127.0.0.1:9").contains("wasm-unsafe-eval"));
+        assert!(!w.contains("'unsafe-eval'") && !w.contains("unsafe-inline"));
     }
 }
