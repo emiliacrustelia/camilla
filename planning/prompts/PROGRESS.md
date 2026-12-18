@@ -181,6 +181,15 @@ Decisions the user made while answering checkpoints that the planning docs don't
 
 ## Notes
 
+- 2026-12-18, phase 14, for later phases:
+  - Phase 15: the snapshot's file items carry no sha256, so the preview can't build `/p/{cap}/media/<sha256>` URLs yet, and a strip-metadata write (lossless, same size and dimensions) changes no file item, so it never reaches the feed. Adding the hash to `engine::file_item` fixes both; it is an open PROPOSAL in the phase 14 PR.
+  - Phase 15: `/api/v1/preview/bundle` returns empty `render-core.glue` and `modules` lists to fill. `/p/{cap}/frame.html` answers 404 until phase 15 builds it; serve it with `routes::cap::frame_csp`.
+  - Phase 23: `PUT /api/v1/site/config` refuses a missing config (404); setup writes the first one. The setup, OAuth callback and GitHub permissions routes answer 501 until then.
+  - Phase 24: publish and discarded saves answer 501. Pre-flight build pages under `/p/` get `frame_csp`.
+  - Phase 26: `POST /api/v1/modules/link` answers 501.
+  - Phases 17 and 19: a move carries only the `.md` file (L6); its 409 lists the entries that embed it, the media that would stop resolving and the sub-entries left behind.
+  - 01 §4.1's list of render-core exports gains `editor.inbound` (render-core world only, plan B); fold it into the design text with the next doc pass.
+
 - 2026-12-17, phase 13, for later phases:
   - Phase 14 (04 M6, M12(b)): `editor.sanitize-svg` exists for the upload pass; apply it at upload. `engine::strip_metadata` strips one workspace image when called; phase 14 adds its API (the UI is phases 17 and 25). Per-entry warnings from `snapshot.load` still reach only native callers; entry errors reach the build through `build.entries`.
   - Phase 18: the `rt:*` and `katex:css` shared files aren't published yet, so a page that needs them fails with `E-ASSEMBLY-RESOURCE` (the fixtures don't use `t.page`'s `list` flag for this reason).
