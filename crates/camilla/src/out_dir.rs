@@ -71,19 +71,33 @@ pub fn replace(out: &Path, keep: &[&Path], tree: &Tree) -> Result<()> {
     let had_old = out.exists();
     if had_old && let Err(e) = fs::rename(&out, &old) {
         let _ = fs::remove_dir_all(&next);
-        return Err(e).with_context(|| format!("cannot move {} aside", out.display()));
+        let hint = mount_hint(&e);
+        return Err(e).with_context(|| format!("cannot move {} aside{hint}", out.display()));
     }
     if let Err(e) = fs::rename(&next, &out) {
         if had_old {
             let _ = fs::rename(&old, &out);
         }
-        return Err(e).with_context(|| format!("cannot move the build to {}", out.display()));
+        let hint = mount_hint(&e);
+        return Err(e).with_context(|| format!("cannot move the build to {}{hint}", out.display()));
     }
     if had_old {
         // std's remove_dir_all removes links without following them.
         fs::remove_dir_all(&old).with_context(|| format!("cannot remove {}", old.display()))?;
     }
     Ok(())
+}
+
+/// What to add when a rename fails because `--out` is a mount point, such
+/// as a container volume: the rename gives `EBUSY` or `EXDEV` (phase 14
+/// decision N; container evaluation issue 14).
+fn mount_hint(e: &std::io::Error) -> &'static str {
+    match e.kind() {
+        ErrorKind::ResourceBusy | ErrorKind::CrossesDevices => {
+            "; --out looks like a mount point: give a folder inside it"
+        }
+        _ => "",
+    }
 }
 
 /// Whether the folder `dir` is empty or holds the marker.
@@ -169,6 +183,17 @@ mod tests {
     }
 
     /// Phase 13 H: an unmarked folder with anything in it is refused.
+    #[test]
+    fn n_mount_point_renames_say_to_use_a_folder_inside() {
+        for kind in [ErrorKind::ResourceBusy, ErrorKind::CrossesDevices] {
+            assert!(mount_hint(&std::io::Error::from(kind)).contains("mount point"));
+        }
+        assert_eq!(
+            mount_hint(&std::io::Error::from(ErrorKind::PermissionDenied)),
+            ""
+        );
+    }
+
     #[test]
     fn h_out_must_be_empty_or_marked() {
         let d = tempfile::tempdir().unwrap();
