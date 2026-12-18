@@ -530,7 +530,9 @@ dependencies = [
 name = "engine"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "bytes",
+ "futures",
  "imagesize",
  "media-meta",
  "model",
