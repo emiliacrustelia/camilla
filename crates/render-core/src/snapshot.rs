@@ -5,8 +5,12 @@
 //! { "version": 1, "profile": "editor",
 //!   "entries": [{ "path": "_source/blog/on-margins.md", "source": "+++\n…" }],
 //!   "config": "url = …", "lock": "version = 1\n…",
-//!   "manifests": [{ "id": "core.blog", "version": "1.0.0", "source": "…" }],
-//!   "files": ["_source/blog/margin.png", "_source/_site/config.toml"] }
+//!   "manifests": [{ "id": "core.blog", "version": "1.0.0", "source": "…",
+//!                   "assets": [{ "path": "icons/rss.svg", "bytes": 412,
+//!                                "mime": "image/svg+xml", "width": 16, "height": 16 }] }],
+//!   "files": ["_source/_site/config.toml",
+//!             { "path": "_source/blog/margin.png", "bytes": 12345,
+//!               "mime": "image/png", "width": 800, "height": 600 }] }
 //! ```
 //!
 //! - `profile`: `editor` (the preview: drafts are visible) or `publish`
@@ -17,7 +21,18 @@
 //! - `config` and `lock` are the texts of `_source/_site/config.toml` and
 //!   `modules.lock`, or `null`.
 //! - `files` lists every file under `_source/` the publish view classifies
-//!   (entry files may be listed too).
+//!   (entry files may be listed too). An item is the path alone, or an
+//!   object with the file's metadata ([`FileInfo`]; phase 13, 01 §3.4: "the
+//!   browser reads them from the snapshot"): `bytes`, `mime`, and `width`
+//!   and `height` in pixels when the host could read them from the file's
+//!   header. `assets.resolve` answers only for a file with metadata, and
+//!   an image's dimensions become its `width` and `height` (R7).
+//! - `manifests[].assets` (optional) lists the module's assets with their
+//!   metadata (requirement M5, 01 §3.4). Each `path` is relative to the
+//!   module package's root, a [`model::SafePath`], and is exactly what
+//!   `module:<path>` names.
+//! - A path listed twice with different metadata is refused, and so is a
+//!   `mime` that isn't a bare `type/subtype`.
 //!
 //! Version 1 leaves room for optional fields that later phases add
 //! (references in phase 10, anchors in 11, asset metadata in 13). Unknown
@@ -25,11 +40,15 @@
 //! know fails loudly instead of being half understood.
 //!
 //! A delta is `{ "version": 1, "ops": [ … ] }` with the ops `put-entry`,
-//! `remove-entry`, `put-config`, `put-lock`, `put-manifest`,
-//! `remove-manifest` and `put-files` (the whole list). Applying a delta
-//! leaves the state exactly as loading the resulting snapshot would.
+//! `remove-entry`, `put-config`, `put-lock`, `put-manifest` (with optional
+//! `assets`, as in a manifest item), `remove-manifest` and `put-files` (the
+//! whole list, items as in `files`). Applying a delta leaves the state
+//! exactly as loading the resulting snapshot would.
+
+use std::fmt;
 
 use serde::Deserialize;
+use serde::de::{self, Deserializer, MapAccess, Visitor};
 
 /// The snapshot and delta format version this render-core reads.
 pub const VERSION: u32 = 1;
@@ -64,6 +83,78 @@ pub struct ManifestFile {
     pub version: String,
     /// The `module.toml` text.
     pub source: String,
+    /// The module's assets, paths relative to its package root
+    /// (requirement M5; phase 13).
+    #[serde(default)]
+    pub assets: Vec<FileInfo>,
+}
+
+/// A file and its metadata (phase 13; 01 §3.4, R7), as the host read it:
+/// render-core sniffs nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileInfo {
+    /// The path: `_source/…` in `files`, package-relative in a manifest's
+    /// `assets`.
+    pub path: String,
+    /// Its size in bytes.
+    pub bytes: u64,
+    /// Its media type, a bare `type/subtype` (`image/png`).
+    pub mime: String,
+    /// Its width in pixels, for an image whose header gives it.
+    #[serde(default)]
+    pub width: Option<u32>,
+    /// Its height in pixels, for an image whose header gives it.
+    #[serde(default)]
+    pub height: Option<u32>,
+}
+
+/// One `files` item: the path alone, or the path with its metadata.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileItem {
+    /// The path only.
+    Path(String),
+    /// The path and its metadata.
+    Meta(FileInfo),
+}
+
+impl FileItem {
+    /// The item's path.
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Path(p) => p,
+            Self::Meta(m) => &m.path,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for FileItem {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Item;
+        impl<'de> Visitor<'de> for Item {
+            type Value = FileItem;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a path, or an object with path, bytes, mime, and width and height")
+            }
+
+            fn visit_str<E: de::Error>(self, s: &str) -> Result<FileItem, E> {
+                Ok(FileItem::Path(s.to_owned()))
+            }
+
+            fn visit_string<E: de::Error>(self, s: String) -> Result<FileItem, E> {
+                Ok(FileItem::Path(s))
+            }
+
+            // An object reads as a `FileInfo`, so its errors (an unknown
+            // field, a missing `bytes`) name the field.
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<FileItem, A::Error> {
+                FileInfo::deserialize(de::value::MapAccessDeserializer::new(map))
+                    .map(FileItem::Meta)
+            }
+        }
+        d.deserialize_any(Item)
+    }
 }
 
 /// A full snapshot (`snapshot.load`).
@@ -86,9 +177,10 @@ pub struct Snapshot {
     /// The manifests of the locked modules.
     #[serde(default)]
     pub manifests: Vec<ManifestFile>,
-    /// Every file under `_source/` (repository paths).
+    /// Every file under `_source/` (repository paths), with its metadata
+    /// where the host has it.
     #[serde(default)]
-    pub files: Vec<String>,
+    pub files: Vec<FileItem>,
 }
 
 /// One change in a delta.
@@ -117,7 +209,7 @@ pub enum Op {
         /// The `modules.lock` text.
         source: String,
     },
-    /// Adds or replaces a manifest.
+    /// Adds or replaces a manifest, with its assets.
     PutManifest {
         /// The module id.
         id: String,
@@ -125,6 +217,9 @@ pub enum Op {
         version: String,
         /// The `module.toml` text.
         source: String,
+        /// The module's assets (phase 13), as in [`ManifestFile::assets`].
+        #[serde(default)]
+        assets: Vec<FileInfo>,
     },
     /// Removes a manifest that exists.
     RemoveManifest {
@@ -135,8 +230,8 @@ pub enum Op {
     },
     /// Replaces the whole file list.
     PutFiles {
-        /// Every file under `_source/`.
-        files: Vec<String>,
+        /// Every file under `_source/`, items as in [`Snapshot::files`].
+        files: Vec<FileItem>,
     },
 }
 
