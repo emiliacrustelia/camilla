@@ -26,6 +26,12 @@ todo = "warn"
 unimplemented = "warn"
 
 # Phase 14 plan decision A (approved 2026-12-17; 04 M21).
+[features]
+# Serves the test-only preview dev page at `/ui/dev/preview/` (phase 15
+# decision G). Off by default and never in a release build: only the
+# `preview-e2e` job builds `camilla` with it.
+dev-pages = []
+
 [dependencies]
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 # `debug-embed`: debug builds embed the UI too, never read it from disk.

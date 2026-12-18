@@ -35,6 +35,9 @@ pub struct AppState {
     pub code: PreviewCode,
     /// The preview worker's and frame's scripts the binary embeds.
     pub scripts: PreviewScripts,
+    /// The test-only dev pages the binary embeds (phase 15 decision G).
+    #[cfg(feature = "dev-pages")]
+    pub dev_pages: crate::dev_pages::DevPages,
 }
 
 /// The preview's own scripts (01 §7.3, §7.4; phase 15), built from
@@ -78,6 +81,8 @@ impl AppState {
             render_core,
             code: PreviewCode::default(),
             scripts: PreviewScripts::default(),
+            #[cfg(feature = "dev-pages")]
+            dev_pages: crate::dev_pages::DevPages::default(),
         }
     }
 }

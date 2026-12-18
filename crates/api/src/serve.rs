@@ -134,6 +134,9 @@ pub struct Options {
     pub render_core: Arc<[u8]>,
     /// The preview worker's and frame's scripts the binary embeds.
     pub preview_scripts: crate::state::PreviewScripts,
+    /// The test-only dev pages the binary embeds (phase 15 decision G).
+    #[cfg(feature = "dev-pages")]
+    pub dev_pages: crate::dev_pages::DevPages,
     /// [`ALLOW_ADMIN_VAR`] is set to `1`.
     pub allow_admin: bool,
 }
@@ -222,6 +225,8 @@ pub async fn run(
     let ws = Workspace::open(store, engine, pool, changes, &opts.render_core).await?;
     let state = Arc::new(AppState {
         scripts: opts.preview_scripts.clone(),
+        #[cfg(feature = "dev-pages")]
+        dev_pages: opts.dev_pages.clone(),
         ..AppState::new(
             port,
             Arc::clone(&ws),
