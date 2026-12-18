@@ -55,6 +55,8 @@ pub(crate) struct FileMeta {
     pub mime: String,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// The bytes' sha256, lowercase hex, when the host read them (phase 15).
+    pub sha256: Option<String>,
 }
 
 impl FileMeta {
@@ -93,11 +95,22 @@ fn file_meta(info: &FileInfo) -> Result<FileMeta, Vec<Diagnostic>> {
             info.path, info.mime
         )));
     }
+    if let Some(h) = info
+        .sha256
+        .as_deref()
+        .filter(|h| !model::lock::is_sha256_hex(h))
+    {
+        return Err(snapshot_error(format!(
+            "file {:?}: sha256 {h:?} isn't 64 lowercase hex digits",
+            info.path
+        )));
+    }
     Ok(FileMeta {
         bytes: info.bytes,
         mime: info.mime.clone(),
         width: info.width,
         height: info.height,
+        sha256: info.sha256.clone(),
     })
 }
 
@@ -1271,6 +1284,25 @@ mod meta_tests {
         assert_eq!(i.meta.get("_source/z.png").and_then(FileMeta::size), None);
     }
 
+    /// DEC-14 D6 (phase 15): a file item may carry its bytes' sha256, which
+    /// the preview names a medium by; the index keeps it.
+    #[test]
+    fn d6_file_items_carry_sha256() {
+        let h = "ab".repeat(32);
+        let i = load(
+            json!([png_with("_source/blog/fig.png", json!({ "sha256": h }))]),
+            json!([]),
+        )
+        .expect("loads");
+        let fig = i.meta.get("_source/blog/fig.png").expect("metadata");
+        assert_eq!(fig.sha256.as_deref(), Some(h.as_str()));
+        let i = load(json!([png("_source/blog/fig.png")]), json!([])).expect("loads");
+        assert_eq!(
+            i.meta.get("_source/blog/fig.png").expect("metadata").sha256,
+            None
+        );
+    }
+
     /// Requirement M5, 04 M8 (phase 13): a manifest's assets are
     /// package-relative safe paths with metadata.
     #[test]
@@ -1287,8 +1319,9 @@ mod meta_tests {
 
     /// 04 M8, M9 (phase 13): the snapshot refuses metadata it can't trust:
     /// unknown fields, a missing size, a media type that isn't a bare
-    /// `type/subtype`, a negative dimension, an unsafe asset path, and one
-    /// path with two different metadata.
+    /// `type/subtype`, a sha256 that isn't lowercase hex (phase 15), a
+    /// negative dimension, an unsafe asset path, and one path with two
+    /// different metadata.
     #[test]
     fn m8_bad_metadata_is_refused() {
         let none = json!([]);
@@ -1317,6 +1350,19 @@ mod meta_tests {
                 json!([png_with("_source/a.png", json!({"width": -1}))]),
                 none.clone(),
                 "-1",
+            ),
+            (
+                json!([png_with(
+                    "_source/a.png",
+                    json!({"sha256": "AB".repeat(32)})
+                )]),
+                none.clone(),
+                "lowercase hex",
+            ),
+            (
+                json!([png_with("_source/a.png", json!({"sha256": "ab"}))]),
+                none.clone(),
+                "lowercase hex",
             ),
             (json!([42]), none.clone(), "a path, or an object"),
             (json!([png("/abs.png")]), none.clone(), "file path"),

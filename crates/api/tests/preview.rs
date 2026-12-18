@@ -425,9 +425,12 @@ async fn i_snapshot_is_gzip_editor_profile_without_media_bytes() {
         (pic["width"].clone(), pic["height"].clone()),
         (json!(2), json!(3))
     );
+    // The bytes' sha256 names the medium in the preview's capability URL
+    // (DEC-14 D6; phase 15).
+    assert_eq!(pic["sha256"], sha256_hex(&png()));
     for k in pic.as_object().unwrap().keys() {
         assert!(
-            ["path", "bytes", "mime", "width", "height"].contains(&k.as_str()),
+            ["path", "bytes", "mime", "width", "height", "sha256"].contains(&k.as_str()),
             "unexpected {k}"
         );
     }

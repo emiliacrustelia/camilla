@@ -25,14 +25,16 @@
 //!   object with the file's metadata ([`FileInfo`]; phase 13, 01 §3.4: "the
 //!   browser reads them from the snapshot"): `bytes`, `mime`, and `width`
 //!   and `height` in pixels when the host could read them from the file's
-//!   header. `assets.resolve` answers only for a file with metadata, and
-//!   an image's dimensions become its `width` and `height` (R7).
+//!   header, and `sha256` (lowercase hex, phase 15) when it read the bytes.
+//!   `assets.resolve` answers only for a file with metadata, and an image's
+//!   dimensions become its `width` and `height` (R7).
 //! - `manifests[].assets` (optional) lists the module's assets with their
 //!   metadata (requirement M5, 01 §3.4). Each `path` is relative to the
 //!   module package's root, a [`model::SafePath`], and is exactly what
 //!   `module:<path>` names.
-//! - A path listed twice with different metadata is refused, and so is a
-//!   `mime` that isn't a bare `type/subtype`.
+//! - A path listed twice with different metadata is refused, and so are a
+//!   `mime` that isn't a bare `type/subtype` and a `sha256` that isn't 64
+//!   lowercase hex digits.
 //!
 //! Version 1 leaves room for optional fields that later phases add
 //! (references in phase 10, anchors in 11, asset metadata in 13). Unknown
@@ -107,6 +109,12 @@ pub struct FileInfo {
     /// Its height in pixels, for an image whose header gives it.
     #[serde(default)]
     pub height: Option<u32>,
+    /// The lowercase hex sha256 of its bytes, when the host read them
+    /// (phase 15; DEC-14 D6): the preview names a medium by it,
+    /// `/p/{cap}/media/<sha256>`, and a rewrite that keeps the size (a
+    /// lossless metadata strip) still changes the item.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 /// One `files` item: the path alone, or the path with its metadata.
