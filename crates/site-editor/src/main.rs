@@ -58,8 +58,8 @@ fn run(args: &[String]) -> Result<ExitCode> {
              site-editor again"
         );
     }
-    out_dir::check(&out)?;
     let data = store::data_dir().context("the data folder")?;
+    out_dir::check(&out, &[&workspace, &data])?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
