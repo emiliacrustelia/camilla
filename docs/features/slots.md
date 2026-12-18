@@ -4,7 +4,7 @@ Status: in progress · Since: Unreleased · Designs: 22 (slot management, not bu
 
 ## What it does
 
-Every published page has four standard slots: `head-links` (links in the page's head, such as a feed), `header`, `after-entry` and `footer`. A module can add items to these slots on other pages, such as a feed module's "subscribe" link, by declaring contributions in its manifest. You decide in your site's config which items to hide, which to move to another slot and in what order they appear (A5, DEC-20 D8). Page assembly fills the slots now. The editor starts writing assembled pages to `site/` in phase 13.
+Every published page has four standard slots: `head-links` (links in the page's head, such as a feed), `header`, `after-entry` and `footer`. A module can add items to these slots on other pages, such as a feed module's "subscribe" link, by declaring contributions in its manifest. You decide in your site's config which items to hide, which to move to another slot and in what order they appear (A5, DEC-20 D8). Page assembly fills the slots, and `site-editor build` writes the assembled pages to `site/` (see [media](media.md) for the command).
 
 ## How to use it
 
