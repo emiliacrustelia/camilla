@@ -74,10 +74,11 @@ impl Svc {
         let engine = HostEngine::new().unwrap();
         let pool = Arc::new(CallPool::with_workers(2).unwrap());
         let changes = Arc::new(ChangeLog::new().unwrap());
-        let ws = Workspace::open(store, engine, pool, changes, &render_core())
+        let rc: Arc<[u8]> = render_core().into();
+        let ws = Workspace::open(store, engine, pool, changes, &rc)
             .await
             .unwrap();
-        let state = Arc::new(AppState::new(PORT, ws, data.join("run")));
+        let state = Arc::new(AppState::new(PORT, ws, data.join("run"), rc));
         let app = api::routes::router(Arc::clone(&state));
         Self { dir, state, app }
     }
