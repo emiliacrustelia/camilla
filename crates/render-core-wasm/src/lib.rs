@@ -22,8 +22,8 @@ use std::cell::RefCell;
 
 use exports::site::module::assets::Asset as WitAsset;
 use exports::site::module::build::{
-    Assembled as WitAssembled, BuildEntry as WitBuildEntry, PublishFiles as WitPublishFiles,
-    SharedFile as WitSharedFile,
+    Assembled as WitAssembled, BuildEntry as WitBuildEntry, MediaCopy as WitMediaCopy,
+    PublishFiles as WitPublishFiles, SharedFile as WitSharedFile,
 };
 use exports::site::module::content::{AnnotatedEntry as WitAnnotatedEntry, Profile as WitProfile};
 use exports::site::module::site::EntrySummary as WitEntrySummary;
@@ -33,7 +33,7 @@ use exports::site::module::types::{
     Output as WitOutput, Page as WitPage, Query as WitQuery, Severity as WitSeverity,
 };
 use render_core::assemble::{Assembled, Resource};
-use render_core::assets::Asset;
+use render_core::assets::{Asset, MediaCopy};
 use render_core::build::{BuildEntry, Instance};
 use render_core::{
     AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Output, Page, Profile,
@@ -292,6 +292,14 @@ pub fn asset_to_wit(a: Asset) -> WitAsset {
     }
 }
 
+/// render-core's [`MediaCopy`] as the WIT `build.media-copy` (R6).
+pub fn media_copy_to_wit(c: MediaCopy) -> WitMediaCopy {
+    WitMediaCopy {
+        source: c.source,
+        dest: c.dest,
+    }
+}
+
 /// The `E-UNIMPLEMENTED` error for a function `phase` builds, as WIT
 /// (phase 06 task 2).
 fn unimplemented(function: &str, phase: u8) -> WitDiagnostic {
@@ -484,7 +492,7 @@ mod build_impl {
     use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
     use super::{
         Component, assembled_to_wit, build_entry_to_wit, diagnostics_to_wit, instance_to_wit,
-        output_from_wit, publish_files_to_wit, resource_from_wit, unimplemented, with_core,
+        media_copy_to_wit, output_from_wit, publish_files_to_wit, resource_from_wit, with_core,
     };
 
     impl Guest for Component {
@@ -522,8 +530,10 @@ mod build_impl {
             with_core(|core| core.fragments(&id)).map_err(diagnostics_to_wit)
         }
 
-        fn copy_plan(_id: EntryId) -> Result<Vec<MediaCopy>, Vec<Diagnostic>> {
-            Err(vec![unimplemented("build.copy-plan", 13)])
+        fn copy_plan(id: EntryId) -> Result<Vec<MediaCopy>, Vec<Diagnostic>> {
+            with_core(|core| core.copy_plan(&id))
+                .map(|cs| cs.into_iter().map(media_copy_to_wit).collect())
+                .map_err(diagnostics_to_wit)
         }
     }
 }
@@ -717,18 +727,11 @@ mod tests {
     #[test]
     fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
         let s = String::new;
-        let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
-            (
-                "editor.sanitize-svg",
-                13,
-                <Component as editor::Guest>::sanitize_svg(s()).unwrap_err(),
-            ),
-            (
-                "build.copy-plan",
-                13,
-                <Component as build::Guest>::copy_plan(s()).unwrap_err(),
-            ),
-        ];
+        let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![(
+            "editor.sanitize-svg",
+            13,
+            <Component as editor::Guest>::sanitize_svg(s()).unwrap_err(),
+        )];
         for (function, phase, errs) in cases {
             assert_unimplemented(&errs, function, phase);
         }
@@ -1005,6 +1008,39 @@ mod tests {
             ("f.png", "image/png", 9, Some(4), Some(3))
         );
         let _ = <Component as snapshot::Guest>::exit_call();
+    }
+
+    /// R6, requirement M5 (phase 13): `build.copy-plan` answers as
+    /// render-core does, refusals included.
+    #[test]
+    fn r6_copy_plan_delegates_to_render_core() {
+        reset_core();
+        let snap = br#"{"version":1,"profile":"publish",
+            "files":["_source/blog/f.png","_source/blog/x.html"],
+            "entries":[{"path":"_source/blog/e.md",
+            "source":"+++\nid = \"e1\"\n+++\n::: title\nT\n:::\n::: body\n![](f.png)\n:::\n"},
+            {"path":"_source/blog/bad.md",
+            "source":"+++\nid = \"bad\"\n+++\n::: title\nT\n:::\n::: body\n![](x.html)\n:::\n"}]}"#;
+        assert_eq!(<Component as snapshot::Guest>::load(snap.to_vec()), Ok(()));
+        let mut expected = RenderCore::new();
+        expected.load(snap).expect("loads");
+        for id in ["e1", "bad", "gone"] {
+            assert_eq!(
+                <Component as build::Guest>::copy_plan(id.to_owned()),
+                expected
+                    .copy_plan(id)
+                    .map(|cs| cs.into_iter().map(media_copy_to_wit).collect())
+                    .map_err(diagnostics_to_wit),
+                "{id}"
+            );
+        }
+        let plan = <Component as build::Guest>::copy_plan("e1".to_owned()).expect("a plan");
+        assert_eq!(
+            plan.iter()
+                .map(|c| (c.source.as_str(), c.dest.as_str()))
+                .collect::<Vec<_>>(),
+            [("_source/blog/f.png", "blog/e/f.png")]
+        );
     }
 
     #[test]

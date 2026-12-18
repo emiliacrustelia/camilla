@@ -412,6 +412,16 @@ impl RenderCore {
         Ok(asset)
     }
 
+    /// `build.copy-plan` (R6, requirement M5; 01 §3.4; 04 M8, M12(a);
+    /// [`assets::copy_plan`]): the files the page of the published entry
+    /// with ID `id` uses, its own media and what its module resolved for
+    /// it, sorted by `dest`. The host calls it after the entry's render.
+    /// Publish snapshots only.
+    pub fn copy_plan(&self, id: &str) -> Result<Vec<assets::MediaCopy>, Vec<Diagnostic>> {
+        let index = self.index.as_ref().ok_or_else(no_snapshot)?;
+        assets::copy_plan(index, id, self.resolved.get(id))
+    }
+
     /// `editor.parse-entry` (spec §4.6, DEC-8; [`editor::parse_entry`]):
     /// the model JSON and the warnings of a valid entry, or every error
     /// (RT4).

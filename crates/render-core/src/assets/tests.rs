@@ -42,7 +42,12 @@ fn png(path: &str) -> Value {
 /// A publish site: `blog/a` (module `t.kid`), the root (`t.root`), the
 /// top-level `about` and a draft `blog/d`; module assets in both modules.
 pub(super) fn site(profile: &str, files: Value) -> RenderCore {
-    let snap = json!({
+    site_with(profile, files, &[])
+}
+
+/// [`site`] with `more` entries (path, source).
+pub(super) fn site_with(profile: &str, files: Value, more: &[(String, String)]) -> RenderCore {
+    let mut snap = json!({
         "version": 1, "profile": profile, "lock": lock(),
         "manifests": [
             {"id": "t.root", "version": "1.2.0", "source": ROOT, "assets": [
@@ -64,6 +69,11 @@ pub(super) fn site(profile: &str, files: Value) -> RenderCore {
             {"path": "_source/about.md", "source": entry("id = \"about\"\nmodule = \"t.root@1\"\n", "B")},
         ],
     });
+    if let Some(list) = snap["entries"].as_array_mut() {
+        for (path, source) in more {
+            list.push(json!({"path": path, "source": source}));
+        }
+    }
     let mut rc = RenderCore::new();
     let loaded = rc.load(&serde_json::to_vec(&snap).unwrap_or_default());
     assert!(loaded.is_ok(), "{loaded:?}");
@@ -279,7 +289,7 @@ fn m5_resolve_needs_the_callers_instance() {
     assert_eq!(code(&ed.resolve_asset("fig.png")), "ok");
     assert_eq!(
         code(&RenderCore::new().resolve_asset("fig.png")),
-        crate::diag::E_SNAPSHOT
+        E_SNAPSHOT
     );
 }
 
@@ -315,4 +325,239 @@ fn r6_resolve_records_for_the_instance() {
     );
     let _ = rc.apply_delta(br#"{"version":1,"ops":[]}"#);
     assert!(rc.resolved.is_empty());
+}
+
+// --- build.copy-plan ---------------------------------------------------------
+
+fn plan(rc: &RenderCore, id: &str) -> Vec<(String, String)> {
+    rc.copy_plan(id)
+        .expect("a plan")
+        .into_iter()
+        .map(|c| (c.source, c.dest))
+        .collect()
+}
+
+fn plan_codes(rc: &RenderCore, id: &str) -> Vec<String> {
+    rc.copy_plan(id)
+        .expect_err("refused")
+        .into_iter()
+        .map(|d| d.code)
+        .collect()
+}
+
+fn pair(source: &str, dest: &str) -> (String, String) {
+    (source.to_owned(), dest.to_owned())
+}
+
+/// Entry `blog/<id>` of module `t.kid` with this title, front matter and
+/// body.
+pub(super) fn kid_entry(id: &str, title: &str, front: &str, body: &str) -> (String, String) {
+    (
+        format!("_source/blog/{id}.md"),
+        format!(
+            "+++\nid = \"{id}\"\nmodule = \"t.kid@0\"\n{front}+++\n::: title\n{title}\n:::\n\
+             ::: body\n{body}\n:::\n"
+        ),
+    )
+}
+
+fn top_entry(id: &str, body: &str) -> (String, String) {
+    (
+        format!("_source/{id}.md"),
+        entry(&format!("id = \"{id}\"\nmodule = \"t.root@1\"\n"), body),
+    )
+}
+
+/// R6, 04 M12(a): the plan copies the media of the title and body and the
+/// header `image` next to the page, each once, sorted by `dest`; URLs and
+/// absolute paths are left alone; the site's default image isn't in it.
+#[test]
+fn r6_copy_plan_lists_the_entrys_media() {
+    let rc = site_with(
+        "publish",
+        files(),
+        &[kid_entry(
+            "p",
+            "A ![t](img/fig.png) title",
+            "image = \"UP.PNG\"\n",
+            "![b](fig.png) ![again](./fig.png) ![far](https://example.org/x.png) \
+             ![abs](/media/x.png) ![d](data:image/png;base64,AA) ![v](clip.mp4)",
+        )],
+    );
+    assert_eq!(
+        plan(&rc, "p"),
+        [
+            pair("_source/blog/UP.PNG", "blog/p/UP.PNG"),
+            pair("_source/blog/clip.mp4", "blog/p/clip.mp4"),
+            pair("_source/blog/fig.png", "blog/p/fig.png"),
+            pair("_source/blog/img/fig.png", "blog/p/img/fig.png"),
+        ]
+    );
+    // A top-level entry's media sit in its page folder; the root's at the
+    // site root.
+    let rc = site_with("publish", files(), &[top_entry("top", "![c](cover.png)")]);
+    assert_eq!(
+        plan(&rc, "top"),
+        [pair("_source/cover.png", "top/cover.png")]
+    );
+    assert!(plan(&rc, "a").is_empty());
+}
+
+/// 04 M8, phase 13 decision C: `.html`, `.js`, `.xml` and `.md` media are
+/// never copied (E-MEDIA-TYPE), whether a Markdown image or the header
+/// `image` names them; the header's error names its field.
+#[test]
+fn r6_copy_plan_refuses_html_media() {
+    let rc = site_with(
+        "publish",
+        files(),
+        &[kid_entry(
+            "p",
+            "T",
+            "image = \"x.js\"\n",
+            "![a](x.html) ![b](x.xml) ![c](x.md) ![ok](fig.png)",
+        )],
+    );
+    let e = rc.copy_plan("p").expect_err("refused");
+    assert_eq!(
+        e.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(),
+        [E_MEDIA_TYPE; 4]
+    );
+    assert_eq!(e[3].field.as_deref(), Some("image"));
+    assert!(
+        e.iter()
+            .all(|d| d.entry.as_ref().map(|i| i.as_str()) == Some("p"))
+    );
+}
+
+/// R6, 04 M8: a missing file, a parent folder and, for a top-level entry,
+/// another folder or a `_`-prefixed file (L5) fail the plan, as they fail
+/// `assets.resolve`.
+#[test]
+fn m8_copy_plan_refuses_what_doesnt_resolve() {
+    let rc = site_with(
+        "publish",
+        files(),
+        &[
+            kid_entry("p", "T", "", "![a](gone.png) ![b](../cover.png)"),
+            top_entry("top", "![c](blog/fig.png) ![d](_hidden.png)"),
+        ],
+    );
+    assert_eq!(plan_codes(&rc, "p"), [E_ASSET_MISSING, E_ASSET_MISSING]);
+    assert_eq!(plan_codes(&rc, "top"), [E_ASSET_MISSING, E_ASSET_MISSING]);
+}
+
+/// 04 M8, phase 13 decision C: two sources on one `dest`, compared
+/// case-insensitively, are E-MEDIA-COLLISION.
+#[test]
+fn m8_copy_plan_collisions_are_case_folded() {
+    let mut f = files();
+    if let Some(list) = f.as_array_mut() {
+        list.push(png("_source/blog/Fig.png"));
+    }
+    let rc = site_with(
+        "publish",
+        f,
+        &[kid_entry(
+            "p",
+            "T",
+            "",
+            "![a](fig.png) ![b](Fig.png) ![c](fig.png)",
+        )],
+    );
+    let e = rc.copy_plan("p").expect_err("collides");
+    assert_eq!(
+        e.iter().map(|d| d.code.as_str()).collect::<Vec<_>>(),
+        [E_MEDIA_COLLISION]
+    );
+    let m = &e[0].message;
+    assert!(
+        m.contains("_source/blog/fig.png") && m.contains("_source/blog/Fig.png"),
+        "{m}"
+    );
+}
+
+/// Requirement M5, R6: what the module resolved for the instance joins the
+/// plan, module assets under `shared/m/`; another instance's doesn't.
+#[test]
+fn m5_copy_plan_adds_what_the_module_resolved() {
+    let mut rc = site_with(
+        "publish",
+        files(),
+        &[kid_entry("p", "T", "", "![a](fig.png)")],
+    );
+    call(&mut rc, "t.kid", Some("p"));
+    for r in [
+        "module:icons/rss.svg",
+        "module:icons/both.png",
+        "fig.png",
+        "doc.pdf",
+    ] {
+        assert_eq!(code(&rc.resolve_asset(r)), "ok", "{r}");
+    }
+    rc.exit_call();
+    call(&mut rc, "t.kid", Some("a"));
+    assert_eq!(code(&rc.resolve_asset("UP.PNG")), "ok");
+    rc.exit_call();
+    assert_eq!(
+        plan(&rc, "p"),
+        [
+            pair("_source/blog/doc.pdf", "blog/p/doc.pdf"),
+            pair("_source/blog/fig.png", "blog/p/fig.png"),
+            pair(
+                "module:t.kid@0.3.1/icons/both.png",
+                "shared/m/t.kid/0.3.1/icons/both.png"
+            ),
+            pair(
+                "module:t.root@1.2.0/icons/rss.svg",
+                "shared/m/t.root/1.2.0/icons/rss.svg"
+            ),
+        ]
+    );
+    assert_eq!(
+        plan(&rc, "a"),
+        [pair("_source/blog/UP.PNG", "blog/a/UP.PNG")]
+    );
+}
+
+/// Spec §7.5, 04 M12(a): a placed excerpt's `copy` file is copied like an
+/// image; a file no element of the capture uses is not.
+#[test]
+fn r6_copy_plan_copies_placed_excerpt_files() {
+    let capture = "[q1]\nref = \"essay2025\"\nsource = \"https://example.org/essay\"\n\
+         captured = 2026-12-10T14:03:00Z\n\
+         html = '''<p>The margin is where readers think.</p>\
+         <img src=\"https://example.org/fig.png\" alt=\"A margin\">'''\n\n\
+         [q1.selector.quote]\nexact = \"is where readers think\"\n\n\
+         [[q1.media]]\nsrc = \"https://example.org/fig.png\"\nchoice = \"copy\"\n\
+         file = \"img/fig.png\"\n\n\
+         [[q1.media]]\nsrc = \"https://example.org/old.png\"\nchoice = \"copy\"\n\
+         file = \"UP.PNG\"\n\n";
+    let src = format!(
+        "+++\nid = \"ex\"\nmodule = \"t.kid@0\"\n+++\n::: title\nT\n:::\n::: body\n\
+         As one essay puts it:\n\n![](ex:q1)\n:::\n::: references\n[essay2025]\n\
+         type = \"webpage\"\ntitle = \"Thinking in the Margin\"\n\
+         URL = \"https://example.org/essay\"\n:::\n::: excerpts\n{capture}:::\n"
+    );
+    let rc = site_with(
+        "publish",
+        files(),
+        &[("_source/blog/ex.md".to_owned(), src)],
+    );
+    assert_eq!(
+        plan(&rc, "ex"),
+        [pair("_source/blog/img/fig.png", "blog/ex/img/fig.png")]
+    );
+}
+
+/// D9, T4.7: publish snapshots only; a draft and an unknown ID alike are
+/// E-SNAPSHOT.
+#[test]
+fn d9_copy_plan_is_for_published_entries() {
+    let rc = site("publish", files());
+    for id in ["d", "gone"] {
+        assert_eq!(plan_codes(&rc, id), [E_SNAPSHOT], "{id}");
+    }
+    let ed = site("editor", files());
+    assert_eq!(plan_codes(&ed, "a"), [crate::assemble::E_ASSEMBLY_PROFILE]);
 }

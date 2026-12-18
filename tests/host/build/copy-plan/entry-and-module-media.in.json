@@ -1,0 +1,79 @@
+{
+  "about": "One published entry's copy plan (R6, requirement M5; 04 M8, M12(a); phase 13): its Markdown images and header image next to its page, URLs left alone, sorted by dest; after its module resolved assets for it, those too, module assets under shared/m/; the root page's at the site root; none for an entry without media; E-MEDIA-TYPE and E-ASSET-MISSING for an HTML file, a missing file and a parent folder; E-MEDIA-COLLISION for Fig.png and fig.png; E-SNAPSHOT for a draft.",
+  "snapshot": "assets-site-publish",
+  "calls": [
+    {
+      "call": "build.copy-plan",
+      "args": [
+        "margins"
+      ]
+    },
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.kid",
+          "instance": "margins"
+        }
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "module:icons/kid.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "module:icons/rss.svg"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "clip.mp4"
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    },
+    {
+      "call": "build.copy-plan",
+      "args": [
+        "margins"
+      ]
+    },
+    {
+      "call": "build.copy-plan",
+      "args": [
+        "home"
+      ]
+    },
+    {
+      "call": "build.copy-plan",
+      "args": [
+        "notes"
+      ]
+    },
+    {
+      "call": "build.copy-plan",
+      "args": [
+        "bad"
+      ]
+    },
+    {
+      "call": "build.copy-plan",
+      "args": [
+        "clash"
+      ]
+    },
+    {
+      "call": "build.copy-plan",
+      "args": [
+        "draft"
+      ]
+    }
+  ]
+}
