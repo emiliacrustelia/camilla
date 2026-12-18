@@ -1,4 +1,5 @@
-//! JPEG: APP1 Exif and the data after the end marker (S12, DEC-19).
+//! JPEG: APP1 Exif, APP1 XMP and Extended XMP, and the data after the end
+//! marker (S12, DEC-19).
 //!
 //! The file is read as a list of pieces from SOI to EOI: marker segments,
 //! and raw spans (entropy-coded data, standalone markers). Metadata segments
@@ -6,9 +7,10 @@
 //! piece back byte for byte except the metadata segments it edits, and
 //! drops everything after EOI.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::{Finding, FindingKind, MetaError, Orientation, StripOptions, tiff};
+use crate::{Finding, FindingKind, MetaError, Orientation, StripOptions, tiff, xmp};
 
 const SOS: u8 = 0xDA;
 const EOI: u8 = 0xD9;
@@ -16,6 +18,11 @@ const SOI: u8 = 0xD8;
 const APP1: u8 = 0xE1;
 const APP2: u8 = 0xE2;
 const MPF_SIG: &[u8] = b"MPF\0";
+const XMP_SIG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+const XMP_EXT_SIG: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
+/// An Extended XMP chunk header after its signature: a 32-byte GUID, the
+/// full length and the chunk's offset.
+const XMP_EXT_HEADER: usize = 32 + 4 + 4;
 /// The largest payload a marker segment can hold.
 const MAX_SEGMENT_PAYLOAD: usize = 0xFFFF - 2;
 
@@ -44,6 +51,10 @@ struct Layout {
 enum Payload<'a> {
     /// A TIFF payload, after the "Exif\0\0" marker.
     Exif(&'a [u8]),
+    /// The main XMP packet.
+    Xmp(&'a [u8]),
+    /// One chunk of an Extended XMP packet.
+    XmpExt,
     Mpf,
     Other,
 }
@@ -51,9 +62,78 @@ enum Payload<'a> {
 fn payload(marker: u8, d: &[u8]) -> Payload<'_> {
     match marker {
         APP1 if tiff::marker_len(d) == 6 => Payload::Exif(&d[6..]),
+        APP1 if d.starts_with(XMP_SIG) => Payload::Xmp(&d[XMP_SIG.len()..]),
+        APP1 if d.starts_with(XMP_EXT_SIG) => Payload::XmpExt,
         APP2 if d.starts_with(MPF_SIG) => Payload::Mpf,
         _ => Payload::Other,
     }
+}
+
+/// The chunks of one Extended XMP packet.
+#[derive(Debug, Default)]
+struct Extended {
+    full: usize,
+    /// (piece index, offset in the packet, chunk data in the file).
+    chunks: Vec<(usize, usize, Range<usize>)>,
+}
+
+/// Extended XMP packets by GUID. Every chunk of a GUID must agree on the
+/// full length, and the chunks must tile the packet exactly.
+fn extended(b: &[u8], l: &Layout) -> Result<BTreeMap<[u8; 32], Extended>, MetaError> {
+    const BAD: MetaError = MetaError::Malformed("JPEG Extended XMP");
+    let mut map: BTreeMap<[u8; 32], Extended> = BTreeMap::new();
+    for (i, piece) in l.pieces.iter().enumerate() {
+        let Piece::Segment { marker, data, .. } = piece else {
+            continue;
+        };
+        if !matches!(payload(*marker, &b[data.clone()]), Payload::XmpExt) {
+            continue;
+        }
+        let h = data.start + XMP_EXT_SIG.len();
+        let head = b
+            .get(h..h + XMP_EXT_HEADER)
+            .filter(|_| h + XMP_EXT_HEADER <= data.end)
+            .ok_or(BAD)?;
+        let guid: [u8; 32] = crate::bytes::array_at(head, 0).ok_or(BAD)?;
+        let full = crate::bytes::be_u32_at(head, 32).ok_or(BAD)?;
+        let off = crate::bytes::be_u32_at(head, 36).ok_or(BAD)?;
+        let full = crate::bytes::to_usize(full, "JPEG Extended XMP")?;
+        let off = crate::bytes::to_usize(off, "JPEG Extended XMP")?;
+        let e = map.entry(guid).or_default();
+        if e.chunks.is_empty() {
+            e.full = full;
+        } else if e.full != full {
+            return Err(BAD);
+        }
+        e.chunks.push((i, off, h + XMP_EXT_HEADER..data.end));
+    }
+    for e in map.values_mut() {
+        if e.full > xmp::MAX_XMP {
+            return Err(MetaError::Limit("JPEG Extended XMP"));
+        }
+        e.chunks.sort_by_key(|c| c.1);
+        let mut at = 0;
+        for (_, off, r) in &e.chunks {
+            if *off != at {
+                return Err(BAD);
+            }
+            at += r.len();
+        }
+        if at != e.full {
+            return Err(BAD);
+        }
+    }
+    Ok(map)
+}
+
+/// The packet the chunks make, in offset order. Its length is the sum of
+/// the chunks' lengths, bytes already in the file.
+fn assemble(b: &[u8], e: &Extended) -> Vec<u8> {
+    let mut v = Vec::with_capacity(e.full);
+    for (_, _, r) in &e.chunks {
+        v.extend_from_slice(&b[r.clone()]);
+    }
+    v
 }
 
 fn has_length(marker: u8) -> bool {
@@ -164,9 +244,14 @@ pub(crate) fn scan(b: &[u8], out: &mut Vec<Finding>) -> Result<(), MetaError> {
         let Piece::Segment { marker, data, .. } = piece else {
             continue;
         };
-        if let Payload::Exif(t) = payload(*marker, &b[data.clone()]) {
-            tiff::scan(t, "APP1 Exif", out)?;
+        match payload(*marker, &b[data.clone()]) {
+            Payload::Exif(t) => tiff::scan(t, "APP1 Exif", out)?,
+            Payload::Xmp(x) => xmp::scan(x, "APP1 XMP", out)?,
+            Payload::XmpExt | Payload::Mpf | Payload::Other => {}
         }
+    }
+    for e in extended(b, &l)?.values() {
+        xmp::scan(&assemble(b, e), "APP1 Extended XMP", out)?;
     }
     if let Some(t) = trailer(b, l.end) {
         out.push(Finding {
@@ -222,12 +307,36 @@ pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> 
                         Some(new) => Edit::Replace(with_prefix(&d[..6], &new)),
                         None => Edit::Keep,
                     },
+                    Payload::Xmp(x) => match xmp::scrub(x, opts)? {
+                        Some(new) => Edit::Replace(with_prefix(XMP_SIG, &new)),
+                        None => Edit::Keep,
+                    },
                     Payload::Mpf if drops_trailer => Edit::Drop,
-                    Payload::Mpf | Payload::Other => Edit::Keep,
+                    // Extended XMP is edited as a whole packet below.
+                    Payload::XmpExt | Payload::Mpf | Payload::Other => Edit::Keep,
                 }
             }
         };
         edits.push(edit);
+    }
+    // Extended XMP: scrub the whole packet at the same length and write
+    // each chunk back with its own header. The main packet's
+    // HasExtendedXMP digest goes stale (a known limit).
+    for e in extended(b, &l)?.values() {
+        let Some(new) = xmp::scrub(&assemble(b, e), opts)? else {
+            continue;
+        };
+        for (i, off, r) in &e.chunks {
+            let Some(Piece::Segment { data, .. }) = l.pieces.get(*i) else {
+                continue;
+            };
+            let chunk = new
+                .get(*off..*off + r.len())
+                .ok_or(MetaError::Malformed("JPEG Extended XMP"))?;
+            if let Some(slot) = edits.get_mut(*i) {
+                *slot = Edit::Replace(with_prefix(&b[data.start..r.start], chunk));
+            }
+        }
     }
 
     let mut out = Vec::with_capacity(l.end);

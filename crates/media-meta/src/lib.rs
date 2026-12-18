@@ -105,6 +105,7 @@ mod bytes;
 mod error;
 mod jpeg;
 mod tiff;
+mod xmp;
 
 pub use error::MetaError;
 

@@ -12,4 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# XMP (S12 follow-up, 04 M21 OK in phase 13). DTDs stay off; built without
+# `positions`, like render-core's, so src/xmp.rs finds byte ranges itself.
+roxmltree = { version = "=0.21.3", default-features = false, features = ["std"] }
 thiserror = "2.0.21"
