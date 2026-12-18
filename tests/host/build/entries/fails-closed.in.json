@@ -1,0 +1,10 @@
+{
+  "about": "The list fails closed (04 M12(a); phase 13): with no lock, no published entry's module resolves, so each gives E-ASSEMBLY-MODULE naming its file and no list is returned; the draft's module isn't checked.",
+  "snapshot": "small-site-publish",
+  "calls": [
+    {
+      "call": "build.entries",
+      "args": []
+    }
+  ]
+}

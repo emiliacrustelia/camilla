@@ -1,0 +1,45 @@
+[
+  {
+    "call": "build.entries",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-MODULE",
+          "entry": "e1",
+          "field": null,
+          "message": "_source/blog/one.md: t.echo@0: the site has no usable modules.lock",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-ASSEMBLY-MODULE",
+          "entry": "e2",
+          "field": null,
+          "message": "_source/blog/two.md: t.echo@0: the site has no usable modules.lock",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-ASSEMBLY-MODULE",
+          "entry": "home",
+          "field": null,
+          "message": "_source/index.md: t.echo@0: the site has no usable modules.lock",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-ASSEMBLY-MODULE",
+          "entry": "n1",
+          "field": null,
+          "message": "_source/notes/n1.md: t.child@0: the site has no usable modules.lock",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

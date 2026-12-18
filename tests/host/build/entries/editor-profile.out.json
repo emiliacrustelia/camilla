@@ -1,0 +1,56 @@
+[
+  {
+    "call": "build.entries",
+    "result": {
+      "err": [
+        {
+          "code": "E-SNAPSHOT",
+          "entry": null,
+          "field": null,
+          "message": "no snapshot is loaded",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "snapshot.load",
+    "result": {
+      "ok": null
+    }
+  },
+  {
+    "call": "build.entries",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-PROFILE",
+          "entry": null,
+          "field": null,
+          "message": "the build's entries come only from a publish snapshot",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.instance",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-PROFILE",
+          "entry": null,
+          "field": null,
+          "message": "instances are built only from a publish snapshot",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

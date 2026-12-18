@@ -16,6 +16,7 @@
 
 pub mod annotate;
 pub mod assemble;
+pub mod build;
 pub mod cite;
 pub mod diag;
 pub mod editor;
@@ -328,6 +329,26 @@ impl RenderCore {
     pub fn publish_view(&self) -> Result<PublishFiles, Vec<Diagnostic>> {
         match self.index.as_ref() {
             Some(index) => publish::publish_view(index),
+            None => Err(no_snapshot()),
+        }
+    }
+
+    /// `build.entries` (01 §2.2, §2.6; D9, 04 M12(a)): every published
+    /// entry, sorted by file, with its module and version as the lock
+    /// resolves them; fails closed ([`build`] lists the reasons). Publish
+    /// snapshots only.
+    pub fn entries(&self) -> Result<Vec<build::BuildEntry>, Vec<Diagnostic>> {
+        match self.index.as_ref() {
+            Some(index) => build::entries(index),
+            None => Err(no_snapshot()),
+        }
+    }
+
+    /// `build.instance` (01 §2.6, A7): the published entry with ID `id` as
+    /// its module renders it. Publish snapshots only.
+    pub fn instance(&self, id: &str) -> Result<build::Instance, Vec<Diagnostic>> {
+        match self.index.as_ref() {
+            Some(index) => build::instance(index, id),
             None => Err(no_snapshot()),
         }
     }

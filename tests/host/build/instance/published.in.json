@@ -1,0 +1,30 @@
+{
+  "about": "The instance a module renders (01 §2.6, A7; phase 13): ID, logical path, the whole header as JSON, and each part's text after L1 in file order; the root entry's path is empty; E-SNAPSHOT for a draft and for an unknown ID alike (D9, T4.7).",
+  "snapshot": "assembly-site-publish",
+  "calls": [
+    {
+      "call": "build.instance",
+      "args": [
+        "margins"
+      ]
+    },
+    {
+      "call": "build.instance",
+      "args": [
+        "home"
+      ]
+    },
+    {
+      "call": "build.instance",
+      "args": [
+        "d"
+      ]
+    },
+    {
+      "call": "build.instance",
+      "args": [
+        "gone"
+      ]
+    }
+  ]
+}

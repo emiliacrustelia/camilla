@@ -119,7 +119,8 @@ interface snapshot {       // DEC-10, 05 S1: the one way to build a SiteIndex
 }
 
 interface build {          // D9, DEC-15, 04 M12; 01 §3.2 (phase 12 decision A)
-  use types.{entry-id, json, output, diagnostic};
+  // `instance` is renamed: the function `instance` below takes the name.
+  use types.{entry-id, json, output, diagnostic, instance as entry-instance};
   // The `_source/` files the commit may carry, and those that stay local.
   record publish-files { carry: list<string>, local-only: list<string> }
   // A shared file the host publishes, by key (`lib:<module-id>/<file>`,
@@ -141,7 +142,21 @@ interface build {          // D9, DEC-15, 04 M12; 01 §3.2 (phase 12 decision A)
   // (requirement M5); `dest` is its path from the site root
   // (`blog/on-margins/fig.png`, `shared/m/<id>/<version>/<path>`).
   record media-copy { source: string, dest: string }
+  // A published entry the build renders: its id, its `_source/…` file and
+  // its module as the lock resolves it (01 §2.2, §2.6).
+  record build-entry { id: entry-id, file: string, module: string, version: string }
   publish-view: func() -> result<publish-files, list<diagnostic>>;
+  // Every published entry, sorted by file. Fails closed (04 M12(a)): an
+  // envelope or header error, a published entry over a budget, without an
+  // `id` (`E-ENTRY-ID`) or with another's (`E-ENTRY-ID-DUP`), or whose
+  // module the lock can't resolve gives those errors and no list.
+  // Publish snapshots only.
+  entries: func() -> result<list<build-entry>, list<diagnostic>>;
+  // The instance a module renders for a published entry (01 §2.6, A7):
+  // id, path, the whole header as JSON, and each part's text after L1
+  // (LF line ends, the `\:::` escape undone), in file order, as
+  // `content.annotated` reads it. Publish snapshots only.
+  instance: func(id: entry-id) -> result<entry-instance, list<diagnostic>>;
   // Publish snapshots only. `out` is what the entry's module returned.
   assemble-page: func(id: entry-id, out: output, resources: list<shared-file>)
     -> result<assembled, list<diagnostic>>;

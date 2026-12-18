@@ -1,0 +1,74 @@
+[
+  {
+    "call": "build.instance",
+    "result": {
+      "ok": {
+        "header": "{\"id\":\"margins\",\"lang\":\"de\",\"module\":\"t.page@1\"}",
+        "id": "margins",
+        "path": "blog/margins",
+        "sections": [
+          [
+            "title",
+            "On margins\n"
+          ],
+          [
+            "body",
+            "[]{anchor-start=area}Area $x^2$ <span id=\"m\" name=\"n\" class=\"k\">raw</span>.[]{anchor-end=area}\n"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "call": "build.instance",
+    "result": {
+      "ok": {
+        "header": "{\"id\":\"home\",\"module\":\"t.plain@1\"}",
+        "id": "home",
+        "path": "",
+        "sections": [
+          [
+            "title",
+            "Home\n"
+          ],
+          [
+            "body",
+            "[]{anchor-block=welcome}Welcome.\n"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "call": "build.instance",
+    "result": {
+      "err": [
+        {
+          "code": "E-SNAPSHOT",
+          "entry": null,
+          "field": null,
+          "message": "no published entry with ID 'd' is loaded",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.instance",
+    "result": {
+      "err": [
+        {
+          "code": "E-SNAPSHOT",
+          "entry": null,
+          "field": null,
+          "message": "no published entry with ID 'gone' is loaded",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]
