@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::changes::ChangeLog;
+use crate::code::PreviewCode;
 use crate::session::Sessions;
 use crate::workspace::Workspace;
 
@@ -27,6 +28,9 @@ pub struct AppState {
     /// The `render-core.wasm` the binary embeds: served to the preview
     /// worker under `/p/{cap}/` (01 §6.2) and loaded by the workspace.
     pub render_core: Arc<[u8]>,
+    /// The preview's glue and package files, in memory (phase 15
+    /// decision D).
+    pub code: PreviewCode,
 }
 
 impl AppState {
@@ -46,6 +50,7 @@ impl AppState {
             workspace,
             run_dir,
             render_core,
+            code: PreviewCode::default(),
         }
     }
 }

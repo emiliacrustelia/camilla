@@ -8,13 +8,21 @@
 //!
 //! - render-core's wasm, `/p/{cap}/rc/<sha256>.wasm`, only under the hash
 //!   of the bytes the binary embeds;
+//! - jco glue, `/p/{cap}/g/<component-sha256>/<file>` (phase 15 decision
+//!   D): only for a component whose glue the bundle made
+//!   ([`crate::code`]), and only a file name it produced: the glue as
+//!   `text/javascript`, core wasm as `application/wasm`;
+//! - a package's library files and media assets,
+//!   `/p/{cap}/m/<package-sha256>/<path>`: only for a package the bundle
+//!   named, and only [`crate::code::servable`] files, never `module.toml`,
+//!   the renderer, editor files or check probes;
 //! - workspace media by content hash, `/p/{cap}/media/<sha256>` (DEC-14
 //!   D6): only files on the media allowlist ([`engine::media::mime`]),
 //!   served with that type.
 //!
 //! It never serves sources, entries (`.md`), system files (`_source/_…`,
-//! which holds `_source/_site/`) or API data. Phase 15 adds the preview
-//! code and `frame.html`, phase 24 the pre-flight build pages; both get
+//! which holds `_source/_site/`) or API data. `frame.html` comes later in
+//! phase 15 and the pre-flight build pages in phase 24; both get
 //! [`frame_csp`]. Until then `/p/{cap}/frame.html` is 404.
 //!
 //! An unknown or ended capability, a hash that doesn't match, and a path
@@ -64,6 +72,16 @@ pub fn render_core_url(cap: &str, sha256: &str) -> String {
     format!("/p/{cap}/rc/{sha256}.wasm")
 }
 
+/// The URL of a glue file of the component with this sha256.
+pub fn glue_url(cap: &str, component_sha256: &str, file: &str) -> String {
+    format!("/p/{cap}/g/{component_sha256}/{file}")
+}
+
+/// The URL of a file in the package with this sha256.
+pub fn package_url(cap: &str, package_sha256: &str, path: &str) -> String {
+    format!("/p/{cap}/m/{package_sha256}/{path}")
+}
+
 /// The CSP of `frame.html` and of pre-flight build pages (04 M4; 01 §6.4,
 /// §7.4, §7.6): scripts may run, in the sandbox's opaque origin, and every
 /// source is limited to the capability prefix, `blob:` and `data:`.
@@ -77,18 +95,17 @@ pub fn frame_csp(origin: &str, cap: &str) -> String {
     )
 }
 
-/// The lowercase hex sha256 of render-core's wasm, hashed off the async
-/// threads (a few MiB).
+/// The lowercase hex sha256 of render-core's wasm, hashed once off the
+/// async threads (a few MiB) and then remembered.
 pub(crate) async fn render_core_sha256(st: &AppState) -> ApiResult<String> {
-    let wasm = Arc::clone(&st.render_core);
-    tokio::task::spawn_blocking(move || module_host::cache::sha256_hex(&wasm))
-        .await
-        .map_err(|e| ApiError::internal(&e))
+    st.code.render_core_sha256(&st.render_core).await
 }
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/p/{cap}/rc/{file}", get(render_core))
+        .route("/p/{cap}/g/{sha256}/{file}", get(glue))
+        .route("/p/{cap}/m/{sha256}/{*path}", get(package_file))
         .route("/p/{cap}/media/{hash}", get(media))
         .route("/p/{cap}/{*rest}", get(|| async { not_found() }))
         .layer(Extension(Arc::new(MediaIndex::default())))
@@ -122,6 +139,42 @@ async fn render_core(
     }
     let body = Bytes::from_owner(Arc::clone(&st.render_core));
     Ok(immutable("application/wasm", body))
+}
+
+/// `GET /p/{cap}/g/<component-sha256>/<file>`: a file of a glue the
+/// bundle made (phase 15 decision D).
+async fn glue(
+    State(st): State<Arc<AppState>>,
+    path: Result<Path<(String, String, String)>, PathRejection>,
+) -> ApiResult<Response> {
+    let Ok(Path((cap, sha256, file))) = path else {
+        return Err(not_found());
+    };
+    if !st.sessions.cap_is_valid(&cap) || !is_sha256_hex(&sha256) {
+        return Err(not_found());
+    }
+    match st.code.glue_file(&sha256, &file) {
+        Some((mime, body)) => Ok(immutable(mime, body)),
+        None => Err(not_found()),
+    }
+}
+
+/// `GET /p/{cap}/m/<package-sha256>/<path>`: a library file or media asset
+/// of a package the bundle named ([`crate::code::servable`]).
+async fn package_file(
+    State(st): State<Arc<AppState>>,
+    path: Result<Path<(String, String, String)>, PathRejection>,
+) -> ApiResult<Response> {
+    let Ok(Path((cap, sha256, file))) = path else {
+        return Err(not_found());
+    };
+    if !st.sessions.cap_is_valid(&cap) || !is_sha256_hex(&sha256) {
+        return Err(not_found());
+    }
+    match st.code.package_file(&sha256, &file) {
+        Some((mime, body)) => Ok(immutable(mime, body)),
+        None => Err(not_found()),
+    }
 }
 
 /// `GET /p/{cap}/media/<sha256>` (DEC-14 D6).
@@ -319,5 +372,7 @@ mod tests {
     fn urls_are_under_the_prefix() {
         assert_eq!(prefix("c"), "/p/c/");
         assert_eq!(render_core_url("c", "h"), "/p/c/rc/h.wasm");
+        assert_eq!(glue_url("c", "h", "component.js"), "/p/c/g/h/component.js");
+        assert_eq!(package_url("c", "h", "lib/a.js"), "/p/c/m/h/lib/a.js");
     }
 }

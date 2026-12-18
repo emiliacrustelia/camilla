@@ -182,3 +182,30 @@ pub async fn json(res: Response<Body>) -> Value {
 pub fn header<'a>(h: &'a HeaderMap, name: &str) -> &'a str {
     h.get(name).map_or("", |v| v.to_str().unwrap())
 }
+
+/// A test module's package (`cargo xtask test-modules --build-only`), or a
+/// failure that says how to build it (phase 07 decision G: never skip).
+pub fn test_package(id: &str) -> Vec<u8> {
+    let path = target()
+        .join("test-modules/packages")
+        .join(id)
+        .join("0.1.0/package.sitemod");
+    std::fs::read(&path).unwrap_or_else(|e| {
+        panic!(
+            "{} is missing ({e}): run `cargo xtask test-modules --build-only` first \
+             (phase 07 decision G: these tests never skip)",
+            path.display()
+        )
+    })
+}
+
+/// A file the test-module build wrote, `target/test-modules/<id>/<path>`.
+pub fn test_module_file(id: &str, path: &str) -> Vec<u8> {
+    let path = target().join("test-modules").join(id).join(path);
+    std::fs::read(&path).unwrap_or_else(|e| {
+        panic!(
+            "{} is missing ({e}): run `cargo xtask test-modules --build-only` first",
+            path.display()
+        )
+    })
+}
