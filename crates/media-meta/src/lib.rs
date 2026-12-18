@@ -103,6 +103,7 @@
 
 mod bytes;
 mod error;
+mod iptc;
 mod jpeg;
 mod tiff;
 mod xmp;
