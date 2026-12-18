@@ -149,6 +149,8 @@ impl<T> CallOutcome<T> {
 pub struct BuildBudget {
     start: Instant,
     limit_ms: u64,
+    /// The deadline of one `build.*` call ([`ModuleHost::build_call`]).
+    call_limit_ms: u64,
 }
 
 impl BuildBudget {
@@ -157,6 +159,7 @@ impl BuildBudget {
         Self {
             start: Instant::now(),
             limit_ms: BUILD_TIME_LIMIT_MS,
+            call_limit_ms: MAX_DEADLINE_MS,
         }
     }
 
@@ -167,7 +170,18 @@ impl BuildBudget {
         Self {
             start: Instant::now(),
             limit_ms,
+            call_limit_ms: MAX_DEADLINE_MS,
         }
+    }
+
+    /// The same with another deadline per `build.*` call, so a test can
+    /// reach `E-BUDGET-DEADLINE` without waiting 10 s. Only tests use this.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_call_limit_ms(mut self, call_limit_ms: u64) -> Self {
+        self.call_limit_ms = call_limit_ms;
+        self
     }
 
     /// Milliseconds left, 0 once the limit has passed.
@@ -509,19 +523,18 @@ impl ModuleHost {
         if remaining == 0 {
             return Ok(Err(over_build()));
         }
-        let deadline = remaining.min(MAX_DEADLINE_MS);
+        let cap = build.call_limit_ms;
+        let deadline = remaining.min(cap);
         let mut rc = self.render_core()?;
         Ok(match rc.call_within(deadline, f) {
             Ok(v) => Ok(v),
-            Err(t) if t.kind == TrapKind::Deadline && deadline < MAX_DEADLINE_MS => {
-                Err(over_build())
-            }
+            Err(t) if t.kind == TrapKind::Deadline && deadline < cap => Err(over_build()),
             Err(t) if t.kind == TrapKind::Deadline => Err(Box::new(
                 Diagnostic::error(
                     E_BUDGET_DEADLINE,
                     format!(
                         "render-core's {call}{whom} passed its {} s limit",
-                        MAX_DEADLINE_MS / 1000
+                        cap / 1000
                     ),
                 )
                 .with_origin(Origin::Host),
