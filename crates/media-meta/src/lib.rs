@@ -47,7 +47,9 @@
 //! - **JPEG:** segments keep their place; everything from the first SOS to
 //!   EOI except metadata segments is copied byte for byte. Data after EOI is
 //!   dropped, and with it the APP2 MPF index, which only describes the
-//!   images that were there.
+//!   images that were there. A JPEG whose scan data ends without EOI (a
+//!   cut-off download) is read and copied as it is; a JPEG cut before its
+//!   first scan is an error.
 //! - **PNG:** an edited chunk keeps its place and type and gets a fresh CRC.
 //!   A compressed text chunk is inflated, edited and compressed again, so
 //!   its size changes. A raw profile whose payload keeps its length is
@@ -303,20 +305,29 @@ pub fn strip(bytes: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> {
     if !findings.iter().any(|f| opts.removes(f.kind)) {
         return Ok(bytes.to_vec());
     }
+    // Read first, so an input whose orientation can't be read fails with
+    // its own error rather than as a failed check.
+    let o_before = orientation_format(format, bytes)?;
     let out = match format {
         Format::Jpeg => jpeg::strip(bytes, opts)?,
         Format::Png => png::strip(bytes, opts)?,
         Format::Webp => webp::strip(bytes, opts)?,
         Format::Heic => heif::strip(bytes, opts)?,
     };
-    check(format, bytes, &out, opts)?;
+    check(format, bytes, o_before, &out, opts)?;
     Ok(out)
 }
 
 /// The strip's check of its own output (fail closed): same format, nothing
 /// left that `opts` removes, the same orientation, and for HEIC the same
 /// length.
-fn check(format: Format, before: &[u8], after: &[u8], opts: StripOptions) -> Result<(), MetaError> {
+fn check(
+    format: Format,
+    before: &[u8],
+    o_before: Orientation,
+    after: &[u8],
+    opts: StripOptions,
+) -> Result<(), MetaError> {
     if Format::sniff(after) != Some(format) {
         return Err(MetaError::StripCheck("output format"));
     }
@@ -330,7 +341,7 @@ fn check(format: Format, before: &[u8], after: &[u8], opts: StripOptions) -> Res
     }
     let o_after = orientation_format(format, after)
         .map_err(|_| MetaError::StripCheck("output orientation"))?;
-    if orientation_format(format, before)? != o_after {
+    if o_before != o_after {
         return Err(MetaError::StripCheck("orientation changed"));
     }
     Ok(())
