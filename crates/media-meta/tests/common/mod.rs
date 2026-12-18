@@ -315,6 +315,31 @@ pub fn png_data(b: &[u8], typ: &[u8; 4]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// WebP chunks as `(fourcc, data range)`, inside the RIFF.
+pub fn webp_chunks(b: &[u8]) -> Vec<([u8; 4], std::ops::Range<usize>)> {
+    assert_eq!(&b[0..4], b"RIFF");
+    assert_eq!(&b[8..12], b"WEBP");
+    let end = 8 + u32::from_le_bytes(b[4..8].try_into().unwrap()) as usize;
+    let mut out = Vec::new();
+    let mut p = 12;
+    while p < end {
+        let fourcc: [u8; 4] = b[p..p + 4].try_into().unwrap();
+        let size = u32::from_le_bytes(b[p + 4..p + 8].try_into().unwrap()) as usize;
+        out.push((fourcc, p + 8..p + 8 + size));
+        p += 8 + size + size % 2;
+    }
+    out
+}
+
+/// The data of every WebP chunk of one type, in order.
+pub fn webp_data(b: &[u8], fourcc: &[u8; 4]) -> Vec<Vec<u8>> {
+    webp_chunks(b)
+        .into_iter()
+        .filter(|(f, _)| f == fourcc)
+        .map(|(_, r)| b[r].to_vec())
+        .collect()
+}
+
 /// A zlib stream of stored (uncompressed) deflate blocks, built by hand so
 /// the tests don't depend on the crate's own deflate.
 pub fn zlib_stored(data: &[u8]) -> Vec<u8> {

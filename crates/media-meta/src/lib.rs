@@ -96,7 +96,8 @@
 //! - **Unreadable metadata is an error**, not a finding: a malformed EXIF,
 //!   XMP or IPTC payload makes [`scan`] and [`strip`] fail, since the crate
 //!   can't tell what it holds.
-//! - **IPTC split over several APP13 segments** is [`MetaError::Malformed`].
+//! - **Photoshop resources split over several APP13 segments** are an
+//!   error: each segment's resource block must be whole.
 //! - **Motion photos:** after the trailer goes, XMP properties that describe
 //!   it (such as `GCamera:MicroVideoOffset`) are left and point past the end.
 //! - **Not scanned:** data after a PNG's `IEND` or a WebP's RIFF end (kept
@@ -111,6 +112,7 @@ mod iptc;
 mod jpeg;
 mod png;
 mod tiff;
+mod webp;
 mod xmp;
 mod zlib;
 
@@ -276,7 +278,8 @@ fn scan_format(format: Format, bytes: &[u8]) -> Result<Vec<Finding>, MetaError> 
     match format {
         Format::Jpeg => jpeg::scan(bytes, &mut out)?,
         Format::Png => png::scan(bytes, &mut out)?,
-        Format::Webp | Format::Heic => {
+        Format::Webp => webp::scan(bytes, &mut out)?,
+        Format::Heic => {
             return Err(MetaError::Unsupported("format not built yet"));
         }
     }
@@ -297,7 +300,8 @@ pub fn strip(bytes: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> {
     let out = match format {
         Format::Jpeg => jpeg::strip(bytes, opts)?,
         Format::Png => png::strip(bytes, opts)?,
-        Format::Webp | Format::Heic => {
+        Format::Webp => webp::strip(bytes, opts)?,
+        Format::Heic => {
             return Err(MetaError::Unsupported("format not built yet"));
         }
     };
@@ -339,7 +343,8 @@ fn orientation_format(format: Format, bytes: &[u8]) -> Result<Orientation, MetaE
     match format {
         Format::Jpeg => jpeg::orientation(bytes),
         Format::Png => png::orientation(bytes),
-        Format::Webp | Format::Heic => Err(MetaError::Unsupported("format not built yet")),
+        Format::Webp => webp::orientation(bytes),
+        Format::Heic => Err(MetaError::Unsupported("format not built yet")),
     }
 }
 
