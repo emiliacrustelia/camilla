@@ -93,6 +93,9 @@ struct Session {
 struct Inner {
     boots: VecDeque<Boot>,
     sessions: VecDeque<Session>,
+    /// Files of boots dropped past [`MAX_BOOTS`]: their tokens are dead,
+    /// and the next [`Sessions::expire_at`] hands them over for deletion.
+    dropped: Vec<PathBuf>,
 }
 
 /// The service's boot tokens and sessions.
@@ -125,7 +128,9 @@ impl Sessions {
         let token = new_token()?;
         let mut inner = self.lock();
         while inner.boots.len() >= MAX_BOOTS {
-            inner.boots.pop_front();
+            if let Some(file) = inner.boots.pop_front().and_then(|b| b.file) {
+                inner.dropped.push(file);
+            }
         }
         inner.boots.push_back(Boot {
             token: SecretString::from(token.expose_secret().to_owned()),
@@ -182,7 +187,7 @@ impl Sessions {
     /// Drops the boot tokens expired at `now` and returns their files.
     pub fn expire_at(&self, now: Instant) -> Vec<PathBuf> {
         let mut inner = self.lock();
-        let mut files = Vec::new();
+        let mut files = std::mem::take(&mut inner.dropped);
         inner.boots.retain_mut(|b| {
             if now >= b.expires {
                 files.extend(b.file.take());
@@ -295,6 +300,21 @@ mod tests {
             sessions.expire_at(t0 + BOOT_TTL),
             [PathBuf::from("run/boot-a.html")]
         );
+    }
+
+    /// A boot dropped past the cap has its file deleted at the next tick
+    /// too, not only at stop (security review nit).
+    #[test]
+    fn f_dropped_boot_files_are_returned_for_deletion() {
+        let sessions = Sessions::new();
+        let t0 = Instant::now();
+        for n in 0..=MAX_BOOTS {
+            sessions
+                .mint_boot_at(Some(PathBuf::from(format!("run/boot-{n}.html"))), t0)
+                .unwrap();
+        }
+        assert_eq!(sessions.expire_at(t0), [PathBuf::from("run/boot-0.html")]);
+        assert!(sessions.expire_at(t0).is_empty());
     }
 
     /// 01 §6.4, T1.4: the cookie and the header token, both, of one session.
