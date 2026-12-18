@@ -104,10 +104,17 @@ pub async fn run(
     .await
     .map_err(std::io::Error::other)?;
     let (store, primary) = if marked {
-        let run = store::DataLayout::new(&opts.data).run();
-        private_data_folder(&opts.data).await?;
+        // The path the store will use (it canonicalizes too), so the
+        // privacy check and the claim look at the same folder (re-review
+        // 3, nit 1).
+        let data = opts.data.clone();
+        let data = tokio::task::spawn_blocking(move || std::fs::canonicalize(data))
+            .await
+            .map_err(std::io::Error::other)??;
+        let run = store::DataLayout::new(&data).run();
+        private_data_folder(&data).await?;
         match instance::claim(&run)? {
-            Claim::Primary(p) => (open_store(&opts.data).await?, p),
+            Claim::Primary(p) => (open_store(&data).await?, p),
             Claim::Running => return ask_running(&run, opts.browser).await,
         }
     } else {
