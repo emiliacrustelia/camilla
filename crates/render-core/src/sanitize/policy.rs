@@ -449,6 +449,17 @@ fn html_attrs(element: &str) -> &'static [&'static str] {
 }
 
 /// The URL attributes of an HTML element and what each is for.
+/// Whether attribute `attr` of HTML element `element` (a custom element
+/// when its name has a `-`) holds a URL the policy checks: what the
+/// preview profile may rewrite (phase 15; 01 §7.5).
+pub(crate) fn carries_url(element: &str, attr: &str) -> bool {
+    if element.contains('-') {
+        custom_url_attr(attr).is_some()
+    } else {
+        html_url_attr(element, attr).is_some()
+    }
+}
+
 fn html_url_attr(element: &str, attr: &str) -> Option<Use> {
     Some(match (element, attr) {
         ("a", "href") => Use::Link,

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use model::effective::EffectiveManifest;
 use model::{Diagnostic, SafePath};
 
-use super::{E_ASSEMBLY_LIBRARY, E_ASSEMBLY_RESOURCE, Resource, percent_encode};
+use super::{E_ASSEMBLY_LIBRARY, E_ASSEMBLY_RESOURCE, Resource, View, percent_encode, preview};
 use crate::Page;
 use crate::diag::rc_error;
 use crate::render::esc;
@@ -43,15 +43,28 @@ pub(crate) struct Picked {
 /// The pinned KaTeX version (DEC-7, DEC-17).
 const KATEX_FOLDER: &str = "shared/katex/0.18.10/";
 
+/// The pinned KaTeX version's folder under the preview's prefix (phase 15).
+const PREVIEW_KATEX_FOLDER: &str = "katex/0.18.10/";
+
 /// The folder a key's file must be in: scripts and library files load only
 /// from `site/shared/`, and KaTeX's CSS only from the pinned version's
 /// folder (`.claude/rules/page-runtime.md`, 04 M7), so a host mistake can't
 /// make a media file run as a script. `media:` keys have no such folder.
-fn folder_for(key: &str) -> Option<&'static str> {
+/// In the preview the host gives paths under the capability prefix:
+/// runtime scripts in `rt/`, library files in `m/` and KaTeX in
+/// `katex/<version>/` (phase 15, [`preview`]).
+fn folder_for(key: &str, view: View<'_>) -> Option<&'static str> {
+    let preview = matches!(view, View::Preview { .. });
     if key.starts_with("katex:") {
-        Some(KATEX_FOLDER)
-    } else if key.starts_with("rt:") || key.starts_with("lib:") {
-        Some("shared/")
+        Some(if preview {
+            PREVIEW_KATEX_FOLDER
+        } else {
+            KATEX_FOLDER
+        })
+    } else if key.starts_with("rt:") {
+        Some(if preview { "rt/" } else { "shared/" })
+    } else if key.starts_with("lib:") {
+        Some(if preview { "m/" } else { "shared/" })
     } else {
         None
     }
@@ -63,13 +76,16 @@ fn folder_for(key: &str) -> Option<&'static str> {
 /// module chain (`E-ASSEMBLY-LIBRARY`). A needed key the host's table
 /// lacks, a key given twice, a path that isn't safe, or a script, library
 /// or KaTeX file outside its folder ([`folder_for`]) is
-/// `E-ASSEMBLY-RESOURCE`.
+/// `E-ASSEMBLY-RESOURCE`. In the preview ([`View::Preview`]) the paths
+/// are relative to the capability prefix, URLs climb to it from the page
+/// base, and `tx-refresh` is never picked (01 §7.5).
 pub(crate) fn pick(
     page_path: &str,
     uses: &Uses,
     page: &Page,
     effective: &EffectiveManifest,
     resources: &[Resource],
+    view: View<'_>,
 ) -> Result<Picked, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut table: BTreeMap<&str, &str> = BTreeMap::new();
@@ -79,7 +95,7 @@ pub(crate) fn pick(
                 E_ASSEMBLY_RESOURCE,
                 format!("shared file {:?} has an unsafe path {:?}", r.key, r.path),
             ));
-        } else if let Some(folder) = folder_for(&r.key)
+        } else if let Some(folder) = folder_for(&r.key, view)
             && !r.path.starts_with(folder)
         {
             errors.push(rc_error(
@@ -101,7 +117,10 @@ pub(crate) fn pick(
         match table.get(key.as_str()) {
             Some(path) => {
                 used.insert((*path).to_owned());
-                Some(page_relative(page_path, path))
+                Some(match view {
+                    View::Publish => page_relative(page_path, path),
+                    View::Preview { .. } => preview::climb(page_path) + &percent_encode(path),
+                })
             }
             None => {
                 errors.push(rc_error(
@@ -114,6 +133,10 @@ pub(crate) fn pick(
     };
     let mut picked = Picked::default();
     for (name, wanted) in RUNTIME {
+        // The preview's copies are fresh already (01 §7.5).
+        if name == "tx-refresh" && matches!(view, View::Preview { .. }) {
+            continue;
+        }
         if wanted(uses, page.search_index.is_some())
             && let Some(u) = url(format!("rt:{name}"), &mut errors)
         {

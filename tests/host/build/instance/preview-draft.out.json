@@ -1,0 +1,70 @@
+[
+  {
+    "call": "build.instance",
+    "result": {
+      "ok": {
+        "header": "{\"date\":\"2026-12-09\",\"draft\":true,\"id\":\"draft\",\"module\":\"t.kid@0\"}",
+        "id": "draft",
+        "path": "blog/draft",
+        "sections": [
+          [
+            "title",
+            "T\n"
+          ],
+          [
+            "body",
+            "![](fig.png)\n"
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "call": "build.entries",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-PROFILE",
+          "entry": null,
+          "field": null,
+          "message": "the build's entries come only from a publish snapshot",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.copy-plan",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-PROFILE",
+          "entry": null,
+          "field": null,
+          "message": "the copy plan is made only from a publish snapshot",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.fragments",
+    "result": {
+      "err": [
+        {
+          "code": "E-ASSEMBLY-PROFILE",
+          "entry": null,
+          "field": null,
+          "message": "fragments.json is made only from a publish snapshot",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]

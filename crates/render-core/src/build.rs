@@ -15,11 +15,13 @@
 //!   after L1 (spec §1.10: LF line ends, the `\:::` escape undone), in file
 //!   order, which is the form `content.annotated` reads.
 //!
-//! Both answer from a publish snapshot only (`E-ASSEMBLY-PROFILE`).
+//! `entries` answers from a publish snapshot only (`E-ASSEMBLY-PROFILE`);
+//! `instance` from a publish or a preview one (phase 15: the preview
+//! worker renders the open entry's page as the build does).
 
 use model::Diagnostic;
 
-use crate::assemble::publish_only;
+use crate::assemble::{assembling, publish_only};
 use crate::diag::{E_ENTRY_ID_DUP, E_SNAPSHOT, rc_error};
 use crate::envelope;
 use crate::index::SiteIndex;
@@ -116,9 +118,13 @@ pub(crate) fn entries(index: &SiteIndex) -> Result<Vec<BuildEntry>, Vec<Diagnost
 }
 
 /// `build.instance`: the published entry with ID `id` as its module
-/// renders it; `E-SNAPSHOT` for an ID no published entry holds.
+/// renders it; `E-SNAPSHOT` for an ID no published entry holds. In a
+/// preview snapshot every entry is in view, drafts included.
 pub(crate) fn instance(index: &SiteIndex, id: &str) -> Result<Instance, Vec<Diagnostic>> {
-    publish_only(index, "instances are built only from a publish snapshot")?;
+    assembling(
+        index,
+        "instances are built only from a publish or preview snapshot",
+    )?;
     let entry = index.by_id(id).ok_or_else(|| {
         vec![rc_error(
             E_SNAPSHOT,

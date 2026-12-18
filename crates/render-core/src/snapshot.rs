@@ -13,8 +13,13 @@
 //!               "mime": "image/png", "width": 800, "height": 600 }] }
 //! ```
 //!
-//! - `profile`: `editor` (the preview: drafts are visible) or `publish`
-//!   (drafts are absent, DEC-14 D9).
+//! - `profile`: `editor` (the editor service's own view: drafts are
+//!   visible), `publish` (drafts are absent, DEC-14 D9) or `preview` (the
+//!   browser preview, phase 15: drafts visible as in `editor`, and pages
+//!   assemble in render-core's preview output profile, 01 §7.5).
+//! - `prefix` (`preview` only, and required there): the capability prefix
+//!   the preview's resources load from, `/p/<cap>/` (01 §6.2). Any other
+//!   profile with a `prefix` is refused.
 //! - `entries[].path` and `files[]` are repository paths under `_source/`
 //!   (R4, DEC-15); every one must be a [`model::SafePath`], and an entry path
 //!   must map to an entry ([`model::EntryPath::from_source_file`]).
@@ -59,10 +64,16 @@ pub const VERSION: u32 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IndexProfile {
-    /// The editor's preview: every entry, drafts included.
+    /// The editor service's view: every entry, drafts included.
     Editor,
     /// The site build: `draft = true` entries are absent (04 M12(a), T4.7).
     Publish,
+    /// The browser preview (phase 15; 01 §7.5): every entry, drafts
+    /// included, as in [`Self::Editor`], and `build.instance` and
+    /// `build.assemble-page` answer in the preview output profile. Only the
+    /// preview worker loads one; the engine never makes one, so no page
+    /// assembled from drafts can reach `site/` (DEC-25, DEC-14 D9).
+    Preview,
 }
 
 /// One entry file.
@@ -171,8 +182,12 @@ impl<'de> Deserialize<'de> for FileItem {
 pub struct Snapshot {
     /// Always [`VERSION`].
     pub version: u32,
-    /// Editor or publish.
+    /// Editor, publish or preview.
     pub profile: IndexProfile,
+    /// The capability prefix, `/p/<cap>/`: `preview` only, and required
+    /// there (phase 15).
+    #[serde(default)]
+    pub prefix: Option<String>,
     /// The entry files.
     #[serde(default)]
     pub entries: Vec<EntryFile>,

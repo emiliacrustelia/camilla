@@ -228,6 +228,20 @@ mod tests {
         assert_eq!(big.get("sha256"), None);
     }
 
+    /// DEC-25 as amended by phase 15 decision C: the engine makes only
+    /// publish and editor snapshots, never a `preview` one (which
+    /// assembles drafts) and never one with a capability prefix.
+    #[test]
+    fn dec25_engine_makes_no_preview_snapshot() {
+        let i = inputs(&[("_source/a.md", b"+++\nid = \"a\"\ndraft = true\n+++\n")]);
+        let publish: Value = serde_json::from_slice(&publish_snapshot(&i).unwrap()).unwrap();
+        let editor = editor_snapshot(&i).unwrap();
+        for (v, profile) in [(&publish, "publish"), (&editor, "editor")] {
+            assert_eq!(v["profile"], profile);
+            assert_eq!(v.get("prefix"), None);
+        }
+    }
+
     #[test]
     fn d9_entry_that_isnt_utf8_fails_the_snapshot() {
         let i = inputs(&[("_source/a.md", b"\xff")]);

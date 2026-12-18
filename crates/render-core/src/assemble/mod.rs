@@ -18,10 +18,14 @@
 //!   page-relative (05 B9).
 //! - Step 7 asserts the policy over the regions that vary (04 M6, T8.7).
 //! - Step 8 writes the page's check-plan entry (P5; 01 §8).
+//!
+//! A `preview` snapshot assembles too, in the preview output profile
+//! ([`preview`]; phase 15, 01 §7.5); an `editor` one never does.
 
 pub mod csp;
 mod head;
 mod plan;
+pub(crate) mod preview;
 mod resources;
 mod slots;
 
@@ -116,7 +120,8 @@ pub struct Assembled {
 }
 
 /// Assembles the page of the entry with ID `id` from its module's output
-/// (01 §3.2; phase 12 decisions A–J). Publish profile only. An output
+/// (01 §3.2; phase 12 decisions A–J). Publish and preview profiles only
+/// ([`View`]). An output
 /// without a page (`core.feed`) gives an [`Assembled`] with an empty
 /// `html` and a `null` plan: the host writes only its aux files.
 pub(crate) fn assemble_page(
@@ -149,7 +154,10 @@ fn assemble_with(
     resources: &[Resource],
     mutate: impl FnOnce(&mut Body),
 ) -> Result<Assembled, Vec<Diagnostic>> {
-    publish_only(index, "pages are assembled only from a publish snapshot")?;
+    let view = assembling(
+        index,
+        "pages are assembled only from a publish or preview snapshot",
+    )?;
     let entry = index.by_id(id).ok_or_else(|| {
         vec![rc_error(
             E_SNAPSHOT,
@@ -183,9 +191,20 @@ fn assemble_with(
     })?;
     let custom = custom_elements(effective);
     let size = |src: &str| crate::assets::page_media_size(index, entry, src);
-    let part = sanitize::sanitize_page_part(&page.main, &custom, effective.requires_js, &size)
-        .map_err(|d| vec![*d])?;
-    let picked = resources::pick(&path, &part.uses, page, effective, resources)?;
+    let rewrite = |v: &str| preview::media_url(index, entry, v);
+    let part_view = match view {
+        View::Publish => sanitize::PartView::Publish,
+        View::Preview { .. } => sanitize::PartView::Preview(&rewrite),
+    };
+    let part = sanitize::sanitize_page_part(
+        &page.main,
+        &custom,
+        effective.requires_js,
+        &size,
+        &part_view,
+    )
+    .map_err(|d| vec![*d])?;
+    let picked = resources::pick(&path, &part.uses, page, effective, resources, view)?;
     let filled = slots::fill(index, entry, effective);
     let head = head::head(&head::HeadIn {
         config,
@@ -195,6 +214,10 @@ fn assemble_with(
         head_links: &filled.head_links,
         stylesheets: &picked.stylesheets,
         resources,
+        base: match view {
+            View::Publish => None,
+            View::Preview { prefix } => Some(preview::base(prefix, &path)),
+        },
     });
     let mut body = body(&part.html, &filled.items, &effective.slots_provided);
     mutate(&mut body);
@@ -452,9 +475,37 @@ fn size_warnings(u: &sanitize::media::Unsized) -> Vec<Diagnostic> {
         .collect()
 }
 
-/// `E-ASSEMBLY-PROFILE` unless the snapshot is a publish one: pages and
-/// `fragments.json` are made only from published content (phase 12
-/// decision J; 04 T4.7).
+/// The output profile a page is assembled in (phase 15; 01 §7.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum View<'a> {
+    /// The site build.
+    Publish,
+    /// The browser preview, whose resources load under `prefix`
+    /// ([`preview`]).
+    Preview {
+        /// The capability prefix, `/p/<cap>/`.
+        prefix: &'a str,
+    },
+}
+
+/// The [`View`] a publish or preview snapshot assembles in;
+/// `E-ASSEMBLY-PROFILE` for an editor one (DEC-25 as amended in phase 15:
+/// the engine never makes a preview snapshot, so `site/` is still made
+/// only from published content).
+pub(crate) fn assembling<'a>(
+    index: &'a SiteIndex,
+    message: &str,
+) -> Result<View<'a>, Vec<Diagnostic>> {
+    match (index.profile, index.prefix.as_deref()) {
+        (IndexProfile::Publish, _) => Ok(View::Publish),
+        (IndexProfile::Preview, Some(prefix)) => Ok(View::Preview { prefix }),
+        _ => Err(vec![rc_error(E_ASSEMBLY_PROFILE, message)]),
+    }
+}
+
+/// `E-ASSEMBLY-PROFILE` unless the snapshot is a publish one: the build's
+/// entries, the copy plan and `fragments.json` are made only from
+/// published content (phase 12 decision J; 04 T4.7).
 pub(crate) fn publish_only(index: &SiteIndex, message: &str) -> Result<(), Vec<Diagnostic>> {
     if index.profile == IndexProfile::Publish {
         return Ok(());

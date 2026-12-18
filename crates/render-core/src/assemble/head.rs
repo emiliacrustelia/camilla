@@ -68,6 +68,9 @@ pub(crate) struct HeadIn<'a> {
     /// The host's table of published shared files (decision B), for
     /// `og:image`.
     pub resources: &'a [Resource],
+    /// The preview's page base (phase 15, [`super::preview`]): written
+    /// right after `charset`, in place of the meta CSP. `None` on the site.
+    pub base: Option<String>,
 }
 
 /// What step 3 gives.
@@ -94,9 +97,14 @@ pub(crate) fn head(h: &HeadIn<'_>) -> HeadOut {
     let image = og_image(h);
     let mut out = String::new();
     push(&mut out, "<meta charset=\"utf-8\">");
-    // 04 M7: the policy applies from here on (decision H, right after
-    // `charset`).
-    push_meta(&mut out, "http-equiv", "Content-Security-Policy", &csp());
+    match &h.base {
+        // 04 M7: the policy applies from here on (decision H, right after
+        // `charset`).
+        None => push_meta(&mut out, "http-equiv", "Content-Security-Policy", &csp()),
+        // The preview: the frame's response CSP governs (04 M4), and the
+        // base comes before any URL (phase 15).
+        Some(base) => push(&mut out, &format!("<base href=\"{}\">", esc(base))),
+    }
     push(
         &mut out,
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
@@ -298,6 +306,7 @@ mod tests {
             head_links: &[],
             stylesheets: &[],
             resources: &[],
+            base: None,
         })
     }
 
@@ -387,6 +396,7 @@ mod tests {
             head_links: &links,
             stylesheets: &sheets,
             resources: &resources,
+            base: None,
         });
         let image = format!("{URL}media/cover.12ab34.png");
         let csp = esc(&csp());
@@ -476,6 +486,7 @@ mod tests {
             head_links: &[],
             stylesheets: &[],
             resources: &[],
+            base: None,
         });
         assert_eq!(lines(&with).last(), Some(&NOSCRIPT_HEAD));
         assert_eq!(with.head.matches("<noscript>").count(), 1);
@@ -593,6 +604,7 @@ mod tests {
                 head_links: &[],
                 stylesheets: &[],
                 resources,
+                base: None,
             })
         };
         let out = run(&meta, &resources);
@@ -648,6 +660,7 @@ mod tests {
                 head_links: &[],
                 stylesheets: &[],
                 resources: &resources,
+                base: None,
             })
         };
         let default = format!("{URL}media/default.99.png");
@@ -741,6 +754,7 @@ mod tests {
             head_links: &[],
             stylesheets: &sheets,
             resources: &resources,
+            base: None,
         });
         assert!(
             out.head

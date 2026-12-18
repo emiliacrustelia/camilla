@@ -929,6 +929,7 @@ fn m7_lone_slot_root_wrapped_and_still_filled() {
         &[],
         true,
         &|_| None,
+        &sanitize::PartView::Publish,
     )
     .expect("sanitized")
     .html;
@@ -1163,4 +1164,288 @@ fn tr5_fragments_fail_for_an_anchored_entry_with_errors() {
     for id in ["unanchored", "plain"] {
         assert_eq!(rc.fragments(id), Ok(None), "{id}");
     }
+}
+
+// --- Phase 15: the preview output profile (01 §7.5; DEC-10, DEC-14 D6;
+// DEC-25 as amended by phase 15 decision C).
+
+/// The capability prefix the preview tests use.
+const PREFIX: &str = "/p/cap-TEST_1/";
+
+/// A medium's sha256 in the preview tests.
+fn fig_sha() -> String {
+    "ab".repeat(32)
+}
+
+/// The lock row hash of `t.plain` in the preview tests.
+fn plain_sha() -> String {
+    "cd".repeat(32)
+}
+
+/// A snapshot in `profile` with a draft entry (`draft`), media with and
+/// without a sha256, a module asset and, for `preview`, the prefix.
+fn preview_snapshot(profile: &str, prefix: Option<&str>) -> serde_json::Value {
+    let lock = format!(
+        "version = 1\n[[module]]\nid = \"t.plain\"\nversion = \"1.0.0\"\nsha256 = \"{}\"\n\
+         source = \"package\"\n",
+        plain_sha()
+    );
+    let draft = "+++\nid = \"draft\"\nmodule = \"t.plain@1\"\ndraft = true\n+++\n::: title\nT\n:::\n\
+                 ::: body\nB\n:::\n";
+    let mut snap = json!({
+        "version": 1, "profile": profile, "lock": lock,
+        "config": "url = \"https://example.org/\"\ntitle = \"Margins\"\nlang = \"en\"\n\
+                   citation-style = \"chicago\"\n",
+        "manifests": [{"id": "t.plain", "version": "1.0.0", "source": PLAIN_ROOT,
+                       "assets": [{"path": "icons/x.png", "bytes": 9, "mime": "image/png",
+                                   "width": 16, "height": 16}]}],
+        "files": [
+            {"path": "_source/blog/fig.png", "bytes": 12, "mime": "image/png",
+             "width": 800, "height": 600, "sha256": fig_sha()},
+            {"path": "_source/blog/old.png", "bytes": 12, "mime": "image/png"},
+        ],
+        "entries": [
+            {"path": "_source/blog/draft.md", "source": draft},
+            {"path": "_source/blog/plain.md", "source": entry("plain", "t.plain@1")},
+        ],
+    });
+    if let (Some(p), Some(o)) = (prefix, snap.as_object_mut()) {
+        o.insert("prefix".into(), json!(p));
+    }
+    snap
+}
+
+fn load_preview(profile: &str, prefix: Option<&str>) -> Result<RenderCore, Vec<Diagnostic>> {
+    let mut rc = RenderCore::new();
+    rc.load(&serde_json::to_vec(&preview_snapshot(profile, prefix)).unwrap_or_default())?;
+    Ok(rc)
+}
+
+fn preview_core() -> RenderCore {
+    load_preview("preview", Some(PREFIX)).expect("a preview snapshot loads")
+}
+
+/// The preview's shared-file table: paths under the prefix (phase 15).
+fn preview_table() -> Vec<Resource> {
+    [
+        ("rt:ann-focus", "rt/ann-focus.h1.js"),
+        ("rt:tx-refresh", "rt/tx-refresh.h1.js"),
+        ("katex:css", "katex/0.18.10/katex.h1.css"),
+        ("lib:t.plain/lib/gallery.js", "m/x/lib/gallery.js"),
+        ("lib:t.plain/lib/gallery.css", "m/x/lib/gallery.css"),
+        ("lib:t.plain/lib/print.css", "m/x/lib/print.css"),
+    ]
+    .iter()
+    .map(|(k, p)| Resource {
+        key: (*k).to_owned(),
+        path: (*p).to_owned(),
+    })
+    .collect()
+}
+
+fn code(e: &[Diagnostic]) -> Option<&str> {
+    e.first().map(|d| d.code.as_str())
+}
+
+/// DEC-25 as amended (phase 15 decision C): a preview snapshot assembles,
+/// drafts included; an editor one still doesn't, and a publish one has no
+/// draft to assemble.
+#[test]
+fn dec10_preview_assembles_drafts() {
+    let rc = preview_core();
+    let page = rc
+        .assemble_page("draft", &output("<p>x</p>"), &preview_table())
+        .expect("the draft assembles in the preview");
+    assert_eq!(page.path, "blog/draft/");
+    assert!(rc.instance("draft").is_ok(), "the draft's instance");
+    let ed = load_preview("editor", None).expect("editor");
+    let e = ed
+        .assemble_page("plain", &output("<p>x</p>"), &[])
+        .expect_err("editor profile");
+    assert_eq!(code(&e), Some(E_ASSEMBLY_PROFILE));
+    assert_eq!(
+        code(&ed.instance("plain").expect_err("editor")),
+        Some(E_ASSEMBLY_PROFILE)
+    );
+    let publish = load_preview("publish", None).expect("publish");
+    let e = publish
+        .assemble_page("draft", &output("<p>x</p>"), &[])
+        .expect_err("no draft in publish");
+    assert_eq!(code(&e), Some(E_SNAPSHOT));
+}
+
+/// 04 M12(a), DEC-14 D9 (phase 15): the build's entries, the copy plan and
+/// `fragments.json` stay publish-only.
+#[test]
+fn dec10_preview_keeps_build_outputs_publish_only() {
+    let rc = preview_core();
+    assert_eq!(
+        code(&rc.entries().expect_err("entries")),
+        Some(E_ASSEMBLY_PROFILE)
+    );
+    assert_eq!(
+        code(&rc.copy_plan("plain").expect_err("copy plan")),
+        Some(E_ASSEMBLY_PROFILE)
+    );
+    assert_eq!(
+        code(&rc.fragments("plain").expect_err("fragments")),
+        Some(E_ASSEMBLY_PROFILE)
+    );
+}
+
+/// Phase 15: the prefix is required in a preview snapshot, refused in any
+/// other, and limited to a rooted path of safe segments ending in `/`.
+#[test]
+fn dec10_preview_prefix_is_checked() {
+    for (profile, prefix) in [
+        ("preview", None),
+        ("editor", Some(PREFIX)),
+        ("publish", Some(PREFIX)),
+        ("preview", Some("p/x/")),
+        ("preview", Some("/p/x")),
+        ("preview", Some("/p//x/")),
+        ("preview", Some("/p/../x/")),
+        ("preview", Some("/p/x\"y/")),
+        ("preview", Some("/p/x y/")),
+        ("preview", Some("https://example.org/p/x/")),
+    ] {
+        let e = load_preview(profile, prefix).expect_err("refused");
+        assert_eq!(code(&e), Some(E_SNAPSHOT), "{profile} {prefix:?}");
+    }
+    let long = format!("/p/{}/", "a".repeat(300));
+    assert!(load_preview("preview", Some(&long)).is_err());
+}
+
+/// 01 §7.4, §7.5 (phase 15): the preview page's base sits right after
+/// `charset`, under the prefix's site folder, and there is no meta CSP
+/// (the frame's response CSP governs, 04 M4); the site's page keeps its
+/// CSP and has no base.
+#[test]
+fn dec10_preview_page_base_replaces_the_meta_csp() {
+    let rc = preview_core();
+    let page = rc
+        .assemble_page("plain", &output("<p>x</p>"), &preview_table())
+        .expect("assembled");
+    let charset = page.html.find("<meta charset=\"utf-8\">").expect("charset");
+    let base = page
+        .html
+        .find("<base href=\"/p/cap-TEST_1/s/blog/plain/\">")
+        .expect("base");
+    assert!(charset < base);
+    assert!(!page.html.contains("Content-Security-Policy"));
+    let publish = load_preview("publish", None).expect("publish");
+    let site = publish
+        .assemble_page("plain", &output("<p>x</p>"), &[])
+        .expect("assembled");
+    assert!(site.html.contains("Content-Security-Policy"));
+    assert!(!site.html.contains("<base"));
+}
+
+/// DEC-14 D6, 01 §7.5 (phase 15): a medium with a sha256 and a locked
+/// module's asset load through capability URLs, relative to the base and
+/// climbing back to the prefix; pictures keep the site's sizes; anything
+/// else (another page, a medium without a sha256) is left alone.
+#[test]
+fn dec10_preview_media_load_through_capability_urls() {
+    let rc = preview_core();
+    let main = "<p><img src=\"fig.png\" alt=\"f\"><img src=\"../../shared/m/t.plain/1.0.0/icons/x.png\" \
+                alt=\"i\"><img src=\"old.png\" alt=\"o\"><a href=\"../draft/\">d</a>\
+                <a href=\"fig.png\">full size</a></p>";
+    let page = rc
+        .assemble_page("plain", &output(main), &preview_table())
+        .expect("assembled");
+    let fig = format!("../../../media/{}", fig_sha());
+    let icon = format!("../../../m/{}/icons/x.png", plain_sha());
+    let got = main_of(&page.html);
+    assert!(
+        got.contains(&format!(
+            "<img src=\"{fig}\" alt=\"f\" width=\"800\" height=\"600\">"
+        )),
+        "{got}"
+    );
+    assert!(
+        got.contains(&format!(
+            "<img src=\"{icon}\" alt=\"i\" loading=\"lazy\" width=\"16\" height=\"16\">"
+        )),
+        "{got}"
+    );
+    assert!(
+        got.contains("<img src=\"old.png\" alt=\"o\" loading=\"lazy\">"),
+        "{got}"
+    );
+    assert!(got.contains("<a href=\"../draft/\">d</a>"), "{got}");
+    assert!(
+        got.contains(&format!("<a href=\"{fig}\">full size</a>")),
+        "{got}"
+    );
+    // The site's page keeps its page-relative URLs.
+    let publish = load_preview("publish", None).expect("publish");
+    let site = publish
+        .assemble_page("plain", &output(main), &[])
+        .expect("assembled");
+    assert!(main_of(&site.html).contains("<img src=\"fig.png\""));
+}
+
+/// 01 §7.5 (phase 15): the preview's shared files are given under the
+/// prefix and climb to it; `tx-refresh.js` is never added (the copies are
+/// fresh already); a library file outside `m/` is refused.
+#[test]
+fn dec10_preview_resources_and_no_tx_refresh() {
+    let rc = preview_core();
+    let mut out = output(
+        "<div class=\"tx\" data-tx-src=\"../a/fragments.json\"><p>c</p></div>\
+         <p class=\"math\">x</p>",
+    );
+    if let Some(p) = out.page.as_mut() {
+        p.libraries = vec!["gallery".to_owned()];
+    }
+    let page = rc
+        .assemble_page("plain", &out, &preview_table())
+        .expect("assembled");
+    assert!(!page.html.contains("tx-refresh"), "{}", page.html);
+    assert!(
+        page.html
+            .contains("<link rel=\"stylesheet\" href=\"../../../m/x/lib/gallery.css\">"),
+        "{}",
+        page.html
+    );
+    assert!(
+        page.html
+            .contains("href=\"../../../katex/0.18.10/katex.h1.css\""),
+        "{}",
+        page.html
+    );
+    assert!(
+        page.html
+            .contains("<script type=\"module\" src=\"../../../m/x/lib/gallery.js\"></script>"),
+        "{}",
+        page.html
+    );
+    let mut bad = preview_table();
+    if let Some(r) = bad
+        .iter_mut()
+        .find(|r| r.key == "lib:t.plain/lib/gallery.js")
+    {
+        r.path = "shared/lib/gallery.js".to_owned();
+    }
+    let e = rc
+        .assemble_page("plain", &out, &bad)
+        .expect_err("outside m/");
+    assert_eq!(code(&e), Some(E_ASSEMBLY_RESOURCE));
+}
+
+/// 01 §7.4, §7.5 (phase 15): `data-field` stays in the preview for
+/// click-to-edit, and the site's page carries none.
+#[test]
+fn dec10_data_field_only_in_the_preview() {
+    let main = "<h1 data-field=\"title\">T</h1><div data-field=\"body\"><p>B</p></div>";
+    let page = preview_core()
+        .assemble_page("plain", &output(main), &preview_table())
+        .expect("assembled");
+    assert!(main_of(&page.html).contains("<h1 data-field=\"title\">T</h1>"));
+    let site = load_preview("publish", None)
+        .expect("publish")
+        .assemble_page("plain", &output(main), &[])
+        .expect("assembled");
+    assert_eq!(main_of(&site.html), "<h1>T</h1><div><p>B</p></div>");
 }

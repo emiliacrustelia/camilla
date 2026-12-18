@@ -1,0 +1,44 @@
+{
+  "about": "The preview output profile (01 §7.5; phase 15, DEC-25 as amended by phase 15 decision C): the base under the capability prefix replaces the meta CSP; the entry's medium and its module's asset load through capability URLs (DEC-14 D6), sizes kept; index.json lists the draft; data-field stays; shared files are given under the prefix and climb to it; the worker gives no media: keys, so og:image falls back to the site's default image or none.",
+  "snapshot": "assets-site-preview",
+  "calls": [
+    {
+      "call": "build.assemble-page",
+      "args": [
+        "home",
+        {
+          "page": {
+            "main": "<section data-field=\"body\"><img src=\"cover.png\" alt=\"Cover\"><img src=\"shared/m/t.root/1.2.0/icons/rss.svg\" alt=\"Feed\"><img src=\"https://example.org/x.png\" alt=\"Far\"><video src=\"blog/on-margins/clip.mp4\" controls></video><ul class=\"list\"></ul></section>",
+            "head": {
+              "title": "Home",
+              "description": null,
+              "image": null,
+              "image-alt": null,
+              "published": null,
+              "modified": null
+            },
+            "libraries": [],
+            "search-index": {
+              "modules": [],
+              "path-prefix": "blog/",
+              "tags-all": [],
+              "series": null,
+              "where-eq": [],
+              "order-by": [
+                "-date"
+              ],
+              "limit": null
+            }
+          },
+          "aux-files": []
+        },
+        [
+          {
+            "key": "rt:list-search",
+            "path": "rt/list-search.0d1e2f.js"
+          }
+        ]
+      ]
+    }
+  ]
+}

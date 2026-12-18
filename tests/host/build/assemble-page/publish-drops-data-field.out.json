@@ -1,0 +1,37 @@
+[
+  {
+    "call": "build.assemble-page",
+    "result": {
+      "ok": {
+        "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta http-equiv=\"Content-Security-Policy\" content=\"default-src &#x27;self&#x27;; script-src &#x27;self&#x27;; style-src-elem &#x27;self&#x27; &#x27;sha256-Bwmc2PsHZXOLUf6SB4sInKpA9n6XI/7JyM76lFLlZWI=&#x27;; style-src-attr &#x27;unsafe-inline&#x27;; img-src &#x27;self&#x27; data:; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Plain</title>\n  <meta name=\"description\" content=\"A page that works without JavaScript.\">\n  <meta property=\"og:type\" content=\"article\">\n  <meta property=\"og:title\" content=\"Plain\">\n  <meta property=\"og:description\" content=\"A page that works without JavaScript.\">\n  <meta property=\"og:image\" content=\"https://example.org/notes/media/cover.9c0d1e.png\">\n  <meta property=\"article:published_time\" content=\"2026-12-01\">\n  <meta name=\"twitter:card\" content=\"summary_large_image\">\n  <meta property=\"og:url\" content=\"https://example.org/notes/blog/plain/\">\n  <meta property=\"og:site_name\" content=\"Margins\">\n  <link rel=\"canonical\" href=\"https://example.org/notes/blog/plain/\">\n  <meta name=\"generator\" content=\"camilla 0.0\">\n  <link rel=\"alternate\" href=\"../../news/feed.xml\" type=\"application/atom+xml\" title=\"News &amp; &quot;notes&quot;\">\n</head>\n<body>\n<header data-slot=\"header\"><ul><li><a href=\"../../news/\">News &amp; &quot;notes&quot;</a></li></ul></header>\n<main><article class=\"ann-entry\" data-ann-entry=\"\">\n<h1>Plain</h1>\n<div><p>Text.</p></div>\n</article></main>\n<footer data-slot=\"footer\"><ul><li><a href=\"../../news/#about\">About</a></li></ul></footer>\n<script src=\"../../shared/rt/ann-focus.1a2b3c.js\"></script>\n</body>\n</html>\n",
+        "index": null,
+        "path": "blog/plain/",
+        "plan": "{\"checks\":[{\"id\":\"layout-shift\"},{\"id\":\"blank-screen\"},{\"id\":\"overlap\"},{\"id\":\"horizontal-overflow\"},{\"id\":\"clipped-content\"},{\"id\":\"small-text\"},{\"id\":\"tap-targets\"},{\"id\":\"media-size\"},{\"id\":\"resize-rotation\"},{\"id\":\"hidden-under-fixed\"},{\"id\":\"jank\"},{\"id\":\"broken-resources\"}],\"exemptions\":[],\"module\":\"t.plain@1.0.0\",\"page\":\"blog/plain/\",\"requires_js\":false,\"waivers\":[]}",
+        "resources": [
+          "media/cover.9c0d1e.png",
+          "shared/rt/ann-focus.1a2b3c.js"
+        ],
+        "warnings": [
+          {
+            "code": "W-SLOT-NEEDS-JS",
+            "entry": null,
+            "field": null,
+            "message": "the contribution t.contrib/live of 'news' needs JavaScript, and 'blog/plain' doesn't load it: the contribution is left off",
+            "part": null,
+            "range": null,
+            "severity": "warning"
+          },
+          {
+            "code": "W-HEADER-LANG",
+            "entry": "plain",
+            "field": "lang",
+            "message": "front matter lang \"not a tag!\" is not a BCP 47 language tag; the site's \"en\" is used",
+            "part": null,
+            "range": null,
+            "severity": "warning"
+          }
+        ]
+      }
+    }
+  }
+]

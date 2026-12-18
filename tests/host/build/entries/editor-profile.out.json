@@ -45,7 +45,7 @@
           "code": "E-ASSEMBLY-PROFILE",
           "entry": null,
           "field": null,
-          "message": "instances are built only from a publish snapshot",
+          "message": "instances are built only from a publish or preview snapshot",
           "part": null,
           "range": null,
           "severity": "error"

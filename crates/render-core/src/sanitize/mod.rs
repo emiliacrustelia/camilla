@@ -413,6 +413,30 @@ impl Uses {
     }
 }
 
+/// What step 1 does beyond sanitizing, by output profile (phase 15; 01
+/// §7.5).
+pub(crate) enum PartView<'a> {
+    /// The site: `data-field` attributes, which only the preview's
+    /// click-to-edit reads, are removed.
+    Publish,
+    /// The browser preview: `data-field` stays, and each URL attribute the
+    /// function maps (a medium or a module asset) takes the URL it gives,
+    /// after the pictures are sized.
+    Preview(&'a dyn Fn(&str) -> Option<String>),
+}
+
+impl std::fmt::Debug for PartView<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Publish => "Publish",
+            Self::Preview(_) => "Preview",
+        })
+    }
+}
+
+/// The attribute the preview's click-to-edit reads (01 §7.4).
+const DATA_FIELD: &str = "data-field";
+
 /// Step 1 of page assembly (01 §3.2; 04 M6; spec §3.9; phase 12 decision
 /// I): sanitizes a module's page part with the `module` profile, then sets
 /// the noscript hook. With `requires_js`, the part's single root element
@@ -423,14 +447,16 @@ impl Uses {
 /// written exactly as `<site-slot name="NAME"></site-slot>` (its other
 /// attributes and its content dropped), the form step 2 replaces (phase
 /// 12 decision D). Pictures get lazy loading and, when `size` knows
-/// their file, `width` and `height` ([`media`]; R7, DEC-15). Also returns
-/// the vocabulary the part uses and the pictures and videos left unsized,
-/// read from the same parse. Errors as [`sanitize`].
+/// their file, `width` and `height` ([`media`]; R7, DEC-15). `view`
+/// removes `data-field` (publish) or rewrites media URLs (preview, phase
+/// 15). Also returns the vocabulary the part uses and the pictures and
+/// videos left unsized, read from the same parse. Errors as [`sanitize`].
 pub(crate) fn sanitize_page_part(
     input: &str,
     custom_elements: &[String],
     requires_js: bool,
     size: &dyn Fn(&str) -> Option<(u32, u32)>,
+    view: &PartView<'_>,
 ) -> Result<PagePart, Box<Diagnostic>> {
     let profile = Profile::Module { custom_elements };
     let clean = sanitize_with(input, &profile, LIMITS)?;
@@ -456,6 +482,9 @@ pub(crate) fn sanitize_page_part(
             uses.note(attrs);
             if !requires_js {
                 attrs.retain(|a| !is_hook(a));
+            }
+            if matches!(view, PartView::Publish) {
+                attrs.retain(|a| !(a.name.ns == ns!() && &*a.name.local == DATA_FIELD));
             }
             if name.ns == ns!(html) && &*name.local == policy::SITE_SLOT {
                 attrs.retain(|a| a.name.ns == ns!() && &*a.name.local == "name");
@@ -489,6 +518,25 @@ pub(crate) fn sanitize_page_part(
         }
     }
     let unsized_media = media::pass(&mut tree, root, size);
+    if let PartView::Preview(rewrite) = view {
+        for node in &mut tree.nodes {
+            let tree::Data::Element { name, attrs, .. } = &mut node.data else {
+                continue;
+            };
+            if name.ns != ns!(html) {
+                continue;
+            }
+            for a in attrs.iter_mut() {
+                if a.name.ns == ns!()
+                    && policy::carries_url(&name.local, &a.name.local)
+                    && let Some(url) = rewrite(&a.value)
+                {
+                    a.value = StrTendril::from(url);
+                }
+            }
+        }
+    }
+    // The clean walk checks the policy again, rewritten URLs included.
     let walked =
         Walk::new(&profile, Mode::Clean, Syntax::Html, LIMITS.bytes).run(&tree, root, Ctx::Html);
     if walked.over_bytes || walked.out.len() > LIMITS.bytes {
