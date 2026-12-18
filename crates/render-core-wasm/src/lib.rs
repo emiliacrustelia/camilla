@@ -207,6 +207,7 @@ pub fn assembled_to_wit(a: Assembled) -> WitAssembled {
         plan: a.plan,
         resources: a.resources,
         warnings: diagnostics_to_wit(a.warnings),
+        index: None,
     }
 }
 
@@ -385,7 +386,7 @@ mod diagnostics_impl {
 mod editor_impl {
     use super::exports::site::module::editor::Guest;
     use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
-    use super::{Component, diagnostics_to_wit, output_to_wit, with_core};
+    use super::{Component, diagnostics_to_wit, output_to_wit, unimplemented, with_core};
 
     impl Guest for Component {
         fn parse_entry(source: String) -> Result<Json, Vec<Diagnostic>> {
@@ -400,6 +401,10 @@ mod editor_impl {
             with_core(|core| core.render_preview(&id))
                 .map(output_to_wit)
                 .map_err(diagnostics_to_wit)
+        }
+
+        fn sanitize_svg(_svg: String) -> Result<String, Vec<Diagnostic>> {
+            Err(vec![unimplemented("editor.sanitize-svg", 13)])
         }
     }
 }
@@ -430,11 +435,13 @@ mod snapshot_impl {
 }
 
 mod build_impl {
-    use super::exports::site::module::build::{Assembled, Guest, PublishFiles, SharedFile};
+    use super::exports::site::module::build::{
+        Assembled, Guest, MediaCopy, PublishFiles, SharedFile,
+    };
     use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
     use super::{
         Component, assembled_to_wit, diagnostics_to_wit, output_from_wit, publish_files_to_wit,
-        resource_from_wit, with_core,
+        resource_from_wit, unimplemented, with_core,
     };
 
     impl Guest for Component {
@@ -458,6 +465,10 @@ mod build_impl {
 
         fn fragments(id: EntryId) -> Result<Option<Json>, Vec<Diagnostic>> {
             with_core(|core| core.fragments(&id)).map_err(diagnostics_to_wit)
+        }
+
+        fn copy_plan(_id: EntryId) -> Result<Vec<MediaCopy>, Vec<Diagnostic>> {
+            Err(vec![unimplemented("build.copy-plan", 13)])
         }
     }
 }
