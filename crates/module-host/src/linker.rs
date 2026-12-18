@@ -1342,6 +1342,39 @@ fn query_to_rc(q: imp::types::Query) -> rcx::types::Query {
     }
 }
 
+/// A module's output as render-core's `build.assemble-page` takes it
+/// (01 §3.2): the same record in render-core's bindings.
+pub fn output_to_rc(o: imp::types::Output) -> rcx::types::Output {
+    rcx::types::Output {
+        page: o.page.map(|p| rcx::types::Page {
+            main: p.main,
+            head: rcx::types::HeadMeta {
+                title: p.head.title,
+                description: p.head.description,
+                image: p.head.image,
+                image_alt: p.head.image_alt,
+                published: p.head.published,
+                modified: p.head.modified,
+            },
+            libraries: p.libraries,
+            search_index: p.search_index.map(query_to_rc),
+        }),
+        aux_files: o.aux_files,
+    }
+}
+
+/// render-core's instance for an entry (`build.instance`) as the
+/// instance a module renders (01 §2.6): the same record in the module's
+/// bindings.
+pub fn instance_from_rc(i: rcx::types::Instance) -> imp::types::Instance {
+    imp::types::Instance {
+        id: i.id,
+        path: i.path,
+        header: i.header,
+        sections: i.sections,
+    }
+}
+
 fn summary_from_rc(e: rcx::site::EntrySummary) -> imp::site::EntrySummary {
     imp::site::EntrySummary {
         id: e.id,
@@ -1509,6 +1542,70 @@ impl Returned for imp::types::Output {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 01 §3.2, §2.6 (phase 13): the converters between the module's and
+    /// render-core's bindings keep every field.
+    #[test]
+    fn output_and_instance_converters_keep_every_field() {
+        let q = imp::types::Query {
+            modules: vec!["t.echo".into()],
+            path_prefix: Some("blog/".into()),
+            tags_all: vec!["a".into()],
+            series: Some("s".into()),
+            where_eq: vec![("k".into(), "1".into())],
+            order_by: vec!["-date".into()],
+            limit: Some(3),
+        };
+        let o = output_to_rc(imp::types::Output {
+            page: Some(imp::types::Page {
+                main: "<p>m</p>".into(),
+                head: imp::types::HeadMeta {
+                    title: "T".into(),
+                    description: Some("D".into()),
+                    image: Some("i.png".into()),
+                    image_alt: Some("A".into()),
+                    published: Some("2026-12-01".into()),
+                    modified: Some("2026-12-02".into()),
+                },
+                libraries: vec!["lib".into()],
+                search_index: Some(q),
+            }),
+            aux_files: vec![("feed.xml".into(), b"x".to_vec())],
+        });
+        let p = o.page.unwrap();
+        assert_eq!(p.main, "<p>m</p>");
+        assert_eq!(
+            (p.head.title.as_str(), p.head.description.as_deref()),
+            ("T", Some("D"))
+        );
+        assert_eq!(
+            (p.head.image.as_deref(), p.head.image_alt.as_deref()),
+            (Some("i.png"), Some("A"))
+        );
+        assert_eq!(
+            (p.head.published.as_deref(), p.head.modified.as_deref()),
+            (Some("2026-12-01"), Some("2026-12-02"))
+        );
+        assert_eq!(p.libraries, ["lib"]);
+        let q = p.search_index.unwrap();
+        assert_eq!(
+            (q.path_prefix.as_deref(), q.limit),
+            (Some("blog/"), Some(3))
+        );
+        assert_eq!(q.order_by, ["-date"]);
+        assert_eq!(o.aux_files, [("feed.xml".to_owned(), b"x".to_vec())]);
+        let i = instance_from_rc(rcx::types::Instance {
+            id: "e1".into(),
+            path: "blog/e1".into(),
+            header: "{}".into(),
+            sections: vec![("body".into(), "Text.".into())],
+        });
+        assert_eq!(
+            (i.id.as_str(), i.path.as_str(), i.header.as_str()),
+            ("e1", "blog/e1", "{}")
+        );
+        assert_eq!(i.sections, [("body".to_owned(), "Text.".to_owned())]);
+    }
 
     /// The host is shared with install's `describe` callback and the call
     /// pool's threads (01 §1.1).
