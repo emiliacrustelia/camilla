@@ -69,7 +69,3 @@ module-host = { path = ".", features = ["test-support"] }
 render-core = { path = "../render-core" }
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["macros", "rt"] }
-# Hand-written components for the transpile refusals (a WASI import, a
-# core module). Already in the lock through js-component-bindgen's
-# wit-component; only its component-model feature is added, for tests.
-wat = { version = "1.264.0", default-features = false, features = ["component-model"] }

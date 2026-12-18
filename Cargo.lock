@@ -1494,7 +1494,6 @@ dependencies = [
  "tokio",
  "wasmparser 0.258.3",
  "wasmtime",
- "wat",
  "zip",
 ]
 
