@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bytes = "1.12.2"
 model = { path = "../model" }
 media-meta = { path = "../media-meta" }
 module-host = { path = "../module-host" }
@@ -34,6 +35,5 @@ roxmltree = { version = "=0.21.3", default-features = false, features = ["std"] 
 sha1 = { version = "=0.11.0", default-features = false }
 
 [dev-dependencies]
-bytes = "1.11.1"
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["macros", "rt"] }

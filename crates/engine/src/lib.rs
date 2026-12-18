@@ -13,9 +13,11 @@ pub mod codes;
 pub mod media;
 mod site;
 mod snapshot;
+mod strip;
 pub mod tree;
 mod workspace;
 
 pub use site::{BUILD_JSON, Built, CHECK_PLAN_JSON, SITE_DIR, build};
 pub use snapshot::publish_snapshot;
+pub use strip::strip_metadata;
 pub use workspace::{Inputs, LockedModule, Workspace, gather};
