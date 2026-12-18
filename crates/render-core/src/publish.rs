@@ -23,10 +23,15 @@
 //! `data:` or reserved scheme), also after decoding; a query or fragment is
 //! dropped and percent-escapes are decoded; it resolves against the entry
 //! file's folder and stays within it, subfolders allowed (R6, 01 §3.4,
-//! 04 M8). The resolved file must be in the
+//! 04 M8). A top-level entry's folder is `_source/` itself, which holds
+//! `_site/`, every other entry's folder and draft `.md` files, so its media
+//! must be one file there, not `_`-prefixed and not `.md` (L5, phase 13).
+//! The resolved file must be in the
 //! snapshot's file list. Media references never carry an entry file or any
 //! `.md` file (a draft's source can't leave through an image link, T6.9).
-//! Media that modules' fields reference join in phase 13 (asset pipeline).
+//! The copy plan resolves the same way (`build.copy-plan`, phase 13), so
+//! what is carried and what is copied agree; media a module resolves
+//! through `assets.resolve` are the copy plan's, listed after a build.
 //!
 //! Both lists are sorted and disjoint.
 
@@ -114,6 +119,15 @@ pub(crate) fn resolve(entry_file: &str, dest: &str) -> Option<String> {
     }
     if segs.first() != Some(&SOURCE) || segs.len() < 2 {
         return None;
+    }
+    // L5 (phase 13; 04 M8, M12(a)): a top-level entry's folder is
+    // `_source/`, which holds `_site/`, other entries' folders and drafts,
+    // so its media are one file there, not `_`-prefixed and not `.md`.
+    if floor == 1 {
+        match segs.as_slice() {
+            [_, name] if !name.starts_with('_') && !is_markdown(name) => {}
+            _ => return None,
+        }
     }
     let path = segs.join("/");
     SafePath::parse(&path).ok().map(|p| p.as_str().to_owned())
@@ -210,11 +224,6 @@ mod tests {
             resolve("_source/index.md", "cover.png").as_deref(),
             Some("_source/cover.png")
         );
-        // The root entry's directory is `_source/` itself.
-        assert_eq!(
-            resolve("_source/index.md", "blog/a.png").as_deref(),
-            Some("_source/blog/a.png")
-        );
         assert_eq!(
             resolve(f, "draft%2Emd").as_deref(),
             Some("_source/blog/draft.md")
@@ -244,6 +253,44 @@ mod tests {
         ] {
             assert_eq!(resolve(f, bad), None, "{bad}");
         }
+    }
+
+    /// L5 (phase 13; 04 M8, M12(a)): a top-level entry's folder is
+    /// `_source/` itself, so its media are one file there: not in a
+    /// subfolder (another entry's media or `_site/`), not `_`-prefixed and
+    /// not `.md` (a draft). Deeper entries keep their subfolders.
+    #[test]
+    fn l5_top_level_media_are_one_segment() {
+        for top in ["_source/index.md", "_source/about.md"] {
+            assert_eq!(
+                resolve(top, "cover.png").as_deref(),
+                Some("_source/cover.png")
+            );
+            assert_eq!(
+                resolve(top, "./a/../cover.png?x").as_deref(),
+                Some("_source/cover.png")
+            );
+            for bad in [
+                "blog/a.png",
+                "_site/config.toml",
+                "_hidden.png",
+                "draft.md",
+                "Draft.MD",
+                "draft%2Emd",
+                "blog%2Fa.png",
+                "media/cover.png",
+            ] {
+                assert_eq!(resolve(top, bad), None, "{top}: {bad}");
+            }
+        }
+        assert_eq!(
+            resolve("_source/blog/x.md", "img/a.png").as_deref(),
+            Some("_source/blog/img/a.png")
+        );
+        assert_eq!(
+            resolve("_source/blog/x.md", "_a.png").as_deref(),
+            Some("_source/blog/_a.png")
+        );
     }
 
     #[test]
