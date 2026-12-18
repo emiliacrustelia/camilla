@@ -263,7 +263,10 @@ impl<'a> Builder<'a> {
                         lib.name
                     )));
                 };
-                let path = hashed(&format!("shared/lib/{owner}"), f.as_str(), bytes);
+                // `lib/badge.js` → `shared/lib/<owner>/badge.<hash>.js`: a
+                // package keeps its libraries in `lib/` (01 §2.1).
+                let name = f.as_str().strip_prefix("lib/").unwrap_or(f.as_str());
+                let path = hashed(&format!("shared/lib/{owner}"), name, bytes);
                 self.shared
                     .entry(path.clone())
                     .or_insert_with(|| Arc::from(bytes));
@@ -439,12 +442,8 @@ impl<'a> Builder<'a> {
         Ok(m)
     }
 
-    /// The bytes a copy publishes, after the host's own checks (04 M8):
-    /// a safe `dest` of a media type; a `_source/` file of the entry's
-    /// folder (L5: one plain file for a top-level entry) published under
-    /// the page's folder at the same relative path, or a `module:` asset of
-    /// the entry's chain published under `shared/m/<id>/<version>/`. An
-    /// SVG passes the `svg` sanitizer profile first.
+    /// The bytes a copy publishes: [`check_copy`], then an SVG through the
+    /// `svg` sanitizer profile (04 M8).
     fn copy_source(
         &self,
         c: &rcx::build::MediaCopy,
@@ -452,72 +451,18 @@ impl<'a> Builder<'a> {
         page: &str,
         chain: &[&LockedModule],
     ) -> Result<Vec<u8>, Box<Diagnostic>> {
-        let no = |why: &str| {
-            Box::new(Diagnostic::error(
-                E_MEDIA_COPY,
-                format!("{} isn't copied to {}: {why}", c.source, c.dest),
-            ))
-        };
-        let dest = SafePath::parse(&c.dest).map_err(|e| no(&e.to_string()))?;
-        let Some(mime) = media::mime(dest.as_str()) else {
-            return Err(no("only media files are copied"));
-        };
-        let bytes: &[u8] = if let Some(rest) = c.source.strip_prefix("module:") {
-            let (who, path) = rest
-                .split_once('/')
-                .ok_or_else(|| no("not a module asset"))?;
-            let (id, version) = who
-                .split_once('@')
-                .ok_or_else(|| no("not a module asset"))?;
-            let m = chain
-                .iter()
-                .find(|m| m.id.as_str() == id && m.version.to_string() == version)
-                .ok_or_else(|| no("the module isn't in the entry's chain"))?;
-            if c.dest != format!("shared/m/{id}/{version}/{path}") {
-                return Err(no("a module asset goes under shared/m/<id>/<version>/"));
-            }
-            SafePath::parse(path).map_err(|e| no(&e.to_string()))?;
-            m.package
-                .file(path)
-                .ok_or_else(|| no("the package has no such file"))?
-        } else {
-            let source = SafePath::parse(&c.source).map_err(|e| no(&e.to_string()))?;
-            let folder = match entry_file.as_str().rsplit_once('/') {
-                Some((dir, _)) => format!("{dir}/"),
-                None => return Err(no("the entry isn't under _source/")),
-            };
-            let rel = source
-                .as_str()
-                .strip_prefix(&folder)
-                .ok_or_else(|| no("it isn't in the entry's folder"))?;
-            let top = folder == format!("{SOURCE_DIR}/");
-            if top && (rel.contains('/') || rel.starts_with('_')) {
-                return Err(no(
-                    "a top-level entry's media are plain files in _source/ (L5)",
-                ));
-            }
-            if c.dest != format!("{page}{rel}") {
-                return Err(no(
-                    "media go into the page's folder at the same relative path",
-                ));
-            }
-            self.inputs
-                .file(source.as_str())
-                .ok_or_else(|| no("there is no such file"))?
-        };
-        if media::mime(&c.source).is_none_or(|m| m != mime) {
-            return Err(no("the source and the destination are of different types"));
+        let (bytes, mime) = check_copy(self.inputs, c, entry_file, page, chain)?;
+        if mime != "image/svg+xml" {
+            return Ok(bytes.to_vec());
         }
-        if mime == "image/svg+xml" {
-            let text = std::str::from_utf8(bytes).map_err(|_| no("the SVG isn't UTF-8"))?;
-            let clean = self
-                .call("sanitize-svg", None, |rc, s| {
-                    rc.site_module_editor().call_sanitize_svg(s, text)
-                })
-                .map_err(|mut ds| Box::new(ds.remove(0)))?;
-            return Ok(clean.into_bytes());
-        }
-        Ok(bytes.to_vec())
+        let text =
+            std::str::from_utf8(bytes).map_err(|_| copy_refused(c, "the SVG isn't UTF-8"))?;
+        let clean = self
+            .call("sanitize-svg", None, |rc, s| {
+                rc.site_module_editor().call_sanitize_svg(s, text)
+            })
+            .map_err(|mut ds| Box::new(ds.remove(0)))?;
+        Ok(clean.into_bytes())
     }
 
     /// Publishes the shared files some page uses: library files and the
@@ -646,6 +591,79 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// The host's own check of one copy (04 M8): a safe `dest` of a media
+/// type, the same type as the source, and either a `_source/` file of the
+/// entry's folder (L5: one plain file for a top-level entry) published in
+/// the page's folder at the same relative path, or a `module:` asset of the
+/// entry's chain published under `shared/m/<id>/<version>/`. Returns the
+/// source's bytes and its MIME type.
+fn check_copy<'i>(
+    inputs: &'i Inputs,
+    c: &rcx::build::MediaCopy,
+    entry_file: &SafePath,
+    page: &str,
+    chain: &[&'i LockedModule],
+) -> Result<(&'i [u8], &'static str), Box<Diagnostic>> {
+    let no = |why: &str| copy_refused(c, why);
+    let dest = SafePath::parse(&c.dest).map_err(|e| no(&e.to_string()))?;
+    let Some(mime) = media::mime(dest.as_str()) else {
+        return Err(no("only media files are copied"));
+    };
+    if media::mime(&c.source) != Some(mime) {
+        return Err(no("the source and the destination are of different types"));
+    }
+    let bytes: &[u8] = if let Some(rest) = c.source.strip_prefix("module:") {
+        let (who, path) = rest
+            .split_once('/')
+            .ok_or_else(|| no("not a module asset"))?;
+        let (id, version) = who
+            .split_once('@')
+            .ok_or_else(|| no("not a module asset"))?;
+        let m = chain
+            .iter()
+            .find(|m| m.id.as_str() == id && m.version.to_string() == version)
+            .ok_or_else(|| no("the module isn't in the entry's chain"))?;
+        SafePath::parse(path).map_err(|e| no(&e.to_string()))?;
+        if c.dest != format!("shared/m/{id}/{version}/{path}") {
+            return Err(no("a module asset goes under shared/m/<id>/<version>/"));
+        }
+        m.package
+            .file(path)
+            .ok_or_else(|| no("the package has no such file"))?
+    } else {
+        let source = SafePath::parse(&c.source).map_err(|e| no(&e.to_string()))?;
+        let Some((dir, _)) = entry_file.as_str().rsplit_once('/') else {
+            return Err(no("the entry isn't under _source/"));
+        };
+        let rel = source
+            .as_str()
+            .strip_prefix(dir)
+            .and_then(|r| r.strip_prefix('/'))
+            .ok_or_else(|| no("it isn't in the entry's folder"))?;
+        if dir == SOURCE_DIR && (rel.contains('/') || rel.starts_with('_')) {
+            return Err(no(
+                "a top-level entry's media are plain files in _source/ (L5)",
+            ));
+        }
+        if c.dest != format!("{page}{rel}") {
+            return Err(no(
+                "media go into the page's folder at the same relative path",
+            ));
+        }
+        inputs
+            .file(source.as_str())
+            .ok_or_else(|| no("there is no such file"))?
+    };
+    Ok((bytes, mime))
+}
+
+fn copy_refused(c: &rcx::build::MediaCopy, why: &str) -> Box<Diagnostic> {
+    Box::new(Diagnostic::error(
+        E_MEDIA_COPY,
+        format!("{} isn't copied to {}: {why}", c.source, c.dest),
+    ))
+}
+
 /// The effective manifest of a chain, child first (01 §2.4).
 fn effective(chain: &[&LockedModule]) -> Result<EffectiveManifest, Vec<Diagnostic>> {
     let manifests: Vec<&Manifest> = chain.iter().map(|m| m.package.manifest()).collect();
@@ -699,7 +717,74 @@ fn host_error(e: &HostError) -> Diagnostic {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use model::ModulesLock;
+
     use super::*;
+
+    fn inputs(files: &[&str]) -> Inputs {
+        Inputs {
+            files: files
+                .iter()
+                .map(|p| ((*p).to_owned(), Arc::from(&b"x"[..])))
+                .collect(),
+            lock: ModulesLock::empty(),
+            modules: BTreeMap::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    fn copy(source: &str, dest: &str) -> rcx::build::MediaCopy {
+        rcx::build::MediaCopy {
+            source: source.into(),
+            dest: dest.into(),
+        }
+    }
+
+    /// 04 M8: the host re-checks render-core's copy plan.
+    #[test]
+    fn m8_host_rechecks_every_copy() {
+        let i = inputs(&[
+            "_source/blog/a.md",
+            "_source/blog/img/fig.png",
+            "_source/blog/page.html",
+            "_source/top.png",
+            "_source/_site/x.png",
+            "_source/other/b.png",
+        ]);
+        let entry = SafePath::parse("_source/blog/a.md").unwrap();
+        let ok =
+            |s: &str, d: &str| check_copy(&i, &copy(s, d), &entry, "blog/a/", &[]).map(|r| r.1);
+        assert_eq!(
+            ok("_source/blog/img/fig.png", "blog/a/img/fig.png").unwrap(),
+            "image/png"
+        );
+        let refused = [
+            ("_source/blog/page.html", "blog/a/page.html"),
+            ("_source/blog/img/fig.png", "blog/a/fig.png"),
+            ("_source/blog/img/fig.png", "blog/a/img/fig.jpg"),
+            ("_source/blog/img/fig.png", "blog/b/img/fig.png"),
+            ("_source/blog/img/fig.png", "blog/a/../a/img/fig.png"),
+            ("_source/other/b.png", "blog/a/b.png"),
+            ("_source/blog/../other/b.png", "blog/a/b.png"),
+            ("_source/blog/none.png", "blog/a/none.png"),
+            (
+                "module:t.page@0.1.0/assets/icon.svg",
+                "shared/m/t.page/0.1.0/assets/icon.svg",
+            ),
+        ];
+        for (s, d) in refused {
+            let e = ok(s, d).unwrap_err();
+            assert_eq!(e.code, E_MEDIA_COPY, "{s} -> {d}");
+        }
+        let top = SafePath::parse("_source/about.md").unwrap();
+        let ok_top =
+            |s: &str, d: &str| check_copy(&i, &copy(s, d), &top, "about/", &[]).map(|r| r.1);
+        assert!(ok_top("_source/top.png", "about/top.png").is_ok());
+        assert!(ok_top("_source/_site/x.png", "about/_site/x.png").is_err());
+        assert!(ok_top("_source/other/b.png", "about/other/b.png").is_err());
+    }
 
     /// Phase 12 B, phase 13 D: published names carry 12 hex digits of the
     /// bytes' sha256, folders kept.
