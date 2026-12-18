@@ -186,8 +186,9 @@ impl Primary {
 
 /// Asks the running instance once (5 s timeout overall). An error means no
 /// answer: nothing listens, the endpoint is served by another OS user (unix:
-/// the socket peer's uid; Windows: the user of the pipe server's process;
-/// 04 M1), the connection closed early, or the answer isn't a [`Response`].
+/// the socket peer's uid; Windows: the user of the pipe server's process and
+/// the pipe's owner; 04 M1), the connection closed early, or the answer isn't
+/// a [`Response`].
 pub async fn request(run: &Path, req: &Request) -> io::Result<Response> {
     let mut line = serde_json::to_vec(req).map_err(io::Error::other)?;
     line.push(b'\n');
