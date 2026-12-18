@@ -287,10 +287,10 @@ async fn d10_strip_metadata() {
     assert_ne!(now, PHOTO);
     assert_eq!(now.len(), PHOTO.len(), "lossless, same length");
     assert_ne!(b["etag"], json!(null));
-    // The Editor snapshot lists a medium's path, size, type and dimensions,
-    // never its bytes (D6), and a lossless strip keeps all four: the view
-    // doesn't change, so `refresh` has no delta to push.
-    assert!(origins(&svc, &rev).await.is_empty());
+    // The Editor snapshot lists a medium's path, size, type, dimensions and
+    // sha256, never its bytes (D6). A lossless strip keeps the first four
+    // but not the hash, so the write reaches the feed (phase 14 decision 2).
+    assert_eq!(origins(&svc, &rev).await, ["c-strip"]);
 
     let res = svc.send(strip(json!({ "author-credit": true }))).await;
     assert_eq!(res.status(), StatusCode::OK);
