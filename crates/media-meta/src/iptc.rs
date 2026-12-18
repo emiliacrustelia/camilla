@@ -176,6 +176,19 @@ pub(crate) fn scan_irb(
     Ok(())
 }
 
+/// Lists the findings in an IPTC payload as PNG raw profiles hold it: a
+/// resource block, with or without the "Photoshop 3.0" signature, or bare
+/// IIM.
+pub(crate) fn scan_any(p: &[u8], container: &str, out: &mut Vec<Finding>) -> Result<(), MetaError> {
+    if let Some(irb) = p.strip_prefix(PHOTOSHOP_SIG) {
+        scan_irb(irb, container, out)
+    } else if p.first() == Some(&0x1C) {
+        push_findings(p, container, out)
+    } else {
+        scan_irb(p, container, out)
+    }
+}
+
 /// The IIM without the datasets `opts` removes, or `None` if there are
 /// none.
 fn scrub_iim(iim: &[u8], opts: StripOptions) -> Result<Option<Vec<u8>>, MetaError> {
@@ -225,6 +238,18 @@ pub(crate) fn scrub_irb(irb: &[u8], opts: StripOptions) -> Result<Option<Vec<u8>
         }
     }
     Ok(Some(out))
+}
+
+/// [`scrub_irb`] or the IIM equivalent, for the payload shapes
+/// [`scan_any`] reads.
+pub(crate) fn scrub_any(p: &[u8], opts: StripOptions) -> Result<Option<Vec<u8>>, MetaError> {
+    if let Some(irb) = p.strip_prefix(PHOTOSHOP_SIG) {
+        Ok(scrub_irb(irb, opts)?.map(|v| [PHOTOSHOP_SIG, &v].concat()))
+    } else if p.first() == Some(&0x1C) {
+        scrub_iim(p, opts)
+    } else {
+        scrub_irb(p, opts)
+    }
 }
 
 #[cfg(test)]
@@ -321,6 +346,23 @@ mod tests {
                 .all(|r| r.id != RES_IPTC_DIGEST)
         );
         assert_eq!(scrub_irb(&out, all), Ok(None));
+    }
+
+    #[test]
+    fn dec19_iptc_payload_shapes_in_png_raw_profiles() {
+        let (iim, irb) = sample();
+        let sig = [PHOTOSHOP_SIG, &irb].concat();
+        for p in [iim.as_slice(), irb.as_slice(), sig.as_slice()] {
+            let mut f = Vec::new();
+            scan_any(p, "t", &mut f).expect("parse");
+            assert_eq!(f.len(), 3);
+            let out = scrub_any(p, StripOptions::default())
+                .expect("parse")
+                .expect("changed");
+            let mut f = Vec::new();
+            scan_any(&out, "t", &mut f).expect("parse");
+            assert_eq!(f.len(), 1);
+        }
     }
 
     #[test]
