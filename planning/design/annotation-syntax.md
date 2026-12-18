@@ -649,7 +649,7 @@ Result: these 55 checks pass (74/74 in total with the draft-3 citation and group
 
 Notes, annotation IDs and numbers never reach the metadata.
 
-**Verified.** Cases v24, v26 and v27 check the derived title, description, image, image alt text and dates; `annref.py page` emits the head and the noscript treatment. *Amended by DEC-25 (2026-12-17):* `annref.py page` applies the image rules above, except the safe-name check; the derived `meta` keeps the image as written, so no case checks them. The browser check loads the same page twice:
+**Verified.** Cases v24, v26 and v27 check the derived title, description, image, image alt text and dates; `annref.py page` emits the head and the noscript treatment. *Amended by DEC-25 (2026-12-17):* `annref.py page` applies the image rules above except two refusals it doesn't model: an unsafe file name, and the entry's folder itself. It also doesn't add the site's default image. The derived `meta` keeps the image as written, so no case checks them. The browser check loads the same page twice:
 
 - **JavaScript disabled:** the notice is visible, the article and its title are hidden, and the full content is still in the DOM.
 - **JavaScript enabled:** no notice element exists and the article is visible.
@@ -2477,6 +2477,13 @@ After the phase 08 follow-up on entry budgets, accepted by the user. The source 
 After the follow-up on padded tables, accepted by the user. The source syntax, the reference checker and its cases are unchanged.
 
 - §2: E-BUDGET also refuses a body whose tables could hold more than 262,144 cells, counted before it is parsed.
+
+## Revision 2026-12-17 (DEC-25)
+
+After phase 12 (render-core page assembly), accepted by the user. The source syntax and the cases are unchanged (96/96). As the user chose (option (a)), the reference checker's page output follows the amended image rules; the derived `meta` that the cases compare doesn't change.
+
+- §3.9: an empty `image` or alt text counts as absent. An image that is external, absolute, `data:`, outside the entry's folder or not a safe file name isn't used; the site's default image is, with no alt text. `og:url` and canonical use the page's path, not its slug.
+- §3.9 "Verified": `annref.py page` applies these image rules except two refusals it doesn't model: an unsafe file name, and the entry's folder itself. It also doesn't add the site's default image. No case checks them.
 
 ## Revision 2026-12-17 (DEC-26 to DEC-28)
 
