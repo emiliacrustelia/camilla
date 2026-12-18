@@ -147,6 +147,12 @@ jobs:
       # and its DACL, statfs and volume checks, paths, and the end-to-end run
       # of the binary (04 M1, M2, T13.1; phase 14 plan M). Linux runs these
       # in `test`.
+      # Clippy in `lint` runs on Linux only, so the macOS and Windows
+      # platform code (nearly all of the `unsafe`) is linted here (security
+      # re-review N6).
+      - name: clippy for this OS's platform code (api, camilla)
+        if: runner.os != 'Linux'
+        run: cargo clippy -p api -p camilla --all-targets --locked -- -D warnings
       - name: editor service (api, camilla)
         if: runner.os != 'Linux'
         run: cargo test -p api -p camilla --locked
