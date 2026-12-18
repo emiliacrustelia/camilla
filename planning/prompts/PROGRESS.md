@@ -190,7 +190,7 @@ Decisions the user made while answering checkpoints that the planning docs don't
   - Phases 17 and 19: a move carries only the `.md` file (L6); its 409 lists the entries that embed it, the media that would stop resolving and the sub-entries left behind.
   - 01 §4.1's list of render-core exports gains `editor.inbound` (render-core world only, plan B); fold it into the design text with the next doc pass.
   - Phase 15 (security review): scope `'wasm-unsafe-eval'` to the preview worker's script instead of every UI document, and give `frame_csp` a `frame-ancestors` limited to the editor's origin.
-  - Phase 23 (security review): `/api/v1/oauth/callback` sits behind the header-token check, which a redirect can't carry; it needs a carve-out guarded by `state` and PKCE `S256`. Add PEM blocks to the log redaction before the manifest flow lands.
+  - Phase 23 (security review): `/api/v1/oauth/callback` sits behind the header-token check, which a redirect can't carry; it needs a carve-out guarded by `state` and PKCE `S256`. Add PEM blocks to the log redaction before the manifest flow lands. Outside a URL, an OAuth key's value is masked only when an `&` follows it (so `code=<error code>` log fields stay readable): a lone `code=…` body is not, so never log a raw callback or token-exchange body.
   - Entries (security review nits, left for the editor phases): strip-metadata takes no `If-Match`, and a move that crashes between its copy and its delete leaves two files with one id (publishing refuses that with `E-ENTRY-ID-DUP`, so it fails closed).
 
 - 2026-12-17, phase 13, for later phases:

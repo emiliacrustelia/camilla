@@ -12,8 +12,11 @@
 //!   tokens and capabilities (64 hex), and client secrets (40 hex);
 //! - the values of `Authorization`, `Cookie`, `Set-Cookie`,
 //!   `X-Camilla-Token`, `client_secret`, `password` and `token`;
-//! - the URL parameters `code`, `state`, `code_verifier` and `t` (after `?`,
-//!   `&` or `#`): OAuth's and the boot fragment's.
+//! - the URL parameters `code`, `state`, `code_verifier` and `t`: OAuth's
+//!   and the boot fragment's. They are masked after `?`, `&` or `#`, and
+//!   after any other non-word byte when the value is followed by `&` (a
+//!   query or form body, as in `body="code=…&state=…"`), so the service's
+//!   own `code=<error code>` log fields stay readable.
 //!
 //! Code still never logs entry text or diagnostic messages (they quote
 //! entry text); it logs ids, paths and codes. The log file is 0600 in a
@@ -44,10 +47,10 @@ const HEADER_KEYS: [&str; 5] = [
 ];
 /// Keys whose value, one word, is masked.
 const WORD_KEYS: [&str; 3] = ["client_secret", "password", "token"];
-/// URL parameters whose values are masked after `?`, `&` or `#`, and at
-/// the start of a line or after a space when they look like a query or
-/// form body (`code=…&state=…`), so the service's own `code=<error code>`
-/// log fields stay readable.
+/// URL parameters whose values are masked after `?`, `&` or `#`, and
+/// after any other non-word byte when they look like a query or form body
+/// (`code=…&state=…`), so the service's own `code=<error code>` log
+/// fields stay readable.
 const URL_KEYS: [&str; 4] = ["code_verifier", "code", "state", "t"];
 const MIN_HEX_RUN: usize = 32;
 
@@ -99,8 +102,9 @@ fn key_at(bytes: &[u8], i: usize) -> Option<(usize, bool)> {
         }
     }
     let in_url = i > 0 && matches!(bytes[i - 1], b'?' | b'&' | b'#');
-    let line_or_word_start = i == 0 || bytes[i - 1].is_ascii_whitespace();
-    if in_url || line_or_word_start {
+    // Re-review N5: any non-word byte, so `body="code=…&…"` and
+    // `query=code=…&…` are masked too.
+    if boundary {
         for k in URL_KEYS {
             if lower(k) && bytes.get(i + k.len()) == Some(&b'=') {
                 let v = i + k.len() + 1;
@@ -414,6 +418,16 @@ mod tests {
                 "body: state=abc&code=XYZ",
                 "body: state=[redacted]&code=[redacted]",
             ),
+            // Security re-review N5.
+            (
+                "body=\"code=XYZ&state=abc\"",
+                "body=\"code=[redacted]&state=[redacted]\"",
+            ),
+            (
+                "query=code=XYZ&state=abc",
+                "query=code=[redacted]&state=[redacted]",
+            ),
+            ("(t=XYZ&x=1)", "(t=[redacted]&x=1)"),
         ];
         for (input, want) in cases {
             assert_eq!(redact(input), want, "{input}");
@@ -425,6 +439,7 @@ mod tests {
             "request refused class=Api code=host",
             "code=session",
             "an entry can't be parsed path=_source/a.md code=E-ENV",
+            "refused (code=host), state=open",
             "state of the job: build",
             "the session token is missing",
             "path=_source/blog/a.md id=01jabc",
