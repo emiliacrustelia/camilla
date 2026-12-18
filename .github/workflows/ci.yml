@@ -77,6 +77,11 @@ jobs:
         run: cargo xtask test-modules --build-only
       - name: test
         run: cargo test --workspace --locked
+      # 04 M1, T13.2: another OS user who can reach the instance socket gets
+      # no answer (phase 14 plan M). The ignored test runs its probe as
+      # `nobody` through passwordless sudo, which the Ubuntu runner has.
+      - name: instance socket refuses a second OS user
+        run: cargo test -p api --locked --test instance -- --ignored m1_second_os_user
       # render-core.wasm: built twice in fresh target folders, which must give
       # identical bytes, then checked to import nothing (01 §1.2; phase 06).
       - name: build render-core.wasm (reproducible)
@@ -92,7 +97,8 @@ jobs:
   # may differ between OSes; the outputs must not. Then the site fixtures in
   # tests/sites/ are built twice from fresh hosts with the test modules, and
   # each site tree id must equal tests/sites/expected.json (01 §3.6 items
-  # 3-4, 02 §3.4; phase 13 task 9).
+  # 3-4, 02 §3.4; phase 13 task 9). On macOS and Windows it also runs the
+  # editor service's tests (phase 14 plan M).
   determinism:
     name: determinism (${{ matrix.os }})
     strategy:
@@ -101,7 +107,8 @@ jobs:
         # Linux x86-64, macOS aarch64, Windows x86-64.
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # Windows took 14 minutes before the editor service tests were added.
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -130,6 +137,13 @@ jobs:
         run: cargo xtask test-modules --build-only
       - name: site fixtures (two builds agree; site trees match tests/sites/expected.json)
         run: cargo test -p engine --test sites --locked
+      # The editor service on macOS and Windows: the owner-only named pipe
+      # and its DACL, statfs and volume checks, paths, and the end-to-end run
+      # of the binary (04 M1, M2, T13.1; phase 14 plan M). Linux runs these
+      # in `test`.
+      - name: editor service (api, camilla)
+        if: runner.os != 'Linux'
+        run: cargo test -p api -p camilla --locked
 
   annotation-oracle:
     name: annotation-oracle
