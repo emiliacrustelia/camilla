@@ -87,11 +87,78 @@ pub async fn checks(data: &Path) -> Vec<Check> {
         ),
         Err(e) => check("listening", Level::Fail, e.to_string()),
     });
+    if data.join(store::DATA_FOLDER_MARKER).is_file() {
+        out.push(data_items(data));
+    }
+    out.push(privileges(platform::privilege()));
     out.push(match platform::harden_process() {
         Ok(h) => hardening(h),
         Err(e) => check("hardening", Level::Warn, format!("it failed: {e}")),
     });
     out
+}
+
+/// Whether this process runs as an ordinary user (phase 14 decision 6).
+fn privileges(p: std::io::Result<platform::Privilege>) -> Check {
+    let name = "privileges";
+    match p {
+        Ok(platform::Privilege::Normal) => {
+            check(name, Level::Ok, "an ordinary user, as camilla should run")
+        }
+        Ok(p @ platform::Privilege::ElevatedByChoice) => check(
+            name,
+            Level::Warn,
+            format!(
+                "{} `camilla open` and `camilla serve` refuse to start like this.",
+                crate::serve::admin_text(p)
+            ),
+        ),
+        Ok(p) => check(name, Level::Warn, crate::serve::admin_text(p)),
+        Err(e) => check(name, Level::Warn, format!("can't tell: {e}")),
+    }
+}
+
+/// Whether every item directly inside the data folder is the user's
+/// (phase 14 decision 6; T5.5). Unix: an item another user (root, after a
+/// `sudo` run) owns can't be changed by camilla. Windows: the check the
+/// service runs at every start ([`platform::check_private_tree`]).
+fn data_items(data: &Path) -> Check {
+    let name = "data folder items";
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let me = platform::current_uid();
+        let entries = match std::fs::read_dir(data) {
+            Ok(e) => e,
+            Err(e) => return check(name, Level::Warn, format!("can't be listed: {e}")),
+        };
+        let mut foreign: Vec<String> = entries
+            .filter_map(Result::ok)
+            .filter(|e| e.metadata().is_ok_and(|m| m.uid() != me))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        foreign.sort();
+        if foreign.is_empty() {
+            return check(name, Level::Ok, "all of them are yours");
+        }
+        check(
+            name,
+            Level::Warn,
+            format!(
+                "{} belong to another user (root, after a run with sudo?), so camilla can't \
+                 change them; fix it with: sudo chown -R \"$(id -un)\" '{}'",
+                foreign.join(", "),
+                data.display()
+            ),
+        )
+    }
+    #[cfg(windows)]
+    {
+        match platform::check_private_tree(data, false) {
+            Ok(()) => check(name, Level::Ok, "all of them are private to you"),
+            Err(e) => check(name, Level::Fail, e.to_string()),
+        }
+    }
 }
 
 /// What [`platform::harden_process`] did in this process, in words (04
@@ -168,6 +235,37 @@ fn data_folder(data: &Path) -> Check {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Phase 14 decision 6: the privileges line is ok only for an ordinary
+    /// user, and names the refusal for a chosen elevation.
+    #[test]
+    fn d6_privileges_line() {
+        assert_eq!(privileges(Ok(platform::Privilege::Normal)).level, Level::Ok);
+        let chosen = privileges(Ok(platform::Privilege::ElevatedByChoice));
+        assert_eq!(chosen.level, Level::Warn);
+        assert!(
+            chosen.detail.contains("refuse to start"),
+            "{}",
+            chosen.detail
+        );
+        assert_eq!(
+            privileges(Ok(platform::Privilege::Elevated)).level,
+            Level::Warn
+        );
+        let err = privileges(Err(std::io::Error::other("x")));
+        assert_eq!(err.level, Level::Warn);
+    }
+
+    /// Phase 14 decision 6 (unix): items another user owns are named, with
+    /// the fix; an ordinary data folder passes.
+    #[cfg(unix)]
+    #[test]
+    fn d6_data_items_are_ours() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("workspace")).unwrap();
+        let c = data_items(dir.path());
+        assert_eq!(c.level, Level::Ok, "{}", c.detail);
+    }
 
     /// 04 M2: the report says what hardening did, in words.
     #[test]
