@@ -1,0 +1,662 @@
+//! `cargo xtask ui [--native] <task>` (phase 15 task 1; 04 M21; plan
+//! decision E, approved 2026-12-18): runs pnpm for the `ui/` workspace.
+//!
+//! By default every command runs inside a container built from
+//! `ui/container/Dockerfile` (Node pinned by digest, pnpm checked against a
+//! pinned sha512), so no package code runs on the host and `node_modules`
+//! never exists there:
+//!
+//! - the repo's `ui/` is mounted read-only at `/src/ui`, and
+//!   `ui/container/run.sh` copies it into a work copy in a named volume,
+//!   where `node_modules` and the pnpm store stay between runs;
+//! - the only host folder the container can write is `<target>/ui` (the
+//!   target folder follows `CARGO_TARGET_DIR`, [`crate::target_dir`]):
+//!   build outputs, and the lockfile that `install` hands back, which xtask
+//!   then copies to `ui/pnpm-lock.yaml`;
+//! - only `install` has a network; nothing from the host is passed in (no
+//!   environment, credentials, SSH agent or Docker socket).
+//!
+//! `--native` runs the same commands directly in `ui/`, for CI on Linux.
+//! docs/dev/ui.md is the user-facing description.
+
+use std::fs;
+use std::io::{self, IsTerminal, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use crate::build_wasm::sha256_hex;
+
+/// What `cargo xtask ui` runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiTask {
+    /// `install [--frozen]`: `pnpm install`, with `--frozen-lockfile`.
+    Install { frozen: bool },
+    /// `lint`: `pnpm -r lint`.
+    Lint,
+    /// `typecheck`: `pnpm -r typecheck`.
+    Typecheck,
+    /// `test`: `pnpm -r test`.
+    Test,
+    /// `build`: the preview worker bundle into `<target>/ui/preview-worker`.
+    Build,
+    /// `check-m21`: `ui/container/check-m21.sh` (04 M21).
+    CheckM21,
+    /// `exec -- <command...>`: any command in the workspace folder.
+    Exec(Vec<String>),
+}
+
+/// The parsed `ui` arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiArgs {
+    /// `--native`: run on the host, not in the container (CI on Linux).
+    pub native: bool,
+    pub task: UiTask,
+}
+
+/// Parses the arguments after `cargo xtask ui`.
+pub fn parse(args: &[String]) -> Result<UiArgs, String> {
+    let (native, rest) = match args.split_first() {
+        Some((flag, rest)) if flag == "--native" => (true, rest),
+        _ => (false, args),
+    };
+    let (name, rest) = rest.split_first().ok_or("ui: no task given")?;
+    let task = match (name.as_str(), rest) {
+        ("install", []) => UiTask::Install { frozen: false },
+        ("install", [flag]) if flag == "--frozen" => UiTask::Install { frozen: true },
+        ("lint", []) => UiTask::Lint,
+        ("typecheck", []) => UiTask::Typecheck,
+        ("test", []) => UiTask::Test,
+        ("build", []) => UiTask::Build,
+        ("check-m21", []) => UiTask::CheckM21,
+        ("exec", [dashes, command @ ..]) if dashes == "--" && !command.is_empty() => {
+            UiTask::Exec(command.to_vec())
+        }
+        ("exec", _) => return Err("ui exec: usage: ui exec -- <command...>".to_owned()),
+        ("install" | "lint" | "typecheck" | "test" | "build" | "check-m21", [extra, ..]) => {
+            return Err(format!("ui {name}: unexpected argument {extra:?}"));
+        }
+        (other, _) => return Err(format!("ui: unknown task {other:?}")),
+    };
+    Ok(UiArgs { native, task })
+}
+
+/// Where the container sees things (`ui/container/run.sh` uses the same).
+const SRC_UI: &str = "/src/ui";
+const VOLUME_ROOT: &str = "/camilla";
+const WORK_UI: &str = "/camilla/ui";
+const OUT_UI: &str = "/camilla/target/ui";
+const HOME: &str = "/camilla/home";
+/// The image's unprivileged user (uid 1000 in the Node images).
+const USER: &str = "node";
+/// Scratch space: the root file system is read-only.
+const TMPFS: &str = "/tmp:rw,nosuid,nodev,size=512m";
+
+/// The package that `build` builds (phase 15: the worker bundle).
+const BUILD_PACKAGE: &str = "@camilla/preview-worker";
+
+/// The command `task` runs in the workspace folder. `out` is the target
+/// folder's `ui/` as the command sees it, and `ui` the workspace folder.
+fn command(task: &UiTask, out: &str, ui: &str) -> Vec<String> {
+    let words = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    match task {
+        UiTask::Install { frozen } => {
+            let mut c = words(&["pnpm", "install"]);
+            if *frozen {
+                c.push("--frozen-lockfile".to_owned());
+            }
+            c
+        }
+        UiTask::Lint => words(&["pnpm", "-r", "lint"]),
+        UiTask::Typecheck => words(&["pnpm", "-r", "typecheck"]),
+        UiTask::Test => words(&["pnpm", "-r", "test"]),
+        UiTask::Build => {
+            let mut c = words(&[
+                "pnpm",
+                "--filter",
+                BUILD_PACKAGE,
+                "run",
+                "build",
+                "--outDir",
+            ]);
+            c.push(format!("{out}/preview-worker"));
+            c.push("--emptyOutDir".to_owned());
+            c
+        }
+        UiTask::CheckM21 => vec![
+            "sh".to_owned(),
+            format!("{ui}/container/check-m21.sh"),
+            ui.to_owned(),
+        ],
+        UiTask::Exec(command) => command.clone(),
+    }
+}
+
+/// The container's arguments to `ui/container/run.sh`: its mode, then the
+/// command.
+fn run_sh_args(task: &UiTask) -> Vec<String> {
+    let mode = match task {
+        UiTask::Install { .. } => "install",
+        UiTask::CheckM21 => return vec!["check-m21".to_owned()],
+        _ => "run",
+    };
+    let mut args = vec![mode.to_owned()];
+    let mut c = command(task, OUT_UI, WORK_UI);
+    if let UiTask::Install { .. } = task {
+        // run.sh runs `pnpm install` itself and takes only its options.
+        c.drain(..2);
+    }
+    args.extend(c);
+    args
+}
+
+/// Host paths and names for one run in the container.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Container {
+    /// The repo's `ui/` folder.
+    ui: String,
+    /// `<target>/ui`.
+    out: String,
+    /// The named volume for this checkout.
+    volume: String,
+    /// The image tag.
+    image: String,
+}
+
+/// A host path for `docker run --mount`: absolute UTF-8, with no character
+/// that `--mount`'s comma-separated syntax would misread.
+fn mount_path(path: &Path) -> Result<String, String> {
+    let s = path
+        .to_str()
+        .ok_or_else(|| format!("{} is not UTF-8", path.display()))?;
+    if !path.is_absolute() || s.contains([',', '"', '\n']) {
+        return Err(format!(
+            "cannot mount {s:?} into the container: it must be absolute, with no comma, quote or newline"
+        ));
+    }
+    Ok(s.to_owned())
+}
+
+/// The image tag: `camilla-ui:` and the Dockerfile's sha256, so a changed
+/// Dockerfile builds a new image and an unchanged one is reused.
+fn image_tag(dockerfile: &[u8]) -> String {
+    let hash = sha256_hex(dockerfile);
+    format!("camilla-ui:{}", &hash[..16])
+}
+
+/// The named volume holding this checkout's work copy, `node_modules` and
+/// pnpm store; one per checkout, so worktrees don't share one.
+fn volume_name(root: &Path) -> String {
+    let hash = sha256_hex(root.as_os_str().as_encoded_bytes());
+    format!("camilla-ui-{}", &hash[..16])
+}
+
+/// `docker build` for the image.
+fn docker_build_args(image: &str, context: &str) -> Vec<String> {
+    vec![
+        "build".to_owned(),
+        "--tag".to_owned(),
+        image.to_owned(),
+        "--file".to_owned(),
+        format!("{context}/Dockerfile"),
+        context.to_owned(),
+    ]
+}
+
+/// `docker run` for `task` (04 M21): an unprivileged user, a read-only root
+/// file system, no capabilities, a network only for `install`, the repo's
+/// `ui/` read-only, and nothing else from the host but `<target>/ui`.
+fn docker_run_args(c: &Container, task: &UiTask, tty: bool) -> Vec<String> {
+    let network = if matches!(task, UiTask::Install { .. }) {
+        "bridge"
+    } else {
+        "none"
+    };
+    let mut args: Vec<String> = [
+        "run",
+        "--rm",
+        "--init",
+        "--network",
+        network,
+        "--user",
+        USER,
+        "--read-only",
+        "--tmpfs",
+        TMPFS,
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--env",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect();
+    args.push(format!("HOME={HOME}"));
+    args.extend([
+        "--mount".to_owned(),
+        format!("type=volume,src={},dst={VOLUME_ROOT}", c.volume),
+        "--mount".to_owned(),
+        format!("type=bind,src={},dst={SRC_UI},readonly", c.ui),
+        "--mount".to_owned(),
+        format!("type=bind,src={},dst={OUT_UI}", c.out),
+        "--workdir".to_owned(),
+        WORK_UI.to_owned(),
+    ]);
+    if tty {
+        args.extend(["--interactive".to_owned(), "--tty".to_owned()]);
+    }
+    args.push(c.image.clone());
+    args.extend(["sh".to_owned(), format!("{SRC_UI}/container/run.sh")]);
+    args.extend(run_sh_args(task));
+    args
+}
+
+fn say(line: &str) {
+    // A failed write to stderr is not a reason to stop the task.
+    let _ = writeln!(io::stderr(), "xtask: [ui] {line}");
+}
+
+/// Runs `program` with `args` in `dir`, with output passed through.
+fn status(program: &str, args: &[String], dir: &Path) -> Result<(), String> {
+    say(&format!("{program} {}", args.join(" ")));
+    let status = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .map_err(|e| format!("cannot run {program}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} exited with {status}"))
+    }
+}
+
+/// Builds the image unless an image with its tag exists.
+fn ensure_image(ui: &Path, image: &str) -> Result<(), String> {
+    let exists = Command::new("docker")
+        .args(["image", "inspect", image])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| format!("cannot run docker (04 M21 needs it: docs/dev/ui.md): {e}"))?
+        .success();
+    if exists {
+        return Ok(());
+    }
+    say(&format!("building {image} (once per Dockerfile change)"));
+    let context = mount_path(&ui.join("container"))?;
+    status("docker", &docker_build_args(image, &context), ui)
+}
+
+/// Copies the lockfile `install` handed back into `ui/` when it changed.
+fn take_lockfile(handed: &Path, ui: &Path) -> Result<(), String> {
+    let new = fs::read(handed).map_err(|e| format!("no lockfile came back: {e}"))?;
+    let dest = ui.join("pnpm-lock.yaml");
+    if fs::read(&dest).ok().as_deref() == Some(new.as_slice()) {
+        say("ui/pnpm-lock.yaml is unchanged");
+        return Ok(());
+    }
+    let tmp = ui.join(".pnpm-lock.yaml.xtask-tmp");
+    fs::write(&tmp, &new).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    fs::rename(&tmp, &dest).map_err(|e| format!("cannot replace {}: {e}", dest.display()))?;
+    say("updated ui/pnpm-lock.yaml");
+    Ok(())
+}
+
+/// Runs `args` for the workspace at `root`, with the target folder `target`.
+pub fn run(root: &Path, target: &Path, args: &UiArgs) -> Result<(), String> {
+    if args.native && !cfg!(target_os = "linux") {
+        return Err(
+            "--native is for CI on Linux; on a developer machine pnpm runs only in the \
+             container (04 M21, docs/dev/ui.md)"
+                .to_owned(),
+        );
+    }
+    let ui = root.join("ui");
+    let out = target.join("ui");
+    fs::create_dir_all(&out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    if args.native {
+        let ui_str = mount_path(&ui)?;
+        let c = command(&args.task, &mount_path(&out)?, &ui_str);
+        let (program, rest) = c.split_first().ok_or("empty command")?;
+        return status(program, rest, &ui);
+    }
+    let dockerfile = ui.join("container").join("Dockerfile");
+    let bytes =
+        fs::read(&dockerfile).map_err(|e| format!("cannot read {}: {e}", dockerfile.display()))?;
+    let container = Container {
+        ui: mount_path(&ui)?,
+        out: mount_path(&out)?,
+        volume: volume_name(root),
+        image: image_tag(&bytes),
+    };
+    ensure_image(&ui, &container.image)?;
+    let handed = out.join("pnpm-lock.yaml");
+    if handed.exists() {
+        fs::remove_file(&handed).map_err(|e| format!("cannot remove {}: {e}", handed.display()))?;
+    }
+    let tty = matches!(args.task, UiTask::Exec(_))
+        && io::stdin().is_terminal()
+        && io::stdout().is_terminal();
+    status(
+        "docker",
+        &docker_run_args(&container, &args.task, tty),
+        root,
+    )?;
+    if let UiTask::Install { .. } = args.task {
+        take_lockfile(&handed, &ui)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    fn container() -> Container {
+        Container {
+            ui: "/repo/ui".to_owned(),
+            out: "/repo/target/ui".to_owned(),
+            volume: "camilla-ui-0123456789abcdef".to_owned(),
+            image: "camilla-ui:fedcba9876543210".to_owned(),
+        }
+    }
+
+    #[test]
+    fn parses_every_task() {
+        let parsed = |list: &[&str]| parse(&args(list));
+        let task = |task| {
+            Ok(UiArgs {
+                native: false,
+                task,
+            })
+        };
+        assert_eq!(
+            parsed(&["install"]),
+            task(UiTask::Install { frozen: false })
+        );
+        assert_eq!(
+            parsed(&["install", "--frozen"]),
+            task(UiTask::Install { frozen: true })
+        );
+        assert_eq!(parsed(&["lint"]), task(UiTask::Lint));
+        assert_eq!(parsed(&["typecheck"]), task(UiTask::Typecheck));
+        assert_eq!(parsed(&["test"]), task(UiTask::Test));
+        assert_eq!(parsed(&["build"]), task(UiTask::Build));
+        assert_eq!(parsed(&["check-m21"]), task(UiTask::CheckM21));
+        assert_eq!(
+            parsed(&["exec", "--", "pnpm", "ls", "-r"]),
+            task(UiTask::Exec(args(&["pnpm", "ls", "-r"])))
+        );
+        assert_eq!(
+            parsed(&["--native", "install", "--frozen"]),
+            Ok(UiArgs {
+                native: true,
+                task: UiTask::Install { frozen: true }
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_bad_arguments() {
+        for bad in [
+            &[][..],
+            &["--native"],
+            &["nope"],
+            &["lint", "extra"],
+            &["install", "--frozen-lockfile"],
+            &["exec"],
+            &["exec", "--"],
+            &["exec", "pnpm", "ls"],
+            &["lint", "--native"],
+            &["check-m21", "x"],
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    /// The acceptance commands: `pnpm -r lint|typecheck|test`, and a frozen
+    /// lockfile when asked (CI; 04 M21).
+    #[test]
+    fn m21_commands_are_the_workspace_scripts() {
+        let c = |task| command(&task, "/out", "/ui");
+        assert_eq!(c(UiTask::Lint), ["pnpm", "-r", "lint"]);
+        assert_eq!(c(UiTask::Typecheck), ["pnpm", "-r", "typecheck"]);
+        assert_eq!(c(UiTask::Test), ["pnpm", "-r", "test"]);
+        assert_eq!(c(UiTask::Install { frozen: false }), ["pnpm", "install"]);
+        assert_eq!(
+            c(UiTask::Install { frozen: true }),
+            ["pnpm", "install", "--frozen-lockfile"]
+        );
+        assert_eq!(
+            c(UiTask::CheckM21),
+            ["sh", "/ui/container/check-m21.sh", "/ui"]
+        );
+    }
+
+    /// Build output goes to the target folder, never into ui/.
+    #[test]
+    fn build_writes_to_the_target_folder() {
+        assert_eq!(
+            command(&UiTask::Build, "/t/ui", "/ui"),
+            [
+                "pnpm",
+                "--filter",
+                "@camilla/preview-worker",
+                "run",
+                "build",
+                "--outDir",
+                "/t/ui/preview-worker",
+                "--emptyOutDir"
+            ]
+        );
+    }
+
+    #[test]
+    fn run_sh_gets_a_mode_and_the_command() {
+        assert_eq!(run_sh_args(&UiTask::Install { frozen: false }), ["install"]);
+        assert_eq!(
+            run_sh_args(&UiTask::Install { frozen: true }),
+            ["install", "--frozen-lockfile"]
+        );
+        assert_eq!(run_sh_args(&UiTask::Lint), ["run", "pnpm", "-r", "lint"]);
+        assert_eq!(run_sh_args(&UiTask::CheckM21), ["check-m21"]);
+        assert_eq!(
+            run_sh_args(&UiTask::Exec(args(&["pnpm", "ls"]))),
+            ["run", "pnpm", "ls"]
+        );
+        let build = run_sh_args(&UiTask::Build);
+        assert!(build.contains(&"/camilla/target/ui/preview-worker".to_owned()));
+    }
+
+    fn value_after<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+        args.windows(2)
+            .filter(|w| w[0] == flag)
+            .map(|w| w[1].as_str())
+            .collect()
+    }
+
+    /// 04 M21, decision E: a network only for `install`.
+    #[test]
+    fn m21_only_install_has_a_network() {
+        for task in [
+            UiTask::Lint,
+            UiTask::Typecheck,
+            UiTask::Test,
+            UiTask::Build,
+            UiTask::CheckM21,
+            UiTask::Exec(args(&["sh"])),
+        ] {
+            let a = docker_run_args(&container(), &task, false);
+            assert_eq!(value_after(&a, "--network"), ["none"], "{task:?}");
+        }
+        for frozen in [false, true] {
+            let a = docker_run_args(&container(), &UiTask::Install { frozen }, false);
+            assert_eq!(value_after(&a, "--network"), ["bridge"]);
+        }
+    }
+
+    /// 04 M21, decision E: the repo's ui/ is read-only, the only writable
+    /// host folder is <target>/ui, node_modules stays in the volume, and
+    /// nothing else from the host is mounted or passed in.
+    #[test]
+    fn m21_mounts_keep_node_modules_off_the_host() {
+        let a = docker_run_args(&container(), &UiTask::Install { frozen: false }, false);
+        assert_eq!(
+            value_after(&a, "--mount"),
+            [
+                "type=volume,src=camilla-ui-0123456789abcdef,dst=/camilla",
+                "type=bind,src=/repo/ui,dst=/src/ui,readonly",
+                "type=bind,src=/repo/target/ui,dst=/camilla/target/ui",
+            ]
+        );
+        assert!(!a.iter().any(|s| s == "-v" || s == "--volume"));
+        assert_eq!(value_after(&a, "--env"), ["HOME=/camilla/home"]);
+        assert!(!a.iter().any(|s| s.starts_with("--env-file")));
+        for forbidden in [
+            "docker.sock",
+            "SSH_AUTH_SOCK",
+            ".npmrc",
+            ".ssh",
+            "--privileged",
+        ] {
+            assert!(
+                !a.iter().any(|s| s.contains(forbidden)),
+                "{forbidden} in {a:?}"
+            );
+        }
+        assert_eq!(value_after(&a, "--workdir"), ["/camilla/ui"]);
+    }
+
+    #[test]
+    fn container_runs_unprivileged() {
+        let a = docker_run_args(&container(), &UiTask::Test, false);
+        assert_eq!(value_after(&a, "--user"), ["node"]);
+        assert_eq!(value_after(&a, "--cap-drop"), ["ALL"]);
+        assert_eq!(value_after(&a, "--security-opt"), ["no-new-privileges"]);
+        assert!(a.contains(&"--read-only".to_owned()));
+        assert!(a.contains(&"--rm".to_owned()));
+        assert!(!a.contains(&"--tty".to_owned()));
+        // The image, then run.sh from the read-only mount, then its mode.
+        let at = a
+            .iter()
+            .position(|s| s == "camilla-ui:fedcba9876543210")
+            .expect("image");
+        assert_eq!(
+            a[at + 1..],
+            [
+                "sh",
+                "/src/ui/container/run.sh",
+                "run",
+                "pnpm",
+                "-r",
+                "test"
+            ]
+        );
+    }
+
+    #[test]
+    fn exec_gets_a_tty_only_when_asked() {
+        let a = docker_run_args(&container(), &UiTask::Exec(args(&["sh"])), true);
+        let image = a
+            .iter()
+            .position(|s| s.starts_with("camilla-ui:"))
+            .expect("image");
+        let tty = a.iter().position(|s| s == "--tty").expect("tty");
+        assert!(tty < image);
+    }
+
+    #[test]
+    fn image_tag_follows_the_dockerfile() {
+        let a = image_tag(b"FROM x\n");
+        assert_eq!(a, image_tag(b"FROM x\n"));
+        assert_ne!(a, image_tag(b"FROM y\n"));
+        assert!(a.starts_with("camilla-ui:"));
+        assert_eq!(a.len(), "camilla-ui:".len() + 16);
+    }
+
+    #[test]
+    fn each_checkout_gets_its_own_volume() {
+        let a = volume_name(Path::new("/a/camilla"));
+        assert_ne!(a, volume_name(Path::new("/b/camilla")));
+        assert!(a.starts_with("camilla-ui-"));
+    }
+
+    #[test]
+    fn docker_build_uses_the_container_folder() {
+        assert_eq!(
+            docker_build_args("camilla-ui:1", "/repo/ui/container"),
+            [
+                "build",
+                "--tag",
+                "camilla-ui:1",
+                "--file",
+                "/repo/ui/container/Dockerfile",
+                "/repo/ui/container"
+            ]
+        );
+    }
+
+    #[test]
+    fn mount_paths_must_be_plain() {
+        assert!(mount_path(Path::new("relative/ui")).is_err());
+        assert!(mount_path(Path::new("/a,b/ui")).is_err());
+        assert!(mount_path(Path::new("/a\"b/ui")).is_err());
+        assert_eq!(mount_path(Path::new("/a b/ui")), Ok("/a b/ui".to_owned()));
+    }
+
+    /// 04 M21: the base image is pinned by digest, and pnpm by version and
+    /// sha512 (ui/container/Dockerfile).
+    #[test]
+    fn m21_image_and_pnpm_are_pinned() {
+        let dockerfile = fs::read_to_string(
+            crate::workspace_root()
+                .join("ui")
+                .join("container")
+                .join("Dockerfile"),
+        )
+        .expect("ui/container/Dockerfile");
+        let from: Vec<&str> = dockerfile
+            .lines()
+            .filter(|l| l.trim_start().starts_with("FROM "))
+            .collect();
+        assert!(!from.is_empty(), "no FROM line");
+        for line in from {
+            let digest = line
+                .split_once("@sha256:")
+                .map(|(_, d)| d.split_whitespace().next().unwrap_or(""))
+                .unwrap_or("");
+            assert!(
+                digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit()),
+                "not pinned by digest: {line}"
+            );
+        }
+        for arch in ["LINUX_ARM64", "LINUX_X64"] {
+            let prefix = format!("ARG PNPM_SHA512_{arch}=");
+            let sha512 = dockerfile
+                .lines()
+                .find_map(|l| l.trim().strip_prefix(prefix.as_str()))
+                .unwrap_or_else(|| panic!("no {prefix}"));
+            assert!(
+                sha512.len() == 128 && sha512.chars().all(|c| c.is_ascii_hexdigit()),
+                "{prefix} is not a sha512"
+            );
+        }
+        assert!(dockerfile.contains("sha512sum -c"));
+        assert!(dockerfile.contains("--ignore-scripts"));
+        let manifest = fs::read_to_string(crate::workspace_root().join("ui").join("package.json"))
+            .expect("ui/package.json");
+        let version = dockerfile
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("ARG PNPM_VERSION="))
+            .expect("ARG PNPM_VERSION");
+        assert!(
+            manifest.contains(&format!("\"packageManager\": \"pnpm@{version}\"")),
+            "ui/package.json packageManager must match the image's pnpm {version}"
+        );
+    }
+}

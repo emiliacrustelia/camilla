@@ -20,6 +20,8 @@
 //!   component's browser glue (default `target/render-core.wasm` into
 //!   `target/glue/<component-sha256>/`) with the editor's own transpile
 //!   function ([`transpile`]; 01 §1.3, phase 15 decision D).
+//! - `cargo xtask ui [--native] <task>` runs pnpm for the `ui/` workspace
+//!   in a pinned container ([`ui`]; 04 M21, phase 15).
 //!
 //! `target/` above means the target folder: `CARGO_TARGET_DIR`, read from
 //! the root when relative, else `<root>/target` ([`target_dir`]; phase 14
@@ -37,6 +39,7 @@ mod sitemod;
 mod target_dir;
 mod test_modules;
 mod transpile;
+mod ui;
 
 use std::env;
 use std::ffi::OsString;
@@ -132,6 +135,8 @@ enum Task {
         component: Option<PathBuf>,
         out: Option<PathBuf>,
     },
+    /// `ui [--native] <task>`.
+    Ui(ui::UiArgs),
 }
 
 /// The cargo arguments of `conformance` after `build-wasm`: the wasm
@@ -209,6 +214,7 @@ fn parse_args(args: &[String]) -> Result<Task, String> {
                 [_, _, extra, ..] => Err(format!("transpile: unexpected argument {extra:?}")),
             }
         }
+        "ui" => ui::parse(rest).map(Task::Ui),
         other => Err(format!("unknown task {other:?}")),
     }
 }
@@ -293,7 +299,10 @@ fn usage() -> &'static str {
      (cargo test -p module-host --test conformance_wasm)\n  \
      transpile [component.wasm [out-dir]]  write the component's browser glue (default\n                                        \
      target/render-core.wasm) into out-dir (default\n                                        \
-     target/glue/<component-sha256>/), as the editor makes it"
+     target/glue/<component-sha256>/), as the editor makes it\n  \
+     ui [--native] <task>                  run pnpm for ui/ in the pinned container (docs/dev/ui.md):\n                                        \
+     install [--frozen], lint, typecheck, test, build,\n                                        \
+     check-m21, exec -- <command...>"
 }
 
 /// The target folder ([`target_dir::target_dir`]).
@@ -398,6 +407,7 @@ fn run_task(task: Task) -> Result<(), String> {
                 Err(e) => Err(format!("cannot run cargo: {e}")),
             }
         }
+        Task::Ui(args) => ui::run(&root, &target(&root), &args),
     }
 }
 
@@ -418,6 +428,7 @@ fn main() -> ExitCode {
         Task::TestModules { .. } => "test-modules",
         Task::Conformance => "conformance",
         Task::Transpile { .. } => "transpile",
+        Task::Ui(_) => "ui",
     };
     match run_task(task) {
         Ok(()) => {
