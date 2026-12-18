@@ -1,6 +1,7 @@
 //! Synthetic inputs for what no S12 fixture has: a MakerNote, a JPEG
 //! trailer and an MPF index, metadata between scans, Extended XMP (DEC-19,
 //! D10, 04 M12(b), S12 follow-ups).
+#![allow(clippy::expect_used)]
 
 mod common;
 
@@ -166,4 +167,133 @@ fn dec19_extended_xmp_found_and_blanked_at_the_same_length() {
             b[i].1[..EXT_XMP_SIG.len() + 40]
         );
     }
+}
+
+/// An ImageMagick raw profile text.
+fn raw_profile(name: &str, payload: &[u8]) -> Vec<u8> {
+    let mut s = format!("\n{name}\n{:8}\n", payload.len());
+    for line in payload.chunks(36) {
+        for x in line {
+            s.push_str(&format!("{x:02x}"));
+        }
+        s.push('\n');
+    }
+    s.into_bytes()
+}
+
+fn text_chunk(typ: &[u8; 4], keyword: &str, body: &[u8]) -> ([u8; 4], Vec<u8>) {
+    let mut d = keyword.as_bytes().to_vec();
+    d.push(0);
+    match typ {
+        b"zTXt" => d.push(0),
+        // Compressed, method 0, no language, no translated keyword.
+        b"iTXt" => d.extend_from_slice(&[1, 0, 0, 0]),
+        _ => {}
+    }
+    d.extend_from_slice(body);
+    (*typ, d)
+}
+
+/// The clean fixture with compressed text chunks after IDAT: XMP in iTXt, a
+/// raw EXIF profile in zTXt, and an Author tEXt.
+fn png_with_late_text() -> Vec<u8> {
+    let mut chunks = png_chunks(&fixture("clean.png"));
+    let iend = chunks.pop().expect("IEND");
+    let xmp = xmp_packet(&[
+        (NS_EXIF, "exif", "GPSLongitude", "30,0.0W"),
+        (NS_PHOTOSHOP, "photoshop", "City", "Testville"),
+        (NS_DC, "dc", "creator", "Test Artist"),
+    ]);
+    let exif = [
+        b"Exif\0\0".as_slice(),
+        &tiff(
+            false,
+            vec![],
+            vec![ascii(0xA431, "SN-TEST-0001")],
+            vec![ascii(0x0001, "N")],
+        ),
+    ]
+    .concat();
+    chunks.push(text_chunk(b"iTXt", "XML:com.adobe.xmp", &zlib_stored(&xmp)));
+    chunks.push(text_chunk(
+        b"zTXt",
+        "Raw profile type exif",
+        &zlib_stored(&raw_profile("exif", &exif)),
+    ));
+    chunks.push(text_chunk(b"tEXt", "Author", b"Test Artist"));
+    chunks.push(iend);
+    png(&chunks)
+}
+
+#[test]
+fn m12b_png_compressed_text_after_idat_is_found_and_stripped() {
+    let src = png_with_late_text();
+    let found = scan(&src).expect("scan");
+    let kinds: Vec<(FindingKind, &str)> = found
+        .iter()
+        .map(|f| (f.kind, f.container.as_str()))
+        .collect();
+    for want in [
+        (FindingKind::Location, "iTXt XMP"),
+        (FindingKind::AuthorCredit, "iTXt XMP"),
+        (FindingKind::Location, "zTXt Raw profile type exif"),
+        (FindingKind::Serial, "zTXt Raw profile type exif"),
+        (FindingKind::AuthorCredit, "tEXt"),
+    ] {
+        assert!(kinds.contains(&want), "{want:?} in {kinds:?}");
+    }
+
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    let left = scan(&out).expect("rescan");
+    assert!(
+        left.iter().all(|f| f.kind == FindingKind::AuthorCredit),
+        "{left:?}"
+    );
+    assert_eq!(left.len(), 2);
+    // Every CRC is right (png_chunks checks), IDAT is untouched, and the
+    // edited chunks were compressed again.
+    assert_eq!(png_data(&out, b"IDAT"), png_data(&src, b"IDAT"));
+    assert_eq!(png_data(&out, b"eXIf"), png_data(&src, b"eXIf"));
+    assert!(!contains(&out, b"Testville") && !contains(&out, b"SN-TEST-0001"));
+    assert_eq!(orientation(&out), orientation(&src));
+
+    let all = strip(
+        &src,
+        StripOptions {
+            author_credit: true,
+        },
+    )
+    .expect("strip");
+    assert!(scan(&all).expect("rescan").is_empty());
+    assert!(png_data(&all, b"tEXt").is_empty(), "Author chunk dropped");
+}
+
+#[test]
+fn m9_png_compressed_text_is_capped_and_checked() {
+    let mut chunks = png_chunks(&fixture("clean.png"));
+    let iend = chunks.pop().expect("IEND");
+    // A truncated stream, then an unknown compression method.
+    let z = zlib_stored(&xmp_packet(&[(NS_EXIF, "exif", "GPSLatitude", "1")]));
+    let cut = text_chunk(b"iTXt", "XML:com.adobe.xmp", &z[..z.len() - 6]);
+    let bad = png(&[chunks.clone(), vec![cut, iend.clone()]].concat());
+    assert_eq!(
+        scan(&bad),
+        Err(media_meta::MetaError::Malformed("zlib stream"))
+    );
+    let (typ, mut d) = text_chunk(b"zTXt", "Raw profile type exif", &z);
+    d[22] = 9;
+    let bad = png(&[chunks.clone(), vec![(typ, d), iend.clone()]].concat());
+    assert_eq!(
+        scan(&bad),
+        Err(media_meta::MetaError::Unsupported(
+            "PNG text compression method"
+        ))
+    );
+    // A raw profile that claims more than it holds.
+    let lie = text_chunk(b"tEXt", "Raw profile type exif", b"\nexif\n  999\n00");
+    let bad = png(&[chunks, vec![lie, iend]].concat());
+    assert_eq!(
+        strip(&bad, StripOptions::default()),
+        Err(media_meta::MetaError::Truncated("PNG raw profile"))
+    );
 }

@@ -252,3 +252,90 @@ pub fn ext_xmp_chunk(guid: &[u8; 32], full: usize, off: usize, data: &[u8]) -> V
     p.extend_from_slice(data);
     segment(0xE1, &p)
 }
+
+/// PNG chunks as `(type, data)`, up to `IEND`, checking every CRC.
+pub fn png_chunks(b: &[u8]) -> Vec<([u8; 4], Vec<u8>)> {
+    assert!(b.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let mut out = Vec::new();
+    let mut p = 8;
+    while p < b.len() {
+        let len = u32::from_be_bytes(b[p..p + 4].try_into().unwrap()) as usize;
+        let typ: [u8; 4] = b[p + 4..p + 8].try_into().unwrap();
+        let data = b[p + 8..p + 8 + len].to_vec();
+        let crc = u32::from_be_bytes(b[p + 8 + len..p + 12 + len].try_into().unwrap());
+        assert_eq!(
+            crc,
+            png_crc(&typ, &data),
+            "CRC of {}",
+            String::from_utf8_lossy(&typ)
+        );
+        out.push((typ, data));
+        p += 12 + len;
+        if &typ == b"IEND" {
+            break;
+        }
+    }
+    out
+}
+
+/// A PNG from `(type, data)` chunks.
+pub fn png(chunks: &[([u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (typ, data) in chunks {
+        b.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        b.extend_from_slice(typ);
+        b.extend_from_slice(data);
+        b.extend_from_slice(&png_crc(typ, data).to_be_bytes());
+    }
+    b
+}
+
+/// CRC-32 as PNG uses it, bit by bit (independent of the crate's table).
+pub fn png_crc(typ: &[u8], data: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &x in typ.iter().chain(data) {
+        c ^= u32::from(x);
+        for _ in 0..8 {
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+        }
+    }
+    !c
+}
+
+/// The data of every chunk of one type, in order.
+pub fn png_data(b: &[u8], typ: &[u8; 4]) -> Vec<Vec<u8>> {
+    png_chunks(b)
+        .into_iter()
+        .filter(|(t, _)| t == typ)
+        .map(|(_, d)| d)
+        .collect()
+}
+
+/// A zlib stream of stored (uncompressed) deflate blocks, built by hand so
+/// the tests don't depend on the crate's own deflate.
+pub fn zlib_stored(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = if data.is_empty() {
+        vec![&[]]
+    } else {
+        data.chunks(0xFFFF).collect()
+    };
+    for (i, block) in blocks.iter().enumerate() {
+        out.push(u8::from(i + 1 == blocks.len()));
+        let len = block.len() as u16;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&(!len).to_le_bytes());
+        out.extend_from_slice(block);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in data {
+        a = (a + u32::from(x)) % 65521;
+        b = (b + a) % 65521;
+    }
+    out.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    out
+}

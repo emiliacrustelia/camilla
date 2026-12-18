@@ -127,3 +127,86 @@ fn dec19_jpeg_clean_control_is_byte_identical() {
     assert_eq!(strip(&src, StripOptions::default()).expect("strip"), src);
     assert_eq!(strip(&src, ALL).expect("strip"), src);
 }
+
+/// The PNG chunk types in order.
+fn png_types(b: &[u8]) -> Vec<[u8; 4]> {
+    png_chunks(b).into_iter().map(|(t, _)| t).collect()
+}
+
+#[test]
+fn m12b_png_detection_matches_s12() {
+    let f = scan(&fixture("sensitive.png")).expect("scan");
+    assert_eq!(s12_counts(&f), [10, 11, 3, 6, 6]);
+    let containers: Vec<&str> = f.iter().map(|x| x.container.as_str()).collect();
+    for c in ["eXIf", "iTXt XMP", "zTXt Raw profile type iptc"] {
+        assert!(containers.contains(&c), "{c}");
+    }
+}
+
+#[test]
+fn m12b_png_raw_profile_detection_matches_s12() {
+    let f = scan(&fixture("rawprofile.png")).expect("scan");
+    assert_eq!(s12_counts(&f), [7, 0, 1, 2, 2]);
+    assert!(
+        f.iter()
+            .all(|x| x.container == "tEXt Raw profile type exif")
+    );
+}
+
+#[test]
+fn m12b_png_gps_stripped_losslessly() {
+    let src = fixture("sensitive.png");
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    assert_stripped(&src, &out);
+    // Every CRC checks out (png_chunks asserts it), the chunk order is
+    // kept, and IDAT, IHDR and the ICC profile are byte-identical.
+    assert_eq!(png_types(&out), png_types(&src));
+    for typ in [b"IHDR", b"iCCP", b"IDAT", b"IEND"] {
+        assert_eq!(png_data(&out, typ), png_data(&src, typ));
+    }
+    // eXIf and the uncompressed XMP keep their length; the IPTC zTXt is
+    // compressed again, so its size may change.
+    assert_eq!(
+        png_data(&out, b"eXIf")[0].len(),
+        png_data(&src, b"eXIf")[0].len()
+    );
+    assert_eq!(
+        png_data(&out, b"iTXt")[0].len(),
+        png_data(&src, b"iTXt")[0].len()
+    );
+    assert_eq!(orientation(&out).expect("o").exif, Some(6));
+}
+
+#[test]
+fn d10_png_author_credit_kept_by_default_removed_when_ticked() {
+    let src = fixture("sensitive.png");
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    assert_eq!(
+        of_kind(&scan(&out).expect("rescan"), FindingKind::AuthorCredit).len(),
+        6
+    );
+    let all = assert_stripped_all(&src);
+    assert_eq!(png_data(&all, b"IDAT"), png_data(&src, b"IDAT"));
+}
+
+#[test]
+fn m12b_png_raw_profile_stripped_in_place() {
+    let src = fixture("rawprofile.png");
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    assert_stripped(&src, &out);
+    // S12: 1641 -> 1641; the profile is rewritten digit by digit.
+    assert_eq!(out.len(), src.len());
+    assert_eq!(png_data(&out, b"IDAT"), png_data(&src, b"IDAT"));
+    assert_eq!(orientation(&out).expect("o").exif, None);
+    let all = assert_stripped_all(&src);
+    assert_eq!(all.len(), src.len());
+}
+
+#[test]
+fn dec19_png_clean_control_is_byte_identical() {
+    let src = fixture("clean.png");
+    assert!(scan(&src).expect("scan").is_empty());
+    assert_eq!(orientation(&src).expect("o").exif, Some(6));
+    assert_eq!(strip(&src, StripOptions::default()).expect("strip"), src);
+    assert_eq!(strip(&src, ALL).expect("strip"), src);
+}

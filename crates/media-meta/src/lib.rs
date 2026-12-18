@@ -48,9 +48,13 @@
 //!   EOI except metadata segments is copied byte for byte. Data after EOI is
 //!   dropped, and with it the APP2 MPF index, which only describes the
 //!   images that were there.
-//! - **PNG:** an edited chunk gets a fresh CRC. A compressed text chunk is
-//!   inflated, edited and compressed again, so its size changes. `IDAT` and
-//!   every other chunk are copied byte for byte.
+//! - **PNG:** an edited chunk keeps its place and type and gets a fresh CRC.
+//!   A compressed text chunk is inflated, edited and compressed again, so
+//!   its size changes. A raw profile whose payload keeps its length is
+//!   rewritten digit by digit; one that shrinks (IPTC) is written out again
+//!   in ImageMagick's layout. With author credit ticked, `Author` and
+//!   `Copyright` text chunks are dropped. `IDAT` and every other chunk are
+//!   copied byte for byte.
 //! - **WebP:** the `EXIF` and `XMP ` chunks are edited in place at the same
 //!   length; no chunk header or `VP8X` flag changes.
 //! - **HEIC:** the Exif and XMP item payloads are overwritten in place at the
@@ -105,8 +109,10 @@ mod bytes;
 mod error;
 mod iptc;
 mod jpeg;
+mod png;
 mod tiff;
 mod xmp;
+mod zlib;
 
 pub use error::MetaError;
 
@@ -269,7 +275,8 @@ fn scan_format(format: Format, bytes: &[u8]) -> Result<Vec<Finding>, MetaError> 
     let mut out = Vec::new();
     match format {
         Format::Jpeg => jpeg::scan(bytes, &mut out)?,
-        Format::Png | Format::Webp | Format::Heic => {
+        Format::Png => png::scan(bytes, &mut out)?,
+        Format::Webp | Format::Heic => {
             return Err(MetaError::Unsupported("format not built yet"));
         }
     }
@@ -289,7 +296,8 @@ pub fn strip(bytes: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> {
     }
     let out = match format {
         Format::Jpeg => jpeg::strip(bytes, opts)?,
-        Format::Png | Format::Webp | Format::Heic => {
+        Format::Png => png::strip(bytes, opts)?,
+        Format::Webp | Format::Heic => {
             return Err(MetaError::Unsupported("format not built yet"));
         }
     };
@@ -330,9 +338,8 @@ pub fn orientation(bytes: &[u8]) -> Result<Orientation, MetaError> {
 fn orientation_format(format: Format, bytes: &[u8]) -> Result<Orientation, MetaError> {
     match format {
         Format::Jpeg => jpeg::orientation(bytes),
-        Format::Png | Format::Webp | Format::Heic => {
-            Err(MetaError::Unsupported("format not built yet"))
-        }
+        Format::Png => png::orientation(bytes),
+        Format::Webp | Format::Heic => Err(MetaError::Unsupported("format not built yet")),
     }
 }
 
