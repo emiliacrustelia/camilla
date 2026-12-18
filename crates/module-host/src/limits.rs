@@ -18,6 +18,15 @@ pub const MAX_RETURN_BYTES: u64 = 64 << 20;
 /// around a module frame, so a module that used its whole budget doesn't
 /// make render-core trap on the way out (DEC-16, S04).
 pub const RC_BOOKKEEPING_MS: u64 = 100;
+/// The largest `main` one `render` may return, checked at the render
+/// boundary before render-core sees it (01 §4.3, 04 M9; plan-13 G).
+pub const MAX_OUTPUT_MAIN_BYTES: usize = 16 << 20;
+/// The largest aux file one `render` may return (01 §4.3, 04 M9).
+pub const MAX_AUX_FILE_BYTES: usize = 16 << 20;
+/// Aux files one `render` may return (04 M9; plan-13 G).
+pub const MAX_AUX_FILES: usize = 64;
+/// `main` and every aux file of one output together (04 M9; plan-13 G).
+pub const MAX_OUTPUT_BYTES: usize = 64 << 20;
 /// Wall-clock limit for one site build (decision C).
 pub const BUILD_TIME_LIMIT_MS: u64 = 300_000;
 /// Deltas [`crate::rc::RenderCoreHost`] keeps since the last successful

@@ -378,6 +378,18 @@ impl RenderCoreHost {
         Ok(r.map_err(|ds| from_wit_list(ds, &Origin::RenderCore)))
     }
 
+    /// Runs a render-core export with a deadline of its own, at most the
+    /// largest per-call deadline: a `build.*` call in a site build
+    /// (plan-13 F, 04 M9), through [`crate::linker::ModuleHost::build_call`].
+    pub fn call_within<T>(
+        &mut self,
+        deadline_ms: u64,
+        f: impl FnOnce(&RenderCore, &mut Store<RcState>) -> wasmtime::Result<T>,
+    ) -> Result<T, Trapped> {
+        self.start_top_level(deadline_ms.min(MAX_DEADLINE_MS));
+        self.invoke(f)
+    }
+
     /// Runs any render-core export directly, with the largest deadline
     /// (host-function fixtures, determinism runs).
     pub fn call<T>(

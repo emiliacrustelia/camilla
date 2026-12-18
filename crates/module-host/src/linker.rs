@@ -37,17 +37,20 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Engine, Store};
 
 use crate::codes::{
-    E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_RETURN, E_HOST_BUSY, E_MODULE_CHAIN,
-    E_MODULE_DEPTH, E_MODULE_DIAGNOSTIC, E_MODULE_IMPORTS, E_MODULE_NO_PARENT, E_MODULE_TRAP,
+    E_AUX_NAME, E_BUDGET, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_RETURN, E_HOST_BUSY,
+    E_MODULE_CHAIN, E_MODULE_DEPTH, E_MODULE_DIAGNOSTIC, E_MODULE_IMPORTS, E_MODULE_NO_PARENT,
+    E_MODULE_TRAP,
 };
 use crate::install::{WIT_PACKAGE, check_imports};
 use crate::limiter::Limiter;
 use crate::limits::{
-    BUILD_TIME_LIMIT_MS, MAX_CHAIN_DEPTH, MAX_DEADLINE_MS, MAX_MODULE_DIAGNOSTICS, MAX_RETURN_BYTES,
+    BUILD_TIME_LIMIT_MS, MAX_AUX_FILE_BYTES, MAX_AUX_FILES, MAX_CHAIN_DEPTH, MAX_DEADLINE_MS,
+    MAX_MODULE_DIAGNOSTICS, MAX_OUTPUT_BYTES, MAX_OUTPUT_MAIN_BYTES, MAX_RETURN_BYTES,
 };
 use crate::pool::{self, CallPool};
+use crate::rc::bindings::RenderCore;
 use crate::rc::bindings::exports::site::module as rcx;
-use crate::rc::{self, RenderCoreHost, TrapKind, Trapped, trap_summary};
+use crate::rc::{self, RcState, RenderCoreHost, TrapKind, Trapped, trap_summary};
 use crate::{HostEngine, HostError};
 
 /// Bindings for the `content-module` world (01 §4.1). Every import may
@@ -418,7 +421,9 @@ impl ModuleHost {
     }
 
     /// `renderer.render` for one entry, as a top-level call (01 §4.3, §2.6).
-    /// Aux file names are checked at this boundary (`E-AUX-NAME`).
+    /// Aux file names are checked at this boundary (`E-AUX-NAME`), and so
+    /// are the output caps (`E-BUDGET`, [`output_over_caps`]): render-core
+    /// never sees an output a check refuses.
     pub fn render(
         &self,
         module: &Arc<LoadedModule>,
@@ -457,9 +462,71 @@ impl ModuleHost {
                 None
             }
         });
+        let value = value.and_then(|o| {
+            let over = output_over_caps(&o, &module.id, &inst.id);
+            if over.is_empty() {
+                Some(o)
+            } else {
+                out.diagnostics.extend(over);
+                None
+            }
+        });
         Ok(CallOutcome {
             value,
             diagnostics: out.diagnostics,
+        })
+    }
+
+    /// A `build.*` call into render-core during a site build (01 §4.3,
+    /// 04 M9; plan-13 F): the largest per-call deadline, 10 s, or what is
+    /// left of the build's budget when that is less. `call` names the WIT
+    /// function and `entry` the entry, for the diagnostic when time runs
+    /// out: `E-BUDGET-DEADLINE` past the 10 s, `E-BUDGET-BUILD` past the
+    /// build's limit. `Ok(Err(..))` is a call that didn't finish; a trap
+    /// rebuilds render-core, as every trap does.
+    pub fn build_call<T>(
+        &self,
+        build: &BuildBudget,
+        call: &str,
+        entry: Option<&str>,
+        f: impl FnOnce(&RenderCore, &mut Store<RcState>) -> wasmtime::Result<T>,
+    ) -> Result<Result<T, Box<Diagnostic>>, HostError> {
+        let whom = entry.map_or_else(String::new, |e| format!(" for {e}"));
+        let over_build = || {
+            Box::new(
+                Diagnostic::error(
+                    E_BUDGET_BUILD,
+                    format!(
+                        "render-core's {call}{whom} didn't finish: the build passed its {} s \
+                         time limit",
+                        BUILD_TIME_LIMIT_MS / 1000
+                    ),
+                )
+                .with_origin(Origin::Host),
+            )
+        };
+        let remaining = build.remaining_ms();
+        if remaining == 0 {
+            return Ok(Err(over_build()));
+        }
+        let deadline = remaining.min(MAX_DEADLINE_MS);
+        let mut rc = self.render_core()?;
+        Ok(match rc.call_within(deadline, f) {
+            Ok(v) => Ok(v),
+            Err(t) if t.kind == TrapKind::Deadline && deadline < MAX_DEADLINE_MS => {
+                Err(over_build())
+            }
+            Err(t) if t.kind == TrapKind::Deadline => Err(Box::new(
+                Diagnostic::error(
+                    E_BUDGET_DEADLINE,
+                    format!(
+                        "render-core's {call}{whom} passed its {} s limit",
+                        MAX_DEADLINE_MS / 1000
+                    ),
+                )
+                .with_origin(Origin::Host),
+            )),
+            Err(t) => Err(t.diagnostic),
         })
     }
 
@@ -606,6 +673,51 @@ fn run_top_level<T>(
         }
     };
     Ok(CallOutcome { value, diagnostics })
+}
+
+/// The output caps at the render boundary (01 §4.3, 04 M9; plan-13 G):
+/// `main`, each aux file, their number and their total. Each cap passed
+/// gives one `E-BUDGET` that names the module and the instance.
+fn output_over_caps(o: &imp::types::Output, module: &ModuleId, instance: &str) -> Vec<Diagnostic> {
+    let refuse = |what: String| {
+        Diagnostic::error(E_BUDGET, format!("{module} ({instance}) returned {what}"))
+            .with_origin(Origin::Host)
+    };
+    let mib = |n: usize| n >> 20;
+    let mut over = Vec::new();
+    let main = o.page.as_ref().map_or(0, |p| p.main.len());
+    if main > MAX_OUTPUT_MAIN_BYTES {
+        over.push(refuse(format!(
+            "a page part of {main} bytes; the limit is {} MiB",
+            mib(MAX_OUTPUT_MAIN_BYTES)
+        )));
+    }
+    if o.aux_files.len() > MAX_AUX_FILES {
+        over.push(refuse(format!(
+            "{} aux files; the limit is {MAX_AUX_FILES}",
+            o.aux_files.len()
+        )));
+    }
+    for (name, data) in &o.aux_files {
+        if data.len() > MAX_AUX_FILE_BYTES {
+            over.push(refuse(format!(
+                "the aux file {name:?} of {} bytes; the limit is {} MiB",
+                data.len(),
+                mib(MAX_AUX_FILE_BYTES)
+            )));
+        }
+    }
+    let total = o
+        .aux_files
+        .iter()
+        .fold(main, |sum, (_, data)| sum.saturating_add(data.len()));
+    if total > MAX_OUTPUT_BYTES {
+        over.push(refuse(format!(
+            "{total} bytes in all; the limit is {} MiB",
+            mib(MAX_OUTPUT_BYTES)
+        )));
+    }
+    over
 }
 
 fn build_over(module: &ModuleId, instance: Option<&str>) -> Diagnostic {
@@ -949,7 +1061,7 @@ impl ModState {
     /// returned against the call's budget.
     fn forward<R, T: Returned>(
         &mut self,
-        f: impl FnOnce(&rc::bindings::RenderCore, &mut Store<rc::RcState>) -> wasmtime::Result<R>,
+        f: impl FnOnce(&RenderCore, &mut Store<RcState>) -> wasmtime::Result<R>,
         convert: impl FnOnce(R) -> T,
     ) -> wasmtime::Result<T> {
         let r = self
