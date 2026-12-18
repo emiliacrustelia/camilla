@@ -39,6 +39,8 @@ engine = { path = "../engine" }
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 futures = "0.3.34"
 getrandom = "0.4.4"
+# Upload findings and the strip options (D10, DEC-19), as engine uses it.
+media-meta = { path = "../media-meta" }
 model = { path = "../model" }
 module-host = { path = "../module-host" }
 serde = { version = "1.0.230", features = ["derive"] }
