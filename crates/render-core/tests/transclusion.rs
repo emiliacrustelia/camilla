@@ -339,8 +339,14 @@ fn tr5_fragments_json_shape() {
     assert_eq!(v["x"]["html"], one);
     assert_eq!(rc.fragments_json("b").unwrap(), None);
     assert!(rc.fragments_json("gone").is_err());
-    // A draft has no fragments.json in the publish profile: it has no page.
-    assert!(core("publish", &site()).fragments_json("c").is_err());
+    // A draft has no fragments.json in the publish profile: it has no page,
+    // and its ID is unknown there, like a missing one (T4.7, DEC-28).
+    let publish = core("publish", &site());
+    let draft = publish.fragments_json("c").unwrap_err();
+    let gone = publish.fragments_json("gone").unwrap_err();
+    assert_eq!(draft.len(), 1, "{draft:?}");
+    assert_eq!(draft[0].code, "E-SNAPSHOT", "{draft:?}");
+    assert_eq!(draft[0].message.replace("'c'", "'gone'"), gone[0].message);
 }
 
 /// A copy that can't be made (raw HTML deeper than the sanitizer takes)
