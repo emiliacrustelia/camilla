@@ -539,3 +539,61 @@ async fn status_reports_the_workspace() {
     assert_eq!(j["workspace"]["errors"], json!([]), "{j}");
     assert_eq!(j["workspace"]["entries"], 1, "{j}");
 }
+
+/// 04 M4, security review finding 4: the session's capability is in
+/// `frame-src` only on an admitted, successful `GET /` (the editor
+/// document), never on a refused request, an asset, the boot page or an
+/// error, so fewer responses carry it.
+#[tokio::test]
+async fn m4_capability_only_on_the_editor_document() {
+    let svc = Svc::new().await;
+    let s = svc.session().await;
+    let get = |path: &str, host: &str, site: Option<&str>| {
+        let mut r = axum::http::Request::builder()
+            .uri(path)
+            .header("host", host)
+            .header("cookie", &s.cookie);
+        if let Some(site) = site {
+            r = r.header("sec-fetch-site", site);
+        }
+        r.body(Body::empty()).unwrap()
+    };
+    for (path, host, site) in [
+        ("/ui/boot.js", HOST, None),
+        ("/boot", HOST, None),
+        ("/nope", HOST, None),
+        ("/", HOST, Some("cross-site")),
+        ("/", "evil.example:4321", None),
+    ] {
+        let res = svc.send(get(path, host, site)).await;
+        let csp = header(res.headers(), "content-security-policy");
+        assert!(
+            csp.contains("frame-src 'none'"),
+            "{path} {host} {site:?}: {csp}"
+        );
+        assert!(!csp.contains("/p/"), "{path}: {csp}");
+    }
+    let res = svc.send(get("/", HOST, Some("none"))).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        header(res.headers(), "content-security-policy")
+            .contains("frame-src http://127.0.0.1:4321/p/")
+    );
+}
+
+/// The boot exchange answers bad JSON with the API's own 400, never the
+/// parser's text about the body.
+#[tokio::test]
+async fn boot_with_bad_json_is_the_apis_400() {
+    let svc = Svc::new().await;
+    for body in ["{\"token\": 5}", "not json", "{}"] {
+        let r = req(Method::POST, "/api/v1/boot")
+            .header("origin", ORIGIN)
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let res = svc.send(r).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(json(res).await["error"]["code"], "json", "{body}");
+    }
+}
