@@ -1,0 +1,217 @@
+//! Test helpers: builders for small synthetic images, fixture loading, and
+//! independent readers for the coded image data the strip must keep
+//! byte-identical (DEC-19, S12 "coded data").
+//!
+//! Each test file uses a different subset. Test helpers may panic
+//! (.claude/rules/rust.md: unwrap and expect in tests only).
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use media_meta::{Finding, FindingKind};
+
+/// A fixture from `tests/fixtures/` (copied byte-exact from
+/// `spikes/04-metadata/fixtures/`, S12).
+pub fn fixture(name: &str) -> Vec<u8> {
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// One TIFF entry: the value bytes are already in the TIFF's byte order.
+#[derive(Debug, Clone)]
+pub struct Ent {
+    pub tag: u16,
+    pub typ: u16,
+    pub value: Vec<u8>,
+}
+
+fn type_size(typ: u16) -> usize {
+    match typ {
+        3 | 8 => 2,
+        4 | 9 | 11 => 4,
+        5 | 10 | 12 => 8,
+        _ => 1,
+    }
+}
+
+pub fn ascii(tag: u16, s: &str) -> Ent {
+    let mut value = s.as_bytes().to_vec();
+    value.push(0);
+    Ent { tag, typ: 2, value }
+}
+
+pub fn short(tag: u16, v: u16, le: bool) -> Ent {
+    let value = if le { v.to_le_bytes() } else { v.to_be_bytes() }.to_vec();
+    Ent { tag, typ: 3, value }
+}
+
+pub fn long(tag: u16, v: u32, le: bool) -> Ent {
+    let value = if le { v.to_le_bytes() } else { v.to_be_bytes() }.to_vec();
+    Ent { tag, typ: 4, value }
+}
+
+pub fn undefined(tag: u16, bytes: &[u8]) -> Ent {
+    Ent {
+        tag,
+        typ: 7,
+        value: bytes.to_vec(),
+    }
+}
+
+pub fn rationals(tag: u16, vals: &[(u32, u32)], le: bool) -> Ent {
+    let mut value = Vec::new();
+    for &(n, d) in vals {
+        for v in [n, d] {
+            value.extend(if le { v.to_le_bytes() } else { v.to_be_bytes() });
+        }
+    }
+    Ent { tag, typ: 5, value }
+}
+
+/// A TIFF payload with IFD0, and an Exif and a GPS IFD when their lists are
+/// not empty (their pointers are added to IFD0).
+pub fn tiff(le: bool, mut ifd0: Vec<Ent>, exif: Vec<Ent>, gps: Vec<Ent>) -> Vec<u8> {
+    let ifd_len = |n: usize| 2 + 12 * n + 4;
+    let n0 = ifd0.len() + usize::from(!exif.is_empty()) + usize::from(!gps.is_empty());
+    let exif_pos = 8 + ifd_len(n0);
+    let gps_pos = exif_pos
+        + if exif.is_empty() {
+            0
+        } else {
+            ifd_len(exif.len())
+        };
+    let data_pos = gps_pos
+        + if gps.is_empty() {
+            0
+        } else {
+            ifd_len(gps.len())
+        };
+    if !exif.is_empty() {
+        ifd0.push(long(0x8769, exif_pos as u32, le));
+    }
+    if !gps.is_empty() {
+        ifd0.push(long(0x8825, gps_pos as u32, le));
+    }
+    let u16b = |v: u16| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    let u32b = |v: u32| if le { v.to_le_bytes() } else { v.to_be_bytes() };
+    let mut out = vec![0u8; data_pos];
+    out[0..4].copy_from_slice(if le { b"II\x2a\x00" } else { b"MM\x00\x2a" });
+    out[4..8].copy_from_slice(&u32b(8));
+    let mut extra: Vec<u8> = Vec::new();
+    for (pos, mut ents) in [(8, ifd0), (exif_pos, exif), (gps_pos, gps)] {
+        if ents.is_empty() {
+            continue;
+        }
+        ents.sort_by_key(|e| e.tag);
+        out[pos..pos + 2].copy_from_slice(&u16b(ents.len() as u16));
+        for (i, e) in ents.iter().enumerate() {
+            let at = pos + 2 + 12 * i;
+            out[at..at + 2].copy_from_slice(&u16b(e.tag));
+            out[at + 2..at + 4].copy_from_slice(&u16b(e.typ));
+            let count = (e.value.len() / type_size(e.typ)) as u32;
+            out[at + 4..at + 8].copy_from_slice(&u32b(count));
+            if e.value.len() <= 4 {
+                out[at + 8..at + 8 + e.value.len()].copy_from_slice(&e.value);
+            } else {
+                let off = (data_pos + extra.len()) as u32;
+                out[at + 8..at + 12].copy_from_slice(&u32b(off));
+                extra.extend_from_slice(&e.value);
+                if extra.len() % 2 == 1 {
+                    extra.push(0);
+                }
+            }
+        }
+    }
+    out.extend(extra);
+    out
+}
+
+/// A marker segment.
+pub fn segment(marker: u8, payload: &[u8]) -> Vec<u8> {
+    let mut v = vec![0xFF, marker];
+    v.extend_from_slice(&((payload.len() + 2) as u16).to_be_bytes());
+    v.extend_from_slice(payload);
+    v
+}
+
+/// A one-scan SOS with stuffed zeros and a restart marker, then EOI.
+pub const JPEG_SCAN: &[u8] = &[
+    0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, 0x12, 0xFF, 0x00, 0x34, 0xFF, 0xD0,
+    0x56, 0xFF, 0xD9,
+];
+
+/// SOI, the segments, [`JPEG_SCAN`], then `trailer`.
+pub fn jpeg(segments: &[Vec<u8>], trailer: &[u8]) -> Vec<u8> {
+    let mut v = vec![0xFF, 0xD8];
+    for s in segments {
+        v.extend_from_slice(s);
+    }
+    v.extend_from_slice(JPEG_SCAN);
+    v.extend_from_slice(trailer);
+    v
+}
+
+/// An APP1 Exif segment.
+pub fn app1_exif(tiff: &[u8]) -> Vec<u8> {
+    let mut p = b"Exif\0\0".to_vec();
+    p.extend_from_slice(tiff);
+    segment(0xE1, &p)
+}
+
+/// JPEG coded data: from the first SOS to the first EOI after it (true for
+/// one-scan baseline files such as the fixtures, whose scan data can't hold
+/// FF D9).
+pub fn jpeg_coded(b: &[u8]) -> &[u8] {
+    let mut p = 2;
+    while b[p] == 0xFF && b[p + 1] != 0xDA {
+        let len = u16::from_be_bytes([b[p + 2], b[p + 3]]) as usize;
+        p += 2 + len;
+    }
+    let eoi = p
+        + b[p..]
+            .windows(2)
+            .position(|w| w == [0xFF, 0xD9])
+            .expect("EOI")
+        + 2;
+    &b[p..eoi]
+}
+
+/// The payloads of every JPEG segment before SOS: (marker, payload).
+pub fn jpeg_segments(b: &[u8]) -> Vec<(u8, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut p = 2;
+    while b[p] == 0xFF && b[p + 1] != 0xDA {
+        let len = u16::from_be_bytes([b[p + 2], b[p + 3]]) as usize;
+        out.push((b[p + 1], b[p + 4..p + 2 + len].to_vec()));
+        p += 2 + len;
+    }
+    out
+}
+
+/// Whether `needle` occurs in `hay`.
+pub fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Findings of one kind.
+pub fn of_kind(f: &[Finding], kind: FindingKind) -> Vec<&Finding> {
+    f.iter().filter(|x| x.kind == kind).collect()
+}
+
+/// S12's detection table splits location into GPS and other location: GPS
+/// is the EXIF GPS IFD and the XMP `exif:GPS*` properties.
+pub fn is_gps(f: &Finding) -> bool {
+    f.kind == FindingKind::Location
+        && (f.field.starts_with("EXIF GPS") || f.field.starts_with("XMP exif:GPS"))
+}
+
+/// Counts in S12's Detection table order: GPS, Location, Owner, Serial,
+/// Author.
+pub fn s12_counts(f: &[Finding]) -> [usize; 5] {
+    let gps = f.iter().filter(|x| is_gps(x)).count();
+    [
+        gps,
+        of_kind(f, FindingKind::Location).len() - gps,
+        of_kind(f, FindingKind::Owner).len(),
+        of_kind(f, FindingKind::Serial).len(),
+        of_kind(f, FindingKind::AuthorCredit).len(),
+    ]
+}
