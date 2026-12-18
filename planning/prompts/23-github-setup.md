@@ -59,7 +59,7 @@ Also build the permission re-request flow (02 J7), logout, and "Connect existing
    7. **custom domain** (optional, M17): show the `_github-pages-challenge-<login>` TXT record and **require verification before** `PUT /pages {cname}`; warn about wildcard DNS; poll `GET /pages/health` and `GET /pages` until the certificate is ready, then set `https_enforced`;
    8. **drop setup-only permissions** (D14): guide the user to set Administration, Workflows and Pages to *No access*; poll until the installation shows the reduced set (no token refresh needed, S02).
 5. **Re-request flow** (02 J7.3, Design 27c–d): a dialog naming the permission, the task and how long; the two GitHub steps (add on the app settings, approve on the installation); poll; run the task; then step down again. The persistent banner (Design 8, 27b) while extra permissions are granted.
-6. **`site-editor doctor --permissions`**: print and verify the steps (02 J7.4). `doctor` also checks the custom domain's DNS and verification (M17), and flags elevated permissions (M13).
+6. **`camilla doctor --permissions`**: print and verify the steps (02 J7.4). `doctor` also checks the custom domain's DNS and verification (M17), and flags elevated permissions (M13).
 7. **Connect existing site** (J8.4): re-register the app (secrets can't be recovered), clone, install the locked modules (with the install prompt showing hash and source), and offer an open `save/*` PR as "continue the unfinished save".
 8. **UI:**
    - the onboarding wizard (Design 9: stepper, step cards, status rows, repo picker, permission list with setup-only badges, copyable DNS values, external-link buttons, errors with retry, resume after closing the tab, live region);

@@ -5,7 +5,7 @@
 
 ## Goal
 
-Let the author see, install, link and remove modules, with their declared checks and waivers shown read-only (Design 19). Ship the module-authoring command line (`site-editor module new|build|pack|test|link`), so the author can write her own modules in Rust + TS/CSS (requirements M4, M5).
+Let the author see, install, link and remove modules, with their declared checks and waivers shown read-only (Design 19). Ship the module-authoring command line (`camilla module new|build|pack|test|link`), so the author can write her own modules in Rust + TS/CSS (requirements M4, M5).
 
 ## Read first
 
@@ -56,7 +56,7 @@ Let the author see, install, link and remove modules, with their declared checks
 
 ## Acceptance criteria
 
-- `cargo test -p site-editor -p module-host --locked` passes, including the CLI integration tests.
+- `cargo test -p camilla -p module-host --locked` passes, including the CLI integration tests.
 - `pnpm -r test` passes, and the module-management end-to-end tests pass in three engines.
 - The example module builds, tests, packs and installs in CI.
 - `design-reviewer` on Design 19: no major differences.

@@ -35,7 +35,7 @@ Build a Chrome extension (which also covers Edge and Opera) and a Firefox add-on
 2. **Pairing:** a code-confirmed pairing shown in both the editor and the extension, revocable from the editor's settings. The pairing token is stored as a secret (M2 rules).
 3. **Transport, per the ✅ choice:**
    - **HTTP:** `POST /api/v1/captures` requires the paired token plus the paired extension's exact `Origin` (`chrome-extension://<id>` or `moz-extension://<uuid>`); no wildcard; `null` refused;
-   - **Native messaging:** a small host binary or a `site-editor` subcommand registered with an `allowed_origins` manifest per browser, forwarding to the running instance over the local socket (phase 14's single-instance channel).
+   - **Native messaging:** a small host binary or a `camilla` subcommand registered with an `allowed_origins` manifest per browser, forwarding to the running instance over the local socket (phase 14's single-instance channel).
 4. **Inbox** (M19): captures land in an inbox in the editor. The author reviews each one (server-side sanitization; media choice; target entry) before it becomes an excerpt (phase 41's pipeline).
 5. **UI** (Design 26): the toolbar popup (connected or not; capture), the selection bubble, the capture confirmation with a preview, the send error, options. Use the minimal `--ed-*` token sheet.
 6. **Tests:**

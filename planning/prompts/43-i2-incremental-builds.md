@@ -15,7 +15,7 @@ Make Save's build incremental **only if** full rebuilds have been measured as sl
 
 ## Preconditions and checkpoints
 
-- ✅ **Measured need.** Run `site-editor build` with timing on the user's real site (or a synthetic site the user agrees is representative), and report the build time against 02 §2.2's threshold of about 10 s. Ask the user whether to proceed.
+- ✅ **Measured need.** Run `camilla build` with timing on the user's real site (or a synthetic site the user agrees is representative), and report the build time against 02 §2.2's threshold of about 10 s. Ask the user whether to proceed.
   - If the build is under the threshold, record "not needed" and **close the phase without code**.
   - Separately, if CI checks take more than about 15 minutes per Save (02 §4.2), ask whether to adopt the affected-set check plan. It needs the user's sign-off (D16). If they approve, add it as an extra task.
 

@@ -49,7 +49,7 @@ The UI is phase 25.
    - the only parent is a freshly fetched `origin/main`;
    - `_source/` comes from the publish view; `site/` and `.site/` from the build; `.github/**` and `.site/templates.json` from `origin/main` (except in upgrade PRs); anything else from `origin/main`;
    - a tree equal to `main`'s gives "nothing to publish", except for **Run again**;
-   - the message is `Save: <n> entries (<paths>)` with the trailers `Site-Editor:`, `Render-Core:`, `Source-Tree:` and `Job:`; the author is the user's noreply identity.
+   - the message is `Save: <n> entries (<paths>)` with the trailers `Camilla:`, `Render-Core:`, `Source-Tree:` and `Job:`; the author is the user's noreply identity.
 4. **Push** (02 §2.4): `--force-with-lease` to a new `save/<yyyymmdd-hhmmss>-<rand4>`, or to the open save branch (the lease expects the last pushed tip). The push names **exactly one ref**. A rejected lease means fetch, recompose and push again. GH013 stops the job and shows the secret's location.
 5. **PR and auto-merge** (M10):
    - find or create the PR (`head=<owner>:<branch>`);
@@ -67,14 +67,14 @@ The UI is phase 25.
 9. **Discard and recover** (DEC-13, D13; 02 J6.4–J6.5):
    - close the PR and delete the branch;
    - revert the covered entries to their live versions, and remove entries that were new in the save;
-   - store the pre-discard versions in `refs/site-editor/discarded/<job>` (local only, **never pushed**);
+   - store the pre-discard versions in `refs/camilla/discarded/<job>` (local only, **never pushed**);
    - `GET /discarded` lists the last 30 days;
    - `POST /discarded/{job}/restore` writes the entries back as *changed since live*, and asks mine, theirs or merge on conflict;
    - prune after 30 days;
    - also prune `save/*` branches whose PRs closed more than 7 days ago (never one with an open PR).
 10. **Template drift and upgrades** (02 §4.9):
     - check against `main` at start and before every Save, using phase 22's classifier;
-    - *behind* offers an upgrade PR on `site-editor/templates-v<N>` (needs Workflows: write, and Administration: write for settings changes; request them through phase 23's re-request flow, then step down);
+    - *behind* offers an upgrade PR on `camilla/templates-v<N>` (needs Workflows: write, and Administration: write for settings changes; request them through phase 23's re-request flow, then step down);
     - *modified* offers restore (via PR) or adopt as user-owned (with the warning);
     - *missing* restores via PR.
 11. **API:** `POST /publish`, `/publish/{job}/local-results`, `/publish/{job}/run-again`, `/publish/{job}/discard`, `GET /discarded`, `POST /discarded/{job}/restore`. Job events go on the change feed.
@@ -87,7 +87,7 @@ The UI is phase 25.
     - Discard, then Restore with a conflict;
     - Run again;
     - superseding and coalescing;
-    - **M12:** a draft entry and a draft-only image are absent from the commit, `index.json` and the remote; no `refs/site-editor/*` ever reaches the remote (T6.9);
+    - **M12:** a draft entry and a draft-only image are absent from the commit, `index.json` and the remote; no `refs/camilla/*` ever reaches the remote (T6.9);
     - the secret scan blocks a fake `ghu_TESTTEST…` in an entry.
 
 ## Security actions
@@ -97,7 +97,7 @@ The UI is phase 25.
 ## Acceptance criteria
 
 - `cargo test -p publish --locked` passes, including the full mock-GitHub suite above.
-- A dry run with the mock: `site-editor` publishes `tests/sites/blog` through to `live`, and the journal shows every state.
+- A dry run with the mock: `camilla` publishes `tests/sites/blog` through to `live`, and the journal shows every state.
 - A grep of the mock remote's refs shows only `refs/heads/main` and `refs/heads/save/*`.
 - `security-reviewer`: no High findings open.
 

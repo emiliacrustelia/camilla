@@ -5,7 +5,7 @@
 
 ## Goal
 
-Package `site-editor` for desktop use (E6):
+Package `camilla` for desktop use (E6):
 
 - a signed and notarized macOS app (with OpenSSL linked statically through git2's `vendored-openssl`, DEC-18, so the binary doesn't depend on Homebrew's `libssl`);
 - a signed Windows MSI;
@@ -32,7 +32,7 @@ Package `site-editor` for desktop use (E6):
 ## Tasks
 
 1. **dist** (formerly cargo-dist) configuration: shell and PowerShell installers, a Homebrew formula and an MSI (01 §1.4). Per-user install locations (T11.3).
-2. **macOS:** a universal binary in a `.app` bundle with a dmg (a custom CI step, since dist has no dmg): codesign with hardened runtime, notarize with `notarytool`, staple. The app icon runs `site-editor open`.
+2. **macOS:** a universal binary in a `.app` bundle with a dmg (a custom CI step, since dist has no dmg): codesign with hardened runtime, notarize with `notarytool`, staple. The app icon runs `camilla open`.
 3. **Windows:** a signed MSI (Azure Artifact Signing via OIDC with RFC 3161 timestamps, or the S18 fallback). A Start-menu shortcut.
 4. **Linux:** a tarball, a shell installer, and **attested** `.deb` and `.rpm` packages with a `.desktop` file. Signed apt and rpm repositories come later (05 B22).
 5. **Releases** (02 §5.3): immutable releases, `actions/attest` per asset, `SHA256SUMS`, and the SBOMs from phase 30. A tag-triggered `release.yml` uses the `release` environment.
@@ -48,7 +48,7 @@ Package `site-editor` for desktop use (E6):
    The banner is built from Design 8's banner component (no new design).
 7. **`doctor`:** add install checks (binary location and permissions; where the binary came from, if known).
 8. **Smoke tests:**
-   - install each artifact on CI runners (macOS, Windows, Ubuntu), run `site-editor --version` and `site-editor doctor`, then uninstall;
+   - install each artifact on CI runners (macOS, Windows, Ubuntu), run `camilla --version` and `camilla doctor`, then uninstall;
    - `gh attestation verify` on each artifact (the M20 smoke).
 
 ## Security actions

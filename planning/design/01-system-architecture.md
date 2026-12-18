@@ -44,7 +44,7 @@ flowchart LR
 
 **Host UI: Vue 3 + Vite + TypeScript (DEC-14 D2).** Vue's custom-element interop is first-class (module-editor-ui.md §1). The heavy editors are custom elements, and one generic `<ModuleEditorHost>` mounts any of them, so module authors are not bound to Vue. The editor kit is written in Lit.
 
-**Process model.** tokio + axum. Wasmtime calls are synchronous, so they run on a bounded blocking pool, with one epoch-ticker thread shared by module and render-core Stores. One instance runs per OS user, guarded by a lock file plus a local socket (localhost-security.md A.3). `site-editor open` asks a running instance for a fresh boot token, or starts one. An in-process, versioned change log feeds the long-poll endpoint (§6.3).
+**Process model.** tokio + axum. Wasmtime calls are synchronous, so they run on a bounded blocking pool, with one epoch-ticker thread shared by module and render-core Stores. One instance runs per OS user, guarded by a lock file plus a local socket (localhost-security.md A.3). `camilla open` asks a running instance for a fresh boot token, or starts one. An in-process, versioned change log feeds the long-poll endpoint (§6.3).
 
 *Amended by DEC-22 (2026-12-14):* the epoch ticker ticks once per millisecond of monotonic time and is shared by every clone of the engine; each host keeps a clone, so deadlines can't stop while a host exists. The blocking pool has at most 4 workers and a queue of 64, and each worker's native stack is (8 + 2) × 512 KiB + 4 MiB, so a full chain of nested Stores plus render-core traps on overflow instead of aborting the process; every top-level module call runs on it. Calls on one module host run one at a time, since they share render-core's Store, deadline and frame stack; parallel builds use one host and render-core per worker.
 
@@ -63,7 +63,7 @@ flowchart LR
 | `github` | App manifest flow, OAuth + PKCE, keyring, permissions, REST/GraphQL, git via **git2** | native |
 | `publish` | publish view → commit (source + site) → force-push with lease → PR → auto-merge; discard and recovery | native |
 | `api` | routes, session, change feed, preview bundle, capability route, embedded UI | native |
-| `site-editor` (bin) | CLI: `open`, `serve`, `build`, `module {new,build,pack,test,link}`, `doctor` | native |
+| `camilla` (bin) | CLI: `open`, `serve`, `build`, `module {new,build,pack,test,link}`, `doctor` | native |
 | `xtask` | builds UI, wasm and built-in modules; runs golden and determinism suites | native |
 
 Outside the crates: `wit/` (the `site:module` package), `modules/<name>/` (built-in modules: Rust crate, `ts/`, `module.toml`) and `ui/`, a pnpm workspace (`host`, `editor-kit`, `preview-worker`, `page-runtime`, and `site-checks`, the Playwright harness vendored into site repos; 02 §4.1, 05 B21).
@@ -78,7 +78,7 @@ Outside the crates: `wit/` (the `site:module` package), `modules/<name>/` (built
 
 | OS | Artifact | Launcher |
 |---|---|---|
-| macOS | universal binary in a signed, notarized `.app` (dmg); Homebrew formula | the app icon runs `site-editor open` |
+| macOS | universal binary in a signed, notarized `.app` (dmg); Homebrew formula | the app icon runs `camilla open` |
 | Windows | signed MSI | Start-menu shortcut |
 | Linux | tarball + shell installer; attested `.deb` and `.rpm` files | `.desktop` file |
 
@@ -200,7 +200,7 @@ Contributions therefore can't depend on site data in v1. None are planned, and A
 
 ### 2.2 Installation, discovery and the site lock (M2, D8)
 
-- **Install root:** the per-user data directory (e.g. `$XDG_DATA_HOME/site-editor`), reached only through the `Store` namespace `modules/` so E4 can map it to S3. Layout: `modules/<id>/<version>/…`.
+- **Install root:** the per-user data directory (e.g. `$XDG_DATA_HOME/camilla`), reached only through the `Store` namespace `modules/` so E4 can map it to S3. Layout: `modules/<id>/<version>/…`.
   - *Amended by DEC-20 D5 (2026-12-13):* one site per data folder; its layout is in §5.3.
   - *Amended by DEC-22 (2026-12-14):* the package is kept unchanged at `modules/<id>/<version>/package.sitemod`. The lock's `sha256` is that file's hash, and every load re-hashes it and reads it in memory (04 M11). render-core is compiled through the same cache.
 - **Install:** unpack, verify hashes, validate, precompile (`Component::serialize` into the editor's own cache, deserialized only from that cache), transpile for the browser. **Cache rules (DEC-16, S15):** `Component::deserialize` is `unsafe` (a modified file can run arbitrary code), and wasmtime checks only its major version and ignores NaN canonicalization. So the cache key is the component's sha256 + the full wasmtime version + `Engine::precompile_compatibility_hash` + the editor version, `ModuleVersionStrategy::Custom` is set to the same versions so wasmtime rejects artifacts from any other build, and entries are written to a temp file and renamed into place, never rewritten.
@@ -276,7 +276,7 @@ Every export is a pure function of (instance, read-only site view): no clock, ra
 
 ### 2.8 Authoring a user module (M4)
 
-`site-editor module new recipe --parent core.blog` scaffolds a Rust `cdylib` on `module-sdk`, a `ts/` directory (editor, libraries and check probes; the author brings Node and a bundler) and a `module.toml`.
+`camilla module new recipe --parent core.blog` scaffolds a Rust `cdylib` on `module-sdk`, a `ts/` directory (editor, libraries and check probes; the author brings Node and a bundler) and a `module.toml`.
 
 ```rust
 use module_sdk::{prelude::*, content, parent};
@@ -334,7 +334,7 @@ export_module!(Recipe);
 7. **Policy assertion:** `assert_policy` re-checks the whole body against the policy and fails with **E-POLICY** if sanitizing would change anything (template bugs become errors instead of being patched silently); duplicate IDs are rejected. *Amended by DEC-26 (2026-12-17):* `assert_policy` checks the body's contents as a `<body>` fragment, not the page with its head. It names the first change sanitizing would make, with its line, and also refuses markup whose tree changes when written out and read back. `sanitize` keeps the first of duplicate ids; `assert_policy` refuses them.
 8. **Check plan entry:** per page, the effective checks (ids from 02 §4.3), page-wide waivers `{check, module, reason}` and scoped exemptions `{check, selector, module, reason}`. Exemptions live **only in the plan**; no attribute marks exempt elements (05 B13). Also recorded: `requires-js`.
 
-**Math pre-rendering (DEC-17).** Pages with math get their `.math` elements rendered with the pinned KaTeX and the 04 M16 options, and KaTeX's CSS in head; no KaTeX script ships. Open, to settle before phase 18: whether KaTeX runs in a JavaScript engine embedded in `site-editor` or in the editor's browser, and where the step sits relative to step 7, since KaTeX's output carries inline `style`, MathML and SVG that the policy must account for (04 M7, M16). The preview frame (§1.1) may keep rendering math in the browser.
+**Math pre-rendering (DEC-17).** Pages with math get their `.math` elements rendered with the pinned KaTeX and the 04 M16 options, and KaTeX's CSS in head; no KaTeX script ships. Open, to settle before phase 18: whether KaTeX runs in a JavaScript engine embedded in `camilla` or in the editor's browser, and where the step sits relative to step 7, since KaTeX's output carries inline `style`, MathML and SVG that the policy must account for (04 M7, M16). The preview frame (§1.1) may keep rendering math in the browser.
 
 **Waivers on combined pages (A5), PROPOSAL:** the page module's waivers apply page-wide. Contributions can't waive; they may carry element-scoped exemptions inside their own slot, reported under the contributing module.
 
@@ -566,7 +566,7 @@ Iteration 2 adds the rules for composite members and `organize` (§10).
 | Anchor | entry ID, anchor ID, part, gap range, inbound references *(DEC-28: found by a scan of the entries' `tx:` references when asked, not stored)* | markers in the entry (draft 3) | TR6 |
 | Reference | CSL-JSON item | the entry's `references` part (§5.2) | B1, B4 |
 | Excerpt capture (**iteration 2**; iteration 1 only parses and validates the part; *DEC-27: and renders stored captures, spec §7.5*) | ID, source URL, selectors (text quote + prefix/suffix, text position, structural range), document metadata (title, canonical, DOI/citation tags), sanitized HTML copy, per-item media choices, `captured-at` | `excerpts` part; copied media next to the entry. Check status (`last-checked`, `status`) lives in local `state/excerpts/`, so re-checks never change the source (05 B14) | EX2–EX6 |
-| Discarded save | job ID, PR number, pre-discard versions of the entries the save covered, discarded-at | local git ref `refs/site-editor/discarded/<job>`; never pushed; pruned after 30 days | DEC-13, D13 |
+| Discarded save | job ID, PR number, pre-discard versions of the entries the save covered, discarded-at | local git ref `refs/camilla/discarded/<job>`; never pushed; pruned after 30 days | DEC-13, D13 |
 
 - *Amended by DEC-20 D10 (2026-12-13), with the phase 05 PR's proposals:* the config's `url` is the site's full base URL: lowercase `https://`, without user info, IPv6 literals or markup characters. Setup writes it, and it changes when a custom domain goes live. `title` and `citation-style` are required; setup writes the defaults (phase 21). `default-image` is a raster image (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif`) under `_source/` and counts as a use, so it is committed. `lang` is a BCP 47 tag.
 
@@ -622,7 +622,7 @@ pub enum Precondition { None, IfMatch(ETag), IfNoneMatch }
 Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 draft store), `modules/`, `cache/`, `state/` (setup, jobs, excerpt check status). Keys are validated logical paths (`SafePath`, 04 M8), never OS paths. `LocalFs` writes atomically (temp + rename) with sha256 ETags; concurrency is optimistic (`If-Match`), covering several tabs and external edits. Publish receives a `Tree` (key → bytes), not a `.git` path: local mode writes objects and commits with **git2** in the local clone (05 B1, S13); discarded saves are local refs in the same clone. A hosted mode could use the Git Data API (not designed).
 
 - *Amended by DEC-20 D4–D6 (2026-12-13), with the phase 05 PR's proposals:*
-  - **Data folder (D5):** one site per data folder, claimed by a `.site-editor-data` marker file at first open. `open` refuses a non-empty folder without the marker and changes nothing there (a lone `.DS_Store` doesn't count). Outside the four namespaces it holds `tmp/` (the store's temp files) and `git/`, the git directory, whose working tree is `workspace/`; a data-folder resolver hands git2 its OS path, never `Store`. `SafePath` refuses `.git` in any spelling (`.GIT`, `.git.`, `git~1`).
+  - **Data folder (D5):** one site per data folder, claimed by a `.camilla-data` marker file at first open. `open` refuses a non-empty folder without the marker and changes nothing there (a lone `.DS_Store` doesn't count). Outside the four namespaces it holds `tmp/` (the store's temp files) and `git/`, the git directory, whose working tree is `workspace/`; a data-folder resolver hands git2 its OS path, never `Store`. `SafePath` refuses `.git` in any spelling (`.GIT`, `.git.`, `git~1`).
   - **Contract (D6):** `ETag` is opaque (`LocalFs`: sha256). `Meta` = `{key, size, etag?}`: `list` is recursive under a folder prefix and returns no ETags; `head` and `get` do. `watch` has a `Rescan` change and also reports what a newly appearing folder holds. `IfNoneMatch` creation is atomic (a hard link); `IfMatch` is atomic within the process and best effort against outside editors. A write goes temp file in `<data>/tmp/`, fsync, rename, fsync the folder; `open` removes only the store's own temp files.
   - **Confinement (D4, 04 M8):** every path component is checked for links on all six operations, and the last is opened with `O_NOFOLLOW`; the root is resolved once at open. Names match by exact bytes, and a case or file-system alias of an existing name is a collision. `list` reports refused on-disk names with a reason. Keys must be NFC; the API normalizes input.
 
@@ -683,7 +683,7 @@ Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 dra
 ### 6.4 Session and auth (research/localhost-security.md)
 
 - **Bootstrap:** bind `127.0.0.1:0`; a one-time token (60 s) in a 0600 HTML file redirects to `/boot#t=…`, which swaps it for a `sid` cookie (`HttpOnly; SameSite=Strict`) and a session header token. Always: `Host` allowlist (exact `host:port`), `Sec-Fetch-Site` not `cross-site`, no CORS headers.
-- **Every `/api` request, GETs included, needs the cookie and the `X-Site-Editor-Token` header** (05 B23, 04 T1.4). Long-polling is an ordinary `fetch`, so there is no EventSource exception. No GET returns the token.
+- **Every `/api` request, GETs included, needs the cookie and the `X-Camilla-Token` header** (05 B23, 04 T1.4). Long-polling is an ordinary `fetch`, so there is no EventSource exception. No GET returns the token.
 - **Mutations** also need the exact `Origin` (with port) and a JSON body.
 - **`/p/{cap}/…` (PROPOSAL, see 04 T3.2–T3.3 and M4):** a 256-bit per-session capability, GET only, serving only immutable resources: preview code (glue, wasm, libraries, runtime, KaTeX), media by hash (D6), and the pages of a pre-flight build under `/p/{cap}/build/<build-id>/…` (§7.6). Never sources or API data. It sends `Access-Control-Allow-Origin: *` without credentials (the opaque-origin frame loads module scripts and fonts in CORS mode) and is exempt from the `Sec-Fetch-Site` rule (opaque-origin requests count as cross-site). The Host allowlist still applies.
 - **`/captures`:** pairing token plus the paired extension's `Origin` (EX5).
@@ -942,3 +942,13 @@ Applies the phase 09, 10 and 11 decisions (DEC-26, DEC-27 and DEC-28), accepted 
 - §4.1: `refs` and the `content` functions (DEC-27); `embed` for a missing source (DEC-28).
 - §4.3: the sanitizer, citation and transclusion budgets.
 - §5.1: anchors' inbound references and stored excerpts.
+
+## Revision 2026-12-17 (DEC-29)
+
+The binary and its names are `camilla`, not `site-editor` (DEC-29, asked by the user).
+
+- §1.1, §1.2, §1.4: the `camilla` binary and crate; `camilla open` from the app icon.
+- §2.2, §2.8: the data folder `…/camilla`; `camilla module new`.
+- §3 (math pre-rendering): the open question names `camilla`.
+- §5.1, §5.3: `refs/camilla/discarded/<job>`; the marker file `.camilla-data` (DEC-20 D5).
+- §6.4: the session header `X-Camilla-Token`.

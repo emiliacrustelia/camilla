@@ -5,7 +5,7 @@
 
 ## Goal
 
-Turn `site-editor` into the loopback web service, with the full ingress lockdown, the session, the REST API, the long-poll change feed, the capability route for preview resources, and credential and log hygiene. The publish, setup and GitHub endpoints are stubs until phases 23–24.
+Turn `camilla` into the loopback web service, with the full ingress lockdown, the session, the REST API, the long-poll change feed, the capability route for preview resources, and credential and log hygiene. The publish, setup and GitHub endpoints are stubs until phases 23–24.
 
 ## Read first
 
@@ -26,12 +26,12 @@ Turn `site-editor` into the loopback web service, with the full ingress lockdown
    - bind `127.0.0.1:0`; any other address is a hard error;
    - single instance: a lock file plus a local socket in a per-user 0700 directory with a peer-UID check;
    - Windows: a named pipe with an explicit DACL and `PIPE_REJECT_REMOTE_CLIENTS`;
-   - `site-editor open` asks a running instance for a fresh boot token, or starts one.
+   - `camilla open` asks a running instance for a fresh boot token, or starts one.
 3. **Bootstrap** (01 §6.4): a one-time token valid 60 s in a 0600 HTML file; it redirects to `/boot#t=…`; `POST /api/v1/boot` swaps it for the `sid` cookie and the session header token.
 4. **Middleware, in order:**
    - an exact `Host` check on **every** route;
    - `Sec-Fetch-Site` (except `/p/`);
-   - the session cookie **and** `X-Site-Editor-Token` on every `/api` request (GETs included);
+   - the session cookie **and** `X-Camilla-Token` on every `/api` request (GETs included);
    - exact `Origin` and a JSON body on mutations;
    - no CORS (except `/p/`);
    - `frame-ancestors 'none'`;
@@ -57,7 +57,7 @@ Turn `site-editor` into the loopback web service, with the full ingress lockdown
    - `PR_SET_DUMPABLE=0` on Linux, and no core dumps;
    - an append-only audit log in `state/audit.log` for install, publish, setup and permission events;
    - 0700 data directories.
-10. **`site-editor doctor`** skeleton: report the data directory permissions, a single-instance check, and the bind. Later phases add checks.
+10. **`camilla doctor`** skeleton: report the data directory permissions, a single-instance check, and the bind. Later phases add checks.
 11. **Tests:**
     - the **M1 matrix**: rebinding `Host`, wrong port, `Origin: null`, cross-site form POST, a `text/plain` body, a GET without the header, a cookie replayed from another port, a non-loopback bind refused, a second OS user on the socket (Linux CI);
     - **M4 headers** on every `/p/` response;
@@ -71,15 +71,15 @@ Turn `site-editor` into the loopback web service, with the full ingress lockdown
 
 ## Acceptance criteria
 
-- `cargo test -p api -p site-editor --locked` passes, including the M1 matrix and M4 header tests.
-- Manual smoke: `cargo run -p site-editor -- open` with `SITE_EDITOR_DATA_DIR=$(mktemp -d)` opens the boot page; `curl` without the header gets 401/403 on `/api/v1/status`. Record the commands and outputs.
+- `cargo test -p api -p camilla --locked` passes, including the M1 matrix and M4 header tests.
+- Manual smoke: `cargo run -p camilla -- open` with `CAMILLA_DATA_DIR=$(mktemp -d)` opens the boot page; `curl` without the header gets 401/403 on `/api/v1/status`. Record the commands and outputs.
 - The canary grep is clean.
 - `cargo xtask ci` passes.
 
 ## Documentation
 
 - `docs/FEATURES.md`: "Local editor service" → `in progress`.
-- `docs/features/editor-service.md`: create it (status in progress). Cover how to start the editor (`site-editor open`), that it listens only on this computer, what a session is, the data directory and `SITE_EDITOR_DATA_DIR`, `doctor`, and the security notes (use a dedicated browser profile, 04 §5.1 assumption 1).
+- `docs/features/editor-service.md`: create it (status in progress). Cover how to start the editor (`camilla open`), that it listens only on this computer, what a session is, the data directory and `CAMILLA_DATA_DIR`, `doctor`, and the security notes (use a dedicated browser profile, 04 §5.1 assumption 1).
 - CHANGELOG (Added, Security): "Editor service on loopback with session tokens, Host/Origin checks and a sandboxed preview resource route (E1, E6, 04 M1–M4)."
 
 ## Subagents

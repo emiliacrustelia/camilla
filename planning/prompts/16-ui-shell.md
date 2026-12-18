@@ -66,7 +66,7 @@ Everything is wired to the phase 14 API and the phase 15 preview.
 7. **Embed:** `cargo xtask dist-ui` builds `ui/host` and embeds it with rust-embed (01 §1.3). It is served under the M3 CSP, with no inline scripts.
 8. **Tests:**
    - Vitest for the stores and the API client (header present on every call; token unreachable from `window`);
-   - Playwright end-to-end against `site-editor serve` with fixture workspace `tests/sites/basic`: open, navigate, edit the header, toggle draft, see the preview update **without** an `/api` call, see diagnostics, and simulate the server going down;
+   - Playwright end-to-end against `camilla serve` with fixture workspace `tests/sites/basic`: open, navigate, edit the header, toggle draft, see the preview update **without** an `/api` call, see diagnostics, and simulate the server going down;
    - axe checks on each screen;
    - the M3 test: inject `<img onerror>` into a module diagnostic and an entry title, and confirm nothing executes.
 
@@ -80,7 +80,7 @@ Everything is wired to the phase 14 API and the phase 15 preview.
 - `pnpm -r lint typecheck test` passes, and `pnpm --filter host test:e2e` passes in Chromium, Firefox and WebKit.
 - `cargo xtask tokens` produces no diff. A grep finds no raw colour or px values in `ui/host/src/**/*.{vue,css,ts}`, apart from the token files (add this as a lint rule).
 - `design-reviewer` reports for Designs 1, 8, 11 and 14: no **major** differences at the laptop, 1280 and 768 sizes.
-- `cargo run -p site-editor -- open` shows the shell with a fixture workspace.
+- `cargo run -p camilla -- open` shows the shell with a fixture workspace.
 
 ## Documentation
 

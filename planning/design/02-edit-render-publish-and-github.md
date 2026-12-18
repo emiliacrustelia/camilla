@@ -19,9 +19,9 @@ These steps describe behaviour only. The screens are Figma requests 9, 10 and 27
 
 ### J1 · First run (R1, R2, R5, DEC-2, DEC-3, DEC-11, D14)
 
-1. **Install and launch** the signed installer (§5.3). `site-editor open` binds `127.0.0.1:0` and opens the boot page (01 §6.4). Setup is a resumable state machine (`state/setup.json`). Each step reads GitHub's current state and applies only what is missing.
+1. **Install and launch** the signed installer (§5.3). `camilla open` binds `127.0.0.1:0` and opens the boot page (01 §6.4). Setup is a resumable state machine (`state/setup.json`). Each step reads GitHub's current state and applies only what is missing.
 2. **Register the GitHub App (DEC-3).** The UI lists each permission with its reason and marks the setup-only ones (J7). A page then auto-POSTs `manifest` + `state` to `https://github.com/settings/apps/new?state=…`. The manifest:
-   - `name: site-editor-<login>-<rand4>`, `public: false`
+   - `name: camilla-<login>-<rand4>`, `public: false`
    - `redirect_url` on this session's port
    - `callback_urls: ["http://127.0.0.1/api/v1/oauth/callback"]`
    - inactive webhook
@@ -97,7 +97,7 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 1. **Panel:** failing findings by page × engine × viewport × criterion, each marked waivable or not, with screenshots downloaded through Actions: read (D15, §4.5) and the run link. Without screenshots (artifact expired, download failed) the panel shows the text report. The live site is untouched.
 2. **Keep editing:** the PR stays open with auto-merge on. Each finding links to its entry (through `.site/build.json`) and its P6 preview preset.
 3. **Save again:** pre-flight runs again, then a fresh commit on `origin/main` is force-pushed with lease to the same branch (D12). The concurrency group cancels the stale run, auto-merge is re-enabled with the new `expectedHeadOid`, and it completes once the checks pass.
-4. **Discard (DEC-13, D13):** closes the PR and deletes the branch. The entries the save covered **revert to their live versions**; entries that were new in the save are removed from the workspace. The pre-discard versions are kept in the local ref `refs/site-editor/discarded/<job>` for **30 days**. The confirmation says that the pushed version stays reachable through the closed PR (RR2, 05 B18).
+4. **Discard (DEC-13, D13):** closes the PR and deletes the branch. The entries the save covered **revert to their live versions**; entries that were new in the save are removed from the workspace. The pre-discard versions are kept in the local ref `refs/camilla/discarded/<job>` for **30 days**. The confirmation says that the pushed version stays reachable through the closed PR (RR2, 05 B18).
 5. **Recover (D13):** *Recently discarded* lists the discards of the last 30 days. Restore writes their entries back into the workspace as *changed since live*; an entry changed since the discard asks mine, theirs or merge. Restoring publishes nothing.
 6. **Couldn't complete** is a separate state, not a failure (§2.5 timeouts). **Run again** creates a fresh commit with the same tree and force-pushes it; this is the one exception to "an unchanged tree makes no commit" (05 B35). It needs only Contents: write.
 
@@ -119,7 +119,7 @@ One list for every doc (05 B11, as decided by D14):
 1. **Detect:** each editor release declares a versioned permission set (kept and per-task). The editor compares it with the installation's `permissions` (`GET /user/installations`) and reads `X-Accepted-GitHub-Permissions` on any 403. `GET /api/v1/github/permissions` exposes the result to the UI.
 2. **Step-down:** at the end of setup, and after each task that needed a re-grant, the editor asks the user to set the dropped permissions to *No access* at `github.com/settings/apps/<slug>/permissions`. Removal takes effect immediately and needs no approval. The editor polls until the installation shows the reduced set. *Amended by DEC-18 (2026-12-12), spike S02 appendix B: the change also applies at once to the token already in use, so no refresh is needed.* If the user skips it, a persistent notice and `doctor` flag the elevated permissions (04 M13).
 3. **Re-request:** when a task needs a dropped permission (template upgrade, domain change, settings change), a dialog says which permission, for what, and for how long. The user adds it on the app's settings page, then approves it on the installation (until then, installations keep the old permissions). The editor polls, runs the task, and returns to step 2. *Amended by DEC-18 (2026-12-12): confirmed by spike S02 appendix B; the approved permission applies to the token in use, so no refresh is needed. A git push that needs a missing permission is refused per ref (for Workflows: "refusing to allow a GitHub App to create or update workflow … without `workflows` permission"), which also starts this flow.*
-4. **Script path:** `site-editor doctor --permissions` prints and verifies those steps. **PROPOSAL:** `doctor --re-register` reruns the manifest flow with the new set and installs the new app on the repo; the user deletes the old one. No API edits an app's registration (confirmed from GitHub's docs, DEC-18, spike S02 appendix A).
+4. **Script path:** `camilla doctor --permissions` prints and verifies those steps. **PROPOSAL:** `doctor --re-register` reruns the manifest flow with the new set and installs the new app on the repo; the user deletes the old one. No API edits an app's registration (confirmed from GitHub's docs, DEC-18, spike S02 appendix A).
 
 ### J8 · Recovery after a crash or restart
 
@@ -137,7 +137,7 @@ One list for every doc (05 B11, as decided by D14):
 | Where | Holds | Written |
 |---|---|---|
 | Store `workspace/` | git working tree: `main` plus the author's edits, drafts included; DEC-13's server-side draft store (05 S7) | autosave (temp + rename) |
-| local refs `refs/site-editor/discarded/<job>` | pre-discard versions of the entries a Discard reverted, on top of the save commit; never pushed | Discard; pruned after 30 days (D13) |
+| local refs `refs/camilla/discarded/<job>` | pre-discard versions of the entries a Discard reverted, on top of the save commit; never pushed | Discard; pruned after 30 days (D13) |
 | `<data>/git/`, outside every namespace | the git directory; its working tree is `workspace/` (DEC-20 D5) | git2 |
 | `state/jobs/<job>.json` | publish journal (§2.5) | each stage |
 | `state/excerpts/` | iteration 2: excerpt `last-checked` and status (B14) | re-check |
@@ -174,13 +174,13 @@ sequenceDiagram
 | `.github/**`, `.site/templates.json` | `origin/main`, except in template-upgrade PRs (§4.9) |
 | anything else | `origin/main` (the user's own files) |
 
-A tree equal to `origin/main`'s produces no commit ("nothing to publish"), except for **Run again** (J6.6, 05 B35). The message is `Save: <n> entries (<paths>)` with trailers `Site-Editor:`, `Render-Core:`, `Source-Tree:` and `Job:`. The author is the user's noreply identity, and GitHub signs the squash merge.
+A tree equal to `origin/main`'s produces no commit ("nothing to publish"), except for **Run again** (J6.6, 05 B35). The message is `Save: <n> entries (<paths>)` with trailers `Camilla:`, `Render-Core:`, `Source-Tree:` and `Job:`. The author is the user's noreply identity, and GitHub signs the squash merge.
 
-**git2 for all git work (DEC-14 technical choice, 05 S13, B1):** fetch, objects, tree building and push, with an in-process credential callback so the token is never in a URL or argv. gitoxide can't push yet (06 #39); revisit when it can. The Git Data API is no substitute, because content creation is limited to about 80 requests per minute. The push names exactly one ref (`refs/heads/save/…`); `refs/site-editor/*` are never pushed. *Amended by DEC-18 (2026-12-12), spike S06: git2 is built with its `https` and `vendored-openssl` features, so release binaries link OpenSSL statically (with `https` alone, macOS builds link Homebrew's `libssl` dynamically). The lease is enforced in git2's `push_negotiation` callback, which compares the remote tip with the expected one before any data is sent.*
+**git2 for all git work (DEC-14 technical choice, 05 S13, B1):** fetch, objects, tree building and push, with an in-process credential callback so the token is never in a URL or argv. gitoxide can't push yet (06 #39); revisit when it can. The Git Data API is no substitute, because content creation is limited to about 80 requests per minute. The push names exactly one ref (`refs/heads/save/…`); `refs/camilla/*` are never pushed. *Amended by DEC-18 (2026-12-12), spike S06: git2 is built with its `https` and `vendored-openssl` features, so release binaries link OpenSSL statically (with `https` alone, macOS builds link Homebrew's `libssl` dynamically). The lease is enforced in git2's `push_negotiation` callback, which compares the remote tip with the expected one before any data is sent.*
 
 ### 2.4 Branch → PR → auto-merge → deploy → cleanup
 
-**Branches:** `save/<yyyymmdd-hhmmss>-<rand4>`; template upgrades use `site-editor/templates-v<N>` (§4.9). **Each Save (D12, 05 S8):**
+**Branches:** `save/<yyyymmdd-hhmmss>-<rand4>`; template upgrades use `camilla/templates-v<N>` (§4.9). **Each Save (D12, 05 S8):**
 1. Compose one commit on the freshly fetched `origin/main` (§2.3).
 2. `push --force-with-lease`: to a new branch (the lease requires that it doesn't exist), or to the open save branch (the lease expects the tip the editor last pushed).
 3. Find or create the PR.
@@ -330,7 +330,7 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
    - internal URLs resolve (page-relative); no subresources from other origins;
    - file types, sizes and dotfiles as in §2.6.
 
-**No CI rebuild check in iteration 1 (DEC-14 D18).** Hash verification is all CI does. Later option: when every locked module is built-in, CI could download the pinned `site-editor` release, verify its attestation (§5.3), run `build --verify` and diff against `site/`, relying on byte-determinism (01 §3.6). The gap it would close is 04 RR4.
+**No CI rebuild check in iteration 1 (DEC-14 D18).** Hash verification is all CI does. Later option: when every locked module is built-in, CI could download the pinned `camilla` release, verify its attestation (§5.3), run `build --verify` and diff against `site/`, relying on byte-determinism (01 §3.6). The gap it would close is 04 RR4.
 
 ### 3.4 Reproducibility
 
@@ -344,7 +344,7 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
              "resources": ["shared/rt/ann-focus.ab12cd.js"] } } }
 ```
 
-The lock pins each module's exact version and package sha256, parents included. Built-ins keep their own semver and record the editor that ships them: `{id = "core.blog", version = "1.2.0", source = "builtin", editor = "0.4.1"}` (05 B20). **PROPOSAL:** pages carry `<meta name="generator" content="site-editor 0.4">` (major.minor only, so patch releases don't rewrite every page). The same source tree, lock and editor version always produce the same `site/` tree id; framework CI checks this on three OSes (01 §3.6).
+The lock pins each module's exact version and package sha256, parents included. Built-ins keep their own semver and record the editor that ships them: `{id = "core.blog", version = "1.2.0", source = "builtin", editor = "0.4.1"}` (05 B20). **PROPOSAL:** pages carry `<meta name="generator" content="camilla 0.4">` (major.minor only, so patch releases don't rewrite every page). The same source tree, lock and editor version always produce the same `site/` tree id; framework CI checks this on three OSes (01 §3.6).
 
 *Amended by DEC-20 D9 (2026-12-13):* built-in rows keep `sha256` too, the embedded package's hash, as 01 §2.2 has it. A Save is refused while any entry uses a dev-linked module, which has no lock row.
 
@@ -367,7 +367,7 @@ The lock pins each module's exact version and package sha256, parents included. 
 ### 4.2 `site-checks.yml` (PRs into `main`)
 
 ```yaml
-# Managed by site-editor (template site-checks v<N>)
+# Managed by camilla (template site-checks v<N>)
 name: site-checks
 on:
   pull_request: { branches: [main] }
@@ -484,7 +484,7 @@ The editor reads it with **Checks: read** and polls `GET …/commits/{head}/chec
 ### 4.6 `site-deploy.yml` (push to `main`, DEC-11)
 
 ```yaml
-# Managed by site-editor (template site-deploy v<N>)
+# Managed by camilla (template site-deploy v<N>)
 name: site-deploy
 on:
   push: { branches: [main] }
@@ -574,7 +574,7 @@ Changing these later needs Administration: write, which the editor requests agai
 ### 4.9 Editor-owned files: install, upgrade, drift (R5, D17)
 
 - **Templates** ship in the editor binary (`templates/v<N>/`), each with its `actions.lock` (05 B3). Their parameters are visibility (the attest step), the harness version and the Playwright version and image digest.
-- **Owned files** (both workflows, `workflows/actions.lock`, `.github/site-checks/**`, `.gitattributes`) start with `# Managed by site-editor (template <id> v<N>)` where the format allows comments.
+- **Owned files** (both workflows, `workflows/actions.lock`, `.github/site-checks/**`, `.gitattributes`) start with `# Managed by camilla (template <id> v<N>)` where the format allows comments.
 - **`.site/templates.json`** holds each owned file's template id, version and exact sha256. Nothing else edits pins (D17), so there is no normalization.
 
 Drift is checked at start and before every Save, against `main`:
@@ -586,7 +586,7 @@ Drift is checked at start and before every Save, against `main`:
 | modified | anything else differs | show the diff; *restore* (via PR) or *adopt as user-owned*. Adopted files get no more upgrades, and the editor warns that it can no longer vouch for DEC-12/P5 |
 | missing | file was deleted | restore via PR |
 
-**Upgrades (PROPOSAL)** go in **their own PR** (`site-editor/templates-v<N>`), never mixed with content. Pushing workflow changes needs Workflows: write, and settings or ruleset changes need Administration: write, so the editor requests them first and asks to drop them afterwards (J7). The PR runs the new checks on the current site and auto-merges when they pass. The required context `site-checks` never changes, so the ruleset never needs migrating.
+**Upgrades (PROPOSAL)** go in **their own PR** (`camilla/templates-v<N>`), never mixed with content. Pushing workflow changes needs Workflows: write, and settings or ruleset changes need Administration: write, so the editor requests them first and asks to drop them afterwards (J7). The PR runs the new checks on the current site and auto-merges when they pass. The required context `site-checks` never changes, so the ruleset never needs migrating.
 
 ---
 
@@ -746,3 +746,13 @@ Applies the phase 05 doc review (DEC-20 D1–D10), accepted by the user.
 - §2.1: the git directory sits at `<data>/git/` (D5). §2.4: git2 opens it without parent search and with `core.symlinks=false`, `protectNTFS` and `protectHFS` (D5).
 - §3.1: the config's `url` replaces `domain` (D10). §3.4: built-in lock rows keep `sha256`; dev-linked modules block a Save (D9).
 - §4.4: baseline checks 1–12, added check ids, waiver scope (D8).
+
+## Revision 2026-12-17 (DEC-29)
+
+The binary and its names are `camilla`, not `site-editor` (DEC-29, asked by the user).
+
+- J1: `camilla open`; the GitHub App is named `camilla-<login>-<rand4>`.
+- J7: `camilla doctor --permissions`.
+- §2.1, §2.4: `refs/camilla/discarded/<job>`; template branches `camilla/templates-v<N>`.
+- §3.4: the generator meta is `camilla <major.minor>`.
+- §4.x: owned files start with `# Managed by camilla (template <id> v<N>)`.
