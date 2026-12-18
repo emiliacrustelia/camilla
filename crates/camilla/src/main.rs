@@ -1,10 +1,19 @@
-//! `camilla` (01 §1.1). Phase 13 adds its first command:
+//! `camilla` (01 §1.1; DEC-29):
 //!
 //! ```text
+//! camilla open [--no-browser]   start the editor service and open the editor
+//! camilla serve                 start the editor service only
+//! camilla doctor                check the data folder, the instance and the bind
 //! camilla build <workspace> --out <dir>
 //! ```
 //!
-//! It builds the site in the folder `<workspace>` (its `_source/`) with
+//! `open` and `serve` (phase 14, plan decision L) run the editor service in
+//! the foreground on `127.0.0.1` until Ctrl-C or SIGTERM. With an instance
+//! already running on the data folder, `open` asks it for a new boot file
+//! and exits. `--no-browser` prints the boot file's path instead of opening
+//! it. Logs go to stderr and `<data>/logs/editor.log`, redacted (04 M2).
+//!
+//! `build` builds the site in the folder `<workspace>` (its `_source/`) with
 //! the modules installed in the data folder (`CAMILLA_DATA_DIR`, else
 //! the per-user location; 01 §2.2, D5), exactly as a Save does
 //! (02 §2.2; phase 13 decision H). `<dir>` gets `site/`, `.site/build.json`
@@ -32,7 +41,11 @@ use store::{LocalFs, WorkspaceFolder};
 /// render-core, embedded by `build.rs`; empty when it wasn't built.
 const RENDER_CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/render-core.wasm"));
 
-const USAGE: &str = "usage: camilla build <workspace> --out <dir>";
+const USAGE: &str = "usage:
+  camilla open [--no-browser]
+  camilla serve
+  camilla doctor
+  camilla build <workspace> --out <dir>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -46,18 +59,102 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &[String]) -> Result<ExitCode> {
-    let (workspace, out) = match args {
-        [cmd, ws, flag, out] if cmd == "build" && flag == "--out" => {
-            (PathBuf::from(ws), PathBuf::from(out))
-        }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["build", ws, "--out", out] => build_command(PathBuf::from(ws), PathBuf::from(out)),
+        ["open"] => service(true, true),
+        ["open", "--no-browser"] => service(true, false),
+        ["serve"] => service(false, false),
+        ["doctor"] => doctor(),
         _ => bail!("{USAGE}"),
-    };
+    }
+}
+
+fn need_render_core() -> Result<()> {
     if RENDER_CORE.is_empty() {
         bail!(
             "this binary has no render-core.wasm: run `cargo xtask build-wasm`, then build \
              camilla again"
         );
     }
+    Ok(())
+}
+
+/// `open` and `serve` (phase 14 plan decision L).
+fn service(boot: bool, browser: bool) -> Result<ExitCode> {
+    need_render_core()?;
+    let data = store::data_dir().context("the data folder")?;
+    // Stderr now; the log file once this process is the primary instance.
+    api::redact::init().context("the log")?;
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("the async runtime")?;
+    let opts = api::serve::Options {
+        data: data.clone(),
+        log_file: true,
+        boot,
+        browser,
+        render_core: Arc::from(RENDER_CORE),
+    };
+    let print = move |file: &std::path::Path| {
+        if !browser {
+            println!("open this file in your browser: {}", file.display());
+        }
+    };
+    if !boot {
+        println!("starting the editor service; run `camilla open` to open the editor");
+    }
+    let outcome = rt.block_on(api::serve::run(opts, print));
+    // Don't wait on blocking work still queued (a watcher read, say).
+    rt.shutdown_timeout(std::time::Duration::from_secs(1));
+    match outcome? {
+        api::serve::Outcome::Served => {}
+        api::serve::Outcome::AskedRunning { file } => {
+            if browser {
+                println!("camilla is already running; opened the editor");
+            } else {
+                println!(
+                    "camilla is already running; open this file in your browser: {}",
+                    file.display()
+                );
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `doctor` (phase 14 task 10).
+fn doctor() -> Result<ExitCode> {
+    let data = store::data_dir().context("the data folder")?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("the async runtime")?;
+    println!("data folder: {}", data.display());
+    let checks = rt.block_on(api::doctor::checks(&data));
+    let mut failed = false;
+    for c in &checks {
+        let level = match c.level {
+            api::doctor::Level::Ok => "ok",
+            api::doctor::Level::Warn => "warn",
+            api::doctor::Level::Fail => {
+                failed = true;
+                "FAIL"
+            }
+        };
+        println!("{level:<5} {}: {}", c.name, c.detail);
+    }
+    Ok(if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+/// `build` (phase 13 decision H).
+fn build_command(workspace: PathBuf, out: PathBuf) -> Result<ExitCode> {
+    need_render_core()?;
     let data = store::data_dir().context("the data folder")?;
     out_dir::check(&out, &[&workspace, &data])?;
     let rt = tokio::runtime::Builder::new_current_thread()
