@@ -258,15 +258,14 @@ fn build_components(machine: &Machine, crates: &[TestCrate]) -> Result<Vec<Built
     if !status.success() {
         return Err(format!("cargo build failed ({status})"));
     }
-    let mut local: Vec<&Path> = vec![machine.root.as_path()];
-    local.extend(machine.homes.iter().map(PathBuf::as_path));
+    let local = build_wasm::scan_needles(machine, &target_dir);
     let mut built = Vec::new();
     for c in crates {
         let file = c.core_module_file();
         let core = fs::read(target_dir.join(TARGET).join(PROFILE).join(&file))
             .map_err(|e| format!("cannot read the core module {file}: {e}"))?;
         let bytes = build_wasm::componentize(&core).map_err(|e| format!("{}: {e}", c.package))?;
-        if build_wasm::contains_local_path(&bytes, &local) {
+        if build_wasm::contains_needle(&bytes, &local) {
             return Err(format!(
                 "{}: the component contains an absolute path from this machine",
                 c.package

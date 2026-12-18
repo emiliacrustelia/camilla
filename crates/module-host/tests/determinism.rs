@@ -98,7 +98,7 @@ fn expected_path() -> PathBuf {
 }
 
 fn failure_dir() -> PathBuf {
-    common::root().join("target/determinism")
+    common::target().join("determinism")
 }
 
 // --- Canonical JSON ----------------------------------------------------------

@@ -26,12 +26,17 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// xtask's rule for the target folder, shared by every reader (DEC-14 D1).
+mod target_dir {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../xtask/src/target_dir.rs"
+    ));
+}
+
 /// The target folder, as `cargo xtask` finds it (phase 14 decision N).
 pub fn target() -> PathBuf {
-    match std::env::var_os("CARGO_TARGET_DIR") {
-        Some(t) if !t.is_empty() => root().join(t),
-        _ => root().join("target"),
-    }
+    target_dir::target_dir(&root(), std::env::var_os("CARGO_TARGET_DIR"))
 }
 
 /// `render-core.wasm`; missing is a failure with instructions, never a skip

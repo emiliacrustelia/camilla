@@ -7,8 +7,9 @@
 //! workspace, the target directory, the cargo home, the Rust sysroot) is
 //! remapped to a fixed prefix, so the bytes don't depend on where this
 //! machine keeps things. After each build the component is scanned for the
-//! workspace root and the home directory, and the build fails if either is
-//! there. Messages never print those paths.
+//! workspace root, the target folder and the home directory, each in all
+//! its forms, and the build fails if any is there ([`scan_needles`]).
+//! Messages never print those paths.
 //!
 //! Windows (the determinism CI job builds there too, 01 §3.6 item 4b):
 //! `canonicalize` returns verbatim paths (`\\?\D:\a\x`), so each path is
@@ -52,25 +53,63 @@ pub struct Machine {
     pub homes: Vec<PathBuf>,
     /// The Rust sysroot, from `rustc --print sysroot`.
     pub sysroot: Option<PathBuf>,
+    /// The target folder, from [`crate::target_dir::target_dir`]: the rule
+    /// in `xtask/src/target_dir.rs`, which every reader of the artifacts
+    /// includes (01 §1.3; DEC-14 D1).
+    pub target: PathBuf,
 }
 
 impl Machine {
-    /// The target directory: `CARGO_TARGET_DIR` when set, else
-    /// `<root>/target` (phase 14 decision N).
+    /// The target folder every task builds into.
     pub fn target_dir(&self) -> PathBuf {
-        target_dir_from(&self.root, std::env::var_os("CARGO_TARGET_DIR"))
+        self.target.clone()
     }
 }
 
-/// The target directory for `root` and the value of `CARGO_TARGET_DIR`. A
-/// relative value is read from the workspace root, as `crates/camilla/
-/// build.rs` reads it, so both find `render-core.wasm` in the same place
-/// (phase 14 decision N). An empty value counts as unset.
-pub fn target_dir_from(root: &Path, var: Option<OsString>) -> PathBuf {
-    match var {
-        Some(t) if !t.is_empty() => root.join(t),
-        _ => root.join("target"),
+/// Where [`remaps`] maps the workspace root.
+pub const ROOT_TO: &str = "/camilla";
+/// Where [`remaps`] maps the target folder (the build folder).
+pub const TARGET_TO: &str = "/target";
+/// Where [`remaps`] maps the cargo home.
+const CARGO_TO: &str = "/cargo";
+/// Where [`remaps`] maps the Rust sysroot.
+const RUST_TO: &str = "/rust";
+
+/// Every form of the paths that must not appear in a component built into
+/// `build_dir`: the workspace root, the target folder (it may sit outside
+/// the root and the homes), `build_dir` itself, and the homes. Match them
+/// with [`contains_needle`], which adds no forms of its own.
+///
+/// A form that is its own remap destination (a container's `/target` or
+/// `/camilla`) is left out: the remap changes nothing there, so it says
+/// nothing about the machine, and a substring scan for it would match every
+/// remapped path. Only that form is left out: if `/target` is a link, the
+/// folder it resolves to is still scanned.
+pub fn scan_needles(machine: &Machine, build_dir: &Path) -> Vec<PathBuf> {
+    let dirs = [
+        (machine.root.as_path(), Some(ROOT_TO)),
+        (machine.target.as_path(), Some(TARGET_TO)),
+        (build_dir, Some(TARGET_TO)),
+    ];
+    needles(
+        dirs.into_iter()
+            .chain(machine.homes.iter().map(|h| (h.as_path(), None))),
+    )
+}
+
+/// The forms of each folder, without repeats, minus any form equal to the
+/// folder's remap destination `to`.
+fn needles<'a>(dirs: impl IntoIterator<Item = (&'a Path, Option<&'a str>)>) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for (dir, to) in dirs {
+        for form in path_forms(dir) {
+            let own_destination = to.is_some_and(|to| form == Path::new(to));
+            if !own_destination && !out.contains(&form) {
+                out.push(form);
+            }
+        }
     }
+    out
 }
 
 /// The cargo arguments for one build into `target_dir` (M21: `--locked`).
@@ -105,10 +144,10 @@ pub fn core_module_path(target_dir: &Path) -> PathBuf {
 pub fn remaps(machine: &Machine, target_dir: &Path) -> Vec<(PathBuf, &'static str)> {
     let mut out: Vec<(PathBuf, &'static str)> = Vec::new();
     let candidates = [
-        (Some(machine.root.as_path()), "/camilla"),
-        (Some(target_dir), "/target"),
-        (machine.cargo_home.as_deref(), "/cargo"),
-        (machine.sysroot.as_deref(), "/rust"),
+        (Some(machine.root.as_path()), ROOT_TO),
+        (Some(target_dir), TARGET_TO),
+        (machine.cargo_home.as_deref(), CARGO_TO),
+        (machine.sysroot.as_deref(), RUST_TO),
     ];
     for (path, to) in candidates {
         let Some(path) = path else { continue };
@@ -221,8 +260,19 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 /// `/` equal and ASCII case ignored; any other path matches exactly. The
 /// filesystem root and empty paths are skipped: they would match any path
 /// at all.
+/// Builds call [`contains_needle`] with [`scan_needles`]; this form is kept
+/// for the tests of the matching rules.
+#[cfg(test)]
 pub fn contains_local_path(haystack: &[u8], paths: &[&Path]) -> bool {
-    paths.iter().flat_map(|p| path_forms(p)).any(|p| {
+    let forms: Vec<PathBuf> = paths.iter().flat_map(|p| path_forms(p)).collect();
+    contains_needle(haystack, &forms)
+}
+
+/// Whether `haystack` contains any of `needles` exactly as given: unlike
+/// [`contains_local_path`], it adds no other forms, so a form
+/// [`scan_needles`] left out stays out. Matching is the same.
+pub fn contains_needle(haystack: &[u8], needles: &[PathBuf]) -> bool {
+    needles.iter().any(|p| {
         let needle = p.as_os_str().as_encoded_bytes();
         if is_root(needle) {
             false
@@ -272,9 +322,7 @@ fn build_once(machine: &Machine, target_dir: &Path) -> Result<Vec<u8>, String> {
     let core = fs::read(&core_path)
         .map_err(|e| format!("cannot read the core module {CORE_MODULE_FILE}: {e}"))?;
     let component = componentize(&core)?;
-    let mut local: Vec<&Path> = vec![machine.root.as_path()];
-    local.extend(machine.homes.iter().map(PathBuf::as_path));
-    if contains_local_path(&component, &local) {
+    if contains_needle(&component, &scan_needles(machine, target_dir)) {
         return Err(
             "the component contains an absolute path from this machine; check the \
              --remap-path-prefix list in xtask/src/build_wasm.rs"
@@ -332,6 +380,7 @@ pub fn run(machine: &Machine, verify_reproducible: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::target_dir::target_dir;
 
     /// The non-comment lines of the TOML table `[header]`, up to the next table.
     fn table_lines<'a>(toml: &'a str, header: &str) -> Vec<&'a str> {
@@ -755,6 +804,7 @@ mod tests {
             cargo_home: Some(PathBuf::from("/nonexistent/home/.cargo")),
             homes: vec![PathBuf::from("/nonexistent/home")],
             sysroot: Some(PathBuf::from("/nonexistent/home/.rustup/toolchains/x")),
+            target: PathBuf::from("/nonexistent/ws/target"),
         }
     }
 
@@ -770,6 +820,7 @@ mod tests {
             sysroot: Some(PathBuf::from(
                 r"C:\Users\nonexistent\.rustup\toolchains\1.100.1-x86_64-pc-windows-msvc",
             )),
+            target: PathBuf::from(r"D:\nonexistent\camilla\target"),
         }
     }
 
@@ -791,24 +842,6 @@ mod tests {
                 "--target-dir",
                 "/t"
             ]
-        );
-    }
-
-    #[test]
-    fn target_dir_follows_cargo_target_dir_from_the_root() {
-        let root = Path::new("/ws");
-        assert_eq!(target_dir_from(root, None), Path::new("/ws/target"));
-        assert_eq!(
-            target_dir_from(root, Some("".into())),
-            Path::new("/ws/target")
-        );
-        assert_eq!(
-            target_dir_from(root, Some("out/t".into())),
-            Path::new("/ws/out/t")
-        );
-        assert_eq!(
-            target_dir_from(root, Some("/cache/t".into())),
-            Path::new("/cache/t")
         );
     }
 
@@ -854,6 +887,115 @@ mod tests {
                 r"--remap-path-prefix=C:\Users\nonexistent\.rustup\toolchains\1.100.1-x86_64-pc-windows-msvc=/rust",
             ]
         );
+    }
+
+    /// 01 §1.3, DEC-14 D1: without `CARGO_TARGET_DIR`, or with an empty
+    /// one, the target folder is `<root>/target`.
+    #[test]
+    fn d1_target_dir_defaults_to_the_workspace_target() {
+        let root = Path::new("/nonexistent/ws");
+        for value in [None, Some(OsString::new())] {
+            assert_eq!(target_dir(root, value), root.join("target"));
+        }
+    }
+
+    /// An absolute `CARGO_TARGET_DIR` is where every task builds, so
+    /// `crates/camilla/build.rs` and the tests, which follow it too, find
+    /// `render-core.wasm` and the test modules there.
+    #[test]
+    fn d1_target_dir_follows_an_absolute_cargo_target_dir() {
+        let elsewhere = if cfg!(windows) {
+            r"D:\elsewhere\t"
+        } else {
+            "/elsewhere/t"
+        };
+        let found = target_dir(Path::new("/nonexistent/ws"), Some(elsewhere.into()));
+        assert_eq!(found, PathBuf::from(elsewhere));
+    }
+
+    /// A relative `CARGO_TARGET_DIR` is read from the workspace root, by
+    /// xtask and every reader alike (phase 14 decision N).
+    #[test]
+    fn d1_target_dir_reads_a_relative_cargo_target_dir_from_the_root() {
+        let root = Path::new("/nonexistent/ws");
+        assert_eq!(target_dir(root, Some("out/t".into())), root.join("out/t"));
+    }
+
+    /// The path scan covers a target folder outside the root and the homes,
+    /// and a `--verify-reproducible` build folder inside it.
+    #[test]
+    fn d1_scan_covers_an_outside_target_folder() {
+        let m = Machine {
+            target: PathBuf::from("/elsewhere/t"),
+            ..machine()
+        };
+        let repro = m.target.join(REPRO_DIR).join("a");
+        let needles = scan_needles(&m, &repro);
+        assert_eq!(
+            needles,
+            [
+                PathBuf::from("/nonexistent/ws"),
+                PathBuf::from("/elsewhere/t"),
+                repro,
+                PathBuf::from("/nonexistent/home"),
+            ]
+        );
+        assert!(contains_needle(b"x /elsewhere/t/debug/build/y", &needles));
+        // Built straight into the target folder, it appears once.
+        assert_eq!(scan_needles(&m, &m.target).len(), 3);
+    }
+
+    /// A folder whose path is its own remap destination (a container's
+    /// `/target` or `/camilla`) isn't scanned for: every remapped path
+    /// would match it, though it says nothing about the machine.
+    #[test]
+    fn d1_scan_skips_folders_that_are_their_own_remap_destination() {
+        let m = Machine {
+            root: PathBuf::from(ROOT_TO),
+            target: PathBuf::from(TARGET_TO),
+            ..machine()
+        };
+        let needles = scan_needles(&m, &m.target);
+        assert_eq!(needles, [PathBuf::from("/nonexistent/home")]);
+        let remapped = b"/camilla/crates/x/src/lib.rs /target/wasm32-unknown-unknown/wasm/build";
+        assert!(!contains_needle(remapped, &needles));
+    }
+
+    /// The scan skips exactly the folders `remaps` maps to themselves: both
+    /// use the same destination constants, so a renamed destination can't
+    /// leave the skip behind (DEC-29 renamed one).
+    #[test]
+    fn d1_scan_skips_exactly_what_remaps_maps_to_itself() {
+        let m = Machine {
+            root: PathBuf::from(ROOT_TO),
+            target: PathBuf::from(TARGET_TO),
+            ..machine()
+        };
+        let r = remaps(&m, &m.target);
+        let needles = scan_needles(&m, &m.target);
+        for to in [ROOT_TO, TARGET_TO] {
+            assert!(r.contains(&(PathBuf::from(to), to)), "{to} maps to itself");
+            assert!(!needles.contains(&PathBuf::from(to)), "{to} is skipped");
+        }
+        // Any other root is remapped and scanned.
+        let other = machine();
+        assert!(remaps(&other, &other.target).contains(&(other.root.clone(), ROOT_TO)));
+        assert!(scan_needles(&other, &other.target).contains(&other.root));
+    }
+
+    /// Only the form that is its own destination is skipped: if that path
+    /// is a link, the folder it resolves to is still scanned.
+    #[cfg(unix)]
+    #[test]
+    fn d1_scan_keeps_the_folder_a_skipped_link_resolves_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let to = link.to_str().unwrap();
+        let found = needles([(link.as_path(), Some(to))]);
+        assert_eq!(found, [real.canonicalize().unwrap()]);
     }
 
     /// `canonicalize` on Windows gives `\\?\` paths; their plain form is
