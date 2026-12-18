@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Query, State};
 use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse, Response};
@@ -58,7 +59,12 @@ struct BootBody {
 
 /// `POST /api/v1/boot` (01 §6.4): swaps a boot token for the `sid` cookie
 /// and the header token, the only response that carries it (M3).
-async fn boot(State(st): State<Arc<AppState>>, Json(body): Json<BootBody>) -> ApiResult<Response> {
+async fn boot(
+    State(st): State<Arc<AppState>>,
+    body: Result<Json<BootBody>, JsonRejection>,
+) -> ApiResult<Response> {
+    // The API's own 400 `json`, never the parser's text about the body.
+    let body = super::entries::json_body(body)?;
     let redeemed = st
         .sessions
         .redeem(&body.token)

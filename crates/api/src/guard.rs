@@ -251,6 +251,29 @@ pub fn ui_csp(origin: &str, cap: Option<&str>) -> String {
 /// The CSP of `/p/` responses unless the handler set one (M4).
 pub const CAP_CSP: &str = "sandbox";
 
+/// Sandbox flags that would let a `/p/` document out of its opaque origin
+/// or its frame (04 M4): none is ever allowed there.
+const SANDBOX_ESCAPES: [&str; 3] = [
+    "allow-same-origin",
+    "allow-top-navigation",
+    "allow-popups-to-escape-sandbox",
+];
+
+/// Whether a handler's CSP for `/p/` starts with a `sandbox` directive
+/// that grants none of [`SANDBOX_ESCAPES`] (04 M4).
+fn keeps_the_sandbox(csp: &str) -> bool {
+    let first = csp.split(';').next().unwrap_or_default().trim();
+    let mut words = first.split_ascii_whitespace();
+    words
+        .next()
+        .is_some_and(|w| w.eq_ignore_ascii_case("sandbox"))
+        && words.all(|flag| {
+            !SANDBOX_ESCAPES
+                .iter()
+                .any(|bad| flag.to_ascii_lowercase().starts_with(bad))
+        })
+}
+
 fn finish(res: &mut Response, st: &AppState, class: Class, cap: Option<&str>) {
     let ok = res.status().is_success();
     let h = res.headers_mut();
@@ -262,11 +285,11 @@ fn finish(res: &mut Response, st: &AppState, class: Class, cap: Option<&str>) {
         Class::Cap => {
             // Handlers set a more specific CSP (frame.html); never weaker
             // than `sandbox`, which every /p/ CSP starts with.
-            let has_sandbox = h
+            let contained = h
                 .get(CONTENT_SECURITY_POLICY)
                 .and_then(|v| v.to_str().ok())
-                .is_some_and(|v| v.starts_with("sandbox"));
-            if !has_sandbox {
+                .is_some_and(keeps_the_sandbox);
+            if !contained {
                 set(h, CONTENT_SECURITY_POLICY, CAP_CSP);
             }
             set(h, ACCESS_CONTROL_ALLOW_ORIGIN, "*");
@@ -298,21 +321,32 @@ fn finish(res: &mut Response, st: &AppState, class: Class, cap: Option<&str>) {
 }
 
 /// The middleware: [`admit`], the handler, then the response headers.
+///
+/// The session's capability goes into `frame-src` only on an admitted,
+/// successful `GET /`, the editor document that frames the preview: never
+/// on a refused request, an asset or an error (security review finding 4).
 pub async fn guard(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     let class = classify(req.uri().path());
-    let cap = if class == Class::Ui || class == Class::Boot {
+    let editor_document =
+        class == Class::Ui && req.method() == Method::GET && req.uri().path() == "/";
+    let cookies: Vec<String> = session_cookies(req.headers())
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let (mut res, admitted) = match admit(&req, &st, class) {
+        Ok(()) => (next.run(req).await, true),
+        Err(e) => {
+            tracing::warn!(class = ?class, code = e.code(), "request refused");
+            (e.into_response(), false)
+        }
+    };
+    let cap = if admitted && editor_document && res.status().is_success() {
+        let sids: Vec<&str> = cookies.iter().map(String::as_str).collect();
         st.sessions
-            .cap_for_cookie(&session_cookies(req.headers()))
+            .cap_for_cookie(&sids)
             .map(|c| c.expose_secret().to_owned())
     } else {
         None
-    };
-    let mut res = match admit(&req, &st, class) {
-        Ok(()) => next.run(req).await,
-        Err(e) => {
-            tracing::warn!(class = ?class, code = e.code(), "request refused");
-            e.into_response()
-        }
     };
     finish(&mut res, &st, class, cap.as_deref());
     res
@@ -321,6 +355,27 @@ pub async fn guard(State(st): State<Arc<AppState>>, req: Request, next: Next) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 04 M4: a handler's `/p/` CSP may add `allow-scripts`, never a flag
+    /// that leaves the sandbox.
+    #[test]
+    fn m4_handler_csp_keeps_the_sandbox() {
+        assert!(keeps_the_sandbox("sandbox"));
+        assert!(keeps_the_sandbox(
+            "sandbox allow-scripts; default-src 'none'"
+        ));
+        for bad in [
+            "sandbox allow-scripts allow-same-origin",
+            "sandbox Allow-Same-Origin",
+            "sandbox allow-top-navigation-by-user-activation",
+            "sandbox allow-popups-to-escape-sandbox",
+            "default-src 'none'; sandbox",
+            "sandboxed",
+            "",
+        ] {
+            assert!(!keeps_the_sandbox(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn classes() {
