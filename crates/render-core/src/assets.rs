@@ -20,15 +20,34 @@
 //!   (04 M8; the names the build writes, `index.html`, `index.json`,
 //!   `fragments.json` and `feed.xml`, are all outside it).
 //!
+//! - [`copy_plan`] (WIT `build.copy-plan`): the files one published
+//!   entry's page uses, from a publish snapshot. Its own media (the
+//!   Markdown images of the title, subtitle, body and notes, its header
+//!   `image`, and the `copy` files of the excerpts placed in its body),
+//!   each resolved as the publish view resolves it, so what is copied is
+//!   what is carried (04 M12(a)); then what its module resolved through
+//!   `assets.resolve` while rendering it. A destination that is a URL or an
+//!   absolute path (`https:`, `data:`, `/x.png`) isn't the site's file and
+//!   is left alone; any other must resolve, so a missing file, one outside
+//!   the entry's folder or of another type fails the build. Two sources on
+//!   one `dest`, case-folded (a case-insensitive file system or Pages
+//!   would serve one of them), are `E-MEDIA-COLLISION`. Sorted by `dest`.
+//!   The site's default image is the host's to copy, and two entries'
+//!   plans can name one `dest` (`blog/a` and `blog/a/b` share a folder),
+//!   which only the host, holding every plan, can see.
+//!
 //! Codes: `E-ASSET-MISSING` (a reference that doesn't resolve to a file
 //! of the entry or the module chain, a URL or absolute path included),
-//! `E-MEDIA-TYPE`, and `E-ASSET-CALLER` (no open call, or one without an
-//! instance that is a loaded entry: there is no page to resolve against).
+//! `E-MEDIA-TYPE`, `E-MEDIA-COLLISION`, and `E-ASSET-CALLER` (no open
+//! call, or one without an instance that is a loaded entry: there is no
+//! page to resolve against).
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use model::Diagnostic;
 
-use crate::assemble::percent_encode;
-use crate::diag::{rc_error, shown_code};
+use crate::assemble::{percent_encode, publish_only};
+use crate::diag::{E_SNAPSHOT, rc_error, shown_code};
 use crate::index::{FileMeta, IndexedEntry, SiteIndex};
 use crate::publish;
 
@@ -37,6 +56,9 @@ use crate::publish;
 pub const E_ASSET_MISSING: &str = "E-ASSET-MISSING";
 /// A file outside the media allowlist (04 M8; phase 13 decision C).
 pub const E_MEDIA_TYPE: &str = "E-MEDIA-TYPE";
+/// Two sources on one destination, case-folded (04 M8; phase 13 decision
+/// C).
+pub const E_MEDIA_COLLISION: &str = "E-MEDIA-COLLISION";
 /// `assets.resolve` without an instance to resolve for: outside any call,
 /// or a call whose instance isn't a loaded entry (01 §3.5; phase 13).
 pub const E_ASSET_CALLER: &str = "E-ASSET-CALLER";
@@ -233,6 +255,81 @@ pub(crate) fn resolve(
         },
         copy,
     ))
+}
+
+/// `build.copy-plan` for the published entry with ID `id` (R6,
+/// requirement M5; 04 M8, M12(a)): its media, then `resolved`, what its
+/// module resolved, sorted by `dest`; or every reason it can't be copied.
+pub(crate) fn copy_plan(
+    index: &SiteIndex,
+    id: &str,
+    resolved: Option<&BTreeSet<MediaCopy>>,
+) -> Result<Vec<MediaCopy>, Vec<Diagnostic>> {
+    publish_only(index, "the copy plan is made only from a publish snapshot")?;
+    let entry = index.by_id(id).ok_or_else(|| {
+        vec![rc_error(
+            E_SNAPSHOT,
+            format!(
+                "no published entry with ID '{}' is loaded",
+                crate::truncate_id(id)
+            ),
+        )]
+    })?;
+    let image = entry.header.as_ref().and_then(|h| h.image.as_deref());
+    let mut seen = BTreeSet::new();
+    let mut copies = Vec::new();
+    let mut errors = Vec::new();
+    let named = entry.media.iter().map(|m| (m.as_str(), None));
+    for (dest, field) in named.chain(image.map(|i| (i, Some("image")))) {
+        if publish::is_external(dest) || !seen.insert(dest) {
+            continue;
+        }
+        match entry_medium(index, entry, dest) {
+            Ok(m) => copies.push(m.copy),
+            Err(d) => {
+                let mut d = *d;
+                if let Some(f) = field {
+                    d = d.with_field(f);
+                }
+                errors.push(d);
+            }
+        }
+    }
+    copies.extend(resolved.into_iter().flatten().cloned());
+    // Case-folded destination -> the copy that claimed it first.
+    let mut folded: BTreeMap<String, &MediaCopy> = BTreeMap::new();
+    let mut plan: BTreeMap<&str, &str> = BTreeMap::new();
+    for c in &copies {
+        match folded.get(&c.dest.to_lowercase()) {
+            Some(first) if first.source != c.source => errors.push(rc_error(
+                E_MEDIA_COLLISION,
+                format!(
+                    "{} and {} would both be published as {} (names are compared \
+                     case-insensitively)",
+                    first.source, c.source, first.dest
+                ),
+            )),
+            Some(_) => {}
+            None => {
+                folded.insert(c.dest.to_lowercase(), c);
+                plan.insert(&c.dest, &c.source);
+            }
+        }
+    }
+    if !errors.is_empty() {
+        let eid = entry.header.as_ref().and_then(|h| h.id.clone());
+        for d in &mut errors {
+            d.entry.clone_from(&eid);
+        }
+        return Err(errors);
+    }
+    Ok(plan
+        .into_iter()
+        .map(|(dest, source)| MediaCopy {
+            source: source.to_owned(),
+            dest: dest.to_owned(),
+        })
+        .collect())
 }
 
 #[cfg(test)]

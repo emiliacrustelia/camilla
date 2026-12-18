@@ -1,0 +1,179 @@
+[
+  {
+    "call": "build.copy-plan",
+    "result": {
+      "ok": [
+        {
+          "dest": "blog/on-margins/fig.png",
+          "source": "_source/blog/fig.png"
+        },
+        {
+          "dest": "blog/on-margins/hero.jpg",
+          "source": "_source/blog/hero.jpg"
+        },
+        {
+          "dest": "blog/on-margins/img/b c.png",
+          "source": "_source/blog/img/b c.png"
+        }
+      ]
+    }
+  },
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 300,
+        "height": 24,
+        "mime": "image/png",
+        "url": "../../shared/m/t.kid/0.3.1/icons/kid.png",
+        "width": 24
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 400,
+        "height": 32,
+        "mime": "image/svg+xml",
+        "url": "../../shared/m/t.kid/0.3.1/icons/rss.svg",
+        "width": 32
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 2048,
+        "height": 720,
+        "mime": "video/mp4",
+        "url": "clip.mp4",
+        "width": 1280
+      }
+    }
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": []
+  },
+  {
+    "call": "build.copy-plan",
+    "result": {
+      "ok": [
+        {
+          "dest": "blog/on-margins/clip.mp4",
+          "source": "_source/blog/clip.mp4"
+        },
+        {
+          "dest": "blog/on-margins/fig.png",
+          "source": "_source/blog/fig.png"
+        },
+        {
+          "dest": "blog/on-margins/hero.jpg",
+          "source": "_source/blog/hero.jpg"
+        },
+        {
+          "dest": "blog/on-margins/img/b c.png",
+          "source": "_source/blog/img/b c.png"
+        },
+        {
+          "dest": "shared/m/t.kid/0.3.1/icons/kid.png",
+          "source": "module:t.kid@0.3.1/icons/kid.png"
+        },
+        {
+          "dest": "shared/m/t.kid/0.3.1/icons/rss.svg",
+          "source": "module:t.kid@0.3.1/icons/rss.svg"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.copy-plan",
+    "result": {
+      "ok": [
+        {
+          "dest": "cover.png",
+          "source": "_source/cover.png"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.copy-plan",
+    "result": {
+      "ok": []
+    }
+  },
+  {
+    "call": "build.copy-plan",
+    "result": {
+      "err": [
+        {
+          "code": "E-MEDIA-TYPE",
+          "entry": "bad",
+          "field": null,
+          "message": "\"page.html\" isn't a media file; only png, jpg, jpeg, gif, webp, avif, svg, heic, heif, mp4, webm, mp3, m4a, ogg, wav, pdf are published",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-ASSET-MISSING",
+          "entry": "bad",
+          "field": null,
+          "message": "\"gone.png\": _source/blog/gone.png isn't in the site's files",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        },
+        {
+          "code": "E-ASSET-MISSING",
+          "entry": "bad",
+          "field": null,
+          "message": "\"../cover.png\" isn't a file in the entry's folder (media sit next to the entry, and a top-level entry's are one file that isn't `_`-prefixed or `.md`)",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.copy-plan",
+    "result": {
+      "err": [
+        {
+          "code": "E-MEDIA-COLLISION",
+          "entry": "clash",
+          "field": null,
+          "message": "_source/blog/Fig.png and _source/blog/fig.png would both be published as blog/clash/Fig.png (names are compared case-insensitively)",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  },
+  {
+    "call": "build.copy-plan",
+    "result": {
+      "err": [
+        {
+          "code": "E-SNAPSHOT",
+          "entry": null,
+          "field": null,
+          "message": "no published entry with ID 'draft' is loaded",
+          "part": null,
+          "range": null,
+          "severity": "error"
+        }
+      ]
+    }
+  }
+]
