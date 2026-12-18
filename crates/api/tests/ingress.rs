@@ -544,13 +544,13 @@ async fn status_reports_the_workspace() {
 /// b): no UI response carries a session's capability, not even an
 /// admitted `GET /` with the cookie, as a server on another local port
 /// that receives the cookie could replay it. `frame-src` is the preview
-/// route itself.
+/// route itself. The preview API refuses the cookie alone.
 #[tokio::test]
 async fn m4_capability_never_in_a_ui_response() {
     let svc = Svc::new().await;
     let s = svc.session().await;
     let sid = s.cookie.strip_prefix("sid=").unwrap();
-    let cap = svc.state.sessions.cap_for_cookie(&[sid]).unwrap();
+    let cap = svc.state.sessions.check(&[sid], &s.token).unwrap();
     let cap = secrecy::ExposeSecret::expose_secret(&cap);
     let get = |path: &str, host: &str, site: Option<&str>| {
         let mut r = axum::http::Request::builder()
@@ -581,7 +581,24 @@ async fn m4_capability_never_in_a_ui_response() {
             let value = value.to_str().unwrap_or_default();
             assert!(!value.contains(cap), "{path}: the capability is in {name}");
         }
+        let text = String::from_utf8_lossy(&body(res).await).into_owned();
+        assert!(!text.contains(cap), "{path}: the capability is in the body");
     }
+    // The preview API with the cookie but no header token.
+    let res = svc.send(get("/api/v1/preview/bundle", HOST, None)).await;
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    for (name, value) in res.headers() {
+        let value = value.to_str().unwrap_or_default();
+        assert!(
+            !value.contains(cap),
+            "preview API: the capability is in {name}"
+        );
+    }
+    let text = String::from_utf8_lossy(&body(res).await).into_owned();
+    assert!(
+        !text.contains(cap),
+        "preview API: the capability is in the body"
+    );
 }
 
 /// The boot exchange answers bad JSON with the API's own 400, never the

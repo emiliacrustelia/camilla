@@ -57,7 +57,7 @@ pub enum Privilege {
     /// An ordinary user: neither root nor elevated.
     Normal,
     /// Elevated by choice, with an ordinary way to run at hand: root through
-    /// `sudo` or `doas` on unix; on Windows "Run as administrator" or an
+    /// `sudo`, `doas`, `pkexec` or a setuid binary on unix; on Windows "Run as administrator" or an
     /// administrator terminal (a full token linked to a limited one).
     ElevatedByChoice,
     /// Elevated with no ordinary way to run: logged in as root on unix (a
@@ -68,8 +68,9 @@ pub enum Privilege {
 
 /// This process's [`Privilege`].
 ///
-/// - Unix: the effective user is root; `SUDO_USER` or `DOAS_USER` set
-///   means it came through `sudo` or `doas`.
+/// - Unix: the effective user is root. A real user that isn't root (a
+///   setuid binary), or `SUDO_USER`, `SUDO_UID`, `DOAS_USER` or
+///   `PKEXEC_UID` set, means it came through `sudo`, `doas` or `pkexec`.
 /// - Windows: the token's `TokenElevation`, then `TokenElevationType`
 ///   (`Full` means a linked limited token exists, so the user chose to
 ///   elevate).
@@ -139,8 +140,11 @@ pub fn make_private_dir(path: &Path) -> io::Result<()> {
 ///   read its attributes and security. It is refused if:
 ///   - it is a reparse point: a link, junction, cloud-sync placeholder, or
 ///     compressed (WOF) or deduplicated file;
-///   - its owner isn't the current user (or BUILTIN\Administrators when they
-///     are the process token's default owner);
+///   - its owner is neither the current user nor BUILTIN\Administrators
+///     (phase 14 decision 6, option b: an elevated run, editor or git
+///     leaves entries Administrators own). [`make_private_dir`]'s walks,
+///     the folder itself and the pipe accept Administrators only when they
+///     are the process token's default owner, as in an elevated run;
 ///   - its DACL is null (every account allowed everything);
 ///   - any entry of its DACL, inherited ones included, is an allow for an
 ///     account other than the current user, LocalSystem (S-1-5-18) or
@@ -152,8 +156,6 @@ pub fn make_private_dir(path: &Path) -> io::Result<()> {
 ///   A refused folder isn't looked into. An allow entry for
 ///   BUILTIN\Administrators is always accepted, since an administrator can
 ///   reach any file anyway and the entry gives them nothing new.
-///   Administrators as the owner is trusted only in an elevated run, where
-///   Windows makes them the owner of what the run creates.
 ///
 /// `deep: false` is cheap enough for every start. Before [`make_private_dir`]
 /// first makes a folder private it walks the whole tree the same way, except

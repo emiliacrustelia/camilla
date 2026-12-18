@@ -214,17 +214,6 @@ impl Sessions {
             .map(|s| SecretString::from(s.cap.expose_secret().to_owned()))
     }
 
-    /// The capability of the session whose cookie is one of `sids`: for a
-    /// UI document's `frame-src`, where a navigation carries no header.
-    pub fn cap_for_cookie(&self, sids: &[&str]) -> Option<SecretString> {
-        let inner = self.lock();
-        inner
-            .sessions
-            .iter()
-            .find(|s| sids.iter().any(|c| same(&s.sid, c)))
-            .map(|s| SecretString::from(s.cap.expose_secret().to_owned()))
-    }
-
     /// Whether `cap` is a live session's capability (04 M4).
     pub fn cap_is_valid(&self, cap: &str) -> bool {
         if !is_token_shaped(cap) {

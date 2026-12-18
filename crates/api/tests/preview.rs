@@ -73,7 +73,7 @@ fn frame(method: Method, path: &str) -> Request<Body> {
 /// The session's capability prefix, `/p/<cap>/`.
 fn prefix(svc: &Svc, s: &Session) -> String {
     let sid = s.cookie.strip_prefix("sid=").unwrap();
-    let cap = svc.state.sessions.cap_for_cookie(&[sid]).unwrap();
+    let cap = svc.state.sessions.check(&[sid], &s.token).unwrap();
     format!("/p/{}/", cap.expose_secret())
 }
 
