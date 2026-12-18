@@ -112,8 +112,9 @@ pub fn shared_filesystem(path: &Path) -> io::Result<Option<&'static str>> {
 ///   BUILTIN\Administrators, unless they are the process token's default
 ///   owner (an elevated run). A folder that is already private is left as it
 ///   is. Before a folder first becomes private, its whole tree must pass
-///   [`check_private_tree`], so propagation never runs over a link or an
-///   entry another account made; after propagation, the whole tree is
+///   the checks of [`check_private_tree`], with the strict owner rule above,
+///   so propagation never runs over a link or an entry another account
+///   made; after propagation, the whole tree is
 ///   checked again, reading every entry. If that second walk fails, the
 ///   folder itself is private, and the error names the entry. A drive that
 ///   can't keep permissions (FAT, exFAT) is an error that asks for NTFS.
