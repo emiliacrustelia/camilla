@@ -76,6 +76,14 @@ pub enum Error {
         key: Key,
     },
 
+    /// A [`WorkspaceFolder`](crate::WorkspaceFolder) reads only keys in
+    /// the `workspace` namespace.
+    #[error("{key} is outside the workspace folder")]
+    OutsideFolder {
+        /// The key.
+        key: Key,
+    },
+
     /// A top-level entry of the data folder can't be used (at open).
     #[error("the data folder entry {entry:?} can't be used: {problem}")]
     DataFolder {

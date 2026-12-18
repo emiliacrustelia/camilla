@@ -60,9 +60,15 @@ pub enum RefusedReason {
 /// Walks `prefix` recursively. Nothing is followed; each folder is read
 /// once, in byte order, so the case-collision rule is deterministic.
 pub(super) fn scan(root: &Path, prefix: &Key) -> Result<Listing> {
-    let mut listing = Listing::default();
     let segments: Vec<&str> = prefix.segments().collect();
-    let Some(start) = confine::walk_dirs(root, prefix, &segments, Mode::Read)? else {
+    scan_segments(root, prefix, &segments)
+}
+
+/// [`scan`] of the folder `segments` below `root`: a key's segments, or
+/// the ones below a folder that stands for the namespace.
+pub(super) fn scan_segments(root: &Path, prefix: &Key, segments: &[&str]) -> Result<Listing> {
+    let mut listing = Listing::default();
+    let Some(start) = confine::walk_dirs(root, prefix, segments, Mode::Read)? else {
         return Ok(listing);
     };
     let mut stack: Vec<(PathBuf, Key)> = vec![(start, prefix.clone())];

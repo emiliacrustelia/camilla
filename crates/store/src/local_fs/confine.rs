@@ -242,12 +242,24 @@ pub(super) struct Resolved {
 /// `Ok(None)` if a parent folder is missing and `mode` doesn't create it.
 pub(super) fn resolve_file(root: &Path, key: &Key, mode: Mode) -> Result<Option<Resolved>> {
     let segments: Vec<&str> = key.segments().collect();
+    if segments.len() < 2 {
+        return Err(Error::NamespaceRoot { key: key.clone() });
+    }
+    resolve_segments(root, key, &segments, mode)
+}
+
+/// Resolves the file `segments` (a key's segments, or the ones below a
+/// folder that stands for the namespace) below `root`, with the checks of
+/// [`resolve_file`].
+pub(super) fn resolve_segments(
+    root: &Path,
+    key: &Key,
+    segments: &[&str],
+    mode: Mode,
+) -> Result<Option<Resolved>> {
     let Some((name, dirs)) = segments.split_last() else {
         return Err(Error::NamespaceRoot { key: key.clone() });
     };
-    if dirs.is_empty() {
-        return Err(Error::NamespaceRoot { key: key.clone() });
-    }
     let Some(dir) = walk_dirs(root, key, dirs, mode)? else {
         return Ok(None);
     };
