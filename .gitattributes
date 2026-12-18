@@ -1,2 +1,5 @@
 # Site fixtures for the full build (phase 13): byte-exact on every OS.
 tests/sites/** -text
+# Test modules: their library and asset files are published as they are,
+# so a CRLF checkout on Windows changes the site tree (X1, 01 §3.6).
+tests/modules/** -text
