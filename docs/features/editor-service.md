@@ -37,11 +37,11 @@ What the editor will do through it, as built now:
 
 5. To check your setup, run `camilla doctor`. It changes nothing and reports:
 
-   - whether the data folder exists, is a camilla data folder and is private to you;
+   - whether the data folder exists, is a camilla data folder and is private to you (on Windows: owned by you, with permissions for you alone);
    - whether the data folder is on a network or shared file system (NFS, SMB, FUSE, 9p, WebDAV or a network drive), where locking and change watching aren't reliable;
    - whether camilla is running for this data folder, and on which port;
    - whether the service can listen on `127.0.0.1`;
-   - whether core dumps are off for the service and, on Linux, whether other processes can read its memory.
+   - whether camilla can turn off core dumps and, on Linux, close its memory to your other processes; the service does both when it starts.
 
    It exits with an error when a check fails.
 
@@ -51,7 +51,7 @@ ok    data folder: private to this user
 ok    file system: the data folder is on a local file system
 ok    instance: camilla is running (process 4242) on 127.0.0.1:53817
 ok    listening: the editor can listen on 127.0.0.1, and only there
-ok    process: core dumps are off; other processes can't read its memory
+ok    hardening: camilla can run with core dumps off; its memory closed to your other processes
 ```
 
 ## Configuration

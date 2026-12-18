@@ -117,6 +117,12 @@ pub async fn run(
         }
     };
     let run_dir = store.layout().run();
+    // The store makes the data folder 0700 on unix. On Windows a folder
+    // inherits its parent's entries (`C:\` lets other users in), so give
+    // it an owner-only DACL, which its files inherit (T5.5).
+    if cfg!(windows) {
+        platform::make_private_dir(store.layout().root())?;
+    }
     // Boot files a crash left behind: their tokens died with it.
     remove_boot_files(&run_dir).await;
     if opts.log_file {

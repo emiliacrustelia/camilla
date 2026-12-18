@@ -89,32 +89,37 @@ pub async fn checks(data: &Path) -> Vec<Check> {
     });
     out.push(match platform::harden_process() {
         Ok(h) => hardening(h),
-        Err(e) => check("process", Level::Warn, format!("hardening failed: {e}")),
+        Err(e) => check("hardening", Level::Warn, format!("it failed: {e}")),
     });
     out
 }
 
-/// What [`platform::harden_process`] did, in words (04 M2).
+/// What [`platform::harden_process`] did in this process, in words (04
+/// M2): the editor service does the same at start.
 fn hardening(h: platform::Hardened) -> Check {
     if cfg!(windows) {
-        return check("process", Level::Ok, "nothing to turn off on Windows yet");
+        return check("hardening", Level::Ok, "nothing to turn off on Windows yet");
     }
     let mut said = vec![if h.core_dumps_off {
-        "core dumps are off"
+        "core dumps off"
     } else {
-        "core dumps are on"
+        "core dumps on"
     }];
     let mut ok = h.core_dumps_off;
     if cfg!(target_os = "linux") {
         said.push(if h.dumpable_off {
-            "other processes can't read its memory"
+            "its memory closed to your other processes"
         } else {
-            "other processes of yours can read its memory"
+            "its memory open to your other processes"
         });
         ok &= h.dumpable_off;
     }
     let level = if ok { Level::Ok } else { Level::Warn };
-    check("process", level, said.join("; "))
+    check(
+        "hardening",
+        level,
+        format!("camilla can run with {}", said.join("; ")),
+    )
 }
 
 fn data_folder(data: &Path) -> Check {
@@ -143,19 +148,21 @@ fn data_folder(data: &Path) -> Check {
             ),
         );
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = meta.permissions().mode() & 0o777;
-        if mode & 0o077 != 0 {
-            return check(
-                name,
-                Level::Fail,
-                format!("its mode is {mode:o}; other users can reach it (it must be 700)"),
-            );
-        }
+    // Unix: owned by this user, no group or other bits. Windows: owned by
+    // this user, a protected DACL whose only entry is this user (T5.5).
+    match platform::dir_is_private(data) {
+        Ok(true) => check(name, Level::Ok, "private to this user"),
+        Ok(false) => check(
+            name,
+            Level::Fail,
+            "other users can reach it; `camilla open` makes it private again",
+        ),
+        Err(e) => check(
+            name,
+            Level::Fail,
+            format!("its permissions can't be read: {e}"),
+        ),
     }
-    check(name, Level::Ok, "private to this user")
 }
 
 #[cfg(test)]
@@ -173,7 +180,11 @@ mod tests {
         assert!(!c.detail.contains("Hardened"), "{}", c.detail);
         if cfg!(unix) {
             assert_eq!(c.level, Level::Ok);
-            assert!(c.detail.starts_with("core dumps are off"), "{}", c.detail);
+            assert!(
+                c.detail.starts_with("camilla can run with core dumps off"),
+                "{}",
+                c.detail
+            );
             let none = hardening(platform::Hardened::default());
             assert_eq!(none.level, Level::Warn);
         }
