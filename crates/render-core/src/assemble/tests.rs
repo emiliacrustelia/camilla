@@ -1056,6 +1056,57 @@ fn a3_index_leaves_drafts_out() {
     assert_eq!(one.as_array().map(Vec::len), Some(1));
 }
 
+/// 04 M9, 01 §4.3: an `index.json` over 16 MiB fails the page with
+/// `E-BUDGET` as it is written. Each `"` of a title takes two bytes in
+/// JSON, so nine titles under the source cap are enough.
+#[test]
+fn m9_index_over_16_mib_fails_the_page() {
+    let title = "\"".repeat(1_000_000);
+    let mut entries: Vec<serde_json::Value> = (0..9)
+        .map(|i| {
+            json!({
+                "path": format!("_source/blog/p{i}.md"),
+                "source": format!(
+                    "+++\nid = \"p{i}\"\nmodule = \"t.plain@1\"\n+++\n::: title\n{title}\n:::\n\
+                     ::: body\nB\n:::\n"
+                ),
+            })
+        })
+        .collect();
+    entries.push(json!({"path": "_source/blog.md", "source": entry("blog", "t.plain@1")}));
+    let snap = json!({
+        "version": 1, "profile": "publish", "lock": lock(),
+        "config": "url = \"https://example.org/\"\ntitle = \"Margins\"\nlang = \"en\"\n\
+                   citation-style = \"chicago\"\n",
+        "manifests": [
+            {"id": "t.page", "version": "1.0.0", "source": JS_ROOT},
+            {"id": "t.plain", "version": "1.0.0", "source": PLAIN_ROOT},
+        ],
+        "entries": entries,
+    });
+    let mut rc = RenderCore::new();
+    let loaded = rc.load(&serde_json::to_vec(&snap).unwrap_or_default());
+    assert!(loaded.is_ok(), "{loaded:?}");
+    let mut out = output("<p>List</p>");
+    if let Some(p) = &mut out.page {
+        p.search_index = Some(Query {
+            path_prefix: Some("blog/".into()),
+            ..Query::default()
+        });
+    }
+    match rc.assemble_page("blog", &out, &table(&ALL)) {
+        Ok(a) => panic!(
+            "assembled an index of {} bytes",
+            a.index.map_or(0, |i| i.len())
+        ),
+        Err(ds) => assert!(
+            ds.iter()
+                .any(|d| d.code == E_BUDGET && d.message.contains("index.json")),
+            "{ds:?}"
+        ),
+    }
+}
+
 /// A3: a page without `search-index` has no `index.json`.
 #[test]
 fn a3_no_index_without_a_query() {
