@@ -297,9 +297,6 @@ pub const PACKAGES_DIR: &str = "packages";
 pub const PACKAGE_FILE: &str = "package.sitemod";
 /// A crate's folders that go into its packages as they are (01 §2.1).
 const EXTRA_FOLDERS: [&str; 2] = ["assets", "lib"];
-/// The data folder's marker and its content, as the `store` crate writes
-/// them (D5): `LocalFs::open` accepts a folder that holds it.
-const DATA_MARKER: (&str, &[u8]) = (".site-editor-data", b"site-editor data folder, format 1\n");
 
 /// Every regular file under `dir`, as (`prefix/<relative path>`, bytes),
 /// sorted. A missing `dir` adds nothing; a link or other special file is
@@ -336,38 +333,52 @@ fn read_tree(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) -> Resu
 
 /// Copies every package under `packages` into the data folder `dir`, as
 /// `modules/<id>/<version>/package.sitemod`, replacing the same package
-/// and leaving everything else. `dir` must be missing, empty, or a data
-/// folder already (it holds the marker); the marker is written if needed.
+/// and leaving everything else. `dir` goes through the store's
+/// `LocalFs::open`: it must be missing, empty, or a data folder already
+/// (D5), and it becomes 0700 with its marker (T5.5); writes never follow
+/// a link (04 M8). The real per-user data folder is refused: test modules
+/// go into a throwaway one (CLAUDE.md).
 fn install(packages: &Path, dir: &Path) -> Result<(), String> {
-    let (marker, content) = DATA_MARKER;
+    let real = store::data_dir_from(
+        store::Platform::current(),
+        |name| {
+            (name != store::DATA_DIR_ENV)
+                .then(|| std::env::var_os(name))
+                .flatten()
+        },
+        std::env::current_dir,
+    )
+    .ok();
+    install_into(packages, dir, real.as_deref())
+}
+
+fn install_into(packages: &Path, dir: &Path, real: Option<&Path>) -> Result<(), String> {
     let shown = dir.display();
-    match fs::read_dir(dir) {
-        Ok(mut entries) => {
-            let empty = entries.next().is_none();
-            if !empty && !dir.join(marker).is_file() {
-                return Err(format!(
-                    "{shown} isn't empty and isn't a data folder (no {marker}); give a new folder"
-                ));
-            }
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            fs::create_dir_all(dir).map_err(|e| format!("cannot create {shown}: {e}"))?;
-        }
-        Err(e) => return Err(format!("cannot read {shown}: {e}")),
+    if let Some(real) = real
+        && let (Ok(a), Ok(b)) = (fs::canonicalize(dir), fs::canonicalize(real))
+        && a == b
+    {
+        return Err(format!(
+            "{shown} is your own data folder; install test modules into a throwaway one"
+        ));
     }
-    if !dir.join(marker).is_file() {
-        fs::write(dir.join(marker), content).map_err(|e| format!("cannot write {marker}: {e}"))?;
-    }
+    let data = store::LocalFs::open(dir).map_err(|e| format!("{shown}: {e}"))?;
     let mut files = Vec::new();
     read_tree(packages, "modules", &mut files)?;
-    for (rel, bytes) in &files {
-        let to = dir.join(rel);
-        if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("the async runtime: {e}"))?;
+    rt.block_on(async {
+        for (rel, bytes) in &files {
+            let key = store::Key::parse(rel).map_err(|e| format!("{rel}: {e}"))?;
+            let body = bytes::Bytes::from(bytes.clone());
+            store::Store::put(&data, &key, body, store::Precondition::None)
+                .await
+                .map_err(|e| format!("cannot write {shown}/{rel}: {e}"))?;
         }
-        fs::write(&to, bytes).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
-    }
+        Ok::<(), String>(())
+    })?;
     let _ = writeln!(io::stdout(), "{shown}: {} packages installed", files.len());
     Ok(())
 }
@@ -520,6 +531,84 @@ mod tests {
     use model::{ModuleSource, ValidationContext, validate_manifest};
 
     use super::*;
+
+    /// A fresh scratch folder for one test, removed when dropped.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let d = std::env::temp_dir().join(format!("xtask-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&d);
+            fs::create_dir_all(&d).unwrap();
+            Self(d)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A packages folder holding one package, `t.x` 1.0.0.
+    fn one_package(s: &Scratch) -> PathBuf {
+        let p = s.0.join("packages");
+        fs::create_dir_all(p.join("t.x/1.0.0")).unwrap();
+        fs::write(p.join("t.x/1.0.0").join(PACKAGE_FILE), b"zip").unwrap();
+        p
+    }
+
+    /// Phase 13 H, T5.5: `--install` makes a data folder the store accepts,
+    /// with its marker and mode 0700, and puts each package in place.
+    #[test]
+    fn h_install_makes_a_data_folder() {
+        let s = Scratch::new("install-ok");
+        let data = s.0.join("data");
+        install_into(&one_package(&s), &data, None).unwrap();
+        assert!(data.join(store::DATA_FOLDER_MARKER).is_file());
+        let pkg = data.join("modules/t.x/1.0.0").join(PACKAGE_FILE);
+        assert_eq!(fs::read(pkg).unwrap(), b"zip");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&data).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700);
+        }
+    }
+
+    /// CLAUDE.md, D5 (phase 13 security review): the real data folder and a
+    /// folder that isn't a data folder are refused, and left as they were.
+    #[test]
+    fn h_install_refuses_the_real_and_foreign_folders() {
+        let s = Scratch::new("install-refuse");
+        let packages = one_package(&s);
+        let real = s.0.join("real");
+        install_into(&packages, &real, None).unwrap();
+        let e = install_into(&packages, &real, Some(&real)).unwrap_err();
+        assert!(e.contains("your own data folder"), "{e}");
+        let foreign = s.0.join("home");
+        fs::create_dir_all(&foreign).unwrap();
+        fs::write(foreign.join("notes.txt"), b"mine").unwrap();
+        assert!(install_into(&packages, &foreign, None).is_err());
+        assert!(!foreign.join("modules").exists());
+    }
+
+    /// 04 M8 (phase 13 security review): a link planted in the data folder
+    /// is never written through.
+    #[cfg(unix)]
+    #[test]
+    fn m8_install_never_follows_a_link() {
+        let s = Scratch::new("install-link");
+        let packages = one_package(&s);
+        let data = s.0.join("data");
+        install_into(&packages, &data, None).unwrap();
+        let outside = s.0.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::remove_dir_all(data.join("modules/t.x")).unwrap();
+        std::os::unix::fs::symlink(&outside, data.join("modules/t.x")).unwrap();
+        assert!(install_into(&packages, &data, None).is_err());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    }
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
