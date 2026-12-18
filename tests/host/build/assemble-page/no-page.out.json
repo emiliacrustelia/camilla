@@ -4,6 +4,7 @@
     "result": {
       "ok": {
         "html": "",
+        "index": null,
         "path": "news/",
         "plan": "null",
         "resources": [],

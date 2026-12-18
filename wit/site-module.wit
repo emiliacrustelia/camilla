@@ -101,6 +101,10 @@ interface editor {         // DEC-8, 05 B8: the editor loads and saves through r
   parse-entry: func(source: string) -> result<json, list<diagnostic>>;      // phase 08
   serialize-entry: func(model: json) -> result<string, list<diagnostic>>;   // phase 08
   render-preview: func(id: entry-id) -> result<output, list<diagnostic>>;   // phase 08
+  // An uploaded or published SVG file through the `svg` profile (01 §3.4,
+  // 04 T8.3): the build applies it to every `.svg` it copies, the upload
+  // endpoint (phase 14) to every upload. `E-SVG` for a file it can't read.
+  sanitize-svg: func(svg: string) -> result<string, list<diagnostic>>;      // phase 13
 }
 
 interface snapshot {       // DEC-10, 05 S1: the one way to build a SiteIndex
@@ -126,8 +130,17 @@ interface build {          // D9, DEC-15, 04 M12; 01 §3.2 (phase 12 decision A)
   // root), the whole document (empty for an output with no page), its
   // check-plan entry (01 §8), the shared files it uses (for build.json) and
   // warnings such as a contribution left off.
+  // `index` is the page's `index.json` when its module returned
+  // `page.search-index` (A3, 01 §3.1): `[{id, url, title, subtitle, date, tags}]`
+  // in the query's order, URLs relative to the page. Drafts are absent.
   record assembled { path: string, html: string, plan: json,
-                     resources: list<string>, warnings: list<diagnostic> }
+                     resources: list<string>, warnings: list<diagnostic>,
+                     index: option<json> }
+  // A file the host copies into `site/` (R6, 01 §3.4, 04 M8): `source` is a
+  // `_source/…` path, or `module:<id>@<version>/<path>` for a module asset
+  // (requirement M5); `dest` is its path from the site root
+  // (`blog/on-margins/fig.png`, `shared/m/<id>/<version>/<path>`).
+  record media-copy { source: string, dest: string }
   publish-view: func() -> result<publish-files, list<diagnostic>>;
   // Publish snapshots only. `out` is what the entry's module returned.
   assemble-page: func(id: entry-id, out: output, resources: list<shared-file>)
@@ -137,6 +150,13 @@ interface build {          // D9, DEC-15, 04 M12; 01 §3.2 (phase 12 decision A)
   // One call per entry, so a call's cost is bounded by one entry, not the
   // site (phase 12 security review). Publish snapshots only.
   fragments: func(id: entry-id) -> result<option<json>, list<diagnostic>>;
+  // The files one entry's page uses, to copy next to it: its Markdown
+  // images, header `image`, excerpt `copy` files, and what its module
+  // resolved through `assets.resolve` while rendering it, so the host calls
+  // this after the render. Only media types are copied (`E-MEDIA-TYPE`); two
+  // sources on one `dest`, case-folded, are `E-MEDIA-COLLISION`. Sorted by
+  // `dest`. Publish snapshots only.
+  copy-plan: func(id: entry-id) -> result<list<media-copy>, list<diagnostic>>;
 }
 
 // render-core.wasm imports nothing: no WASI, no host functions (01 §1.2).
