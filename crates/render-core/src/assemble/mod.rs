@@ -5,7 +5,11 @@
 //!
 //! - Step 1 sanitizes the module's page part with the `module` profile
 //!   (04 M6), marks or unmarks its root for the noscript treatment (spec
-//!   §3.9, requirement M7) and caps it at 16 MiB (04 M9).
+//!   §3.9, requirement M7) and caps it at 16 MiB (04 M9). Its pictures get
+//!   lazy loading, all but the first, and `width` and `height` from the
+//!   snapshot when their file is the entry's medium or a module asset of
+//!   its chain; a picture or video still without both is `W-IMG-SIZE` or
+//!   `W-VIDEO-SIZE` (R7, DEC-15; phase 13).
 //! - Step 2 fills the standard slots and the module's inner slots from
 //!   the site's contributions (A5; [`slots`]).
 //! - Step 3 writes the head (spec §3.9 N-META, AN20; [`head`]) with the
@@ -57,6 +61,12 @@ pub const W_SLOTS_OVERRIDE: &str = "W-SLOTS-OVERRIDE";
 /// and `{title}` are expanded; it is left off the page (A5, 04 M7;
 /// decision E).
 pub const W_SLOT_HREF: &str = "W-SLOT-HREF";
+/// An `<img>` in `main` without both `width` and `height`, so the page
+/// shifts as it loads (R7, DEC-15; phase 13).
+pub const W_IMG_SIZE: &str = "W-IMG-SIZE";
+/// A `<video>` in `main` without both `width` and `height` (R7, DEC-15;
+/// phase 13).
+pub const W_VIDEO_SIZE: &str = "W-VIDEO-SIZE";
 /// Front matter `lang` that isn't a BCP 47 tag; the site's is used
 /// (decision H).
 pub const W_HEADER_LANG: &str = "W-HEADER-LANG";
@@ -165,9 +175,10 @@ fn assemble_with(
         )]
     })?;
     let custom = custom_elements(effective);
-    let (part, uses) = sanitize::sanitize_page_part(&page.main, &custom, effective.requires_js)
+    let size = |src: &str| crate::assets::page_media_size(index, entry, src);
+    let part = sanitize::sanitize_page_part(&page.main, &custom, effective.requires_js, &size)
         .map_err(|d| vec![*d])?;
-    let picked = resources::pick(&path, &uses, page, effective, resources)?;
+    let picked = resources::pick(&path, &part.uses, page, effective, resources)?;
     let filled = slots::fill(index, entry, effective);
     let head = head::head(&head::HeadIn {
         config,
@@ -178,7 +189,7 @@ fn assemble_with(
         stylesheets: &picked.stylesheets,
         resources,
     });
-    let mut body = body(&part, &filled.items, &effective.slots_provided);
+    let mut body = body(&part.html, &filled.items, &effective.slots_provided);
     mutate(&mut body);
     step7(&body, &custom).map_err(|d| vec![*d])?;
     let html = document(&Document {
@@ -192,6 +203,11 @@ fn assemble_with(
     let plan = plan::plan(&path, effective)?;
     let mut warnings = filled.warnings;
     warnings.extend(head.warnings);
+    let eid = entry.header.as_ref().and_then(|h| h.id.clone());
+    warnings.extend(size_warnings(&part.unsized_media).into_iter().map(|mut d| {
+        d.entry.clone_from(&eid);
+        d
+    }));
     let mut used = picked.used;
     if let Some(image) = head.image
         && !used.contains(&image)
@@ -343,6 +359,39 @@ fn document(d: &Document<'_>) -> String {
     }
     html.push_str("</body>\n</html>\n");
     html
+}
+
+/// `W-IMG-SIZE` and `W-VIDEO-SIZE` for the pictures and videos step 1
+/// left unsized: one per element up to [`sanitize::media::MAX_SAMPLES`],
+/// then one that counts the rest (04 M9: a page can hold many).
+fn size_warnings(u: &sanitize::media::Unsized) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for (code, what, count, srcs) in [
+        (W_IMG_SIZE, "picture", u.images, &u.image_srcs),
+        (W_VIDEO_SIZE, "video", u.videos, &u.video_srcs),
+    ] {
+        for src in srcs {
+            out.push(Diagnostic::warning(
+                code,
+                format!(
+                    "the {what} {src} has no width and height, so the page shifts as it \
+                     loads; give its file's size, or set both"
+                ),
+            ));
+        }
+        if count > srcs.len() {
+            out.push(Diagnostic::warning(
+                code,
+                format!(
+                    "{} more {what}s have no width and height",
+                    count - srcs.len()
+                ),
+            ));
+        }
+    }
+    out.into_iter()
+        .map(|d| d.with_origin(model::Origin::RenderCore))
+        .collect()
 }
 
 /// `E-ASSEMBLY-PROFILE` unless the snapshot is a publish one: pages and

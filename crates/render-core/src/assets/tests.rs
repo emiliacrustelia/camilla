@@ -35,7 +35,7 @@ pub(super) fn file(path: &str, mime: &str, size: Option<(u32, u32)>) -> Value {
     f
 }
 
-fn png(path: &str) -> Value {
+pub(super) fn png(path: &str) -> Value {
     file(path, "image/png", Some((640, 480)))
 }
 
@@ -61,6 +61,7 @@ pub(super) fn site_with(profile: &str, files: Value, more: &[(String, String)]) 
             ]},
         ],
         "files": files,
+        "config": "url = \"https://example.org/\"\ntitle = \"T\"\nlang = \"en\"\ncitation-style = \"chicago\"\n",
         "entries": [
             {"path": "_source/blog/a.md", "source": entry("id = \"a\"\nmodule = \"t.kid@0\"\n", "B")},
             {"path": "_source/blog/d.md",
@@ -80,7 +81,7 @@ pub(super) fn site_with(profile: &str, files: Value, more: &[(String, String)]) 
     rc
 }
 
-fn files() -> Value {
+pub(super) fn files() -> Value {
     json!([
         png("_source/blog/fig.png"),
         png("_source/blog/img/fig.png"),
@@ -99,7 +100,7 @@ fn files() -> Value {
     ])
 }
 
-fn call(rc: &mut RenderCore, module: &str, instance: Option<&str>) {
+pub(super) fn call(rc: &mut RenderCore, module: &str, instance: Option<&str>) {
     rc.enter_call(Caller {
         module_id: module.to_owned(),
         instance: instance.map(str::to_owned),

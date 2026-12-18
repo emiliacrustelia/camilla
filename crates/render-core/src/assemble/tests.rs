@@ -924,9 +924,14 @@ fn m7_scripts_and_katex_only_from_their_folders() {
 /// step 2 still fills it.
 #[test]
 fn m7_lone_slot_root_wrapped_and_still_filled() {
-    let (part, _) =
-        sanitize::sanitize_page_part("<site-slot name=\"aside\">x</site-slot>", &[], true)
-            .expect("sanitized");
+    let part = sanitize::sanitize_page_part(
+        "<site-slot name=\"aside\">x</site-slot>",
+        &[],
+        true,
+        &|_| None,
+    )
+    .expect("sanitized")
+    .html;
     assert_eq!(
         part,
         "<div data-requires-js=\"\"><site-slot name=\"aside\"></site-slot></div>"

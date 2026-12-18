@@ -207,6 +207,12 @@ pub(crate) trait Embeds {
     fn prepare(&self, doc: &Doc);
     /// `(attributes, children)` for `tx:entry#anchor`.
     fn complete(&self, entry: &str, anchor: &str) -> (String, String);
+    /// A picture's `width` and `height` when `src` is a medium of the
+    /// entry being rendered whose size the snapshot gives (R7, DEC-15;
+    /// phase 13).
+    fn image_size(&self, _src: &str) -> Option<(u32, u32)> {
+        None
+    }
 }
 
 /// The opening tag of the article.
@@ -373,6 +379,7 @@ fn views<'a>(
         .iter()
         .map(|p| {
             let mut v = View::new(p, doc, annotated, budget);
+            v.media = site;
             // Citations and excerpts are only in the body (E-EMBED-PART).
             if p.name == PartName::Body {
                 v.cites = cites;
@@ -490,6 +497,7 @@ pub fn note_html(
         numbers: &BTreeMap::new(),
         annotated: false,
         cites,
+        media: None,
     };
     let mut out = String::new();
     r.run(&mut out, 0..segs.len());
@@ -550,6 +558,8 @@ struct View<'a> {
     /// The loaded site, which completes a body transclusion (body only;
     /// spec §7.2).
     site: Option<&'a dyn Embeds>,
+    /// The loaded site, which sizes pictures (every part; R7).
+    media: Option<&'a dyn Embeds>,
 }
 
 impl<'a> View<'a> {
@@ -620,6 +630,7 @@ impl<'a> View<'a> {
             captures: None,
             tx_ref: false,
             site: None,
+            media: None,
         }
     }
 
@@ -639,6 +650,7 @@ impl<'a> View<'a> {
             numbers: self.numbers,
             annotated: self.annotated,
             cites: self.cites,
+            media: self.media,
         }
     }
 
@@ -887,7 +899,11 @@ impl<'a> View<'a> {
                 let (src, title) =
                     img.map_or((String::new(), ""), |i| (i.dest.clone(), i.title.as_str()));
                 let alt = md.image_alt(clean, a);
-                format!("<figure{head}>{}</figure>", img_html(&src, &alt, title))
+                let size = self.media.and_then(|m| m.image_size(&src));
+                format!(
+                    "<figure{head}>{}</figure>",
+                    img_html(&src, &alt, title, size)
+                )
             }
             AtomKind::DisplayMath => {
                 let tex = &*math_tex(md, clean, a);
@@ -1009,13 +1025,22 @@ fn container(md: &Markdown, atom: usize) -> Option<usize> {
     None
 }
 
-fn img_html(src: &str, alt: &str, title: &str) -> String {
+/// A picture, with `width` and `height` when its size is known (R7,
+/// DEC-15: they keep the layout from shifting as it loads).
+fn img_html(src: &str, alt: &str, title: &str, size: Option<(u32, u32)>) -> String {
     let title = if title.is_empty() {
         String::new()
     } else {
         format!(" title=\"{}\"", esc(title))
     };
-    format!("<img src=\"{}\" alt=\"{}\"{title}>", esc(src), esc(alt))
+    let size = size
+        .map(|(w, h)| format!(" width=\"{w}\" height=\"{h}\""))
+        .unwrap_or_default();
+    format!(
+        "<img src=\"{}\" alt=\"{}\"{title}{size}>",
+        esc(src),
+        esc(alt)
+    )
 }
 
 /// Formula atom `i`'s TeX: inline without its `$`, display without its
@@ -1053,6 +1078,8 @@ struct Inline<'a> {
     annotated: bool,
     /// The citations' markup: markers, and APA groups by first atom.
     cites: Option<&'a Markup>,
+    /// The loaded site, which sizes pictures (R7).
+    media: Option<&'a dyn Embeds>,
 }
 
 impl Inline<'_> {
@@ -1189,7 +1216,8 @@ impl Inline<'_> {
             AtomKind::Image => {
                 let img = self.md.image(i);
                 let (src, title) = img.map_or(("", ""), |x| (x.dest.as_str(), x.title.as_str()));
-                img_html(src, &self.md.image_alt(self.clean, i), title)
+                let size = self.media.and_then(|m| m.image_size(src));
+                img_html(src, &self.md.image_alt(self.clean, i), title, size)
             }
             // A marker (spec §7.3); a citation in an APA group is written
             // with its group.

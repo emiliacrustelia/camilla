@@ -174,6 +174,8 @@ pub(crate) struct Site<'a> {
     style: CitationStyle,
     /// The embedding page's logical path (`""` for the root).
     page: String,
+    /// The embedding entry's file, whose media size its pictures (R7).
+    file: Option<String>,
     cache: &'a RefCell<Cache>,
     notes: RefCell<Vec<Diagnostic>>,
 }
@@ -187,14 +189,14 @@ impl<'a> Site<'a> {
         page: Option<&str>,
         cache: &'a RefCell<Cache>,
     ) -> Self {
-        let page = page
-            .and_then(|id| index.by_id_any(id))
-            .map(|e| e.path.as_str().to_owned())
-            .unwrap_or_default();
+        let entry = page.and_then(|id| index.by_id_any(id));
         Self {
             index,
             style,
-            page,
+            page: entry
+                .map(|e| e.path.as_str().to_owned())
+                .unwrap_or_default(),
+            file: entry.map(|e| e.file.clone()),
             cache,
             notes: RefCell::new(Vec::new()),
         }
@@ -405,6 +407,10 @@ impl Embeds for Site<'_> {
                 .push(d.with_part(PartName::Body.as_str()));
         }
         (r.attrs, r.children)
+    }
+
+    fn image_size(&self, src: &str) -> Option<(u32, u32)> {
+        crate::assets::media_size(self.index, self.file.as_deref()?, src)
     }
 }
 

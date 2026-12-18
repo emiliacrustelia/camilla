@@ -60,10 +60,6 @@ pub(crate) struct FileMeta {
 impl FileMeta {
     /// Width and height, when the snapshot gives both and neither is 0:
     /// what an `<img>`'s `width` and `height` take (R7, DEC-15).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "image attributes use it from the next commit")
-    )]
     pub(crate) fn size(&self) -> Option<(u32, u32)> {
         match (self.width, self.height) {
             (Some(w), Some(h)) if w > 0 && h > 0 => Some((w, h)),
