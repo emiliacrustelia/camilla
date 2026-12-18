@@ -251,16 +251,14 @@ pub fn ui_csp(origin: &str, cap: Option<&str>) -> String {
 /// The CSP of `/p/` responses unless the handler set one (M4).
 pub const CAP_CSP: &str = "sandbox";
 
-/// Sandbox flags that would let a `/p/` document out of its opaque origin
-/// or its frame (04 M4): none is ever allowed there.
-const SANDBOX_ESCAPES: [&str; 3] = [
-    "allow-same-origin",
-    "allow-top-navigation",
-    "allow-popups-to-escape-sandbox",
-];
+/// The one sandbox flag a `/p/` response may grant (04 M4: `frame.html`
+/// and pre-flight pages get `sandbox allow-scripts`, nothing more).
+const SANDBOX_ALLOWED: [&str; 1] = ["allow-scripts"];
 
 /// Whether a handler's CSP for `/p/` starts with a `sandbox` directive
-/// that grants none of [`SANDBOX_ESCAPES`] (04 M4).
+/// whose flags are all in [`SANDBOX_ALLOWED`] (04 M4, re-review N4: an
+/// allowlist, so `allow-forms`, `allow-popups`, `allow-downloads` and
+/// any later flag are refused too).
 fn keeps_the_sandbox(csp: &str) -> bool {
     let first = csp.split(';').next().unwrap_or_default().trim();
     let mut words = first.split_ascii_whitespace();
@@ -268,9 +266,9 @@ fn keeps_the_sandbox(csp: &str) -> bool {
         .next()
         .is_some_and(|w| w.eq_ignore_ascii_case("sandbox"))
         && words.all(|flag| {
-            !SANDBOX_ESCAPES
+            SANDBOX_ALLOWED
                 .iter()
-                .any(|bad| flag.to_ascii_lowercase().starts_with(bad))
+                .any(|ok| flag.eq_ignore_ascii_case(ok))
         })
 }
 
@@ -369,6 +367,11 @@ mod tests {
             "sandbox Allow-Same-Origin",
             "sandbox allow-top-navigation-by-user-activation",
             "sandbox allow-popups-to-escape-sandbox",
+            "sandbox allow-scripts allow-forms",
+            "sandbox allow-popups",
+            "sandbox allow-downloads",
+            "sandbox allow-modals",
+            "sandbox allow-scripts-x",
             "default-src 'none'; sandbox",
             "sandboxed",
             "",
