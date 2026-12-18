@@ -189,6 +189,9 @@ Decisions the user made while answering checkpoints that the planning docs don't
   - Phase 26: `POST /api/v1/modules/link` answers 501.
   - Phases 17 and 19: a move carries only the `.md` file (L6); its 409 lists the entries that embed it, the media that would stop resolving and the sub-entries left behind.
   - 01 §4.1's list of render-core exports gains `editor.inbound` (render-core world only, plan B); fold it into the design text with the next doc pass.
+  - Phase 15 (security review): scope `'wasm-unsafe-eval'` to the preview worker's script instead of every UI document, and give `frame_csp` a `frame-ancestors` limited to the editor's origin.
+  - Phase 23 (security review): `/api/v1/oauth/callback` sits behind the header-token check, which a redirect can't carry; it needs a carve-out guarded by `state` and PKCE `S256`. Add PEM blocks to the log redaction before the manifest flow lands.
+  - Entries (security review nits, left for the editor phases): strip-metadata takes no `If-Match`, and a move that crashes between its copy and its delete leaves two files with one id (publishing refuses that with `E-ENTRY-ID-DUP`, so it fails closed).
 
 - 2026-12-17, phase 13, for later phases:
   - Phase 14 (04 M6, M12(b)): `editor.sanitize-svg` exists for the upload pass; apply it at upload. `engine::strip_metadata` strips one workspace image when called; phase 14 adds its API (the UI is phases 17 and 25). Per-entry warnings from `snapshot.load` still reach only native callers; entry errors reach the build through `build.entries`.
