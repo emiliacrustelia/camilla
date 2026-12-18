@@ -71,6 +71,7 @@ The service picks a free port on `127.0.0.1` each time it starts. There is no se
 - Stripping photo details from a file doesn't yet tell other open editor windows; they see it after a reload.
 - Moving an entry doesn't move its pictures or sub-entries with it; the editor lists what stays behind.
 - The data folder must be on a local disk. On a network or shared file system, the single-instance lock and change watching may not work; `camilla doctor` warns about it.
+- The data folder, and its `run` and `logs` folders, can't be links. On Windows that includes junctions and cloud-sync placeholders such as a OneDrive folder. On Windows the data folder must also be on an NTFS drive, since FAT and exFAT keep no permissions; camilla refuses to start there and says why.
 - Core dumps are turned off on Linux and macOS. Closing the service's memory to your other processes works on Linux only. On Windows neither is done yet.
 
 ## Requirement IDs
