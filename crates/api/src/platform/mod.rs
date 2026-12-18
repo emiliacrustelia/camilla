@@ -1,0 +1,107 @@
+//! The OS-specific parts of the editor service (phase 14 task 2, plan
+//! decisions C and N; 04 M1, M2; T13.1, T13.2; 01 §1.1): process hardening,
+//! the shared-file-system check, and the local endpoint of the single-instance
+//! channel (a unix socket, or a Windows named pipe).
+//!
+//! `unsafe` lives only in the `unix` and `windows` submodules, each block as
+//! small as possible with a `// SAFETY:` comment. The line protocol on top of
+//! the endpoint is written once, in `crate::instance`.
+
+use std::io;
+use std::path::Path;
+
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix as imp;
+#[cfg(unix)]
+pub(crate) use unix::{Listener, ServerStream, bind, connect, prepare};
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as imp;
+#[cfg(windows)]
+pub(crate) use windows::{Listener, ServerStream, bind, connect, prepare};
+
+/// What [`harden_process`] turned off (04 M2), for `camilla doctor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Hardened {
+    /// Linux: the process is not dumpable (`PR_SET_DUMPABLE` 0), so other
+    /// processes of the same user can't `ptrace` it or read its memory
+    /// through `/proc`.
+    pub dumpable_off: bool,
+    /// Unix: `RLIMIT_CORE` is 0 (soft and hard), so a crash writes no core
+    /// file with secrets in it.
+    pub core_dumps_off: bool,
+}
+
+/// Turns off what would let a crash or a same-user process read secrets
+/// from memory (04 M2; `security-editor-service.md`, "Process").
+///
+/// - Linux: `prctl(PR_SET_DUMPABLE, 0)`.
+/// - Unix: `setrlimit(RLIMIT_CORE, 0/0)`. The hard limit is lowered too, so
+///   the process can't raise it again.
+/// - Windows: nothing yet; it returns both flags `false`.
+///
+/// Process-wide. Returns what it did, for `camilla doctor`.
+pub fn harden_process() -> io::Result<Hardened> {
+    imp::harden_process()
+}
+
+/// Whether `path` is on a file system where `flock` and file watching aren't
+/// reliable (phase 14 decision N, the approved PROPOSAL of a `doctor`
+/// warning; container evaluation issue 6). Returns its kind, or `None` for a
+/// local one.
+///
+/// - macOS (`statfs` `f_fstypename`): `"nfs"`, `"smb"` (smbfs), `"fuse"`
+///   (osxfuse, macfuse, fuse*) and `"webdav"`.
+/// - Linux (`statfs` `f_type`): `"nfs"`, `"smb"` (SMB, CIFS, SMB2), `"fuse"`
+///   (virtiofs included) and `"9p"`.
+/// - Windows: `"network"` when the volume's drive type is `DRIVE_REMOTE`.
+/// - Other unix: always `None`.
+///
+/// An error means `path` couldn't be examined (it doesn't exist, say).
+pub fn shared_filesystem(path: &Path) -> io::Result<Option<&'static str>> {
+    imp::shared_filesystem(path)
+}
+
+/// An accepted local connection (04 M1, T13.2).
+#[derive(Debug)]
+pub(crate) struct Incoming {
+    pub(crate) stream: ServerStream,
+    /// The peer's uid when it isn't the current OS user's. Always `None` on
+    /// Windows, where the pipe's DACL admits only the current user.
+    pub(crate) stranger: Option<u32>,
+}
+
+/// The Windows pipe name for a canonical run folder: `\\.\pipe\camilla-`
+/// plus the first 16 hex digits of the SHA-256 of `canonical_path` (on
+/// Windows, the path's UTF-16 code units, little-endian), so each data folder
+/// has its own pipe (phase 14 decision C).
+#[cfg(any(windows, test))]
+fn pipe_name_for(canonical_path: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+
+    let digest = Sha256::digest(canonical_path);
+    let hex: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    format!(r"\\.\pipe\camilla-{hex}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn c_pipe_name_is_per_folder_and_fixed_length() {
+        let a = pipe_name_for(b"C:\\Users\\a\\camilla\\run");
+        let b = pipe_name_for(b"C:\\Users\\b\\camilla\\run");
+        assert_ne!(a, b);
+        assert_eq!(a, pipe_name_for(b"C:\\Users\\a\\camilla\\run"));
+        let hex = a.strip_prefix(r"\\.\pipe\camilla-").unwrap();
+        assert_eq!(hex.len(), 16);
+        assert!(hex.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f')));
+        // SHA-256 of the empty input starts e3b0c44298fc1c14.
+        assert_eq!(pipe_name_for(b""), r"\\.\pipe\camilla-e3b0c44298fc1c14");
+    }
+}
