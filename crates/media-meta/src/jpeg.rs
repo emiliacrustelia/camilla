@@ -1,0 +1,302 @@
+//! JPEG: APP1 Exif and the data after the end marker (S12, DEC-19).
+//!
+//! The file is read as a list of pieces from SOI to EOI: marker segments,
+//! and raw spans (entropy-coded data, standalone markers). Metadata segments
+//! are read wherever they sit, between scans too. The strip writes every
+//! piece back byte for byte except the metadata segments it edits, and
+//! drops everything after EOI.
+
+use std::ops::Range;
+
+use crate::{Finding, FindingKind, MetaError, Orientation, StripOptions, tiff};
+
+const SOS: u8 = 0xDA;
+const EOI: u8 = 0xD9;
+const SOI: u8 = 0xD8;
+const APP1: u8 = 0xE1;
+const APP2: u8 = 0xE2;
+const MPF_SIG: &[u8] = b"MPF\0";
+/// The largest payload a marker segment can hold.
+const MAX_SEGMENT_PAYLOAD: usize = 0xFFFF - 2;
+
+#[derive(Debug)]
+enum Piece {
+    /// A marker segment with a length: `start` is its first 0xFF (fill bytes
+    /// included), `data` its payload after the two length bytes.
+    Segment {
+        marker: u8,
+        start: usize,
+        data: Range<usize>,
+    },
+    /// Bytes copied as they are.
+    Raw(Range<usize>),
+}
+
+#[derive(Debug)]
+struct Layout {
+    pieces: Vec<Piece>,
+    /// Where the image ends: after EOI, or the end of the data if a scan
+    /// runs to the end without one.
+    end: usize,
+}
+
+/// What a segment holds, by marker and signature.
+enum Payload<'a> {
+    /// A TIFF payload, after the "Exif\0\0" marker.
+    Exif(&'a [u8]),
+    Mpf,
+    Other,
+}
+
+fn payload(marker: u8, d: &[u8]) -> Payload<'_> {
+    match marker {
+        APP1 if tiff::marker_len(d) == 6 => Payload::Exif(&d[6..]),
+        APP2 if d.starts_with(MPF_SIG) => Payload::Mpf,
+        _ => Payload::Other,
+    }
+}
+
+fn has_length(marker: u8) -> bool {
+    !matches!(marker, 0x01 | 0xD0..=0xD9)
+}
+
+fn parse(b: &[u8]) -> Result<Layout, MetaError> {
+    if !b.starts_with(&[0xFF, SOI]) {
+        return Err(MetaError::Malformed("JPEG SOI"));
+    }
+    let mut pieces = vec![Piece::Raw(0..2)];
+    let mut p = 2;
+    let mut in_scans = false;
+    loop {
+        if p >= b.len() {
+            if in_scans {
+                // A truncated scan: the image ends with the data.
+                return Ok(Layout {
+                    pieces,
+                    end: b.len(),
+                });
+            }
+            return Err(MetaError::Truncated("JPEG header"));
+        }
+        if b[p] != 0xFF {
+            return Err(MetaError::Malformed("JPEG marker"));
+        }
+        let start = p;
+        while b.get(p) == Some(&0xFF) {
+            p += 1;
+        }
+        let Some(&marker) = b.get(p) else {
+            return Err(MetaError::Truncated("JPEG marker"));
+        };
+        p += 1;
+        match marker {
+            EOI => {
+                pieces.push(Piece::Raw(start..p));
+                return Ok(Layout { pieces, end: p });
+            }
+            SOI | 0x00 => return Err(MetaError::Malformed("JPEG marker")),
+            m if !has_length(m) => {
+                pieces.push(Piece::Raw(start..p));
+                continue;
+            }
+            _ => {}
+        }
+        let len = crate::bytes::be_u16_at(b, p).ok_or(MetaError::Truncated("JPEG segment"))?;
+        let len = usize::from(len);
+        if len < 2 {
+            return Err(MetaError::Malformed("JPEG segment length"));
+        }
+        let data = p + 2..p + len;
+        if data.end > b.len() {
+            return Err(MetaError::Truncated("JPEG segment"));
+        }
+        p = data.end;
+        pieces.push(Piece::Segment {
+            marker,
+            start,
+            data,
+        });
+        if marker == SOS {
+            in_scans = true;
+            // Entropy-coded data runs to the next 0xFF that isn't a stuffed
+            // zero, a restart marker or a fill byte.
+            let scan_start = p;
+            let mut q = p;
+            loop {
+                let Some(off) = b.get(q..).and_then(|s| s.iter().position(|&x| x == 0xFF)) else {
+                    pieces.push(Piece::Raw(scan_start..b.len()));
+                    return Ok(Layout {
+                        pieces,
+                        end: b.len(),
+                    });
+                };
+                let i = q + off;
+                match b.get(i + 1) {
+                    None => {
+                        pieces.push(Piece::Raw(scan_start..b.len()));
+                        return Ok(Layout {
+                            pieces,
+                            end: b.len(),
+                        });
+                    }
+                    Some(0x00 | 0xD0..=0xD7) => q = i + 2,
+                    Some(0xFF) => q = i + 1,
+                    Some(_) => {
+                        pieces.push(Piece::Raw(scan_start..i));
+                        p = i;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The data after EOI, if it holds anything but zero bytes.
+fn trailer(b: &[u8], end: usize) -> Option<&[u8]> {
+    let t = b.get(end..)?;
+    t.iter().any(|&x| x != 0).then_some(t)
+}
+
+pub(crate) fn scan(b: &[u8], out: &mut Vec<Finding>) -> Result<(), MetaError> {
+    let l = parse(b)?;
+    for piece in &l.pieces {
+        let Piece::Segment { marker, data, .. } = piece else {
+            continue;
+        };
+        if let Payload::Exif(t) = payload(*marker, &b[data.clone()]) {
+            tiff::scan(t, "APP1 Exif", out)?;
+        }
+    }
+    if let Some(t) = trailer(b, l.end) {
+        out.push(Finding {
+            kind: FindingKind::Trailer,
+            field: "Trailer".into(),
+            container: format!("{} bytes after EOI", t.len()),
+        });
+    }
+    Ok(())
+}
+
+pub(crate) fn orientation(b: &[u8]) -> Result<Orientation, MetaError> {
+    let l = parse(b)?;
+    for piece in &l.pieces {
+        if let Piece::Segment { marker, data, .. } = piece
+            && let Payload::Exif(t) = payload(*marker, &b[data.clone()])
+        {
+            return Ok(Orientation {
+                exif: tiff::orientation(t)?,
+                ..Orientation::default()
+            });
+        }
+    }
+    Ok(Orientation::default())
+}
+
+/// What the strip does with one segment.
+enum Edit {
+    Keep,
+    Drop,
+    Replace(Vec<u8>),
+}
+
+fn with_prefix(prefix: &[u8], body: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(prefix.len() + body.len());
+    v.extend_from_slice(prefix);
+    v.extend_from_slice(body);
+    v
+}
+
+pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> {
+    let l = parse(b)?;
+    // The trailer is always stripped; the MPF index describes its images.
+    let drops_trailer = l.end < b.len();
+    let mut edits: Vec<Edit> = Vec::with_capacity(l.pieces.len());
+    for piece in &l.pieces {
+        let edit = match piece {
+            Piece::Raw(_) => Edit::Keep,
+            Piece::Segment { marker, data, .. } => {
+                let d = &b[data.clone()];
+                match payload(*marker, d) {
+                    Payload::Exif(t) => match tiff::scrub(t, opts)? {
+                        Some(new) => Edit::Replace(with_prefix(&d[..6], &new)),
+                        None => Edit::Keep,
+                    },
+                    Payload::Mpf if drops_trailer => Edit::Drop,
+                    Payload::Mpf | Payload::Other => Edit::Keep,
+                }
+            }
+        };
+        edits.push(edit);
+    }
+
+    let mut out = Vec::with_capacity(l.end);
+    for (piece, edit) in l.pieces.iter().zip(edits) {
+        match (piece, edit) {
+            (_, Edit::Drop) => {}
+            (Piece::Raw(r), _) => out.extend_from_slice(&b[r.clone()]),
+            (Piece::Segment { start, data, .. }, Edit::Keep) => {
+                out.extend_from_slice(&b[*start..data.end]);
+            }
+            (Piece::Segment { marker, .. }, Edit::Replace(p)) => {
+                if p.len() > MAX_SEGMENT_PAYLOAD {
+                    return Err(MetaError::Limit("JPEG segment"));
+                }
+                // p.len() + 2 <= 0xFFFF, checked above.
+                let len =
+                    u16::try_from(p.len() + 2).map_err(|_| MetaError::Limit("JPEG segment"))?;
+                out.extend_from_slice(&[0xFF, *marker]);
+                out.extend_from_slice(&len.to_be_bytes());
+                out.extend_from_slice(&p);
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn m9_jpeg_garbage_is_an_error() {
+        assert_eq!(parse(b"").err(), Some(MetaError::Malformed("JPEG SOI")));
+        assert_eq!(
+            parse(&[0xFF, 0xD8]).err(),
+            Some(MetaError::Truncated("JPEG header"))
+        );
+        assert_eq!(
+            parse(&[0xFF, 0xD8, 0xFF, 0xE1, 0xFF, 0xFF]).err(),
+            Some(MetaError::Truncated("JPEG segment"))
+        );
+        assert_eq!(
+            parse(&[0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x01]).err(),
+            Some(MetaError::Malformed("JPEG segment length"))
+        );
+        assert_eq!(
+            parse(&[0xFF, 0xD8, 0x00]).err(),
+            Some(MetaError::Malformed("JPEG marker"))
+        );
+        assert_eq!(
+            parse(&[0xFF, 0xD8, 0xFF, 0xFF]).err(),
+            Some(MetaError::Truncated("JPEG marker"))
+        );
+    }
+
+    #[test]
+    fn d10_jpeg_scan_data_with_markers_is_walked_to_eoi() {
+        // SOS with stuffed zeros, a restart marker and fill bytes, then EOI
+        // and a trailer.
+        let b = [
+            0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x02, 0x12, 0xFF, 0x00, 0x34, 0xFF, 0xD0, 0x56, 0xFF,
+            0xFF, 0xD9, 0xAA,
+        ];
+        let l = parse(&b).expect("parse");
+        assert_eq!(l.end, b.len() - 1);
+        assert_eq!(trailer(&b, l.end), Some(&[0xAA][..]));
+        // An all-zero trailer is not a finding.
+        let mut z = b.to_vec();
+        z[16] = 0;
+        assert_eq!(trailer(&z, l.end), None);
+    }
+}

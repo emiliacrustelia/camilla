@@ -1,0 +1,15 @@
+[package]
+name = "media-meta"
+description = "Finds location and camera metadata in JPEG, PNG, WebP and HEIC images and strips it losslessly (DEC-14 D10, DEC-19, S12, 04 M12(b), T6.5)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror = "2.0.21"
