@@ -40,10 +40,11 @@
 //!   length and every other offset.
 //! - **XMP:** the property (element or attribute) is overwritten with
 //!   spaces, so the packet keeps its length and stays well-formed.
-//! - **IPTC:** the datasets are removed and the IIM block is rebuilt, so it
-//!   gets shorter; the Photoshop IPTC digest (resource 0x0425) is dropped,
-//!   since it would no longer match. IPTC only occurs in JPEG APP13 and PNG
-//!   text chunks, whose lengths are self-describing, so nothing else moves.
+//! - **IPTC:** each sensitive dataset keeps its tag and length, and its
+//!   value is overwritten with spaces, so the APP13 segment, the resource
+//!   and the PNG raw profile keep their lengths. A dataset whose value is
+//!   empty or all spaces is not a finding. The Photoshop IPTC digest
+//!   (resource 0x0425) is kept and zeroed (see the known limits).
 //! - **JPEG:** segments keep their place; everything from the first SOS to
 //!   EOI except metadata segments is copied byte for byte. Data after EOI is
 //!   dropped, and with it the APP2 MPF index, which only describes the
@@ -52,9 +53,9 @@
 //!   first scan is an error.
 //! - **PNG:** an edited chunk keeps its place and type and gets a fresh CRC.
 //!   A compressed text chunk is inflated, edited and compressed again, so
-//!   its size changes. A raw profile whose payload keeps its length is
-//!   rewritten digit by digit; one that shrinks (IPTC) is written out again
-//!   in ImageMagick's layout. With author credit ticked, `Author` and
+//!   its size changes (the decoded text keeps its length). A raw profile
+//!   keeps its payload length and is rewritten digit by digit, so its text
+//!   layout stays the same. With author credit ticked, `Author` and
 //!   `Copyright` text chunks are dropped. `IDAT` and every other chunk are
 //!   copied byte for byte.
 //! - **WebP:** the `EXIF` and `XMP ` chunks are edited in place at the same
@@ -90,6 +91,10 @@
 //!   main packet's, at the same length, but the main packet's
 //!   `xmpNote:HasExtendedXMP` value, the MD5 of the extended packet, is then
 //!   stale. Readers that check it may ignore the extended packet.
+//! - **IPTC digest:** when IPTC is blanked, the Photoshop IPTC digest
+//!   (resource 0x0425, an MD5 of the IIM block) is overwritten with zeros,
+//!   so it is stale too. Readers that check it treat the IPTC as edited by
+//!   another program, which it was.
 //! - **XMP in UTF-16 or UTF-32** is [`MetaError::Unsupported`]. Every
 //!   writer the spike met uses UTF-8.
 //! - **A compressed XMP item in HEIC** (`content_encoding` `deflate`) is
@@ -336,6 +341,13 @@ fn check(
     }
     let left =
         scan_format(format, after).map_err(|_| MetaError::StripCheck("output does not parse"))?;
+    // IPTC is blanked in place (DEC-19): every APP13 segment, raw profile
+    // and resource keeps its length.
+    let iptc_after =
+        iptc_lengths(format, after).map_err(|_| MetaError::StripCheck("output does not parse"))?;
+    if iptc_lengths(format, before)? != iptc_after {
+        return Err(MetaError::StripCheck("IPTC length changed"));
+    }
     if left.iter().any(|f| opts.removes(f.kind)) {
         return Err(MetaError::StripCheck("metadata left after the strip"));
     }
@@ -345,6 +357,15 @@ fn check(
         return Err(MetaError::StripCheck("orientation changed"));
     }
     Ok(())
+}
+
+/// The lengths of the IPTC containers, which [`strip`] keeps (DEC-19).
+fn iptc_lengths(format: Format, bytes: &[u8]) -> Result<Vec<usize>, MetaError> {
+    match format {
+        Format::Jpeg => jpeg::iptc_lengths(bytes),
+        Format::Png => png::iptc_lengths(bytes),
+        Format::Webp | Format::Heic => Ok(Vec::new()),
+    }
 }
 
 /// The display orientation stored in an image (DEC-19), which [`strip`]
@@ -403,6 +424,46 @@ mod tests {
                 author_credit: true
             }
             .removes(FindingKind::AuthorCredit)
+        );
+    }
+
+    /// A JPEG with one APP13 IPTC resource holding `iim`.
+    fn jpeg_with_iptc(iim: &[u8]) -> Vec<u8> {
+        let mut p = iptc::PHOTOSHOP_SIG.to_vec();
+        p.extend_from_slice(b"8BIM\x04\x04\x00\x00");
+        p.extend_from_slice(&(iim.len() as u32).to_be_bytes());
+        p.extend_from_slice(iim);
+        if iim.len() % 2 == 1 {
+            p.push(0);
+        }
+        let mut b = vec![0xFF, 0xD8, 0xFF, 0xED];
+        b.extend_from_slice(&((p.len() + 2) as u16).to_be_bytes());
+        b.extend(p);
+        b.extend_from_slice(&[
+            0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00, 0x12, 0xFF, 0xD9,
+        ]);
+        b
+    }
+
+    #[test]
+    fn dec19_strip_check_refuses_a_changed_iptc_length() {
+        let title = b"\x1c\x02\x05\x00\x05Title";
+        let before = jpeg_with_iptc(&[b"\x1c\x02\x5a\x00\x09Testville".as_slice(), title].concat());
+        // The strip keeps the length and passes its own check.
+        let out = strip(&before, StripOptions::default()).expect("strip");
+        assert_eq!(out.len(), before.len());
+        // The old rebuild (the City dataset dropped, the block shorter)
+        // leaves nothing to find, but the check refuses it.
+        let rebuilt = jpeg_with_iptc(title);
+        assert_eq!(scan(&rebuilt), Ok(Vec::new()));
+        let o = orientation(&before).expect("orientation");
+        assert_eq!(
+            check(Format::Jpeg, &before, o, &rebuilt, StripOptions::default()),
+            Err(MetaError::StripCheck("IPTC length changed"))
+        );
+        assert_eq!(
+            check(Format::Jpeg, &before, o, &out, StripOptions::default()),
+            Ok(())
         );
     }
 }

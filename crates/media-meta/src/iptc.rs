@@ -1,10 +1,12 @@
 //! IPTC-IIM inside Photoshop image resources: JPEG APP13 and PNG raw
 //! profiles (S12, DEC-19, 04 M12(b)).
 //!
-//! The sensitive datasets are removed and the IIM block is rebuilt without
-//! them, so it gets shorter. The IPTC digest resource (0x0425), an MD5 of
-//! the old block, is then dropped: it would no longer match, and Photoshop
-//! treats a missing digest like a changed one.
+//! The strip keeps every byte's place (DEC-19: "removed, at the same
+//! length"): each sensitive dataset keeps its tag and length, and its value
+//! is overwritten with ASCII spaces. A dataset whose value is empty or all
+//! spaces is not a finding, so a stripped block rescans clean. The IPTC
+//! digest resource (0x0425), an MD5 of the old block, is kept and zeroed:
+//! it would no longer match.
 
 use std::ops::Range;
 
@@ -38,11 +40,16 @@ fn classify(record: u8, dataset: u8) -> Option<(FindingKind, &'static str)> {
     })
 }
 
-/// One IIM dataset: its record, number and whole encoded bytes.
+/// Whether a value holds nothing: empty, or only the spaces a strip writes.
+fn is_blank(v: &[u8]) -> bool {
+    v.iter().all(|&b| b == b' ')
+}
+
+/// One IIM dataset: its record, number and value.
 struct DataSet {
     record: u8,
     dataset: u8,
-    raw: Range<usize>,
+    value: Range<usize>,
 }
 
 fn datasets(iim: &[u8]) -> Result<Vec<DataSet>, MetaError> {
@@ -80,28 +87,24 @@ fn datasets(iim: &[u8]) -> Result<Vec<DataSet>, MetaError> {
         } else {
             (5, usize::from(len16))
         };
-        let end = i
-            .checked_add(head)
-            .and_then(|x| x.checked_add(len))
+        let start = i + head;
+        let end = start
+            .checked_add(len)
             .filter(|&e| e <= iim.len())
             .ok_or(MetaError::Truncated("IPTC dataset"))?;
         out.push(DataSet {
             record,
             dataset,
-            raw: i..end,
+            value: start..end,
         });
         i = end;
     }
     Ok(out)
 }
 
-/// One Photoshop image resource.
+/// One Photoshop image resource: its ID and data.
 struct Resource {
     id: u16,
-    /// The whole resource, padding included.
-    raw: Range<usize>,
-    /// Signature, id and padded name.
-    head: Range<usize>,
     data: Range<usize>,
 }
 
@@ -136,21 +139,17 @@ fn resources(irb: &[u8]) -> Result<Vec<Resource>, MetaError> {
             .checked_add(size)
             .filter(|&e| e <= irb.len())
             .ok_or(MetaError::Truncated("Photoshop resource"))?;
-        let end = (d1 + size % 2).min(irb.len());
-        out.push(Resource {
-            id,
-            raw: i..end,
-            head: i..size_at,
-            data: d0..d1,
-        });
-        i = end;
+        out.push(Resource { id, data: d0..d1 });
+        i = (d1 + size % 2).min(irb.len());
     }
     Ok(out)
 }
 
 fn push_findings(iim: &[u8], container: &str, out: &mut Vec<Finding>) -> Result<(), MetaError> {
     for d in datasets(iim)? {
-        if let Some((kind, name)) = classify(d.record, d.dataset) {
+        if let Some((kind, name)) = classify(d.record, d.dataset)
+            && !is_blank(&iim[d.value])
+        {
             out.push(Finding {
                 kind,
                 field: format!("IPTC {name}"),
@@ -189,53 +188,40 @@ pub(crate) fn scan_any(p: &[u8], container: &str, out: &mut Vec<Finding>) -> Res
     }
 }
 
-/// The IIM without the datasets `opts` removes, or `None` if there are
-/// none.
+/// The IIM with the values of the datasets `opts` removes overwritten with
+/// spaces, at the same length, or `None` if there are none.
 fn scrub_iim(iim: &[u8], opts: StripOptions) -> Result<Option<Vec<u8>>, MetaError> {
-    let mut out = Vec::with_capacity(iim.len());
+    let mut out = iim.to_vec();
     let mut changed = false;
     for d in datasets(iim)? {
-        match classify(d.record, d.dataset) {
-            Some((kind, _)) if opts.removes(kind) => changed = true,
-            _ => out.extend_from_slice(&iim[d.raw]),
+        if let Some((kind, _)) = classify(d.record, d.dataset)
+            && opts.removes(kind)
+            && !is_blank(&iim[d.value.clone()])
+        {
+            out[d.value].fill(b' ');
+            changed = true;
         }
     }
     Ok(changed.then_some(out))
 }
 
-/// The resource block with its IPTC rebuilt and the digest dropped, or
-/// `None` if there is nothing to remove.
+/// The resource block with its IPTC blanked and the digest zeroed, at the
+/// same length, or `None` if there is nothing to remove.
 pub(crate) fn scrub_irb(irb: &[u8], opts: StripOptions) -> Result<Option<Vec<u8>>, MetaError> {
     let res = resources(irb)?;
-    let mut new_iim = Vec::with_capacity(res.len());
+    let mut out = irb.to_vec();
     let mut changed = false;
-    for r in &res {
-        let n = if r.id == RES_IPTC {
-            scrub_iim(&irb[r.data.clone()], opts)?
-        } else {
-            None
-        };
-        changed |= n.is_some();
-        new_iim.push(n);
+    for r in res.iter().filter(|r| r.id == RES_IPTC) {
+        if let Some(iim) = scrub_iim(&irb[r.data.clone()], opts)? {
+            out[r.data.clone()].copy_from_slice(&iim);
+            changed = true;
+        }
     }
     if !changed {
         return Ok(None);
     }
-    let mut out = Vec::with_capacity(irb.len());
-    for (r, n) in res.iter().zip(new_iim) {
-        match (r.id, n) {
-            (RES_IPTC_DIGEST, _) => {}
-            (_, Some(iim)) => {
-                let size = u32::try_from(iim.len()).map_err(|_| MetaError::Limit("IPTC block"))?;
-                out.extend_from_slice(&irb[r.head.clone()]);
-                out.extend_from_slice(&size.to_be_bytes());
-                out.extend_from_slice(&iim);
-                if iim.len() % 2 == 1 {
-                    out.push(0);
-                }
-            }
-            (_, None) => out.extend_from_slice(&irb[r.raw.clone()]),
-        }
+    for r in res.iter().filter(|r| r.id == RES_IPTC_DIGEST) {
+        out[r.data.clone()].fill(0);
     }
     Ok(Some(out))
 }
@@ -249,6 +235,24 @@ pub(crate) fn scrub_any(p: &[u8], opts: StripOptions) -> Result<Option<Vec<u8>>,
         scrub_iim(p, opts)
     } else {
         scrub_irb(p, opts)
+    }
+}
+
+/// The data length of every resource, for the strip's self-check
+/// (DEC-19: IPTC keeps its length).
+pub(crate) fn lengths(irb: &[u8]) -> Result<Vec<usize>, MetaError> {
+    Ok(resources(irb)?.into_iter().map(|r| r.data.len()).collect())
+}
+
+/// [`lengths`] for the payload shapes [`scan_any`] reads; bare IIM is one
+/// length.
+pub(crate) fn lengths_any(p: &[u8]) -> Result<Vec<usize>, MetaError> {
+    if let Some(irb) = p.strip_prefix(PHOTOSHOP_SIG) {
+        lengths(irb)
+    } else if p.first() == Some(&0x1C) {
+        Ok(vec![p.len()])
+    } else {
+        lengths(p)
     }
 }
 
@@ -279,12 +283,16 @@ mod tests {
         r
     }
 
+    /// IIM with a record version, a kept title, City, By-line, an
+    /// extended-length Country, and an empty Sub-location; then the block
+    /// with a 0x03ED resource and a digest.
     fn sample() -> (Vec<u8>, Vec<u8>) {
         let mut iim = ds(2, 0, &[0, 4]);
         iim.extend(ds(2, 5, b"Kept title"));
         iim.extend(ds(2, 90, b"Testville"));
         iim.extend(ds(2, 80, b"Test Artist"));
-        iim.extend(ds(2, 101, b"Testland"));
+        iim.extend_from_slice(b"\x1c\x02\x65\x80\x02\x00\x08Testland");
+        iim.extend(ds(2, 92, b""));
         let mut irb = resource(0x03ED, b"", &[1; 16]);
         irb.extend(resource(RES_IPTC, b"IPTC", &iim));
         irb.extend(resource(RES_IPTC_DIGEST, b"", &[7; 16]));
@@ -297,8 +305,20 @@ mod tests {
         out.into_iter().map(|f| (f.kind, f.field)).collect()
     }
 
+    /// The positions where two equal-length buffers differ.
+    fn diff(a: &[u8], b: &[u8]) -> Vec<usize> {
+        assert_eq!(a.len(), b.len());
+        (0..a.len()).filter(|&i| a[i] != b[i]).collect()
+    }
+
+    fn find(hay: &[u8], needle: &[u8]) -> usize {
+        hay.windows(needle.len())
+            .position(|w| w == needle)
+            .expect("needle")
+    }
+
     #[test]
-    fn d10_iptc_location_found_and_removed_title_and_byline_kept() {
+    fn dec19_iptc_location_blanked_in_place_title_and_byline_kept() {
         let (_, irb) = sample();
         assert_eq!(
             fields(&irb),
@@ -318,34 +338,39 @@ mod tests {
             fields(&out),
             vec![(FindingKind::AuthorCredit, "IPTC 2:80 By-line".into())]
         );
-        let has = |needle: &[u8]| out.windows(needle.len()).any(|w| w == needle);
-        assert!(has(b"Kept title") && has(b"Test Artist"));
-        assert!(!has(b"Testville") && !has(b"Testland"));
-        // The resource name and the other resources are kept.
-        assert!(has(b"\x04\x04\x04IPTC\x00"));
-        let ids: Vec<u16> = resources(&out)
-            .expect("parse")
-            .iter()
-            .map(|r| r.id)
+        // Only the two values changed, to spaces, and the digest to zeros.
+        let city = find(&irb, b"Testville");
+        let country = find(&irb, b"Testland");
+        let digest = find(&irb, &[7; 16]);
+        let want: Vec<usize> = (city..city + 9)
+            .chain(country..country + 8)
+            .chain(digest..digest + 16)
             .collect();
-        assert_eq!(ids, vec![0x03ED, RES_IPTC]);
+        assert_eq!(diff(&irb, &out), want);
+        assert!(out[city..city + 9].iter().all(|&b| b == b' '));
+        assert!(out[country..country + 8].iter().all(|&b| b == b' '));
+        assert_eq!(out[digest..digest + 16], [0; 16]);
+        assert_eq!(lengths(&out), lengths(&irb));
     }
 
     #[test]
-    fn dec19_iptc_digest_dropped_only_when_iptc_changes() {
+    fn dec19_iptc_digest_zeroed_only_when_iptc_changes() {
         let (_, irb) = sample();
         let all = StripOptions {
             author_credit: true,
         };
         let out = scrub_irb(&irb, all).expect("parse").expect("changed");
         assert!(fields(&out).is_empty());
-        assert!(
-            resources(&out)
-                .expect("parse")
-                .iter()
-                .all(|r| r.id != RES_IPTC_DIGEST)
-        );
+        let artist = find(&irb, b"Test Artist");
+        assert!(out[artist..artist + 11].iter().all(|&b| b == b' '));
+        // Blank values are not findings and are not blanked again; the
+        // zeroed digest stays.
         assert_eq!(scrub_irb(&out, all), Ok(None));
+        // Nothing to remove: nothing changes, the digest included.
+        let mut clean = Vec::new();
+        clean.extend(resource(RES_IPTC, b"", &ds(2, 5, b"Title")));
+        clean.extend(resource(RES_IPTC_DIGEST, b"", &[7; 16]));
+        assert_eq!(scrub_irb(&clean, all), Ok(None));
     }
 
     #[test]
@@ -359,6 +384,8 @@ mod tests {
             let out = scrub_any(p, StripOptions::default())
                 .expect("parse")
                 .expect("changed");
+            assert_eq!(out.len(), p.len());
+            assert_eq!(lengths_any(&out), lengths_any(p));
             let mut f = Vec::new();
             scan_any(&out, "t", &mut f).expect("parse");
             assert_eq!(f.len(), 1);

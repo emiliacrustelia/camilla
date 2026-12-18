@@ -7,8 +7,8 @@
 //! strip copies every chunk it doesn't edit byte for byte, `IDAT`
 //! included; an edited chunk keeps its type and header fields, gets a fresh
 //! CRC, and is compressed again if it was compressed, so its size can
-//! change. A raw profile whose payload keeps its length is edited digit by
-//! digit, so its text layout stays the same.
+//! change. Raw profiles keep their payload length (DEC-19) and are edited
+//! digit by digit, so their text layout stays the same.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -265,34 +265,6 @@ fn rewrite_raw(text: &[u8], payload: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A new raw profile text for a payload of another length.
-fn encode_raw(name_line: &[u8], payload: &[u8]) -> Vec<u8> {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out =
-        Vec::with_capacity(name_line.len() + 16 + payload.len() * 2 + payload.len() / 36 + 2);
-    out.push(b'\n');
-    out.extend_from_slice(name_line);
-    out.extend_from_slice(format!("\n{:8}\n", payload.len()).as_bytes());
-    for line in payload.chunks(36) {
-        for &x in line {
-            out.push(HEX[usize::from(x >> 4)]);
-            out.push(HEX[usize::from(x & 0xF)]);
-        }
-        out.push(b'\n');
-    }
-    out
-}
-
-/// The profile's name line (its first non-empty line).
-fn name_line(text: &[u8]) -> &[u8] {
-    let s = text.iter().position(|&c| c != b'\n').unwrap_or(text.len());
-    let e = text[s..]
-        .iter()
-        .position(|&c| c == b'\n')
-        .map_or(text.len(), |i| s + i);
-    &text[s..e]
-}
-
 /// What a decoded raw profile's payload is, for scanning and scrubbing.
 enum Inner {
     /// A TIFF payload after `n` marker bytes.
@@ -367,6 +339,24 @@ fn author_keyword(keyword: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// The decoded length of every IPTC raw profile and of its resources, for
+/// the strip's self-check (DEC-19: IPTC keeps its length).
+pub(crate) fn iptc_lengths(b: &[u8]) -> Result<Vec<usize>, MetaError> {
+    let (chunks, _) = parse(b)?;
+    let mut budget = Budget::new();
+    let mut out = Vec::new();
+    for c in &chunks {
+        if let Some(t) = text(&c.typ, &b[c.data.clone()])
+            && let Some((Profile::Iptc, _)) = Profile::of(t.keyword)
+        {
+            let payload = decode_raw(&content(&t, &mut budget)?)?;
+            out.push(payload.len());
+            out.extend(iptc::lengths_any(&payload)?);
+        }
+    }
+    Ok(out)
+}
+
 /// The first `eXIf` chunk's orientation, which is the one browsers apply.
 pub(crate) fn orientation(b: &[u8]) -> Result<Orientation, MetaError> {
     let (chunks, _) = parse(b)?;
@@ -421,11 +411,13 @@ pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> 
                     Inner::Iptc => iptc::scrub_any(&payload, opts)?,
                     Inner::None => None,
                 };
+                // Every scrub keeps the payload's length (DEC-19), so the
+                // profile is rewritten digit by digit.
                 match new {
                     Some(new) if new.len() == payload.len() => {
                         Plan::Data(with_text(&t, &rewrite_raw(&raw, &new))?)
                     }
-                    Some(new) => Plan::Data(with_text(&t, &encode_raw(name_line(&raw), &new))?),
+                    Some(_) => return Err(MetaError::StripCheck("PNG raw profile length")),
                     None => Plan::Keep,
                 }
             } else if author_keyword(t.keyword).is_some() && opts.author_credit {
@@ -450,6 +442,34 @@ pub(crate) fn strip(b: &[u8], opts: StripOptions) -> Result<Vec<u8>, MetaError> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A raw profile text in ImageMagick's layout.
+    fn encode_raw(name_line: &[u8], payload: &[u8]) -> Vec<u8> {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out =
+            Vec::with_capacity(name_line.len() + 16 + payload.len() * 2 + payload.len() / 36 + 2);
+        out.push(b'\n');
+        out.extend_from_slice(name_line);
+        out.extend_from_slice(format!("\n{:8}\n", payload.len()).as_bytes());
+        for line in payload.chunks(36) {
+            for &x in line {
+                out.push(HEX[usize::from(x >> 4)]);
+                out.push(HEX[usize::from(x & 0xF)]);
+            }
+            out.push(b'\n');
+        }
+        out
+    }
+
+    /// The profile's name line (its first non-empty line).
+    fn name_line(text: &[u8]) -> &[u8] {
+        let s = text.iter().position(|&c| c != b'\n').unwrap_or(text.len());
+        let e = text[s..]
+            .iter()
+            .position(|&c| c == b'\n')
+            .map_or(text.len(), |i| s + i);
+        &text[s..e]
+    }
 
     #[test]
     fn dec19_png_crc32_matches_known_values() {
