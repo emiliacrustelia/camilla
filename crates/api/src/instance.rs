@@ -89,12 +89,13 @@ pub struct Primary {
 /// Claims the single instance for the run folder `run` (`<data>/run`, phase
 /// 14 decision C; 04 M1, T13.1).
 ///
-/// Creates `run` (mode 0700 on unix; an existing one is tightened to 0700,
-/// and one owned by another OS user is refused), then takes
-/// `<run>/instance.lock` with [`File::try_lock`]. If another process holds
-/// it, returns [`Claim::Running`]. Otherwise it removes a stale socket file
-/// and binds the endpoint: unix `<run>/api.sock` with mode 0600; Windows the
-/// named pipe `\\.\pipe\camilla-<first 16 hex digits of the SHA-256 of the
+/// Makes `run` private with [`platform::make_private_dir`] (unix: 0700, and
+/// one owned by another OS user is refused; Windows: an owner-only DACL; a
+/// symbolic link is refused on both), then takes `<run>/instance.lock` with
+/// [`File::try_lock`]. If another process holds it, returns
+/// [`Claim::Running`]. Otherwise it removes a stale socket file and binds
+/// the endpoint: unix `<run>/api.sock` with mode 0600; Windows the named
+/// pipe `\\.\pipe\camilla-<first 16 hex digits of the SHA-256 of the
 /// canonical run path>`, with a DACL for the current user only,
 /// `PIPE_REJECT_REMOTE_CLIENTS` and `FILE_FLAG_FIRST_PIPE_INSTANCE`.
 ///
@@ -184,8 +185,9 @@ impl Primary {
 }
 
 /// Asks the running instance once (5 s timeout overall). An error means no
-/// answer: nothing listens, the endpoint belongs to another OS user, the
-/// connection closed early, or the answer isn't a [`Response`].
+/// answer: nothing listens, the endpoint is served by another OS user (unix:
+/// the socket peer's uid; Windows: the user of the pipe server's process;
+/// 04 M1), the connection closed early, or the answer isn't a [`Response`].
 pub async fn request(run: &Path, req: &Request) -> io::Result<Response> {
     let mut line = serde_json::to_vec(req).map_err(io::Error::other)?;
     line.push(b'\n');

@@ -138,6 +138,71 @@ async fn m1_run_dir_and_socket_are_owner_only() {
     let _second = primary(instance::claim(&run).unwrap());
     assert_eq!(mode(&run), 0o700);
     assert_eq!(mode(&run.join("api.sock")), 0o600);
+    assert!(api::platform::dir_is_private(&run).unwrap());
+}
+
+/// T5.5, 04 M1: `make_private_dir` (for `<data>/logs/`, say) and the
+/// `doctor` check that reads it back. On Windows the folder starts with the
+/// temp folder's inherited entries, which aren't private.
+#[test]
+fn t5_5_make_private_dir_makes_a_folder_private() {
+    use api::platform::{dir_is_private, make_private_dir};
+
+    let dir = tempfile::tempdir().unwrap();
+    let logs = dir.path().join("data").join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert!(!dir_is_private(&logs).unwrap());
+    make_private_dir(&logs).unwrap();
+    assert!(dir_is_private(&logs).unwrap());
+    make_private_dir(&logs).unwrap();
+    assert!(dir_is_private(&logs).unwrap(), "a second call keeps it so");
+
+    // A new folder, with its missing parents.
+    let fresh = dir.path().join("a").join("b");
+    make_private_dir(&fresh).unwrap();
+    assert!(dir_is_private(&fresh).unwrap());
+
+    // A file is no private folder, and isn't turned into one.
+    let file = dir.path().join("file");
+    std::fs::write(&file, b"x").unwrap();
+    assert!(!dir_is_private(&file).unwrap());
+    assert!(make_private_dir(&file).is_err());
+    assert!(dir_is_private(&dir.path().join("missing")).is_err());
+}
+
+/// 04 M1, T5.5: a symbolic link where `run/` (or any private folder) should
+/// be is refused, and its target is left as it was.
+#[cfg(unix)]
+#[tokio::test]
+async fn m1_symlinked_run_folder_is_refused() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+
+    let dir = tempfile::tempdir().unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::set_permissions(&elsewhere, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = dir.path().join("run");
+    symlink(&elsewhere, &run).unwrap();
+
+    let err = instance::claim(&run).unwrap_err();
+    assert!(err.to_string().contains("is a symbolic link"), "{err}");
+    let err = api::platform::make_private_dir(&run).unwrap_err();
+    assert!(err.to_string().contains("is a symbolic link"), "{err}");
+    assert_eq!(mode(&elsewhere), 0o755, "the link's target is untouched");
+    assert!(!elsewhere.join("instance.lock").exists());
+
+    // A dangling link too.
+    let dangling = dir.path().join("dangling");
+    symlink(dir.path().join("missing"), &dangling).unwrap();
+    let err = api::platform::make_private_dir(&dangling).unwrap_err();
+    assert!(err.to_string().contains("is a symbolic link"), "{err}");
+    assert!(!dir.path().join("missing").exists());
 }
 
 #[cfg(unix)]
