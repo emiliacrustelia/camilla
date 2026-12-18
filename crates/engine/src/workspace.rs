@@ -15,10 +15,11 @@ use module_host::package::Package;
 use module_host::registry::{ModuleError, Registry};
 use module_host::sitelock;
 use semver::Version;
-use store::{Key, RefusedReason, Store, WorkspaceFolder};
+use store::{Key, Meta, RefusedReason, Store, WorkspaceFolder};
 use wasmtime::component::Component;
 
 use crate::codes::{E_BUILD_IO, E_SOURCE_FILE, W_SOURCE_REFUSED};
+use crate::media::REFUSE_BYTES;
 
 /// `_source/`, the site's source folder in the repository (R4).
 pub const SOURCE_DIR: &str = "_source";
@@ -47,19 +48,16 @@ impl std::fmt::Debug for Workspace<'_> {
 }
 
 impl Workspace<'_> {
-    /// Every file under `workspace/_source`, sorted, and the names refused
-    /// on disk (links, invalid names, case twins: 04 M8, D4).
-    async fn list_source(&self) -> store::Result<(Vec<Key>, Vec<(String, RefusedReason)>)> {
+    /// Every file under `workspace/_source` with its size, sorted, and the
+    /// names refused on disk (links, invalid names, case twins: 04 M8, D4).
+    async fn list_source(&self) -> store::Result<(Vec<Meta>, Vec<(String, RefusedReason)>)> {
         let prefix = Key::parse("workspace/_source")?;
         Ok(match self {
-            Self::Store(s) => (
-                s.list(&prefix).await?.into_iter().map(|m| m.key).collect(),
-                Vec::new(),
-            ),
+            Self::Store(s) => (s.list(&prefix).await?, Vec::new()),
             Self::Folder(w) => {
                 let l = w.scan(&prefix).await?;
                 (
-                    l.items.into_iter().map(|m| m.key).collect(),
+                    l.items,
                     l.refused.into_iter().map(|r| (r.path, r.reason)).collect(),
                 )
             }
@@ -102,6 +100,10 @@ impl std::fmt::Debug for LockedModule {
 pub struct Inputs {
     /// Every readable file under `_source/`, by repository path.
     pub files: BTreeMap<String, Arc<[u8]>>,
+    /// The files under `_source/` of [`REFUSE_BYTES`] or more, by
+    /// repository path, with their sizes: never read (04 M9). One the
+    /// build would publish fails it with `E-MEDIA-SIZE`.
+    pub oversized: BTreeMap<String, u64>,
     /// The site lock (empty when there is none).
     pub lock: ModulesLock,
     /// The locked modules, by id.
@@ -116,8 +118,19 @@ impl Inputs {
         self.files.get(path).map(|d| &**d)
     }
 
-    /// The text of a file, or `E-SOURCE-FILE` if it isn't UTF-8.
+    /// The size of a file under `_source/`, read or not.
+    pub fn size(&self, path: &str) -> Option<u64> {
+        self.file(path)
+            .map(|d| d.len() as u64)
+            .or_else(|| self.oversized.get(path).copied())
+    }
+
+    /// The text of a file, or `E-SOURCE-FILE` if it isn't UTF-8 or is too
+    /// large to read.
     pub fn text(&self, path: &str) -> Result<Option<&str>, Box<Diagnostic>> {
+        if let Some(n) = self.oversized.get(path) {
+            return Err(Box::new(too_large(path, *n)));
+        }
         self.file(path)
             .map(|b| {
                 std::str::from_utf8(b).map_err(|_| {
@@ -138,6 +151,18 @@ impl Inputs {
             .map(String::as_str)
             .filter(|p| is_entry_file(p))
     }
+}
+
+/// `E-SOURCE-FILE` for a file the build doesn't read.
+pub(crate) fn too_large(path: &str, bytes: u64) -> Diagnostic {
+    Diagnostic::error(
+        E_SOURCE_FILE,
+        format!(
+            "{path} is {} MiB, too large to read; files of {} MiB or more can't be published",
+            bytes >> 20,
+            REFUSE_BYTES >> 20
+        ),
+    )
 }
 
 /// Whether a repository path is an entry file: `_source/<path>.md` with a
@@ -177,7 +202,20 @@ pub async fn gather(
         })
         .collect();
     let mut files = BTreeMap::new();
-    for key in keys {
+    let mut oversized = BTreeMap::new();
+    for meta in keys {
+        let key = meta.key;
+        let path = key
+            .as_str()
+            .strip_prefix("workspace/")
+            .unwrap_or(key.as_str())
+            .to_owned();
+        // GitHub refuses such a file, so the build never needs its bytes;
+        // reading it whole could exhaust memory (04 M9).
+        if meta.size >= REFUSE_BYTES {
+            oversized.insert(path, meta.size);
+            continue;
+        }
         let Some(data) = workspace
             .read(&key)
             .await
@@ -185,14 +223,16 @@ pub async fn gather(
         else {
             continue; // deleted since the listing
         };
-        let path = key
-            .as_str()
-            .strip_prefix("workspace/")
-            .unwrap_or(key.as_str());
-        files.insert(path.to_owned(), Arc::from(data));
+        let size = data.len() as u64;
+        if size >= REFUSE_BYTES {
+            oversized.insert(path, size); // it grew since the listing
+            continue;
+        }
+        files.insert(path, Arc::from(data));
     }
     let mut inputs = Inputs {
         files,
+        oversized,
         lock: ModulesLock::empty(),
         modules: BTreeMap::new(),
         warnings,

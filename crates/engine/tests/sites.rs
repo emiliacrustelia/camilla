@@ -494,3 +494,73 @@ fn h_fixture_locks_pin_the_packages_built_here() {
         );
     }
 }
+
+/// 04 M9 (phase 13 security review): a file of 100 MiB or more is never
+/// read. Unreferenced, it stays local and the build passes even though it
+/// can't be opened; used by an entry, it fails the build with
+/// `E-MEDIA-SIZE`, since GitHub refuses it.
+#[cfg(unix)]
+#[tokio::test]
+async fn m9_oversized_files_are_never_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let big = |path: &Path| {
+        let f = fs::File::create(path).unwrap();
+        f.set_len(100 << 20).unwrap(); // sparse: no bytes written
+        fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+    };
+    let site = copy_of("basic");
+    big(&site.path().join("_source/disk.img"));
+    let b = build_in_place(site.path())
+        .await
+        .expect("an unread file stays local");
+    assert!(
+        b.local_only.contains(&"_source/disk.img".to_owned()),
+        "{:?}",
+        b.local_only
+    );
+
+    big(&site.path().join("_source/blog/huge.png"));
+    let entry = site.path().join("_source/blog/on-margins.md");
+    let src = fs::read_to_string(&entry).unwrap();
+    fs::write(
+        &entry,
+        src.replace("![A figure](fig.png)", "![Huge](huge.png)"),
+    )
+    .unwrap();
+    let ds = build_in_place(site.path()).await.unwrap_err();
+    assert!(
+        ds.iter()
+            .any(|d| d.code == "E-MEDIA-SIZE" && d.message.contains("huge.png")),
+        "{ds:#?}"
+    );
+    assert!(!codes(&ds).contains(&"E-BUILD-IO"), "{ds:#?}");
+}
+
+/// 04 M6, T8.3: an SVG copied next to a page passes the `svg` profile, so
+/// its script, event handlers and outside references never reach `site/`.
+#[tokio::test]
+async fn m6_published_svg_is_cleaned() {
+    let site = copy_of("basic");
+    fs::write(
+        site.path().join("_source/blog/evil.svg"),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
+         width=\"8\" height=\"8\" onload=\"alert(1)\"><script>alert(2)</script>\
+         <a xlink:href=\"javascript:alert(3)\"><circle r=\"4\"/></a>\
+         <use href=\"https://example.org/x.svg#y\"/></svg>",
+    )
+    .unwrap();
+    let entry = site.path().join("_source/blog/on-margins.md");
+    let src = fs::read_to_string(&entry).unwrap();
+    fs::write(
+        &entry,
+        src.replace("![A figure](fig.png)", "![Evil](evil.svg)"),
+    )
+    .unwrap();
+    let b = build_in_place(site.path()).await.expect("builds");
+    let svg =
+        String::from_utf8_lossy(b.tree.get("site/blog/on-margins/evil.svg").unwrap()).into_owned();
+    for bad in ["onload", "script", "javascript", "example.org"] {
+        assert!(!svg.contains(bad), "{bad} in {svg}");
+    }
+    assert!(svg.contains("<circle"), "{svg}");
+}

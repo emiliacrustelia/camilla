@@ -96,6 +96,7 @@ pub fn build(
         plans: BTreeMap::new(),
         copied: BTreeSet::new(),
         default_sources: BTreeMap::new(),
+        default_image: None,
     };
     let snapshot = publish_snapshot(inputs)?;
     match host
@@ -176,6 +177,9 @@ struct Builder<'a> {
     copied: BTreeSet<String>,
     /// The default image's published path → its `_source/` file.
     default_sources: BTreeMap<String, String>,
+    /// The default image's published path, once worked out (`Some(None)`:
+    /// it isn't there or can't be published).
+    default_image: Option<Option<String>>,
 }
 
 impl<'a> Builder<'a> {
@@ -282,12 +286,8 @@ impl<'a> Builder<'a> {
         if let Some(default) = config.and_then(|c| c.default_image.as_ref()) {
             let source = format!("{SOURCE_DIR}/{default}");
             if !media_keys.contains(&source)
-                && let Some(bytes) = self.inputs.file(&source)
+                && let Some(path) = self.default_image(&source, default.file_name())
             {
-                let path = hashed("shared/media", default.file_name(), bytes);
-                self.shared
-                    .entry(path.clone())
-                    .or_insert_with(|| Arc::from(bytes));
                 table.push(shared_file(format!("media:{source}"), path.clone()));
                 // Carried only if a page uses it (DEC-20 D10: it counts
                 // as a use); see `write_shared`.
@@ -451,18 +451,55 @@ impl<'a> Builder<'a> {
         page: &str,
         chain: &[&LockedModule],
     ) -> Result<Vec<u8>, Box<Diagnostic>> {
-        let (bytes, mime) = check_copy(self.inputs, c, entry_file, page, chain)?;
-        if mime != "image/svg+xml" {
+        let (bytes, _) = check_copy(self.inputs, c, entry_file, page, chain)?;
+        self.publishable(&c.source, bytes)
+    }
+
+    /// The bytes `site/` gets for the medium at `path`: an SVG passes the
+    /// `svg` sanitizer profile (04 M6, T8.3), anything else as it is.
+    fn publishable(&self, path: &str, bytes: &[u8]) -> Result<Vec<u8>, Box<Diagnostic>> {
+        if media::mime(path) != Some("image/svg+xml") {
             return Ok(bytes.to_vec());
         }
-        let text =
-            std::str::from_utf8(bytes).map_err(|_| copy_refused(c, "the SVG isn't UTF-8"))?;
+        let text = std::str::from_utf8(bytes).map_err(|_| {
+            Box::new(Diagnostic::error(
+                E_MEDIA_COPY,
+                format!("{path} isn't published: the SVG isn't UTF-8"),
+            ))
+        })?;
         let clean = self
             .call("sanitize-svg", None, |rc, s| {
                 rc.site_module_editor().call_sanitize_svg(s, text)
             })
             .map_err(|mut ds| Box::new(ds.remove(0)))?;
         Ok(clean.into_bytes())
+    }
+
+    /// The default image's published path (decision D), worked out once:
+    /// its publishable bytes under `shared/media/`, named with their hash.
+    /// `None` when it isn't there, or is too large to read (then the
+    /// carried file fails the build with `E-MEDIA-SIZE`).
+    fn default_image(&mut self, source: &str, name: &str) -> Option<String> {
+        if let Some(done) = &self.default_image {
+            return done.clone();
+        }
+        let inputs = self.inputs;
+        let published = match inputs.file(source).map(|b| self.publishable(source, b)) {
+            None => None,
+            Some(Err(d)) => {
+                self.diags.push(*d);
+                None
+            }
+            Some(Ok(bytes)) => {
+                let path = hashed("shared/media", name, &bytes);
+                self.shared
+                    .entry(path.clone())
+                    .or_insert_with(|| Arc::from(bytes));
+                Some(path)
+            }
+        };
+        self.default_image = Some(published.clone());
+        published
     }
 
     /// Publishes the shared files some page uses: library files and the
@@ -531,9 +568,9 @@ impl<'a> Builder<'a> {
         }
         for path in carry {
             if !self.copied.contains(path)
-                && let Some(data) = self.inputs.file(path)
+                && let Some(size) = self.inputs.size(path)
             {
-                out.extend(media::size_diagnostics(path, len(data), false));
+                out.extend(media::size_diagnostics(path, size, false));
             }
         }
         let total = self.tree.bytes_under(SITE_DIR);
@@ -650,9 +687,17 @@ fn check_copy<'i>(
                 "media go into the page's folder at the same relative path",
             ));
         }
-        inputs
-            .file(source.as_str())
-            .ok_or_else(|| no("there is no such file"))?
+        match inputs.file(source.as_str()) {
+            Some(b) => b,
+            // Too large to read (04 M9): GitHub refuses it.
+            None => {
+                return Err(inputs
+                    .oversized
+                    .get(source.as_str())
+                    .and_then(|&n| media::size_diagnostics(source.as_str(), n, false))
+                    .map_or_else(|| no("there is no such file"), Box::new));
+            }
+        }
     };
     Ok((bytes, mime))
 }
@@ -729,6 +774,7 @@ mod tests {
                 .iter()
                 .map(|p| ((*p).to_owned(), Arc::from(&b"x"[..])))
                 .collect(),
+            oversized: BTreeMap::new(),
             lock: ModulesLock::empty(),
             modules: BTreeMap::new(),
             warnings: Vec::new(),
