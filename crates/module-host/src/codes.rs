@@ -10,6 +10,9 @@ pub const E_BUDGET_MEMORY: &str = "E-BUDGET-MEMORY";
 pub const E_BUDGET_RETURN: &str = "E-BUDGET-RETURN";
 /// A build ran past its time limit (04 M9).
 pub const E_BUDGET_BUILD: &str = "E-BUDGET-BUILD";
+/// A module's output passed a cap at the render boundary: `main`, an aux
+/// file, their number or their total (01 §4.3, 04 M9; plan-13 G).
+pub const E_BUDGET: &str = "E-BUDGET";
 /// render-core's notice that a module frame reported more than
 /// [`crate::limits::MAX_MODULE_DIAGNOSTICS`] diagnostics (DEC-20 D2,
 /// decision C); the host uses it too for diagnostics a module returns.

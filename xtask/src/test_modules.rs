@@ -525,6 +525,7 @@ mod tests {
                 None,
                 vec![Diagnostics],
             ),
+            ("t-big".into(), "t.big".into(), None, vec![]),
             (
                 "t-child".into(),
                 "t.child".into(),

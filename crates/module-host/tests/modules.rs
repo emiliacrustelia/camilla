@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use model::effective::fold;
 use model::{Diagnostic, Manifest, ModuleId, Origin};
 use module_host::codes::{
-    E_AUX_NAME, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_MEMORY, E_BUDGET_RETURN, E_HOST_BUSY,
-    E_MODULE_DEPTH, E_MODULE_IMPORTS, E_MODULE_TRAP,
+    E_AUX_NAME, E_BUDGET, E_BUDGET_BUILD, E_BUDGET_DEADLINE, E_BUDGET_MEMORY, E_BUDGET_RETURN,
+    E_HOST_BUSY, E_MODULE_DEPTH, E_MODULE_IMPORTS, E_MODULE_TRAP,
 };
 use module_host::linker::bindings::site::module::types::Instance;
 use module_host::linker::{BuildBudget, LoadedModule, ModuleHost, ModuleSpec};
@@ -356,6 +356,137 @@ fn m8_badaux_refused() {
         "{:?}",
         out.diagnostics
     );
+}
+
+fn big(spec: &str) -> Instance {
+    Instance {
+        sections: vec![("spec".to_owned(), spec.to_owned())],
+        ..inst("e1")
+    }
+}
+
+/// 04 M9, plan-13 G: a `main` of exactly 16 MiB passes the render
+/// boundary and one byte more is refused there with `E-BUDGET`, naming the
+/// module and the instance; render-core never sees the output.
+#[test]
+fn m9_output_main_over_cap_refused() {
+    let f = Fixture::new();
+    let m = f.load("t.big", true).unwrap();
+    let budget = BuildBudget::start();
+    let at = f.host.render(&m, &big("main=16777216"), &budget).unwrap();
+    assert_eq!(
+        at.value.and_then(|o| o.page).map(|p| p.main.len()),
+        Some(16 << 20)
+    );
+    let over = f.host.render(&m, &big("main=16777217"), &budget).unwrap();
+    assert!(over.value.is_none());
+    assert_eq!(
+        codes(&over.diagnostics),
+        [E_BUDGET],
+        "{:?}",
+        over.diagnostics
+    );
+    let d = &over.diagnostics[0];
+    assert!(d.message.contains("t.big (e1)"), "{d:?}");
+    assert_eq!(d.origin, Origin::Host);
+}
+
+/// 04 M9, plan-13 G: 64 aux files pass; 65, one of 16 MiB and a byte, or
+/// 64 MiB and more in all are each refused with `E-BUDGET`.
+#[test]
+fn m9_output_aux_caps_refused() {
+    let f = Fixture::new();
+    let m = f.load("t.big", true).unwrap();
+    let budget = BuildBudget::start();
+    let ok = f
+        .host
+        .render(&m, &big("aux=64 aux-bytes=1"), &budget)
+        .unwrap();
+    assert_eq!(
+        ok.value.map(|o| o.aux_files.len()),
+        Some(64),
+        "{:?}",
+        ok.diagnostics
+    );
+    for (spec, says) in [
+        ("aux=65 aux-bytes=1", "65 aux files"),
+        ("aux=1 aux-bytes=16777217", "\"a0.txt\" of 16777217 bytes"),
+        ("aux=5 aux-bytes=13631488", "68157440 bytes in all"),
+    ] {
+        let out = f.host.render(&m, &big(spec), &budget).unwrap();
+        assert!(out.value.is_none(), "{spec}");
+        assert_eq!(
+            codes(&out.diagnostics),
+            [E_BUDGET],
+            "{spec}: {:?}",
+            out.diagnostics
+        );
+        assert!(
+            out.diagnostics[0].message.contains(says),
+            "{spec}: {:?}",
+            out.diagnostics
+        );
+    }
+}
+
+/// 04 M9, plan-13 F: a `build.*` call with no build time left doesn't
+/// run; one that outlives what is left stops with `E-BUDGET-BUILD`,
+/// naming the call and the entry, and render-core works afterwards.
+#[test]
+fn m9_build_call_stops_at_the_build_limit() {
+    let f = Fixture::new();
+    let mut ran = false;
+    let none = f
+        .host
+        .build_call(
+            &BuildBudget::with_limit_ms(0),
+            "build.fragments",
+            Some("e1"),
+            |rc, s| {
+                ran = true;
+                rc.site_module_build().call_publish_view(s)
+            },
+        )
+        .unwrap();
+    assert!(!ran);
+    assert_eq!(none.map(|_| ()).unwrap_err().code, E_BUDGET_BUILD);
+
+    let text = "*a* ".repeat(250_000);
+    let slow = f
+        .host
+        .build_call(
+            &BuildBudget::with_limit_ms(5),
+            "build.assemble-page",
+            Some("e1"),
+            |rc, s| {
+                rc.site_module_content().call_plain_text(
+                    s,
+                    &text,
+                    module_host::rc::bindings::exports::site::module::content::Profile::Block,
+                )
+            },
+        )
+        .unwrap();
+    let d = slow.map(|_| ()).unwrap_err();
+    assert_eq!(d.code, E_BUDGET_BUILD, "{d:?}");
+    assert!(d.message.contains("build.assemble-page for e1"), "{d:?}");
+
+    let after = f
+        .host
+        .build_call(
+            &BuildBudget::start(),
+            "build.publish-view",
+            None,
+            |rc, s| {
+                rc.site_module_content().call_plain_text(
+                    s,
+                    "*b*",
+                    module_host::rc::bindings::exports::site::module::content::Profile::Block,
+                )
+            },
+        )
+        .unwrap();
+    assert_eq!(after.unwrap(), "b");
 }
 
 /// A5 (phase 12): t.contrib loads with its contributions, and its render
