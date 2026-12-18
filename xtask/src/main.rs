@@ -16,6 +16,10 @@
 //!   annotation conformance suite against it and against native
 //!   render-core, which must agree byte for byte ([`CONFORMANCE_TEST`];
 //!   AN6, spec §5.8, phase 08).
+//! - `cargo xtask transpile [component.wasm [out-dir]]` writes a
+//!   component's browser glue (default `target/render-core.wasm` into
+//!   `target/glue/<component-sha256>/`) with the editor's own transpile
+//!   function ([`transpile`]; 01 §1.3, phase 15 decision D).
 //!
 //! `target/` above means the target folder: `CARGO_TARGET_DIR`, read from
 //! the root when relative, else `<root>/target` ([`target_dir`]; phase 14
@@ -24,13 +28,15 @@
 //!
 //! A later phase adds `dist`. Dependencies (04 M21,
 //! approved for phase 06): `sha2`, `wasmparser`, `wit-component`; and the
-//! workspace's own `model`, to read test module manifests (phase 07).
+//! workspace's own `model`, to read test module manifests (phase 07), and
+//! `module-host`, for `transpile` (phase 15 decision B).
 
 mod build_wasm;
 mod check_imports;
 mod sitemod;
 mod target_dir;
 mod test_modules;
+mod transpile;
 
 use std::env;
 use std::ffi::OsString;
@@ -120,6 +126,12 @@ enum Task {
     TestModules { after: test_modules::After },
     /// `conformance`.
     Conformance,
+    /// `transpile [component.wasm [out-dir]]`; `None` is
+    /// `target/render-core.wasm`, and `target/glue/<sha256>/`.
+    Transpile {
+        component: Option<PathBuf>,
+        out: Option<PathBuf>,
+    },
 }
 
 /// The cargo arguments of `conformance` after `build-wasm`: the wasm
@@ -177,6 +189,26 @@ fn parse_args(args: &[String]) -> Result<Task, String> {
             [] => Ok(Task::Conformance),
             [extra, ..] => Err(format!("conformance takes no arguments, got {extra:?}")),
         },
+        "transpile" => {
+            if let Some(flag) = rest.iter().find(|a| a.starts_with('-')) {
+                return Err(format!("transpile: unexpected argument {flag:?}"));
+            }
+            match rest {
+                [] => Ok(Task::Transpile {
+                    component: None,
+                    out: None,
+                }),
+                [component] => Ok(Task::Transpile {
+                    component: Some(PathBuf::from(component)),
+                    out: None,
+                }),
+                [component, out] => Ok(Task::Transpile {
+                    component: Some(PathBuf::from(component)),
+                    out: Some(PathBuf::from(out)),
+                }),
+                [_, _, extra, ..] => Err(format!("transpile: unexpected argument {extra:?}")),
+            }
+        }
         other => Err(format!("unknown task {other:?}")),
     }
 }
@@ -258,7 +290,10 @@ fn usage() -> &'static str {
      cargo test -p module-host --test modules\n  \
      conformance                           build render-core.wasm, then run the annotation\n                                        \
      conformance suite against it and native render-core\n                                        \
-     (cargo test -p module-host --test conformance_wasm)"
+     (cargo test -p module-host --test conformance_wasm)\n  \
+     transpile [component.wasm [out-dir]]  write the component's browser glue (default\n                                        \
+     target/render-core.wasm) into out-dir (default\n                                        \
+     target/glue/<component-sha256>/), as the editor makes it"
 }
 
 /// The target folder ([`target_dir::target_dir`]).
@@ -336,6 +371,17 @@ fn run_task(task: Task) -> Result<(), String> {
             ),
         },
         Task::TestModules { after } => test_modules::run(&machine(root, cargo), &after),
+        Task::Transpile { component, out } => {
+            let target = target(&root);
+            let component = component.unwrap_or_else(|| target.join(build_wasm::COMPONENT_FILE));
+            let (out, glue) = transpile::run(&component, out.as_deref(), &target)?;
+            let _ = write!(
+                io::stderr(),
+                "{}",
+                transpile::summary(&component, &out, &glue)
+            );
+            Ok(())
+        }
         Task::Conformance => {
             build_wasm::run(&machine(root.clone(), cargo.clone()), false)?;
             let step = Step {
@@ -371,6 +417,7 @@ fn main() -> ExitCode {
         Task::CheckImports { .. } => "check-imports",
         Task::TestModules { .. } => "test-modules",
         Task::Conformance => "conformance",
+        Task::Transpile { .. } => "transpile",
     };
     match run_task(task) {
         Ok(()) => {
@@ -544,6 +591,28 @@ mod tests {
         assert!(parse_args(&args(&["test-modules", "--install"])).is_err());
         assert!(parse_args(&args(&["test-modules", "--install", "--build-only"])).is_err());
         assert_eq!(parse_args(&args(&["conformance"])), Ok(Task::Conformance));
+        assert_eq!(
+            parse_args(&args(&["transpile"])),
+            Ok(Task::Transpile {
+                component: None,
+                out: None
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["transpile", "a.wasm"])),
+            Ok(Task::Transpile {
+                component: Some(PathBuf::from("a.wasm")),
+                out: None
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["transpile", "a.wasm", "out"])),
+            Ok(Task::Transpile {
+                component: Some(PathBuf::from("a.wasm")),
+                out: Some(PathBuf::from("out"))
+            })
+        );
+        assert!(usage().contains("transpile [component.wasm [out-dir]]"));
     }
 
     /// AN6, spec §5.8: `conformance` runs the wasm conformance test, which
@@ -579,6 +648,9 @@ mod tests {
             &["test-modules", "--build"],
             &["test-modules", "--build-only", "extra"],
             &["conformance", "--native"],
+            &["transpile", "--out", "x"],
+            &["transpile", "a.wasm", "-o"],
+            &["transpile", "a.wasm", "out", "extra"],
         ] {
             assert!(parse_args(&args(bad)).is_err(), "{bad:?}");
         }
