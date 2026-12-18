@@ -383,6 +383,11 @@ async fn m3_wasm_only_in_the_worker_csp() {
         "default-src 'none'; script-src http://127.0.0.1:4321/ui/worker/ \
          http://127.0.0.1:4321/p/ 'wasm-unsafe-eval'; connect-src http://127.0.0.1:4321/p/"
     );
+    assert_eq!(w.status(), StatusCode::OK);
+    assert_eq!(
+        header(w.headers(), "content-type"),
+        "text/javascript; charset=utf-8"
+    );
     assert_eq!(header(w.headers(), "x-content-type-options"), "nosniff");
     assert_eq!(
         header(w.headers(), "cross-origin-resource-policy"),

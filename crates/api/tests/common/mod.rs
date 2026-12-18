@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use api::changes::ChangeLog;
-use api::state::AppState;
+use api::state::{AppState, PreviewScripts};
 use api::workspace::Workspace;
 use axum::Router;
 use axum::body::Body;
@@ -21,6 +21,9 @@ use tower::ServiceExt;
 pub const PORT: u16 = 4321;
 pub const HOST: &str = "127.0.0.1:4321";
 pub const ORIGIN: &str = "http://127.0.0.1:4321";
+/// Stand-ins for the built preview scripts (phase 15).
+pub const WORKER_JS: &str = "/* the preview worker */";
+pub const FRAME_JS: &str = "/* the preview frame */";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -83,7 +86,13 @@ impl Svc {
         let ws = Workspace::open(store, engine, pool, changes, &rc)
             .await
             .unwrap();
-        let state = Arc::new(AppState::new(PORT, ws, data.join("run"), rc));
+        let state = Arc::new(AppState {
+            scripts: PreviewScripts {
+                worker: WORKER_JS.into(),
+                frame: FRAME_JS.into(),
+            },
+            ..AppState::new(PORT, ws, data.join("run"), rc)
+        });
         let app = api::routes::router(Arc::clone(&state));
         Self { dir, state, app }
     }

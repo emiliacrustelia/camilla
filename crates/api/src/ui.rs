@@ -59,6 +59,25 @@ pub async fn boot_page() -> Result<Response, ApiError> {
     file("boot.html", "no-store")
 }
 
+/// `GET /ui/worker/preview.js`: the preview worker (01 §7.3). Its CSP,
+/// the only one that may compile wasm, comes from [`crate::guard`]
+/// (`Class::Worker`). Revalidated, like any unhashed asset.
+pub async fn worker(
+    axum::extract::State(st): axum::extract::State<std::sync::Arc<crate::state::AppState>>,
+) -> Result<Response, ApiError> {
+    if st.scripts.worker.is_empty() {
+        return Err(ApiError::not_found("no such file"));
+    }
+    Ok((
+        [
+            (CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (CACHE_CONTROL, "no-cache"),
+        ],
+        st.scripts.worker.clone(),
+    )
+        .into_response())
+}
+
 /// `GET /ui/{*path}`: a UI asset. The entry documents aren't served here.
 pub async fn asset(
     axum::extract::Path(path): axum::extract::Path<String>,
