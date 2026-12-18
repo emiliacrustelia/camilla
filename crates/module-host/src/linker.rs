@@ -1556,6 +1556,17 @@ impl Returned for imp::types::Output {
 mod tests {
     use super::*;
 
+    /// 04 M9, plan-13 F: a real build allows each `build.*` call 10 s
+    /// within its 300 s, whatever the test-support override does.
+    #[test]
+    fn m9_build_budget_keeps_the_10_s_call_limit() {
+        for b in [BuildBudget::start(), BuildBudget::with_limit_ms(5)] {
+            assert_eq!(b.call_limit_ms, MAX_DEADLINE_MS);
+        }
+        assert_eq!(MAX_DEADLINE_MS, 10_000);
+        assert_eq!(BuildBudget::start().limit_ms, BUILD_TIME_LIMIT_MS);
+    }
+
     /// 01 §3.2, §2.6 (phase 13): the converters between the module's and
     /// render-core's bindings keep every field.
     #[test]

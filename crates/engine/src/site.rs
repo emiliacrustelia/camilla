@@ -197,6 +197,12 @@ impl<'a> Builder<'a> {
         match self.host.build_call(self.budget, call, entry, f) {
             Err(e) => Err(vec![host_error(&e)]),
             Ok(Err(d)) => Err(vec![*d]),
+            // Never an empty list: callers take the first (rust.md: no
+            // panic on module output).
+            Ok(Ok(Err(ds))) if ds.is_empty() => Err(vec![Diagnostic::error(
+                E_BUILD_HOST,
+                format!("render-core's {call} failed without saying why"),
+            )]),
             Ok(Ok(Err(ds))) => Err(from_wit_list(ds, &Origin::RenderCore)),
             Ok(Ok(Ok(v))) => Ok(v),
         }
@@ -411,9 +417,7 @@ impl<'a> Builder<'a> {
         if let Some(m) = self.loaded.get(&head.id) {
             return Ok(Arc::clone(m));
         }
-        let deadline_ms = effective(chain)
-            .map_err(|mut ds| Box::new(ds.remove(0)))?
-            .deadline_ms;
+        let deadline_ms = effective(chain).map_err(first)?.deadline_ms;
         let Some(k) = chain.iter().position(|m| m.component.is_some()) else {
             return Err(Box::new(Diagnostic::error(
                 E_MODULE_CHAIN,
@@ -471,7 +475,7 @@ impl<'a> Builder<'a> {
             .call("sanitize-svg", None, |rc, s| {
                 rc.site_module_editor().call_sanitize_svg(s, text)
             })
-            .map_err(|mut ds| Box::new(ds.remove(0)))?;
+            .map_err(first)?;
         Ok(clean.into_bytes())
     }
 
@@ -700,6 +704,15 @@ fn check_copy<'i>(
         }
     };
     Ok((bytes, mime))
+}
+
+/// The first of a failure's diagnostics; a host error if there is none.
+fn first(ds: Vec<Diagnostic>) -> Box<Diagnostic> {
+    Box::new(
+        ds.into_iter().next().unwrap_or_else(|| {
+            Diagnostic::error(E_BUILD_HOST, "a step failed without a diagnostic")
+        }),
+    )
 }
 
 fn copy_refused(c: &rcx::build::MediaCopy, why: &str) -> Box<Diagnostic> {
