@@ -34,6 +34,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(cap::routes())
         .route("/", get(ui::index))
         .route("/boot", get(ui::boot_page))
+        .route("/ui/worker/preview.js", get(ui::worker))
         .route("/ui/{*path}", get(ui::asset))
         .fallback(|| async { ApiError::not_found("no such page") })
         .layer(from_fn_with_state(Arc::clone(&state), guard))

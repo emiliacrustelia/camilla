@@ -20,10 +20,12 @@
 //!   D6): only files on the media allowlist ([`engine::media::mime`]),
 //!   served with that type.
 //!
+//! - the preview frame's bootstrap, `/p/{cap}/frame.html` with
+//!   [`frame_csp`] and its script `/p/{cap}/frame.js` (01 §7.4; phase 15).
+//!
 //! It never serves sources, entries (`.md`), system files (`_source/_…`,
-//! which holds `_source/_site/`) or API data. `frame.html` comes later in
-//! phase 15 and the pre-flight build pages in phase 24; both get
-//! [`frame_csp`]. Until then `/p/{cap}/frame.html` is 404.
+//! which holds `_source/_site/`) or API data. The pre-flight build pages
+//! come in phase 24, with [`frame_csp`] too.
 //!
 //! An unknown or ended capability, a hash that doesn't match, and a path
 //! that doesn't exist are all the same 404, so a response confirms
@@ -42,7 +44,7 @@ use std::time::{Duration, Instant};
 use axum::body::Bytes;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
@@ -84,16 +86,27 @@ pub fn package_url(cap: &str, package_sha256: &str, path: &str) -> String {
 
 /// The CSP of `frame.html` and of pre-flight build pages (04 M4; 01 §6.4,
 /// §7.4, §7.6): scripts may run, in the sandbox's opaque origin, and every
-/// source is limited to the capability prefix, `blob:` and `data:`.
-/// `origin` is the editor's, `http://127.0.0.1:<port>`.
+/// source is limited to the capability prefix, `blob:` (media not uploaded
+/// yet) and `data:`. Scripts come from the prefix only. KaTeX's inline
+/// styles need `style-src-attr 'unsafe-inline'`, as on the site (M7).
+/// The page's `<base>` must be under the prefix, forms go nowhere, and
+/// only the editor may frame it. `origin` is the editor's,
+/// `http://127.0.0.1:<port>`.
 pub fn frame_csp(origin: &str, cap: &str) -> String {
     let p = format!("{origin}{}", prefix(cap));
     format!(
-        "sandbox allow-scripts; default-src 'none'; script-src {p} blob:; \
-         style-src {p} blob: data:; img-src {p} blob: data:; font-src {p} data:; \
-         connect-src {p}"
+        "sandbox allow-scripts; default-src 'none'; script-src {p}; \
+         style-src {p} blob: data:; style-src-attr 'unsafe-inline'; img-src {p} blob: data:; \
+         media-src {p} blob:; font-src {p} data:; connect-src {p}; base-uri {p}; \
+         form-action 'none'; frame-ancestors {origin}"
     )
 }
+
+/// The frame's bootstrap page (01 §7.4): no content of its own, only its
+/// script, which runs after parsing and sets up the channel. Everything
+/// else arrives over the channel.
+const FRAME_HTML: &str = "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\">\
+                          <script src=\"frame.js\" defer></script></head><body></body></html>\n";
 
 /// The lowercase hex sha256 of render-core's wasm, hashed once off the
 /// async threads (a few MiB) and then remembered.
@@ -107,6 +120,8 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/p/{cap}/g/{sha256}/{file}", get(glue))
         .route("/p/{cap}/m/{sha256}/{*path}", get(package_file))
         .route("/p/{cap}/media/{hash}", get(media))
+        .route("/p/{cap}/frame.html", get(frame_html))
+        .route("/p/{cap}/frame.js", get(frame_js))
         .route("/p/{cap}/{*rest}", get(|| async { not_found() }))
         .layer(Extension(Arc::new(MediaIndex::default())))
 }
@@ -118,6 +133,52 @@ fn not_found() -> ApiError {
 
 fn immutable(mime: &'static str, body: Bytes) -> Response {
     ([(CONTENT_TYPE, mime), (CACHE_CONTROL, IMMUTABLE)], body).into_response()
+}
+
+/// `GET /p/{cap}/frame.html` (01 §7.4; 04 M4): the bootstrap, with
+/// [`frame_csp`], which [`crate::guard`] keeps (it starts with `sandbox
+/// allow-scripts`, nothing more). Opened top-level it is still sandboxed,
+/// so its origin is opaque and it can't call the API (T3.2).
+async fn frame_html(
+    State(st): State<Arc<AppState>>,
+    path: Result<Path<String>, PathRejection>,
+) -> ApiResult<Response> {
+    let Ok(Path(cap)) = path else {
+        return Err(not_found());
+    };
+    if !st.sessions.cap_is_valid(&cap) || st.scripts.frame.is_empty() {
+        return Err(not_found());
+    }
+    Ok((
+        [
+            (CONTENT_TYPE, "text/html; charset=utf-8"),
+            (CACHE_CONTROL, IMMUTABLE),
+            (
+                CONTENT_SECURITY_POLICY,
+                frame_csp(&st.origin, &cap).as_str(),
+            ),
+        ],
+        FRAME_HTML,
+    )
+        .into_response())
+}
+
+/// `GET /p/{cap}/frame.js`: the frame's script, built from
+/// `ui/preview-worker/src/frame.ts`.
+async fn frame_js(
+    State(st): State<Arc<AppState>>,
+    path: Result<Path<String>, PathRejection>,
+) -> ApiResult<Response> {
+    let Ok(Path(cap)) = path else {
+        return Err(not_found());
+    };
+    if !st.sessions.cap_is_valid(&cap) || st.scripts.frame.is_empty() {
+        return Err(not_found());
+    }
+    Ok(immutable(
+        "text/javascript; charset=utf-8",
+        st.scripts.frame.clone(),
+    ))
 }
 
 /// `GET /p/{cap}/rc/<sha256>.wasm`.
@@ -329,22 +390,23 @@ mod tests {
         assert_eq!(
             frame_csp("http://127.0.0.1:9", &cap),
             format!(
-                "sandbox allow-scripts; default-src 'none'; script-src {p} blob:; \
-                 style-src {p} blob: data:; img-src {p} blob: data:; font-src {p} data:; \
-                 connect-src {p}"
+                "sandbox allow-scripts; default-src 'none'; script-src {p}; \
+                 style-src {p} blob: data:; style-src-attr 'unsafe-inline'; \
+                 img-src {p} blob: data:; media-src {p} blob:; font-src {p} data:; \
+                 connect-src {p}; base-uri {p}; form-action 'none'; \
+                 frame-ancestors http://127.0.0.1:9"
             )
         );
         let csp = frame_csp("http://127.0.0.1:9", &cap);
         assert!(csp.starts_with("sandbox allow-scripts;"));
-        for bad in [
-            "'self'",
-            "'unsafe-inline'",
-            "'unsafe-eval'",
-            "*",
-            "allow-same-origin",
-        ] {
+        for bad in ["'self'", "'unsafe-eval'", "*", "allow-same-origin", "/api"] {
             assert!(!csp.contains(bad), "{bad}");
         }
+        // Inline style attributes only (KaTeX, as on the site, 04 M7);
+        // scripts from the prefix alone, never inline or blob:.
+        assert_eq!(csp.matches("'unsafe-inline'").count(), 1);
+        assert!(csp.contains("style-src-attr 'unsafe-inline';"));
+        assert!(csp.contains(&format!("script-src {p};")));
     }
 
     /// 04 M4: only media outside the system paths, never sources.

@@ -116,7 +116,14 @@ async fn m4_every_p_response_is_contained() {
             format!("{p}rc/{}.wasm", "0".repeat(64)),
             StatusCode::NOT_FOUND,
         ),
-        (Method::GET, format!("{p}frame.html"), StatusCode::NOT_FOUND),
+        (Method::GET, format!("{p}frame.html"), StatusCode::OK),
+        (Method::GET, format!("{p}frame.js"), StatusCode::OK),
+        (Method::GET, format!("{p}frame.htm"), StatusCode::NOT_FOUND),
+        (
+            Method::POST,
+            format!("{p}frame.html"),
+            StatusCode::METHOD_NOT_ALLOWED,
+        ),
         (Method::GET, format!("{p}media/nope"), StatusCode::NOT_FOUND),
         (Method::GET, stranger, StatusCode::NOT_FOUND),
         (Method::GET, "/p/x".to_owned(), StatusCode::NOT_FOUND),
@@ -160,6 +167,45 @@ async fn m4_render_core_only_under_its_own_hash() {
         format!("{}.wasm", &sha[..63]),
     ] {
         let res = svc.send(frame(Method::GET, &format!("{p}rc/{file}"))).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{file}");
+    }
+}
+
+/// 04 M4, T3.2; 01 §7.4: the frame's bootstrap carries the frame CSP
+/// (sandboxed, scripts from the prefix only, framed only by the editor)
+/// and loads only its own script; both end with the session.
+#[tokio::test]
+async fn m4_frame_bootstrap_is_sandboxed_with_its_own_csp() {
+    let svc = Svc::new().await;
+    let s = svc.session().await;
+    let p = prefix(&svc, &s);
+    let res = svc
+        .send(frame(Method::GET, &format!("{p}frame.html")))
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let h = res.headers();
+    assert_contained(h, "frame.html");
+    let cap = p.trim_start_matches("/p/").trim_end_matches('/');
+    assert_eq!(
+        header(h, "content-security-policy"),
+        api::routes::cap::frame_csp(common::ORIGIN, cap)
+    );
+    assert_eq!(header(h, "content-type"), "text/html; charset=utf-8");
+    let html = String::from_utf8(body(res).await).unwrap();
+    assert_eq!(html.matches("<script").count(), 1);
+    assert!(html.contains("<script src=\"frame.js\" defer></script>"));
+
+    let js = svc.send(frame(Method::GET, &format!("{p}frame.js"))).await;
+    assert_eq!(js.status(), StatusCode::OK);
+    assert_eq!(
+        header(js.headers(), "content-type"),
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(body(js).await, common::FRAME_JS.as_bytes());
+
+    svc.state.sessions.end_all();
+    for file in ["frame.html", "frame.js"] {
+        let res = svc.send(frame(Method::GET, &format!("{p}{file}"))).await;
         assert_eq!(res.status(), StatusCode::NOT_FOUND, "{file}");
     }
 }
