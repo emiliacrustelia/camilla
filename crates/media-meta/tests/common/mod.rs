@@ -340,6 +340,138 @@ pub fn webp_data(b: &[u8], fourcc: &[u8; 4]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// One item for [`heic`].
+#[derive(Debug, Clone)]
+pub struct HeifItem {
+    pub id: u16,
+    /// `hvc1`, `Exif` or `mime`.
+    pub typ: [u8; 4],
+    /// For `mime` items: content type and content encoding.
+    pub mime: Option<(&'static str, &'static str)>,
+    pub data: Vec<u8>,
+    /// Stored in `idat` (construction method 1) instead of `mdat`.
+    pub in_idat: bool,
+    /// An absolute file offset to claim in `iloc` instead of the real one.
+    pub claim_at: Option<u32>,
+}
+
+impl HeifItem {
+    pub fn new(id: u16, typ: &[u8; 4], data: Vec<u8>) -> Self {
+        HeifItem {
+            id,
+            typ: *typ,
+            mime: None,
+            data,
+            in_idat: false,
+            claim_at: None,
+        }
+    }
+
+    /// An Exif item: offset field 6, "Exif\0\0", then the TIFF.
+    pub fn exif(id: u16, tiff: &[u8]) -> Self {
+        Self::new(
+            id,
+            b"Exif",
+            [&[0, 0, 0, 6], b"Exif\0\0".as_slice(), tiff].concat(),
+        )
+    }
+
+    /// An XMP item.
+    pub fn xmp(id: u16, data: Vec<u8>, encoding: &'static str) -> Self {
+        let mut it = Self::new(id, b"mime", data);
+        it.mime = Some(("application/rdf+xml", encoding));
+        it
+    }
+}
+
+/// An ISO BMFF box.
+pub fn bmff(typ: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut v = ((data.len() + 8) as u32).to_be_bytes().to_vec();
+    v.extend_from_slice(typ);
+    v.extend_from_slice(data);
+    v
+}
+
+/// A full box (version 0, flags 0).
+fn full_box(typ: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    bmff(typ, &[&[0, 0, 0, 0], data].concat())
+}
+
+/// A minimal HEIC: `ftyp`, `meta` (hdlr, pitm, iinf with infe v2, iprp
+/// with the primary item's `irot`/`imir`, idat, iloc v1), then `mdat`.
+pub fn heic(items: &[HeifItem], primary: u16, irot: Option<u8>, imir: Option<u8>) -> Vec<u8> {
+    let ftyp = bmff(b"ftyp", b"heic\0\0\0\0mif1heic");
+    let build = |mdat_data_at: usize| -> (Vec<u8>, Vec<u8>) {
+        let hdlr = full_box(b"hdlr", b"\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0");
+        let pitm = full_box(b"pitm", &primary.to_be_bytes());
+        let mut iinf = (items.len() as u16).to_be_bytes().to_vec();
+        for it in items {
+            let mut d = vec![2, 0, 0, 0];
+            d.extend_from_slice(&it.id.to_be_bytes());
+            d.extend_from_slice(&[0, 0]);
+            d.extend_from_slice(&it.typ);
+            d.push(0);
+            if let Some((ct, enc)) = it.mime {
+                d.extend_from_slice(ct.as_bytes());
+                d.push(0);
+                d.extend_from_slice(enc.as_bytes());
+                d.push(0);
+            }
+            iinf.extend(bmff(b"infe", &d));
+        }
+        let iinf = full_box(b"iinf", &iinf);
+        let mut ipco = Vec::new();
+        let mut assoc = Vec::new();
+        for (typ, v) in [(b"irot", irot), (b"imir", imir)] {
+            if let Some(v) = v {
+                ipco.extend(bmff(typ, &[v]));
+                assoc.push(0x80 | (assoc.len() as u8 + 1));
+            }
+        }
+        let mut ipma = 1u32.to_be_bytes().to_vec();
+        ipma.extend_from_slice(&primary.to_be_bytes());
+        ipma.push(assoc.len() as u8);
+        ipma.extend(assoc);
+        let iprp = bmff(
+            b"iprp",
+            &[bmff(b"ipco", &ipco), full_box(b"ipma", &ipma)].concat(),
+        );
+        let mut idat = Vec::new();
+        let mut mdat = Vec::new();
+        let mut iloc = vec![1, 0, 0, 0, 0x44, 0x00];
+        iloc.extend_from_slice(&(items.len() as u16).to_be_bytes());
+        for it in items {
+            let (method, off) = if it.in_idat {
+                (1u16, idat.len())
+            } else {
+                (0u16, mdat_data_at + mdat.len())
+            };
+            let off = it.claim_at.unwrap_or(off as u32);
+            iloc.extend_from_slice(&it.id.to_be_bytes());
+            iloc.extend_from_slice(&method.to_be_bytes());
+            iloc.extend_from_slice(&[0, 0, 0, 1]);
+            iloc.extend_from_slice(&off.to_be_bytes());
+            iloc.extend_from_slice(&(it.data.len() as u32).to_be_bytes());
+            if it.in_idat {
+                idat.extend_from_slice(&it.data);
+            } else {
+                mdat.extend_from_slice(&it.data);
+            }
+        }
+        let mut meta = [hdlr, pitm, iinf, iprp].concat();
+        if !idat.is_empty() {
+            meta.extend(bmff(b"idat", &idat));
+        }
+        // Version 1 is in `iloc` already.
+        meta.extend(bmff(b"iloc", &iloc));
+        (full_box(b"meta", &meta), bmff(b"mdat", &mdat))
+    };
+    let (meta, _) = build(0);
+    let at = ftyp.len() + meta.len() + 8;
+    let (meta, mdat) = build(at);
+    [ftyp, meta, mdat].concat()
+}
+
 /// A zlib stream of stored (uncompressed) deflate blocks, built by hand so
 /// the tests don't depend on the crate's own deflate.
 pub fn zlib_stored(data: &[u8]) -> Vec<u8> {
