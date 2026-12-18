@@ -7,6 +7,8 @@ pub mod audit;
 pub mod bind;
 pub mod changes;
 pub mod code;
+#[cfg(feature = "dev-pages")]
+pub mod dev_pages;
 pub mod doctor;
 pub mod error;
 pub mod guard;

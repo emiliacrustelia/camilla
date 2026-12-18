@@ -11,6 +11,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Embeds and serves the test-only preview dev page (phase 15 decision G):
+# for the `preview-e2e` job only, never a release build.
+dev-pages = ["api/dev-pages"]
+
 [dependencies]
 # A binary may use anyhow (.claude/rules/rust.md; phase 13 decision A).
 anyhow = "1.0.100"
