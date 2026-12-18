@@ -33,7 +33,6 @@ use axum::http::header::{
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use secrecy::ExposeSecret;
 
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -236,13 +235,16 @@ fn set(h: &mut HeaderMap, name: HeaderName, value: &str) {
     }
 }
 
-/// The UI's CSP (M3; 01 §6.4; plan task 4). `cap` is the session's
-/// capability for `frame-src`, if the request carried a session cookie.
-pub fn ui_csp(origin: &str, cap: Option<&str>) -> String {
-    let frame = cap.map_or_else(|| "'none'".to_owned(), |c| format!("{origin}/p/{c}/"));
+/// The UI's CSP (M3; 01 §6.4; plan task 4). `frame-src` is the preview
+/// route, `<origin>/p/`, never a session's capability: `GET /` needs only
+/// the cookie, which a server on another local port can receive and
+/// replay, so no cookie-only response may carry the capability (user
+/// decision 2026-12-18, security review finding 4, option b). The editor
+/// gets its capability from the API, which also needs the header token.
+pub fn ui_csp(origin: &str) -> String {
     format!(
         "default-src 'self'; script-src {origin}/ui/ {origin}/modules/ 'wasm-unsafe-eval'; \
-         worker-src {origin}/ui/; connect-src 'self'; frame-src {frame}; \
+         worker-src {origin}/ui/; connect-src 'self'; frame-src {origin}/p/; \
          img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; \
          form-action 'none'; frame-ancestors 'none'"
     )
@@ -272,7 +274,7 @@ fn keeps_the_sandbox(csp: &str) -> bool {
         })
 }
 
-fn finish(res: &mut Response, st: &AppState, class: Class, cap: Option<&str>) {
+fn finish(res: &mut Response, st: &AppState, class: Class) {
     let ok = res.status().is_success();
     let h = res.headers_mut();
     h.remove(ACCESS_CONTROL_ALLOW_ORIGIN);
@@ -306,7 +308,7 @@ fn finish(res: &mut Response, st: &AppState, class: Class, cap: Option<&str>) {
             set(h, X_FRAME_OPTIONS, "DENY");
         }
         Class::Ui | Class::Boot => {
-            set(h, CONTENT_SECURITY_POLICY, &ui_csp(&st.origin, cap));
+            set(h, CONTENT_SECURITY_POLICY, &ui_csp(&st.origin));
             set(h, CSP_REPORT_ONLY, "require-trusted-types-for 'script'");
             set(h, CORP, "same-origin");
             set(h, COOP, "same-origin");
@@ -319,34 +321,16 @@ fn finish(res: &mut Response, st: &AppState, class: Class, cap: Option<&str>) {
 }
 
 /// The middleware: [`admit`], the handler, then the response headers.
-///
-/// The session's capability goes into `frame-src` only on an admitted,
-/// successful `GET /`, the editor document that frames the preview: never
-/// on a refused request, an asset or an error (security review finding 4).
 pub async fn guard(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Response {
     let class = classify(req.uri().path());
-    let editor_document =
-        class == Class::Ui && req.method() == Method::GET && req.uri().path() == "/";
-    let cookies: Vec<String> = session_cookies(req.headers())
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    let (mut res, admitted) = match admit(&req, &st, class) {
-        Ok(()) => (next.run(req).await, true),
+    let mut res = match admit(&req, &st, class) {
+        Ok(()) => next.run(req).await,
         Err(e) => {
             tracing::warn!(class = ?class, code = e.code(), "request refused");
-            (e.into_response(), false)
+            e.into_response()
         }
     };
-    let cap = if admitted && editor_document && res.status().is_success() {
-        let sids: Vec<&str> = cookies.iter().map(String::as_str).collect();
-        st.sessions
-            .cap_for_cookie(&sids)
-            .map(|c| c.expose_secret().to_owned())
-    } else {
-        None
-    };
-    finish(&mut res, &st, class, cap.as_deref());
+    finish(&mut res, &st, class);
     res
 }
 
@@ -411,18 +395,17 @@ mod tests {
 
     #[test]
     fn m3_ui_csp() {
-        let c = ui_csp("http://127.0.0.1:9", Some("ab"));
+        let c = ui_csp("http://127.0.0.1:9");
         for part in [
             "frame-ancestors 'none'",
             "object-src 'none'",
             "base-uri 'none'",
             "connect-src 'self'",
-            "frame-src http://127.0.0.1:9/p/ab/",
+            "frame-src http://127.0.0.1:9/p/;",
             "script-src http://127.0.0.1:9/ui/ http://127.0.0.1:9/modules/ 'wasm-unsafe-eval'",
         ] {
             assert!(c.contains(part), "{part}");
         }
         assert!(!c.contains("unsafe-inline") && !c.contains("'unsafe-eval'"));
-        assert!(ui_csp("o", None).contains("frame-src 'none'"));
     }
 }

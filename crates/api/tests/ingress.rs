@@ -317,7 +317,7 @@ async fn m1_no_cors_outside_p() {
 }
 
 /// 04 M3, 01 §6.4: the UI's CSP, with `frame-ancestors 'none'` on every UI
-/// response and the session's capability prefix as `frame-src`.
+/// response and the preview route as `frame-src`.
 #[tokio::test]
 async fn m3_ui_csp_and_frame_ancestors() {
     let svc = Svc::new().await;
@@ -540,14 +540,18 @@ async fn status_reports_the_workspace() {
     assert_eq!(j["workspace"]["entries"], 1, "{j}");
 }
 
-/// 04 M4, security review finding 4: the session's capability is in
-/// `frame-src` only on an admitted, successful `GET /` (the editor
-/// document), never on a refused request, an asset, the boot page or an
-/// error, so fewer responses carry it.
+/// 04 M4, security review finding 4, user decision 2026-12-18 (option
+/// b): no UI response carries a session's capability, not even an
+/// admitted `GET /` with the cookie, as a server on another local port
+/// that receives the cookie could replay it. `frame-src` is the preview
+/// route itself.
 #[tokio::test]
-async fn m4_capability_only_on_the_editor_document() {
+async fn m4_capability_never_in_a_ui_response() {
     let svc = Svc::new().await;
     let s = svc.session().await;
+    let sid = s.cookie.strip_prefix("sid=").unwrap();
+    let cap = svc.state.sessions.cap_for_cookie(&[sid]).unwrap();
+    let cap = secrecy::ExposeSecret::expose_secret(&cap);
     let get = |path: &str, host: &str, site: Option<&str>| {
         let mut r = axum::http::Request::builder()
             .uri(path)
@@ -559,6 +563,8 @@ async fn m4_capability_only_on_the_editor_document() {
         r.body(Body::empty()).unwrap()
     };
     for (path, host, site) in [
+        ("/", HOST, Some("none")),
+        ("/", HOST, None),
         ("/ui/boot.js", HOST, None),
         ("/boot", HOST, None),
         ("/nope", HOST, None),
@@ -568,17 +574,14 @@ async fn m4_capability_only_on_the_editor_document() {
         let res = svc.send(get(path, host, site)).await;
         let csp = header(res.headers(), "content-security-policy");
         assert!(
-            csp.contains("frame-src 'none'"),
+            csp.contains("frame-src http://127.0.0.1:4321/p/;"),
             "{path} {host} {site:?}: {csp}"
         );
-        assert!(!csp.contains("/p/"), "{path}: {csp}");
+        for (name, value) in res.headers() {
+            let value = value.to_str().unwrap_or_default();
+            assert!(!value.contains(cap), "{path}: the capability is in {name}");
+        }
     }
-    let res = svc.send(get("/", HOST, Some("none"))).await;
-    assert_eq!(res.status(), StatusCode::OK);
-    assert!(
-        header(res.headers(), "content-security-policy")
-            .contains("frame-src http://127.0.0.1:4321/p/")
-    );
 }
 
 /// The boot exchange answers bad JSON with the API's own 400, never the

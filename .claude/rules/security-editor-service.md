@@ -30,7 +30,7 @@ Sources: 04 §4 (M1–M4, M8, M10, M12, M13, M17, M18), 01 §6.4, research/local
 
 ## Host UI XSS (M3, T1.3)
 
-- UI CSP: `script-src` limited to the UI's own paths and the module paths (no `'unsafe-inline'`, no `'unsafe-eval'`; `'wasm-unsafe-eval'` only where the worker needs it), `object-src 'none'`, `base-uri 'none'`, `connect-src 'self'`, `frame-src` set to the capability prefix. Trusted Types in report-only mode.
+- UI CSP: `script-src` limited to the UI's own paths and the module paths (no `'unsafe-inline'`, no `'unsafe-eval'`; `'wasm-unsafe-eval'` only where the worker needs it), `object-src 'none'`, `base-uri 'none'`, `connect-src 'self'`, `frame-src` set to the preview route `<origin>/p/`. The capability itself never appears in a response that needs only the cookie, such as `GET /`: a server on another local port can receive the cookie and replay it. The editor gets its capability from the API, which also needs the header token (user decision 2026-12-18, phase 14; in local mode the capability is the preview's only access control, and a hosted mode would replace it with server-side access control). Trusted Types in report-only mode.
 - `vue/no-v-html` is an error. Module diagnostics, titles and file names render as text.
 - Excerpt previews render only inside the sandboxed preview frame.
 
