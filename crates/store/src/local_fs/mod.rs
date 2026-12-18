@@ -2,6 +2,7 @@
 //! D4, D6; 02 J8.1).
 
 mod confine;
+mod folder;
 mod scan;
 mod watch;
 
@@ -16,6 +17,7 @@ use bytes::Bytes;
 use futures::stream::BoxStream;
 use sha2::{Digest, Sha256};
 
+pub use folder::WorkspaceFolder;
 pub use scan::{Listing, Refused, RefusedReason};
 
 use crate::data_dir::{DATA_FOLDER_MARKER, DataLayout, MARKER_CONTENT};
@@ -168,7 +170,7 @@ impl Store for LocalFs {
 }
 
 /// Runs blocking file I/O off the async threads.
-async fn blocking<T, F>(at: String, f: F) -> Result<T>
+pub(super) async fn blocking<T, F>(at: String, f: F) -> Result<T>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,

@@ -22,7 +22,7 @@ pub use data_dir::{
 };
 pub use error::{Error, Result};
 pub use key::{Key, KeyError, Namespace};
-pub use local_fs::{Listing, LocalFs, Refused, RefusedReason};
+pub use local_fs::{Listing, LocalFs, Refused, RefusedReason, WorkspaceFolder};
 
 /// The storage interface every host-side crate uses (01 §5.3, E4).
 ///
