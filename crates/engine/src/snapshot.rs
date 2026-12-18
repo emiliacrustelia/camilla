@@ -18,6 +18,60 @@ use crate::workspace::{CONFIG_PATH, Inputs, LOCK_PATH, is_entry_file};
 
 /// The snapshot as JSON bytes.
 pub fn publish_snapshot(inputs: &Inputs) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    let snapshot = snapshot(inputs, "publish")?;
+    serde_json::to_vec(&snapshot).map_err(|e| {
+        vec![Diagnostic::error(
+            crate::codes::E_BUILD_IO,
+            format!("the snapshot can't be written: {e}"),
+        )]
+    })
+}
+
+/// The snapshot in the Editor profile, where drafts are visible (01 §6.2,
+/// DEC-14 D9): what the editor service loads into its render-core and
+/// serves at `/preview/snapshot` (phase 14 plan decision I). Like the
+/// publish snapshot, it holds media metadata and never media bytes
+/// (DEC-14 D6).
+pub fn editor_snapshot(inputs: &Inputs) -> Result<Value, Vec<Diagnostic>> {
+    snapshot(inputs, "editor")
+}
+
+/// One `files` item: a media file's metadata from its bytes (or, when
+/// `data` is `None` because the file is too large to read, its type and
+/// `bytes`), any other file by path.
+pub fn file_item(path: &str, data: Option<&[u8]>, bytes: u64) -> Value {
+    let info = match data {
+        Some(d) => media::info(path, d),
+        None => media::mime(path).map(|mime| MediaInfo {
+            bytes,
+            mime,
+            size: None,
+        }),
+    };
+    info.map_or_else(|| Value::String(path.to_owned()), |i| described(path, &i))
+}
+
+/// One `manifests` item: a locked module's manifest with its media assets
+/// (requirement M5).
+pub fn manifest_item(m: &crate::LockedModule) -> Option<Value> {
+    let source = m.package.file(module_host::package::MANIFEST_FILE)?;
+    // A package's manifest parsed as TOML when it was read, so it is UTF-8.
+    let source = std::str::from_utf8(source).ok()?;
+    let assets: Vec<Value> = m
+        .package
+        .files()
+        .iter()
+        .filter_map(|(p, d)| media::info(p.as_str(), d).map(|i| described(p.as_str(), &i)))
+        .collect();
+    Some(json!({
+        "id": m.id.as_str(),
+        "version": m.version.to_string(),
+        "source": source,
+        "assets": assets,
+    }))
+}
+
+fn snapshot(inputs: &Inputs, profile: &str) -> Result<Value, Vec<Diagnostic>> {
     let mut errors = Vec::new();
     let mut entries = Vec::new();
     let mut files = Vec::new();
@@ -29,68 +83,28 @@ pub fn publish_snapshot(inputs: &Inputs) -> Result<Vec<u8>, Vec<Diagnostic>> {
                 Ok(None) => {}
                 Err(d) => errors.push(*d),
             }
-        } else if let Some(data) = inputs.file(path) {
-            files.push(match media::info(path, data) {
-                Some(info) => described(path, &info),
-                None => Value::String(path.clone()),
-            });
         } else {
-            // Too large to read (04 M9): its type and size, no picture size.
+            // A file too large to read (04 M9) gets its type and size, no
+            // picture size.
             let bytes = inputs.size(path).unwrap_or_default();
-            files.push(match media::mime(path) {
-                Some(mime) => described(
-                    path,
-                    &MediaInfo {
-                        bytes,
-                        mime,
-                        size: None,
-                    },
-                ),
-                None => Value::String(path.clone()),
-            });
+            files.push(file_item(path, inputs.file(path), bytes));
         }
     }
     let config = inputs.text(CONFIG_PATH).map_err(|d| vec![*d])?;
     let lock = inputs.text(LOCK_PATH).map_err(|d| vec![*d])?;
-    let mut manifests = Vec::new();
-    for m in inputs.modules.values() {
-        let Some(source) = m.package.file(module_host::package::MANIFEST_FILE) else {
-            continue; // a package always has one; read_package checks it
-        };
-        let Ok(source) = std::str::from_utf8(source) else {
-            continue; // and it parsed as TOML, so it is UTF-8
-        };
-        let assets: Vec<Value> = m
-            .package
-            .files()
-            .iter()
-            .filter_map(|(p, d)| media::info(p.as_str(), d).map(|i| described(p.as_str(), &i)))
-            .collect();
-        manifests.push(json!({
-            "id": m.id.as_str(),
-            "version": m.version.to_string(),
-            "source": source,
-            "assets": assets,
-        }));
-    }
+    let manifests: Vec<Value> = inputs.modules.values().filter_map(manifest_item).collect();
     if !errors.is_empty() {
         return Err(errors);
     }
-    let snapshot = json!({
+    Ok(json!({
         "version": 1,
-        "profile": "publish",
+        "profile": profile,
         "entries": entries,
         "config": config,
         "lock": lock,
         "manifests": manifests,
         "files": files,
-    });
-    serde_json::to_vec(&snapshot).map_err(|e| {
-        vec![Diagnostic::error(
-            crate::codes::E_BUILD_IO,
-            format!("the snapshot can't be written: {e}"),
-        )]
-    })
+    }))
 }
 
 /// A file item with its metadata.
@@ -129,6 +143,26 @@ mod tests {
             modules: BTreeMap::new(),
             warnings: Vec::new(),
         }
+    }
+
+    /// 01 §6.2, DEC-14 D6, D9 (phase 14 plan I): the Editor snapshot is the
+    /// publish one with the editor profile: drafts go in (render-core keeps
+    /// them visible there) and media appear as metadata, never bytes.
+    #[test]
+    fn i_editor_snapshot_has_the_editor_profile_and_no_media_bytes() {
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x04\0\0\0\x03\x08\x06\0\0\0";
+        let i = inputs(&[
+            ("_source/a.md", b"+++\nid = \"a\"\ndraft = true\n+++\n"),
+            ("_source/fig.png", png),
+        ]);
+        let ed = editor_snapshot(&i).unwrap();
+        assert_eq!(ed["profile"], "editor");
+        assert_eq!(ed["entries"][0]["path"], "_source/a.md");
+        assert_eq!(ed["files"][0]["bytes"], png.len());
+        let publish: Value = serde_json::from_slice(&publish_snapshot(&i).unwrap()).unwrap();
+        assert_eq!(publish["profile"], "publish");
+        assert_eq!(publish["entries"], ed["entries"]);
+        assert!(!ed.to_string().contains("IHDR"));
     }
 
     /// 01 §3.4, DEC-14 D9: entries go in as sources (render-core applies
