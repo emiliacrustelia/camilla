@@ -1,0 +1,52 @@
+# The ui/ pnpm workspace (phase 15 task 1; 01 §1.2). On a developer
+# machine pnpm runs only inside the pinned container: `cargo xtask ui ...`
+# (docs/dev/ui.md; 04 M21, decision E). CI installs with
+# `pnpm install --frozen-lockfile`.
+packages:
+  - host
+  - editor-kit
+  - preview-worker
+  - page-runtime
+  - site-checks
+
+# `pnpm -r lint|typecheck|test` also runs the root package's scripts: the
+# shared ESLint config and its M4 test live there.
+includeWorkspaceRoot: true
+
+# --- Supply-chain policies (04 M21; .claude/rules/ui-frontend.md) ---
+# `cargo xtask ui check-m21` shows the build-script and exotic-source
+# settings at work.
+
+# Dependency build scripts (preinstall, install, postinstall, ...) run only
+# for packages listed here as `true`. None needs one: list a package only
+# with the user's OK, and say why next to it.
+allowBuilds: {}
+# Any other dependency build script fails the install instead of being
+# skipped with a warning.
+strictDepBuilds: true
+# A version must be at least 1 day (1440 minutes) old to be installed.
+# Setting it here also makes it strict: no fallback to a younger version.
+minimumReleaseAge: 1440
+# Only the root's own dependencies may come from git or tarball URLs;
+# every transitive dependency comes from the registry.
+blockExoticSubdeps: true
+# Fail when a version has weaker trust evidence (trusted publishing,
+# provenance) than an earlier release of the same package.
+trustPolicy: no-downgrade
+# `pnpm run` never installs on its own: it fails if node_modules is out of
+# date. Installs happen only through `pnpm install` (xtask: `ui install`).
+verifyDepsBeforeRun: error
+# pnpm itself is pinned (packageManager, ui/container/Dockerfile); don't
+# check the registry for a newer one.
+updateNotifier: false
+
+# The one place npm versions are pinned, exactly; each package.json says
+# `catalog:`. Adding a package needs the user's OK (04 M21).
+catalog:
+  "@eslint/js": 10.0.1
+  "@playwright/test": 1.66.0
+  eslint: 10.17.0
+  typescript: 6.0.3
+  typescript-eslint: 8.76.0
+  vite: 8.4.4
+  vitest: 5.1.2

@@ -32,6 +32,13 @@ rustc-ice-*.txt
 node_modules/
 dist/
 coverage/
+# ui/ (phase 15): pnpm and Playwright leftovers, in case a tool runs
+# outside `cargo xtask ui`, whose outputs go to the target folder.
+.pnpm-store/
+*.tsbuildinfo
+test-results/
+playwright-report/
+/ui/.pnpm-lock.yaml.xtask-tmp
 /out/
 *.cwasm
 # Throwaway data dirs for dev runs (CLAUDE.md "Security rules"); the
