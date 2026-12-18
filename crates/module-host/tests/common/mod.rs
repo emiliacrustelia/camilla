@@ -16,13 +16,18 @@ pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The target folder, as `cargo xtask` finds it: `CARGO_TARGET_DIR` read
-/// from the workspace root, else `target/` (phase 14 decision N).
+/// xtask's rule for the target folder, shared by every reader (DEC-14 D1).
+mod target_dir {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../xtask/src/target_dir.rs"
+    ));
+}
+
+/// Where xtask writes its artifacts: `CARGO_TARGET_DIR`, read from the
+/// root when relative, else `<root>/target` (phase 14 decision N).
 pub fn target() -> PathBuf {
-    match std::env::var_os("CARGO_TARGET_DIR") {
-        Some(t) if !t.is_empty() => root().join(t),
-        _ => root().join("target"),
-    }
+    target_dir::target_dir(&root(), std::env::var_os("CARGO_TARGET_DIR"))
 }
 
 /// `target/render-core.wasm`. Missing is a failure with instructions,

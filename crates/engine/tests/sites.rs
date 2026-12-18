@@ -39,12 +39,18 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// As `cargo xtask` finds it (phase 14 decision N).
+/// xtask's rule for the target folder, shared by every reader (DEC-14 D1).
+mod target_dir {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../xtask/src/target_dir.rs"
+    ));
+}
+
+/// Where xtask writes its artifacts: `CARGO_TARGET_DIR`, read from the
+/// root when relative, else `<repo>/target` (phase 14 decision N).
 fn target() -> PathBuf {
-    match std::env::var_os("CARGO_TARGET_DIR") {
-        Some(t) if !t.is_empty() => repo().join(t),
-        _ => repo().join("target"),
-    }
+    target_dir::target_dir(&repo(), std::env::var_os("CARGO_TARGET_DIR"))
 }
 
 fn read_artifact(path: &Path, how: &str) -> Vec<u8> {

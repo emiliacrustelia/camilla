@@ -38,7 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: every top-level module call runs on the host's call pool, and a full pool refuses at once; at install the refusal is `E-HOST-BUSY` (DEC-22, 04 M9).
 - Internal: a render-core property test and fuzz target (04 T4.6).
 - `camilla build --out` on a mount point now says to give a folder inside it (phase 14 decision N).
-- Internal: xtask, the build script and the tests all read `CARGO_TARGET_DIR` the same way (phase 14 decision N).
+- Internal: xtask, the build script and the tests all read `CARGO_TARGET_DIR` the same way, from one shared rule in `xtask/src/target_dir.rs`, and the wasm path scan covers a target folder outside the workspace (phase 14 decision N).
 - Internal: render-core exports `editor.inbound`, the entries that embed an entry (TR6, DEC-10).
 - Internal: Markdown golden tests beyond the reference checker's subset (spec §5.7).
 - Internal: the annotation oracle runs on a pinned Python 3.11 whose Unicode version must match render-core's tables (04 M15).

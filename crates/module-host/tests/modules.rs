@@ -26,7 +26,7 @@ use module_host::{HostEngine, HostError};
 use wasmtime::component::Component;
 
 fn module_dir(id: &str) -> PathBuf {
-    let dir = common::root().join("target/test-modules").join(id);
+    let dir = common::target().join("test-modules").join(id);
     assert!(
         dir.join("renderer.wasm").is_file(),
         "{}: missing. Build the test modules first with `cargo xtask test-modules \

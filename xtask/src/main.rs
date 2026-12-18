@@ -17,6 +17,11 @@
 //!   render-core, which must agree byte for byte ([`CONFORMANCE_TEST`];
 //!   AN6, spec §5.8, phase 08).
 //!
+//! `target/` above means the target folder: `CARGO_TARGET_DIR`, read from
+//! the root when relative, else `<root>/target` ([`target_dir`]; phase 14
+//! decision N). `crates/camilla/build.rs` and the tests that read
+//! these artifacts include the same file, so they follow the same rule.
+//!
 //! A later phase adds `dist`. Dependencies (04 M21,
 //! approved for phase 06): `sha2`, `wasmparser`, `wit-component`; and the
 //! workspace's own `model`, to read test module manifests (phase 07).
@@ -24,6 +29,7 @@
 mod build_wasm;
 mod check_imports;
 mod sitemod;
+mod target_dir;
 mod test_modules;
 
 use std::env;
@@ -255,10 +261,16 @@ fn usage() -> &'static str {
      (cargo test -p module-host --test conformance_wasm)"
 }
 
+/// The target folder ([`target_dir::target_dir`]).
+fn target(root: &Path) -> PathBuf {
+    target_dir::target_dir(root, env::var_os("CARGO_TARGET_DIR"))
+}
+
 /// This machine's paths for `build-wasm`. The sysroot comes from the
 /// toolchain `rust-toolchain.toml` pins; without it, the build still runs
 /// and the path scan still guards the artifact.
 fn machine(root: PathBuf, cargo: OsString) -> build_wasm::Machine {
+    let target = target(&root);
     let var = |name: &str| {
         env::var_os(name)
             .filter(|v| !v.is_empty())
@@ -295,6 +307,7 @@ fn machine(root: PathBuf, cargo: OsString) -> build_wasm::Machine {
         cargo_home,
         homes,
         sysroot,
+        target,
     }
 }
 
@@ -318,7 +331,7 @@ fn run_task(task: Task) -> Result<(), String> {
                 check_imports::run(&path, &shown)
             }
             None => check_imports::run(
-                &root.join("target").join(build_wasm::COMPONENT_FILE),
+                &target(&root).join(build_wasm::COMPONENT_FILE),
                 &format!("target/{}", build_wasm::COMPONENT_FILE),
             ),
         },

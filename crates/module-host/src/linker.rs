@@ -1686,12 +1686,22 @@ mod tests {
         }
     }
 
+    /// xtask's rule for the target folder, shared by every reader (DEC-14
+    /// D1).
+    mod target_dir {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../xtask/src/target_dir.rs"
+        ));
+    }
+
     /// A file under `target/`, built by xtask; missing is a failure with
-    /// the build instruction, never a skip (phase 07 decision G).
+    /// the build instruction, never a skip (phase 07 decision G). The
+    /// target folder is `CARGO_TARGET_DIR`, read from the workspace root
+    /// when relative, else `<workspace>/target` (phase 14 decision N).
     fn built(path: &str, build: &str) -> Vec<u8> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target")
-            .join(path);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = target_dir::target_dir(&root, std::env::var_os("CARGO_TARGET_DIR")).join(path);
         std::fs::read(&path).unwrap_or_else(|e| {
             panic!(
                 "{} is missing ({e}). Build it first with `{build}` \

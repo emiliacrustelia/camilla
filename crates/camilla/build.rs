@@ -3,23 +3,28 @@
 //! runs before `build-wasm` in CI) embeds nothing, and `camilla build`
 //! then says to run `cargo xtask build-wasm` first.
 //!
-//! The target folder is `CARGO_TARGET_DIR` when set, read from the
-//! workspace root if relative, exactly as `cargo xtask` reads it (phase 14
-//! decision N): before, a relative value was read from this crate's folder,
-//! and xtask ignored the variable, so the binary embedded nothing.
+//! The file is looked for where xtask writes it: in `CARGO_TARGET_DIR`,
+//! read from the workspace root when relative, else in `<workspace>/target`
+//! (phase 14 decision N). The rule lives in `xtask/src/target_dir.rs`,
+//! included below, so this script and xtask can't drift apart.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+/// xtask's rule for the target folder, shared by every reader.
+mod target_dir {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../xtask/src/target_dir.rs"
+    ));
+}
+
 fn main() {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let target = match env::var_os("CARGO_TARGET_DIR") {
-        Some(t) if !t.is_empty() => root.join(t),
-        _ => root.join("target"),
-    };
-    let wasm = target.join("render-core.wasm");
-    println!("cargo:rerun-if-changed={}", wasm.display());
     println!("cargo:rerun-if-env-changed=CARGO_TARGET_DIR");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let wasm =
+        target_dir::target_dir(&root, env::var_os("CARGO_TARGET_DIR")).join("render-core.wasm");
+    println!("cargo:rerun-if-changed={}", wasm.display());
     let bytes = fs::read(&wasm).unwrap_or_default();
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap_or_default()).join("render-core.wasm");
     if let Err(e) = fs::write(&out, bytes) {
