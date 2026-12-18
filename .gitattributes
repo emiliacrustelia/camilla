@@ -1,0 +1,2 @@
+# Site fixtures for the full build (phase 13): byte-exact on every OS.
+tests/sites/** -text
