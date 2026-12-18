@@ -2839,6 +2839,7 @@ dependencies = [
  "model",
  "sha2 0.11.3",
  "store",
+ "tempfile",
  "tokio",
  "wasmparser 0.264.0",
  "wit-component 0.264.0",

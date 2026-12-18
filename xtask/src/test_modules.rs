@@ -338,6 +338,27 @@ fn read_tree(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) -> Resu
 /// (D5), and it becomes 0700 with its marker (T5.5); writes never follow
 /// a link (04 M8). The real per-user data folder is refused: test modules
 /// go into a throwaway one (CLAUDE.md).
+/// `p` as an absolute path with links resolved: the canonical form of its
+/// nearest existing ancestor, then the rest as given.
+fn resolve(p: &Path) -> Result<PathBuf, String> {
+    let abs = std::path::absolute(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let mut tail = Vec::new();
+    let mut cur = abs.as_path();
+    loop {
+        if let Ok(mut c) = fs::canonicalize(cur) {
+            c.extend(tail.iter().rev());
+            return Ok(c);
+        }
+        match (cur.file_name(), cur.parent()) {
+            (Some(name), Some(parent)) => {
+                tail.push(name);
+                cur = parent;
+            }
+            _ => return Err(format!("{} can't be resolved", p.display())),
+        }
+    }
+}
+
 fn install(packages: &Path, dir: &Path) -> Result<(), String> {
     let real = store::data_dir_from(
         store::Platform::current(),
@@ -354,13 +375,16 @@ fn install(packages: &Path, dir: &Path) -> Result<(), String> {
 
 fn install_into(packages: &Path, dir: &Path, real: Option<&Path>) -> Result<(), String> {
     let shown = dir.display();
-    if let Some(real) = real
-        && let (Ok(a), Ok(b)) = (fs::canonicalize(dir), fs::canonicalize(real))
-        && a == b
-    {
-        return Err(format!(
-            "{shown} is your own data folder; install test modules into a throwaway one"
-        ));
+    // Resolved even when missing, and refused either way round: the real
+    // folder may not exist yet, and a folder inside it is as bad (T5.5).
+    if let Some(real) = real {
+        let (a, b) = (resolve(dir)?, resolve(real)?);
+        if a.starts_with(&b) || b.starts_with(&a) {
+            return Err(format!(
+                "{shown} overlaps your own data folder; install test modules into a \
+                 throwaway one"
+            ));
+        }
     }
     let data = store::LocalFs::open(dir).map_err(|e| format!("{shown}: {e}"))?;
     let mut files = Vec::new();
@@ -532,21 +556,17 @@ mod tests {
 
     use super::*;
 
-    /// A fresh scratch folder for one test, removed when dropped.
-    struct Scratch(PathBuf);
+    /// A fresh scratch folder for one test, with an unpredictable name,
+    /// removed when dropped.
+    struct Scratch(PathBuf, #[allow(dead_code)] tempfile::TempDir);
 
     impl Scratch {
         fn new(name: &str) -> Self {
-            let d = std::env::temp_dir().join(format!("xtask-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&d);
-            fs::create_dir_all(&d).unwrap();
-            Self(d)
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+            let d = tempfile::Builder::new()
+                .prefix(&format!("xtask-{name}-"))
+                .tempdir()
+                .unwrap();
+            Self(d.path().to_path_buf(), d)
         }
     }
 
@@ -586,6 +606,16 @@ mod tests {
         install_into(&packages, &real, None).unwrap();
         let e = install_into(&packages, &real, Some(&real)).unwrap_err();
         assert!(e.contains("your own data folder"), "{e}");
+        // Second security review: a real folder that doesn't exist yet,
+        // and folders inside it, are refused too, and nothing is created.
+        let missing = s.0.join("not-yet");
+        for dir in [missing.clone(), missing.join("workspace/x")] {
+            let e = install_into(&packages, &dir, Some(&missing)).unwrap_err();
+            assert!(e.contains("your own data folder"), "{e}");
+        }
+        assert!(install_into(&packages, &real.join("workspace/x"), Some(&real)).is_err());
+        assert!(!missing.exists());
+        assert!(!real.join("workspace/x").exists());
         let foreign = s.0.join("home");
         fs::create_dir_all(&foreign).unwrap();
         fs::write(foreign.join("notes.txt"), b"mine").unwrap();
