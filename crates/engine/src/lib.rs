@@ -18,6 +18,8 @@ pub mod tree;
 mod workspace;
 
 pub use site::{BUILD_JSON, Built, CHECK_PLAN_JSON, SITE_DIR, build};
-pub use snapshot::publish_snapshot;
+pub use snapshot::{editor_snapshot, file_item, manifest_item, publish_snapshot};
 pub use strip::strip_metadata;
-pub use workspace::{Inputs, LockedModule, Workspace, gather};
+pub use workspace::{
+    CONFIG_PATH, Inputs, LOCK_PATH, LockedModule, SOURCE_DIR, Workspace, gather, is_entry_file,
+};
