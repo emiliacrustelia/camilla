@@ -477,7 +477,7 @@ fn check_copy(html: &str) -> Result<(), Box<Diagnostic>> {
 }
 
 /// An in-memory buffer that refuses bytes past [`annotate::MAX_MAIN_BYTES`].
-struct Capped(Vec<u8>);
+pub(crate) struct Capped(pub Vec<u8>);
 
 impl std::io::Write for Capped {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {

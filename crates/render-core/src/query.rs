@@ -106,6 +106,15 @@ fn compare(a: &IndexedEntry, b: &IndexedEntry, order_by: &[String]) -> Ordering 
 /// Runs a query against the index (in its profile's view); URLs are
 /// relative to the page at logical path `page`.
 pub(crate) fn find(index: &SiteIndex, q: &Query, page: &str) -> Vec<EntrySummary> {
+    hits(index, q)
+        .into_iter()
+        .filter_map(|e| e.summary(page))
+        .collect()
+}
+
+/// The entries a query selects, in its order, `limit` and the cap applied;
+/// [`find`] keeps those with an ID.
+pub(crate) fn hits<'i>(index: &'i SiteIndex, q: &Query) -> Vec<&'i IndexedEntry> {
     let where_eq: Vec<(&str, Option<Value>)> = q
         .where_eq
         .iter()
@@ -122,10 +131,8 @@ pub(crate) fn find(index: &SiteIndex, q: &Query, page: &str) -> Vec<EntrySummary
             usize::try_from(l).unwrap_or(usize::MAX)
         })
         .min(MAX_QUERY_RESULTS);
-    hits.into_iter()
-        .take(limit)
-        .filter_map(|e| e.summary(page))
-        .collect()
+    hits.truncate(limit);
+    hits
 }
 
 #[cfg(test)]

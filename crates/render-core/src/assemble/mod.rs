@@ -107,6 +107,12 @@ pub struct Assembled {
     pub resources: Vec<String>,
     /// Warnings, such as a contribution left off (decision E).
     pub warnings: Vec<Diagnostic>,
+    /// The page's `index.json`, when its module returned
+    /// `page.search-index` (A3, 01 §3.1; phase 13): a JSON array of
+    /// `{id, url, title, subtitle, date, tags}` in the query's order, run
+    /// on the publish snapshot (drafts absent, at most 5,000), URLs
+    /// relative to this page, `subtitle` and `date` `null` when absent.
+    pub index: Option<String>,
 }
 
 /// Assembles the page of the entry with ID `id` from its module's output
@@ -166,6 +172,7 @@ fn assemble_with(
             plan: "null".to_owned(),
             resources: Vec::new(),
             warnings: Vec::new(),
+            index: None,
         });
     };
     let config = index.config.as_ref().ok_or_else(|| {
@@ -201,6 +208,11 @@ fn assemble_with(
     });
     cap(&html, "the assembled page")?;
     let plan = plan::plan(&path, effective)?;
+    let search = page
+        .search_index
+        .as_ref()
+        .map(|q| search_index(index, q, entry.path.as_str()))
+        .transpose()?;
     let mut warnings = filled.warnings;
     warnings.extend(head.warnings);
     let eid = entry.header.as_ref().and_then(|h| h.id.clone());
@@ -221,7 +233,53 @@ fn assemble_with(
         plan,
         resources: used,
         warnings,
+        index: search,
     })
+}
+
+/// One `index.json` item (A3; 01 §3.1): what `list-search.js` reads.
+#[derive(serde::Serialize)]
+struct IndexItem<'a> {
+    id: &'a str,
+    url: String,
+    title: &'a str,
+    subtitle: Option<&'a str>,
+    date: Option<String>,
+    tags: &'a [String],
+}
+
+/// The `index.json` of the page at logical path `page` for query `q` (A3,
+/// D9): the publish snapshot's entries, so drafts are absent, in the
+/// query's order and capped like `site.find`; `E-BUDGET` past 16 MiB,
+/// stopped as it is written (04 M9).
+fn search_index(
+    index: &SiteIndex,
+    q: &crate::Query,
+    page: &str,
+) -> Result<String, Vec<Diagnostic>> {
+    let items: Vec<IndexItem<'_>> = crate::query::hits(index, q)
+        .into_iter()
+        .filter_map(|e| {
+            let h = e.header.as_ref()?;
+            Some(IndexItem {
+                id: h.id.as_ref()?.as_str(),
+                url: crate::transclude::relative_url(page, e.path.as_str()),
+                title: &e.title,
+                subtitle: e.subtitle.as_deref(),
+                date: h.date.as_ref().map(crate::json::rfc3339),
+                tags: h.tags.as_deref().unwrap_or_default(),
+            })
+        })
+        .collect();
+    let over = || {
+        vec![rc_error(
+            E_BUDGET,
+            format!("the page's index.json would be more than {MAX_OUTPUT_BYTES} bytes"),
+        )]
+    };
+    let mut out = crate::transclude::Capped(Vec::new());
+    serde_json::to_writer(&mut out, &items).map_err(|_| over())?;
+    String::from_utf8(out.0).map_err(|_| over())
 }
 
 /// The regions of a page's body that vary from page to page: what step 7
