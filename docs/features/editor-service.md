@@ -72,6 +72,8 @@ The service picks a free port on `127.0.0.1` each time it starts. There is no se
 - Moving an entry doesn't move its pictures or sub-entries with it; the editor lists what stays behind.
 - The data folder must be on a local disk. On a network or shared file system, the single-instance lock and change watching may not work; `camilla doctor` warns about it.
 - The data folder, and its `run` and `logs` folders, can't be links. On Windows that includes junctions and cloud-sync placeholders such as a OneDrive folder. On Windows the data folder must also be on an NTFS drive, since FAT and exFAT keep no permissions; camilla refuses to start there and says why.
+- On Windows, if other accounts could write to the data folder before camilla first made it private, use a new, empty folder instead: one of them could change something inside while camilla checks it. Later starts check only the items directly inside the data folder, so a folder you move deeper into it keeps its own permissions.
+- On Windows, files made while camilla runs as administrator belong to the Administrators group, and a later normal run refuses to start until they're removed.
 - Core dumps are turned off on Linux and macOS. Closing the service's memory to your other processes works on Linux only. On Windows neither is done yet.
 
 ## Requirement IDs
@@ -87,6 +89,7 @@ E1, E5, E6, R6, R7, requirement M2 (module install and removal), TR6, DEC-2, DEC
 - An uploaded file's name must be a single file name, not a path, and can't start with `_` or end in `.md`, so it can't overwrite an entry or the site's own files. A name that differs from an existing file's only in case is refused (04 M8).
 - Uploaded SVG files keep only drawing elements; scripts, event attributes and outside references are removed (04 M6).
 - The live preview's files are served under a per-session secret path, with a sandbox policy that keeps preview code away from the editor (04 M4).
+- The data folder is private to you. On Linux and macOS its mode is 700. On Windows camilla gives it permissions for you alone the first time it starts there, after checking everything inside it. A link, junction, cloud-sync placeholder or compressed file, or an item that belongs to another account or gives another account access, stops the start with a message naming it. Each later start checks the items directly inside the data folder the same way (04 M1, M2, T5.5).
 - Logs go to the terminal and `<data folder>/logs/editor.log` (readable only by you, at most 10 MiB plus one older file). Tokens, cookies, sign-in codes and secret paths are masked in every log line, crash reports included; entry text is never logged (04 M2).
 - The service's sign-out ends every browser session. Module installs and removals, and sign-outs, are recorded in `<data folder>/state/audit/` (04 T1.5).
 

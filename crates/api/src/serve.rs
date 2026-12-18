@@ -200,8 +200,10 @@ async fn open_store(data: &Path) -> Result<LocalFs, ServeError> {
 
 /// Makes the data folder private before `run/` is made in it (T5.5,
 /// re-review S1). On Windows a folder inherits its parent's entries (`C:\`
-/// lets other users in), so it gets an owner-only DACL, which everything
-/// in it inherits; on unix the store already makes it 0700. A folder that
+/// lets other users in), so it gets an owner-only DACL, which every entry
+/// without a protected DACL of its own inherits (explicit entries stay,
+/// which is why `check_private_tree` reads them); on unix the store
+/// already makes it 0700. A folder that
 /// is already private is left alone, as Windows would otherwise rewrite
 /// the entries of the whole tree at every start (re-review N3). Either
 /// way its direct entries are checked at every start, as the folder's own
