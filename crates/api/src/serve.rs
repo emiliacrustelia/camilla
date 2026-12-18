@@ -203,17 +203,21 @@ async fn open_store(data: &Path) -> Result<LocalFs, ServeError> {
 /// lets other users in), so it gets an owner-only DACL, which everything
 /// in it inherits; on unix the store already makes it 0700. A folder that
 /// is already private is left alone, as Windows would otherwise rewrite
-/// the entries of the whole tree at every start (re-review N3).
+/// the entries of the whole tree at every start (re-review N3). Either
+/// way its direct entries are checked at every start, as the folder's own
+/// permissions don't cover an entry another account made or changed
+/// (re-review 3, should-fix 1); `make_private_dir` checks the whole tree
+/// before it first makes the folder private.
 async fn private_data_folder(data: &Path) -> std::io::Result<()> {
     if !cfg!(windows) {
         return Ok(());
     }
     let data = data.to_owned();
     tokio::task::spawn_blocking(move || {
-        if platform::dir_is_private(&data)? {
-            return Ok(());
+        if !platform::dir_is_private(&data)? {
+            platform::make_private_dir(&data)?;
         }
-        platform::make_private_dir(&data)
+        platform::check_private_tree(&data, false)
     })
     .await
     .map_err(std::io::Error::other)?
