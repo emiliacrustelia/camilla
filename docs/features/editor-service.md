@@ -15,11 +15,13 @@ What the editor will do through it, as built now:
 
 ## How to use it
 
-1. Start the editor:
+1. Start the editor from a normal terminal, as yourself:
 
    ```bash
    camilla open
    ```
+
+   Don't run it with `sudo` or "Run as administrator": camilla doesn't need those rights, and files it made with them would belong to root or Administrators. `camilla open` and `camilla serve` refuse to start when you chose to run them that way, and say how to run them instead. When the account has no ordinary way to run (logged in as root, Windows with UAC turned off, or the built-in Administrator account), they start with a warning.
 
    It opens a page in your default browser and keeps running in the terminal. Stop it with Ctrl-C. It also stops cleanly on `SIGTERM`, for example from `docker stop` or a service manager.
 
@@ -40,7 +42,9 @@ What the editor will do through it, as built now:
    - whether the data folder exists, is a camilla data folder and is private to you (on Windows: owned by you, with permissions for you alone);
    - whether the data folder is on a network or shared file system (NFS, SMB, FUSE, 9p, WebDAV or a network drive), where locking and change watching aren't reliable;
    - whether camilla is running for this data folder, and on which port;
+   - whether every item directly inside the data folder is yours. On Linux and macOS it names items another user owns (root, after a run with `sudo`) and the command that gives them back to you;
    - whether the service can listen on `127.0.0.1`;
+   - whether camilla is running as an ordinary user, not as root or administrator;
    - whether camilla can turn off core dumps and, on Linux, close its memory to your other processes; the service does both when it starts.
 
    It exits with an error when a check fails.
@@ -50,7 +54,9 @@ data folder: /home/<login>/.local/share/camilla
 ok    data folder: private to this user
 ok    file system: the data folder is on a local file system
 ok    instance: camilla is running (process 4242) on 127.0.0.1:53817
+ok    data folder items: all of them are yours
 ok    listening: the editor can listen on 127.0.0.1, and only there
+ok    privileges: an ordinary user, as camilla should run
 ok    hardening: camilla can run with core dumps off; its memory closed to your other processes
 ```
 
@@ -60,6 +66,7 @@ ok    hardening: camilla can run with core dumps off; its memory closed to your 
 |---|---|---|---|
 | `CAMILLA_DATA_DIR` | environment variable | your OS's data folder for `camilla` | The data folder the service uses. Each data folder has its own running service. |
 | `--no-browser` | `camilla open` flag | off | Print the sign-in file's path instead of opening it. |
+| `CAMILLA_ALLOW_ADMIN` | environment variable | unset | Set to `1` to let `camilla open` and `camilla serve` start, with a warning, when you ran them through `sudo` or as administrator. Only for unusual setups; run camilla as yourself instead. |
 
 The service picks a free port on `127.0.0.1` each time it starts. There is no setting for the address: anything but `127.0.0.1` is refused.
 
@@ -73,7 +80,9 @@ The service picks a free port on `127.0.0.1` each time it starts. There is no se
 - The data folder must be on a local disk. On a network or shared file system, the single-instance lock and change watching may not work; `camilla doctor` warns about it.
 - The data folder, and its `run` and `logs` folders, can't be links. On Windows that includes junctions and cloud-sync placeholders such as a OneDrive folder. On Windows the data folder must also be on an NTFS drive, since FAT and exFAT keep no permissions; camilla refuses to start there and says why.
 - On Windows, if other accounts could write to the data folder before camilla first made it private, use a new, empty folder instead: one of them could change something inside while camilla checks it. Later starts check only the items directly inside the data folder, so a folder you move deeper into it keeps its own permissions.
-- On Windows, files made while camilla runs as administrator belong to the Administrators group, and a later normal run refuses to start until they're removed.
+- On Windows, files made while camilla, or another program, runs as administrator may belong to the Administrators group. camilla accepts them inside the data folder. The data folder itself must be yours.
+- On Linux and macOS, files made by a run with `sudo` belong to root, and camilla can't change them later. `camilla doctor` names them and gives the command that makes them yours again.
+- `camilla build` only warns when it runs as root or administrator, since containers and CI often build that way.
 - Core dumps are turned off on Linux and macOS. Closing the service's memory to your other processes works on Linux only. On Windows neither is done yet.
 
 ## Requirement IDs
