@@ -6,6 +6,7 @@
 pub mod audit;
 pub mod bind;
 pub mod changes;
+pub mod doctor;
 pub mod error;
 pub mod guard;
 pub mod ids;
@@ -13,6 +14,7 @@ pub mod instance;
 pub mod platform;
 pub mod redact;
 pub mod routes;
+pub mod serve;
 pub mod session;
 pub mod state;
 pub mod ui;

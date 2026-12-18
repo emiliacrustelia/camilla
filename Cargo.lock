@@ -218,6 +218,7 @@ name = "camilla"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "api",
  "engine",
  "model",
  "module-host",

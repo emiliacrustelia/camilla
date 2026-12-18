@@ -23,7 +23,7 @@ use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -230,7 +230,9 @@ impl LogFile {
 #[derive(Debug)]
 pub struct Sink {
     stderr: bool,
-    file: Option<Mutex<LogFile>>,
+    /// Set once, by [`attach_log_file`], when this process becomes the
+    /// primary instance: a second `camilla open` never writes the log.
+    file: OnceLock<Mutex<LogFile>>,
     /// Tests: lines kept in memory.
     memory: Option<Mutex<Vec<String>>>,
 }
@@ -240,7 +242,7 @@ impl Sink {
         if self.stderr {
             let _ = io::stderr().lock().write_all(line.as_bytes());
         }
-        if let Some(f) = &self.file {
+        if let Some(f) = self.file.get() {
             f.lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .write(line.as_bytes());
@@ -256,7 +258,7 @@ impl Sink {
     pub fn memory() -> Arc<Self> {
         Arc::new(Self {
             stderr: false,
-            file: None,
+            file: OnceLock::new(),
             memory: Some(Mutex::new(Vec::new())),
         })
     }
@@ -312,22 +314,38 @@ impl<'a> MakeWriter<'a> for MakeRedacting {
     }
 }
 
-/// Sets up logging to stderr and, given a folder, to `editor.log` in it
-/// (created 0700, the file 0600), then installs [`panic_hook`].
-pub fn init(logs: Option<&Path>) -> io::Result<()> {
-    let file = logs.map(LogFile::open).transpose()?.map(Mutex::new);
+/// The global sink [`init`] installed.
+static GLOBAL: OnceLock<Arc<Sink>> = OnceLock::new();
+
+/// Installs the redacting subscriber (INFO, to stderr) and the panic hook
+/// for the whole process (04 M2, plan K). Call it once, first thing; the
+/// log file comes later, from [`attach_log_file`].
+pub fn init() -> io::Result<()> {
     let sink = Arc::new(Sink {
         stderr: true,
-        file,
+        file: OnceLock::new(),
         memory: None,
     });
     let subscriber = tracing_subscriber::fmt()
-        .with_writer(MakeRedacting(sink))
+        .with_writer(MakeRedacting(Arc::clone(&sink)))
         .with_target(false)
         .with_max_level(tracing::Level::INFO)
         .finish();
     tracing::subscriber::set_global_default(subscriber).map_err(io::Error::other)?;
+    let _ = GLOBAL.set(sink);
     std::panic::set_hook(Box::new(panic_hook));
+    Ok(())
+}
+
+/// Also writes the log to `<logs>/editor.log` (0600 in a 0700 folder, 10
+/// MiB, one rotated file). Only the primary instance calls it. Does nothing
+/// without [`init`], or when a file is already attached.
+pub fn attach_log_file(logs: &Path) -> io::Result<()> {
+    if let Some(sink) = GLOBAL.get()
+        && sink.file.get().is_none()
+    {
+        let _ = sink.file.set(Mutex::new(LogFile::open(logs)?));
+    }
     Ok(())
 }
 
