@@ -9,6 +9,8 @@ pub mod changes;
 pub mod error;
 pub mod guard;
 pub mod ids;
+pub mod instance;
+pub mod platform;
 pub mod redact;
 pub mod routes;
 pub mod session;
