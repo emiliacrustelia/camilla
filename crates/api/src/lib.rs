@@ -2,3 +2,16 @@
 //! the loopback HTTP API with its session and ingress lockdown, the
 //! long-poll change feed, the preview capability route, the single-instance
 //! lock, and log and process hygiene.
+
+pub mod audit;
+pub mod bind;
+pub mod changes;
+pub mod error;
+pub mod guard;
+pub mod ids;
+pub mod redact;
+pub mod routes;
+pub mod session;
+pub mod state;
+pub mod ui;
+pub mod workspace;
