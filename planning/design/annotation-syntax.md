@@ -351,7 +351,7 @@ render-core runs these on every parse and every serialize. `E-` codes are **erro
 
 **Entry budget and model refusals (DEC-23, 2026-12-14).** render-core also reports two errors the reference checker doesn't model:
 
-- **E-BUDGET** (04 M9): an entry source over 1 MiB, more than 1,000 annotations or more than 1,000 anchors, or block or inline nesting deeper than 32 levels. The envelope is read before the size check, so a malformed or wrongly typed oversized entry still fails the publish view closed (04 M12(a)); the editor calls refuse an oversized source without reading it. *Amended by DEC-24 (2026-12-14): 1 MiB, down from 4 MiB. At 4 MiB, the Markdown parser's first pass and the per-line structures could exhaust render-core's 256 MiB memory budget on one entry of dense markup before any element was counted, so no cap on elements could prevent it; at 1 MiB every dense pattern measured fits.* *Amended by the DEC-24 follow-up (2026-12-15): also a body whose tables could hold more than 262,144 (2^18) cells. A table's cells are its columns times its rows, not bounded by its bytes: the parser pads every short row to the delimiter row's columns and takes a line without pipes as a row, so six padded tables of 49 KiB exhausted the memory budget at the site's load. The count is an upper bound taken before the body is parsed: for each run of lines between blank lines, the widest delimiter-like line's columns times the run's lines (render-core only, as for every budget: the reference checker checks none).*
+- **E-BUDGET** (04 M9): an entry source over 1 MiB, more than 1,000 annotations or more than 1,000 anchors, or block or inline nesting deeper than 32 levels. The envelope is read before the size check, so a malformed or wrongly typed oversized entry still fails the publish view closed (04 M12(a)); the editor calls refuse an oversized source without reading it. *Amended by DEC-24 (2026-12-14): 1 MiB, down from 4 MiB. At 4 MiB, the Markdown parser's first pass and the per-line structures could exhaust render-core's 256 MiB memory budget on one entry of dense markup before any element was counted, so no cap on elements could prevent it; at 1 MiB every dense pattern measured fits.* *Amended by the DEC-24 follow-up (2026-12-15): also a body whose tables could hold more than 262,144 (2^18) cells. A table's cells are its columns times its rows, not bounded by its bytes: the parser pads every short row to the delimiter row's columns and takes a line without pipes as a row, so six padded tables of 49 KiB exhausted the memory budget at the site's load. The count is an upper bound taken before the body is parsed: for each run of lines between blank lines, the widest delimiter-like line's columns times the run's lines (render-core only, as for every budget: the reference checker checks none).* *Amended by DEC-27 (2026-12-17): also more than 250 references (an entry's, or a module's `refs`, valid or not), or more than 500 citations in the body or 100 in one group of adjacent citations, counted before any is formatted.*
 - **E-MODEL** (RT4, §4.7): `serialize-entry` refuses a model it can't write so that the file reads back to the same model, and `parse-entry` refuses a valid entry the writer couldn't save, so the editor shows the raw source. Cases: a span or anchor that ends inside a hard break where moving it past the break changes the numbering, and an empty link whose removal leaves a line break that can't be written (§4.6).
 
 **Draft 3: anchors under the existing rules.** The pairing rules (E-UNMATCHED-START, E-UNMATCHED-END, E-END-BEFORE-START, E-DUP-ID, E-CROSS-PART, E-EMPTY) and the atom rules (E-MATH, E-CODE, E-ATOM) also apply to anchors. Anchor IDs form their own namespace, separate from annotation IDs, and an anchor marker in the notes part is E-NOTE-MARKER. Cases e25–e32.
@@ -2048,9 +2048,10 @@ Example line: `[]{anchor-start=defn}A margin is the space beside the text[]{anch
 - Every block the anchor touches keeps its block element; a partly covered block holds only its covered atoms.
 - There are no annotation wrappers, numbers, note links or anchor spans.
 - Formulas pass through as `.math`, and inline code and pictures as they are.
-- Citations become plain text in the site style's short in-text form, wrapped in `<cite>`, with no b-number and no pop-up. The b-sequence belongs to the source page.
-- A transclusion inside the anchor becomes `<p class="tx-ref" data-tx-entry=… data-tx-anchor=…>`, which the build turns into a link to its source. Only one level is expanded, so transclusion cycles are impossible.
+- Citations become plain text in the site style's short in-text form, wrapped in `<cite>`, with no b-number and no pop-up. The b-sequence belongs to the source page. *Amended by DEC-28 (2026-12-17):* in APA the parenthetical, one `<cite>` per group; in Chicago the short note in parentheses without its final period, as the reference checker writes them. The text is CSL's, so a Chicago `<cite>` keeps the `<i>` around a title.
+- A transclusion inside the anchor becomes `<p class="tx-ref" data-tx-entry=… data-tx-anchor=…>`, which the build turns into a link to its source. Only one level is expanded, so transclusion cycles are impossible. *Amended by DEC-28 (2026-12-17):* until a design gives the link's text, the build leaves the `p.tx-ref` as it is.
 - An excerpt inside the anchor becomes its `<blockquote>` copy.
+- *Amended by DEC-28 (2026-12-17):* raw HTML inside the anchor goes through the `module` sanitizer profile with no custom elements, so the copy's tags are balanced (01 §3.3); DEC-25 also drops its `id`, `name` and runtime vocabulary.
 
 Cases v28, v29 and v39 check fragments exactly.
 
@@ -2092,6 +2093,7 @@ The site build then completes it:
 - It resolves `data-tx-src` to a **page-relative** URL (`../on-margins/`, 05 B9) and adds `data-tx-hash`.
 - It inserts the source anchor's fragment-profile HTML as the copy, which is shown from first paint (TR5).
 - On the source side, it writes the page's `fragments.json` (`{anchor: {hash, html}}`, a reserved host output name, 05 B26).
+- *Amended by DEC-28 (2026-12-17):* `data-tx-hash` is `sha256-` plus the lowercase hex SHA-256 of the copy's HTML, the string `fragments.json` holds. A missing entry or anchor, a draft source, a source with errors and an anchor whose copy can't be made (a citation or sanitizer limit) get the TR2 message instead of a copy, with the link only when the anchor alone is gone, and W-TX-MISSING. In the publish profile the warning doesn't tell a draft from a missing entry (04 T4.7). Without a loaded site the placeholder stays as it is, with no warning.
 
 The runtime `tx-refresh.js` (01 §3.3; TR1, TR3) may only replace the **children** of `div.tx`, never the element itself. The annotation attributes on it then survive, as they do around KaTeX (§3.5).
 
@@ -2112,7 +2114,7 @@ Margin notes help readers ![p. 45](cite:smith2020), though some disagree ![](cit
 - Citations appear only in the body. They are not allowed in the title or subtitle (E-EMBED-PART), which keeps head metadata and the b-sequence simple. In notes, images are already E-NOTE-CONTENT, which enforces AN4's "no citations in notes".
 - A citation is one atom, so an annotation covers it whole or not at all (v32).
 
-**Style (B4).** Site-wide: `citation-style = "chicago"` (notes-bibliography) or `"apa"` in the site configuration (01 §5.1); never per entry. render-core formats with Hayagriva and the official CSL styles (01 §3.1). The checker's formatted strings (for example "Jane Smith, Margins and Meaning (2020), p. 45.") are stand-ins: they let the cases check numbering and markup, but the real text is CSL output.
+**Style (B4).** Site-wide: `citation-style = "chicago"` (notes-bibliography) or `"apa"` in the site configuration (01 §5.1); never per entry. render-core formats with Hayagriva and the official CSL styles (01 §3.1). The checker's formatted strings (for example "Jane Smith, Margins and Meaning (2020), p. 45.") are stand-ins: they let the cases check numbering and markup, but the real text is CSL output. *Amended by DEC-27 (2026-12-17):* until a site configuration is loaded, Chicago is used. From CSL's output render-core writes only `<i>`, `<b>`, `<sup>` and `<sub>`; URLs and DOIs stay text. A style that can't load is E-CITE-ENGINE, an error the checker doesn't model.
 
 **Numbering (N-CITE, B5).**
 
@@ -2134,7 +2136,7 @@ A **group** is a maximal chain of adjacent citations; a single citation is not a
 Citations that are not adjacent render separately, each with its own parentheses, with the source text between them unchanged.
 
 - **APA.** A group renders as **one parenthetical**: `(Doe, 2021, p. 4; Smith, 2020)`.
-  - The members go to CSL as one citation cluster, so the style decides their order and any collapsing. APA 7 orders by author and collapses repeated authors ("Smith, 2020, 2021"). DEC-15's example "(Smith, 2020; Doe, 2021)" therefore renders as "(Doe, 2021; Smith, 2020)".
+  - The members go to CSL as one citation cluster, so the style decides their order and any collapsing. APA 7 orders by author and collapses repeated authors ("Smith, 2020, 2021"). DEC-15's example "(Smith, 2020; Doe, 2021)" therefore renders as "(Doe, 2021; Smith, 2020)". *Amended by DEC-27 (2026-12-17):* with DEC-16's group delimiter ", ", Hayagriva also joins different authors with ", ", so render-core puts "; " back before a member that shows its names: "(Doe, 2021; Smith, 2020, 2021)". When Hayagriva 0.10.1 leaves a member of a group without text, that citation is taken from a run with grouping off, so no link is empty: "(Smith, n.d.; Smith, n.d.; Smith, 2020)". Authors who share a surname, and one author's undated works, aren't yet told apart as APA 7 asks (a Hayagriva limit, pinned in render-core's CSL goldens).
   - The checker's stand-in sorts by family name, year and title, and doesn't collapse.
   - The whitespace between members is absorbed into the group.
 - **Chicago.** Unchanged: each member keeps its own b-number marker, with the whitespace between them kept (`[b1] [b2]`).
@@ -2290,7 +2292,7 @@ Each top-level table is one **capture**, keyed by its capture ID (annotation ID 
 | `media` | array of `{src, choice, file}` | the **per-item media choice** (EX4): `choice = "copy"` with `file` (the copy stored next to the entry), or `choice = "omit"` | — |
 
 - **Required fields.** `ref`, `source`, `captured`, `html` and `selector.quote.exact` are required (E-EX-SYNTAX). Every `img`, `video`, `audio` or `source` element in `html` needs a `media` item (E-EX-MEDIA), so hotlinking can't happen by default.
-- **Sanitized at ingestion.** The `html` must already be sanitized (E-EX-UNSAFE).
+- **Sanitized at ingestion.** The `html` must already be sanitized (E-EX-UNSAFE). *Amended by DEC-27 (2026-12-17):* render-core checks it with the excerpt profile's `assert_policy` after media handling. A media item's `file` is a safe relative path with no `#` or `%`, and `source` and `archive` are http(s) URLs (E-EX-SYNTAX).
 - **Not stored here.** The last-checked time and the re-check status are editor state (05 B14). The "check sources" action (EX3) compares the stored quote with the re-fetched page and asks the author before replacing the copy.
 - **Iteration 1.** S11 (05) proposes manual paste only; the part format is the same either way.
 
@@ -2310,7 +2312,7 @@ Each top-level table is one **capture**, keyed by its capture ID (annotation ID 
 - **Link.** A browser "link to text" URL: `source` without its fragment, then `#:~:text=`, then `[prefix-,]exact[,-suffix]`. Each part is trimmed and percent-encoded, including `-`, `,` and `&`.
 - **Title.** The document title, or the URL when there is none.
 - **Archive.** A link to the archived copy, if there is one.
-- **"As of" date.** The date part of `captured` (UTC), in `<time datetime>`. The visible date format follows the site language; the checker prints ISO.
+- **"As of" date.** The date part of `captured` (UTC), in `<time datetime>`. The visible date format follows the site language; the checker prints ISO. *Amended by DEC-27 (2026-12-17):* render-core shows ISO `YYYY-MM-DD` too, until a phase formats dates in the site language.
 - **Copy.** "Source:", "archived copy" and "as of" are placeholder copy.
 - **Bibliography.** The capture's `ref` puts the source in the bibliography.
 
@@ -2475,3 +2477,13 @@ After the phase 08 follow-up on entry budgets, accepted by the user. The source 
 After the follow-up on padded tables, accepted by the user. The source syntax, the reference checker and its cases are unchanged.
 
 - §2: E-BUDGET also refuses a body whose tables could hold more than 262,144 cells, counted before it is parsed.
+
+## Revision 2026-12-17 (DEC-26 to DEC-28)
+
+After the phase 10 and 11 decisions (DEC-27, DEC-28), accepted by the user; phase 09's sanitizer (DEC-26) changes nothing here. The source syntax, the reference checker and its cases are unchanged.
+
+- §2: E-BUDGET also refuses more than 250 references, 500 citations in a body or 100 in a group.
+- §7.1: citations in copies follow the checker's forms with CSL's text; a nested transclusion stays `p.tx-ref` until a design gives its link text; raw HTML in a copy is sanitized.
+- §7.2: the hash's form, what counts as missing, and the placeholder without a loaded site.
+- §7.3: Chicago before a site configuration is loaded, the tags render-core writes, E-CITE-ENGINE, and the APA delimiter and empty-member repairs.
+- §7.5: E-EX-UNSAFE's check, the media `file` and URL rules, and the ISO "as of" date for now.
