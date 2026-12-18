@@ -560,6 +560,13 @@ impl Input<'_> {
     }
 }
 
+/// Whether `src` holds the opening of an anchor token, `[]{anchor-`
+/// (spec §1.4, §7.1), anywhere: also one the analysis refuses. L2 tokens
+/// are lexed before Markdown, so one in code is a token too.
+pub(crate) fn has_anchor_token(src: &str) -> bool {
+    src.contains("[]{anchor-")
+}
+
 /// Analyses an entry file (spec §1.2): envelope, L2, L3, positions,
 /// validation, numbering. E-ENV stops at the envelope (spec §2).
 pub fn analyse(src: &str) -> Doc {

@@ -600,6 +600,12 @@ impl RenderCore {
     /// missing ID. The entry's errors, if it has any, and `E-BUDGET` past
     /// 16 MiB. Native tests and [`Self::fragments`] use it; phase 13's
     /// build writes the file (phase 11 decision F).
+    ///
+    /// An entry is anchored when its source holds an anchor token, even
+    /// one its analysis refuses: a duplicate or misplaced anchor leaves the
+    /// index without anchors, and the entry's errors fail the call rather
+    /// than leave its page without `fragments.json` (phase 13; fail
+    /// closed, TR5).
     pub fn fragments_json(&self, id: &str) -> Result<Option<String>, Vec<Diagnostic>> {
         let index = self.index.as_ref().ok_or_else(no_snapshot)?;
         let entry = index.by_id(id).ok_or_else(|| {
@@ -608,12 +614,17 @@ impl RenderCore {
                 format!("no entry with ID '{}' is loaded", truncate_id(id)),
             )]
         })?;
-        if entry.anchors.is_empty() || entry.is_draft() {
+        if entry.is_draft()
+            || (entry.anchors.is_empty() && !annotate::has_anchor_token(&entry.source))
+        {
             return Ok(None);
         }
         let doc = annotate::analyse(&entry.source);
         if doc.has_errors() {
             return Err(doc.diagnostics);
+        }
+        if doc.anchors.is_empty() {
+            return Ok(None);
         }
         transclude::fragments_json(&doc, self.citation_style())
     }

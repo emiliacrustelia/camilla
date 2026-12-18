@@ -1065,3 +1065,51 @@ fn a3_no_index_without_a_query() {
         .expect("assembles");
     assert_eq!(a.index, None);
 }
+
+/// TR5, fail closed (phase 13): `build.fragments` fails for a published
+/// entry with anchor tokens whose analysis has errors, also when the
+/// errors leave it without a single anchor (a repeated or misplaced
+/// anchor, or one in code, where L2 still lexes it), rather than leave
+/// its page without `fragments.json`. An entry without an anchor token has
+/// none; its errors are its render's.
+#[test]
+fn tr5_fragments_fail_for_an_anchored_entry_with_errors() {
+    let e = |id: &str, body: &str| {
+        json!({
+            "path": format!("_source/blog/{id}.md"),
+            "source": format!("+++\nid = \"{id}\"\n+++\n::: title\nT\n:::\n::: body\n{body}\n:::\n"),
+        })
+    };
+    let snap = json!({
+        "version": 1, "profile": "publish", "config": null, "lock": null, "manifests": [],
+        "files": [],
+        "entries": [
+            e("dup", "[]{anchor-block=x}One.\n\n[]{anchor-block=x}Two."),
+            e("misplaced", "Some []{anchor-block=x}text."),
+            e("mixed", "[]{anchor-block=x}One.\n\n[]{ann-start=a}Two."),
+            e("code", "Write `[]{anchor-block=x}` to mark a block."),
+            e("unanchored", "[]{ann-start=a}Two."),
+            e("plain", "No anchors."),
+        ],
+    });
+    let mut rc = RenderCore::new();
+    let loaded = rc.load(&serde_json::to_vec(&snap).unwrap_or_default());
+    assert!(loaded.is_ok(), "{loaded:?}");
+    for (id, code) in [
+        ("dup", crate::annotate::E_DUP_ID),
+        ("misplaced", crate::annotate::E_ANCHOR_BLOCK),
+        ("mixed", crate::annotate::E_UNMATCHED_START),
+        ("code", crate::annotate::E_ANCHOR_BLOCK),
+    ] {
+        let errs = rc.fragments(id).expect_err(id);
+        assert!(errs.iter().any(|d| d.code == code), "{id}: {errs:?}");
+        assert!(
+            errs.iter()
+                .all(|d| d.entry.as_ref().map(ToString::to_string).as_deref() == Some(id)),
+            "{errs:?}"
+        );
+    }
+    for id in ["unanchored", "plain"] {
+        assert_eq!(rc.fragments(id), Ok(None), "{id}");
+    }
+}
