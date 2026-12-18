@@ -16,6 +16,7 @@
 
 pub mod annotate;
 pub mod assemble;
+pub mod assets;
 pub mod build;
 pub mod cite;
 pub mod diag;
@@ -160,6 +161,10 @@ pub struct RenderCore {
     /// (phase 11 decision G); emptied when one starts or ends, and when the
     /// snapshot changes.
     tx: std::cell::RefCell<transclude::Cache>,
+    /// What `assets.resolve` resolved for each instance, by entry ID, for
+    /// its copy plan (R6, requirement M5; phase 13); emptied when the
+    /// snapshot changes.
+    resolved: std::collections::BTreeMap<String, std::collections::BTreeSet<assets::MediaCopy>>,
 }
 
 /// At most 64 bytes of an ID for a message.
@@ -189,6 +194,7 @@ impl RenderCore {
         self.index = Some(index);
         self.calls.reset();
         self.tx.get_mut().clear();
+        self.resolved.clear();
         Ok(())
     }
 
@@ -201,6 +207,7 @@ impl RenderCore {
         };
         if r.is_ok() {
             self.tx.get_mut().clear();
+            self.resolved.clear();
         }
         r
     }
@@ -351,6 +358,58 @@ impl RenderCore {
             Some(index) => build::instance(index, id),
             None => Err(no_snapshot()),
         }
+    }
+
+    /// `assets.resolve` (R6, R7, requirement M5; 01 §3.4; [`assets`]):
+    /// `reference` resolved for the open call's instance, its URL relative
+    /// to that instance's page. Each success is recorded for the instance's
+    /// copy plan until the snapshot changes. `E-ASSET-CALLER` outside a
+    /// call, or for a call without an instance that is a loaded entry.
+    #[allow(
+        clippy::result_large_err,
+        reason = "the WIT signature returns one diagnostic by value"
+    )]
+    pub fn resolve_asset(&mut self, reference: &str) -> Result<assets::Asset, Diagnostic> {
+        let index = self
+            .index
+            .as_ref()
+            .ok_or_else(|| diag::rc_error(diag::E_SNAPSHOT, "no snapshot is loaded"))?;
+        let caller = self.calls.caller().ok_or_else(|| {
+            diag::rc_error(
+                assets::E_ASSET_CALLER,
+                "assets.resolve resolves for a call's instance; no call is open",
+            )
+        })?;
+        let instance = caller.instance.as_deref().ok_or_else(|| {
+            diag::rc_error(
+                assets::E_ASSET_CALLER,
+                format!(
+                    "assets.resolve: the call of {} has no instance to resolve for",
+                    diag::shown_code(&caller.module_id)
+                ),
+            )
+        })?;
+        let entry = index.by_id(instance).ok_or_else(|| {
+            diag::rc_error(
+                assets::E_ASSET_CALLER,
+                format!(
+                    "assets.resolve: the call's instance '{}' isn't a loaded entry",
+                    truncate_id(instance)
+                ),
+            )
+        })?;
+        let id = entry.header.as_ref().and_then(|h| h.id.clone());
+        let (asset, copy) =
+            assets::resolve(index, entry, &caller.module_id, reference).map_err(|d| {
+                let mut d = *d;
+                d.entry.clone_from(&id);
+                d
+            })?;
+        self.resolved
+            .entry(instance.to_owned())
+            .or_default()
+            .insert(copy);
+        Ok(asset)
     }
 
     /// `editor.parse-entry` (spec §4.6, DEC-8; [`editor::parse_entry`]):

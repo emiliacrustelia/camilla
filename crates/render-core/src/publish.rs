@@ -68,7 +68,7 @@ fn hex(b: u8) -> Option<u8> {
 }
 
 /// Decodes `%XX` escapes; `None` for a malformed escape or invalid UTF-8.
-fn percent_decode(s: &str) -> Option<String> {
+pub(crate) fn percent_decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -84,6 +84,19 @@ fn percent_decode(s: &str) -> Option<String> {
         }
     }
     String::from_utf8(out).ok()
+}
+
+/// Whether a media destination names something other than a file of the
+/// site's own: empty once a query or fragment is dropped, absolute (`/`,
+/// `\`) or with a URL scheme (`https:`, `data:`), also after decoding.
+/// The copy plan leaves these alone; any other destination must resolve
+/// (phase 13).
+pub(crate) fn is_external(dest: &str) -> bool {
+    let dest = dest.split(['#', '?']).next().unwrap_or_default();
+    if dest.is_empty() || dest.starts_with(['/', '\\']) || has_scheme(dest) {
+        return true;
+    }
+    percent_decode(dest).is_some_and(|d| d.starts_with(['/', '\\']) || has_scheme(&d))
 }
 
 /// Resolves a media destination against the entry file's folder; `None`
@@ -133,7 +146,7 @@ pub(crate) fn resolve(entry_file: &str, dest: &str) -> Option<String> {
     SafePath::parse(&path).ok().map(|p| p.as_str().to_owned())
 }
 
-fn is_markdown(path: &str) -> bool {
+pub(crate) fn is_markdown(path: &str) -> bool {
     path.rsplit_once('.')
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("md"))
 }

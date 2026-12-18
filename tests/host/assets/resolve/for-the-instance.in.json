@@ -1,0 +1,128 @@
+{
+  "about": "assets.resolve for the open call's instance (R6, R7, requirement M5; 04 M8; phase 13): E-ASSET-CALLER outside a call; next to the entry, URLs relative to its page and percent-encoded; module assets from the module, then its ancestors, which never see the child's; E-ASSET-MISSING for a parent folder, a URL, a missing file, a file without metadata and a top-level entry's subfolder (L5); E-MEDIA-TYPE for HTML and XML.",
+  "snapshot": "assets-site-publish",
+  "calls": [
+    {
+      "call": "assets.resolve",
+      "args": [
+        "fig.png"
+      ]
+    },
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.kid",
+          "instance": "margins"
+        }
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "fig.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "img/b%20c.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "clip.mp4"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "module:icons/kid.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "module:icons/rss.svg"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "../cover.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "https://example.org/x.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "gone.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "old.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "page.html"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "module:icons/feed.xml"
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    },
+    {
+      "call": "snapshot.enter-call",
+      "args": [
+        {
+          "module-id": "t.root",
+          "instance": "home"
+        }
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "cover.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "module:icons/rss.svg"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "module:icons/kid.png"
+      ]
+    },
+    {
+      "call": "assets.resolve",
+      "args": [
+        "blog/fig.png"
+      ]
+    },
+    {
+      "call": "snapshot.exit-call",
+      "args": []
+    }
+  ]
+}

@@ -1,0 +1,228 @@
+[
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-ASSET-CALLER",
+        "entry": null,
+        "field": null,
+        "message": "assets.resolve resolves for a call's instance; no call is open",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 2048,
+        "height": 600,
+        "mime": "image/png",
+        "url": "fig.png",
+        "width": 800
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 2048,
+        "height": 240,
+        "mime": "image/png",
+        "url": "img/b%20c.png",
+        "width": 320
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 2048,
+        "height": 720,
+        "mime": "video/mp4",
+        "url": "clip.mp4",
+        "width": 1280
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 300,
+        "height": 24,
+        "mime": "image/png",
+        "url": "../../shared/m/t.kid/0.3.1/icons/kid.png",
+        "width": 24
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 400,
+        "height": 32,
+        "mime": "image/svg+xml",
+        "url": "../../shared/m/t.kid/0.3.1/icons/rss.svg",
+        "width": 32
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-ASSET-MISSING",
+        "entry": "margins",
+        "field": null,
+        "message": "\"../cover.png\" isn't a file in the entry's folder (media sit next to the entry, and a top-level entry's are one file that isn't `_`-prefixed or `.md`)",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-ASSET-MISSING",
+        "entry": "margins",
+        "field": null,
+        "message": "\"https://example.org/x.png\" is a URL or an absolute path, not a file next to the entry",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-ASSET-MISSING",
+        "entry": "margins",
+        "field": null,
+        "message": "\"gone.png\": _source/blog/gone.png isn't in the site's files",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-ASSET-MISSING",
+        "entry": "margins",
+        "field": null,
+        "message": "\"old.png\": the snapshot gives no size or media type for _source/blog/old.png",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-MEDIA-TYPE",
+        "entry": "margins",
+        "field": null,
+        "message": "\"page.html\" isn't a media file; only png, jpg, jpeg, gif, webp, avif, svg, heic, heif, mp4, webm, mp3, m4a, ogg, wav, pdf are published",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-MEDIA-TYPE",
+        "entry": "margins",
+        "field": null,
+        "message": "\"module:icons/feed.xml\" isn't a media file; only png, jpg, jpeg, gif, webp, avif, svg, heic, heif, mp4, webm, mp3, m4a, ogg, wav, pdf are published",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": []
+  },
+  {
+    "call": "snapshot.enter-call",
+    "result": []
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 2048,
+        "height": 900,
+        "mime": "image/png",
+        "url": "cover.png",
+        "width": 1600
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "ok": {
+        "bytes": 200,
+        "height": 16,
+        "mime": "image/svg+xml",
+        "url": "shared/m/t.root/1.2.0/icons/rss.svg",
+        "width": 16
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-ASSET-MISSING",
+        "entry": "home",
+        "field": null,
+        "message": "\"module:icons/kid.png\": neither \"t.root\" nor a module it inherits from has this asset",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "assets.resolve",
+    "result": {
+      "err": {
+        "code": "E-ASSET-MISSING",
+        "entry": "home",
+        "field": null,
+        "message": "\"blog/fig.png\" isn't a file in the entry's folder (media sit next to the entry, and a top-level entry's are one file that isn't `_`-prefixed or `.md`)",
+        "part": null,
+        "range": null,
+        "severity": "error"
+      }
+    }
+  },
+  {
+    "call": "snapshot.exit-call",
+    "result": []
+  }
+]
