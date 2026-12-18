@@ -167,3 +167,28 @@ async fn lock_change_resets_the_feed() {
         Page::Reset { .. }
     ));
 }
+
+/// D4, D5: a changed path the store refuses (here a link) doesn't fail the
+/// refresh: the workspace reloads, leaving it out as a fresh start would.
+#[cfg(unix)]
+#[tokio::test]
+async fn d4_refresh_of_a_link_reloads_without_it() {
+    let svc = Svc::with_files(&[("_source/a.md", ENTRY_A)]).await;
+    let outside = svc.dir.path().join("outside.md");
+    std::fs::write(&outside, DRAFT_B).unwrap();
+    let src = svc.data().join("workspace/_source");
+    std::os::unix::fs::symlink(&outside, src.join("b.md")).unwrap();
+    let rev = svc.state.changes.rev();
+    svc.state
+        .workspace
+        .refresh(&["_source/b.md".to_owned()], None)
+        .await
+        .unwrap();
+    assert!(matches!(
+        svc.state.changes.wait(Some(&rev), Duration::ZERO).await,
+        Page::Reset { .. }
+    ));
+    let view = svc.state.workspace.view().await;
+    assert!(!view.entries.contains_key("_source/b.md"));
+    assert_eq!(view.path_of(A), Some("_source/a.md"));
+}

@@ -413,18 +413,16 @@ impl Workspace {
                 self.reload().await;
                 return Ok(());
             }
-            let meta = self
-                .store
-                .head(&key)
-                .await
-                .map_err(|e| ApiError::internal(&e))?;
+            let meta = match self.store.head(&key).await {
+                Ok(m) => m,
+                Err(e) => return self.reload_after(view, &e).await,
+            };
             if path == engine::CONFIG_PATH {
-                let Some(obj) = self
-                    .store
-                    .get(&key)
-                    .await
-                    .map_err(|e| ApiError::internal(&e))?
-                else {
+                let obj = match self.store.get(&key).await {
+                    Ok(o) => o,
+                    Err(e) => return self.reload_after(view, &e).await,
+                };
+                let Some(obj) = obj else {
                     // The ops can't remove the config: reload.
                     drop(view);
                     self.reload().await;
@@ -447,10 +445,10 @@ impl Workspace {
                         continue;
                     }
                     Some(m) if m.size < engine::media::REFUSE_BYTES => {
-                        self.store
-                            .get(&key)
-                            .await
-                            .map_err(|e| ApiError::internal(&e))?
+                        match self.store.get(&key).await {
+                            Ok(o) => o,
+                            Err(e) => return self.reload_after(view, &e).await,
+                        }
                     }
                     _ => None,
                 };
@@ -479,11 +477,10 @@ impl Workspace {
             match meta {
                 Some(m) => {
                     let data = if m.size < engine::media::REFUSE_BYTES {
-                        self.store
-                            .get(&key)
-                            .await
-                            .map_err(|e| ApiError::internal(&e))?
-                            .map(|o| o.body)
+                        match self.store.get(&key).await {
+                            Ok(o) => o.map(|o| o.body),
+                            Err(e) => return self.reload_after(view, &e).await,
+                        }
                     } else {
                         None
                     };
@@ -522,6 +519,16 @@ impl Workspace {
         for d in diagnostics {
             self.changes.push(d);
         }
+        Ok(())
+    }
+
+    /// A changed path the store refuses as it is now (a link, a case-fold
+    /// collision) or can't read: the ops can't say why, so reload, whose
+    /// scan leaves such paths out as a fresh start would (D4, D5).
+    async fn reload_after(&self, view: MutexGuard<'_, View>, e: &store::Error) -> ApiResult<()> {
+        tracing::warn!(error = %e, "a changed path can't be read as it is; reloading");
+        drop(view);
+        self.reload().await;
         Ok(())
     }
 
