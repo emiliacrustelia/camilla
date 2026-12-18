@@ -1,0 +1,388 @@
+//! Browser glue for the preview worker (01 §1.3, §3.5; DEC-10, DEC-14 D1;
+//! spike S05; phase 15 decisions B and D).
+//!
+//! [`transpile`] turns a component's bytes into what the worker runs: one
+//! JavaScript file of jco glue and the component's core wasm modules, each
+//! a separate file. It runs `js-component-bindgen` ([`TRANSPILER`]) as a
+//! library, with the options of the jco command line S05 used
+//! (`--instantiation sync --no-wasi-shim --no-typescript`), spelled out
+//! field by field in [`options`]:
+//!
+//! - **sync instantiation:** the glue exports `instantiate(getCoreModule,
+//!   imports)`, which takes compiled `WebAssembly.Module`s and the import
+//!   object from the worker, so it fetches and imports nothing itself;
+//! - **no WASI shim:** no import is mapped to a JavaScript package, and a
+//!   component that imports WASI, or anything outside `site:module`, is
+//!   refused before the transpiler runs (01 §4.2: no WASI, ever);
+//! - no TypeScript declarations, no source maps, no Node.js compatibility
+//!   code, and no core wasm inlined as base64.
+//!
+//! The result is checked as well: one `.js` file, which holds no `import`
+//! or `export … from` statement, no dynamic `import(…)` and no
+//! `import.meta` (S05), and core wasm files that are byte for byte the
+//! modules the component embeds (S05 found jco copies them verbatim). A
+//! module jco would rewrite (one that needs multi-memory) is refused, so
+//! the browser always runs the bytes wasmtime runs (01 §7.5, DEC-14 D1).
+//!
+//! Nothing here touches the disk. The editor transpiles in memory from
+//! bytes it has just hash-checked (04 M11; decision D), and
+//! `cargo xtask transpile` writes files with this same function.
+
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use bytes::Bytes;
+use js_component_bindgen::{InstantiationMode, TranspileOpts};
+use wasmparser::{Encoding, Parser, Payload};
+
+use crate::cache::sha256_hex;
+use crate::install::WIT_PACKAGE;
+
+/// The transpiler and its exact version (decision B). It is part of every
+/// glue cache key, so glue made by another transpiler is never served.
+/// A unit test keeps it equal to the pin in this crate's `Cargo.toml`.
+pub const TRANSPILER: &str = "js-component-bindgen 2.11.0";
+
+/// The base name of every file [`transpile`] produces: `component.js`,
+/// `component.core.wasm`, `component.core2.wasm`, … The glue names its
+/// core files, so a fixed name keeps the output a function of the
+/// component's bytes alone (01 §3.6).
+pub const GLUE_NAME: &str = "component";
+
+/// One output file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlueFile {
+    /// Its file name: one segment, no folders.
+    pub name: String,
+    /// Its bytes.
+    pub bytes: Bytes,
+    /// The lowercase hex sha256 of [`Self::bytes`].
+    pub sha256: String,
+}
+
+impl GlueFile {
+    fn new(name: String, bytes: Vec<u8>) -> Self {
+        let sha256 = sha256_hex(&bytes);
+        Self {
+            name,
+            bytes: Bytes::from(bytes),
+            sha256,
+        }
+    }
+}
+
+/// The browser glue of one component (01 §3.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Glue {
+    /// The lowercase hex sha256 of the component it was made from.
+    pub component_sha256: String,
+    /// The glue, `component.js` (`text/javascript`).
+    pub js: GlueFile,
+    /// The core wasm modules (`application/wasm`), by file name.
+    pub core: BTreeMap<String, GlueFile>,
+}
+
+impl Glue {
+    /// The output file with this name, if [`transpile`] produced one.
+    pub fn file(&self, name: &str) -> Option<&GlueFile> {
+        if self.js.name == name {
+            Some(&self.js)
+        } else {
+            self.core.get(name)
+        }
+    }
+
+    /// Every output file: the glue first, then the core modules by name.
+    pub fn files(&self) -> impl Iterator<Item = &GlueFile> {
+        std::iter::once(&self.js).chain(self.core.values())
+    }
+}
+
+/// Why a component has no glue. Install reports it as
+/// [`crate::codes::E_MODULE_TRANSPILE`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum TranspileError {
+    /// The bytes aren't a component: a core module, or not wasm at all.
+    #[error("the input isn't a WebAssembly component: {0}")]
+    NotAComponent(String),
+    /// The component imports WASI or another interface outside
+    /// `site:module`, which the browser never provides (01 §4.2).
+    #[error("the component imports {0:?}; {1}")]
+    Import(String, &'static str),
+    /// The transpiler refused the component.
+    #[error("jco can't transpile the component: {0}")]
+    Refused(String),
+    /// The transpiler panicked (a bug in it, contained here).
+    #[error("jco failed on the component (the transpiler panicked)")]
+    Panicked,
+    /// The transpiler's output isn't what the worker can load.
+    #[error("unexpected transpiler output: {0}")]
+    Output(String),
+}
+
+/// The transpiler options (S05's command line, decision D). Every field is
+/// written out, so a version with new options fails to compile here until
+/// someone decides on them.
+fn options() -> TranspileOpts {
+    TranspileOpts {
+        name: GLUE_NAME.to_owned(),
+        // `--no-typescript`.
+        no_typescript: true,
+        // `--instantiation sync`: `instantiate(getCoreModule, imports)`.
+        instantiation_mode: Some(InstantiationMode::Sync),
+        // Not read by 2.11.0; `None` is the default JavaScript bindings.
+        import_bindings: None,
+        // `--no-wasi-shim`: no import is mapped to a JavaScript package.
+        map: None,
+        // No `node:fs` fallback in the glue.
+        nodejs_compat_disabled: true,
+        // No core wasm inlined as base64 (instantiation mode never inlines;
+        // 0 says so either way).
+        base64_cutoff: 0,
+        tla_compat: false,
+        // Keep the glue's checks of values lifted from the guest.
+        valid_lifting_optimization: false,
+        tracing: false,
+        no_component_error_wrapping: false,
+        no_namespaced_exports: false,
+        // jco's default: a module that needs multi-memory would be
+        // rewritten; ours validate without it, so they stay verbatim (S05).
+        multi_memory: false,
+        guest: false,
+        // Sync calls only: no JSPI (01 §7.3).
+        async_mode: None,
+        strict: false,
+        flags_as_bigint: false,
+        variants_inline_cases: false,
+        use_namespace_objects: false,
+        enum_values_screaming_snake_case: false,
+        asmjs: false,
+        // Exception handling stays masked off, so adapters use no
+        // `try_table`, which today's engines run only behind a flag.
+        supports_wasm_exnref: false,
+    }
+}
+
+/// Transpiles `component` to sync jco glue plus its core wasm files (see
+/// the module docs). Blocks while the transpiler runs: about 75 ms for the
+/// 9 MB render-core.wasm and 3 ms for a test module in a release build on
+/// Apple silicon (`timing_transpile`, an ignored test). On an async
+/// runtime, call it where blocking is allowed.
+pub fn transpile(component: &[u8]) -> Result<Glue, TranspileError> {
+    let embedded = check_input(component)?;
+    let out = catch_unwind(AssertUnwindSafe(|| {
+        js_component_bindgen::transpile(component, options())
+    }))
+    .map_err(|_| TranspileError::Panicked)?
+    .map_err(|e| TranspileError::Refused(format!("{e:#}")))?;
+
+    let js_name = format!("{GLUE_NAME}.js");
+    let mut js = None;
+    let mut core = BTreeMap::new();
+    for (name, bytes) in out.files {
+        if name == js_name {
+            let text = std::str::from_utf8(&bytes)
+                .map_err(|_| TranspileError::Output(format!("{name} isn't UTF-8")))?;
+            if let Some(line) = module_import(text) {
+                return Err(TranspileError::Output(format!(
+                    "{name} would load code itself: {line:?}"
+                )));
+            }
+            js = Some(GlueFile::new(name, bytes));
+        } else if is_core_file_name(&name) {
+            if !embedded.contains(&bytes.as_slice()) {
+                return Err(TranspileError::Output(format!(
+                    "{name} isn't a module the component embeds"
+                )));
+            }
+            core.insert(name.clone(), GlueFile::new(name, bytes));
+        } else {
+            return Err(TranspileError::Output(format!(
+                "an unexpected file {name:?}"
+            )));
+        }
+    }
+    let js = js.ok_or_else(|| TranspileError::Output(format!("no {js_name}")))?;
+    Ok(Glue {
+        component_sha256: sha256_hex(component),
+        js,
+        core,
+    })
+}
+
+/// Whether `name` is `component.core.wasm` or `component.core<N>.wasm`.
+fn is_core_file_name(name: &str) -> bool {
+    name.strip_prefix(GLUE_NAME)
+        .and_then(|n| n.strip_prefix(".core"))
+        .and_then(|n| n.strip_suffix(".wasm"))
+        .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The first line of `js` that would load code by itself: a static
+/// `import`, an `export … from`, a dynamic `import(…)` or `import.meta`
+/// (S05: the sync glue has none; the worker hands it everything).
+pub fn module_import(js: &str) -> Option<&str> {
+    js.lines().find(|line| {
+        let t = line.trim_start();
+        let static_import = t
+            .strip_prefix("import")
+            .and_then(|r| r.chars().next())
+            .is_some_and(|c| c.is_whitespace() || matches!(c, '{' | '*' | '"' | '\''));
+        let re_export = t.starts_with("export") && t.contains(" from ");
+        static_import || re_export || t.contains("import(") || t.contains("import.meta")
+    })
+}
+
+/// Checks that `bytes` are a component whose imports all come from
+/// `site:module` (01 §4.2), and returns every core module it embeds, at
+/// any depth, as byte ranges of `bytes`.
+fn check_input(bytes: &[u8]) -> Result<Vec<&[u8]>, TranspileError> {
+    let not_a_component = |e: &dyn std::fmt::Display| TranspileError::NotAComponent(e.to_string());
+    let mut modules = Vec::new();
+    let mut depth = 0usize;
+    let mut header = false;
+    for payload in Parser::new(0).parse_all(bytes) {
+        match payload.map_err(|e| not_a_component(&e))? {
+            Payload::Version { encoding, .. } if depth == 0 => {
+                if encoding != Encoding::Component {
+                    return Err(not_a_component(&"it is a core module"));
+                }
+                header = true;
+            }
+            Payload::ComponentImportSection(reader) if depth == 0 => {
+                for import in reader {
+                    let name = import.map_err(|e| not_a_component(&e))?.name.name;
+                    if let Some(why) = refused_import(name) {
+                        return Err(TranspileError::Import(name.to_owned(), why));
+                    }
+                }
+            }
+            Payload::ModuleSection {
+                unchecked_range, ..
+            } => {
+                let module = usize::try_from(unchecked_range.start)
+                    .ok()
+                    .zip(usize::try_from(unchecked_range.end).ok())
+                    .and_then(|(start, end)| bytes.get(start..end))
+                    .ok_or_else(|| not_a_component(&"a module section is out of bounds"))?;
+                modules.push(module);
+                depth += 1;
+            }
+            Payload::ComponentSection { .. } => depth += 1,
+            Payload::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    if !header {
+        return Err(not_a_component(&"it is empty"));
+    }
+    Ok(modules)
+}
+
+/// Why the browser can't provide this import, or `None` for a
+/// `site:module` interface (which ones a module may use is install's
+/// check, 01 §4.2).
+fn refused_import(name: &str) -> Option<&'static str> {
+    if name.starts_with("wasi:") {
+        return Some("WASI is never provided, in the browser or on the server");
+    }
+    let in_package = name
+        .strip_prefix(WIT_PACKAGE)
+        .is_some_and(|rest| rest.starts_with('/'));
+    if in_package {
+        None
+    } else {
+        Some("the preview worker provides site:module interfaces only")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn b_transpiler_matches_the_cargo_pin() {
+        let manifest = include_str!("../Cargo.toml");
+        let version = TRANSPILER.strip_prefix("js-component-bindgen ").unwrap();
+        let pin = format!("js-component-bindgen = {{ version = \"={version}\"");
+        assert!(manifest.contains(&pin), "{pin}");
+    }
+
+    #[test]
+    fn s05_core_file_names() {
+        for ok in [
+            "component.core.wasm",
+            "component.core2.wasm",
+            "component.core12.wasm",
+        ] {
+            assert!(is_core_file_name(ok), "{ok}");
+        }
+        for bad in [
+            "component.js",
+            "component.core.wasm.map",
+            "component.corex.wasm",
+            "other.core.wasm",
+            "component.core2.wat",
+            "../component.core.wasm",
+        ] {
+            assert!(!is_core_file_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn s05_module_import_finds_every_loading_form() {
+        for js in [
+            "import x from 'y';",
+            "  import { a } from \"b\";",
+            "import*as n from 'm';",
+            "import 'side-effect';",
+            "export { a } from './b.js';",
+            "export * from './b.js';",
+            "const m = await import('node:fs/promises');",
+            "fetch(new URL('./x.wasm', import.meta.url));",
+        ] {
+            assert!(module_import(js).is_some(), "{js}");
+        }
+        for js in [
+            "export function instantiate(getCoreModule, imports) {",
+            "const { a } = imports['site:module/content@0.1.0'];",
+            "let importedThing = 1;",
+            "// imports are passed in",
+            "export const x = 1;",
+        ] {
+            assert_eq!(module_import(js), None, "{js}");
+        }
+    }
+
+    #[test]
+    fn m4_imports_outside_site_module_are_refused() {
+        assert_eq!(refused_import("site:module/content@0.1.0"), None);
+        assert_eq!(refused_import("site:module/snapshot@0.1.0"), None);
+        for name in [
+            "wasi:io/streams@0.2.0",
+            "wasi:cli/environment@0.2.0",
+            "site:modulex/content@0.1.0",
+            "site:other/x@0.1.0",
+            "env",
+            "",
+        ] {
+            assert!(refused_import(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn m4_non_components_are_refused_not_panicked() {
+        for bytes in [
+            &b""[..],
+            b"not wasm at all",
+            b"\0asm\x01\0\0\0", // an empty core module
+            b"\0asm\x0d\0\x01", // a component header cut short
+        ] {
+            let e = transpile(bytes).unwrap_err();
+            assert!(matches!(e, TranspileError::NotAComponent(_)), "{e:?}");
+        }
+    }
+}
