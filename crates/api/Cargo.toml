@@ -1,0 +1,60 @@
+[package]
+name = "api"
+description = "The editor service: the loopback HTTP API, session, ingress lockdown, change feed and preview capability route (01 §1.1, §6; 04 M1–M4)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The workspace lints, except `unsafe_code`: `deny` here, and allowed only in
+# `platform` (peer UID, `prctl`, `setrlimit`, the pipe's DACL), each block
+# with a `// SAFETY:` comment (.claude/rules/rust.md; phase 14 plan, task 1).
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
+# Phase 14 plan decision A (approved 2026-12-17; 04 M21).
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
+# `debug-embed`: debug builds embed the UI too, never read it from disk.
+rust-embed = { version = "=8.14.0", features = ["debug-embed"] }
+secrecy = "=0.10.3"
+tracing = "=0.1.45"
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "std"] }
+# Already in the tree:
+bytes = "1.12.2"
+engine = { path = "../engine" }
+flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
+futures = "0.3.34"
+getrandom = "0.4.4"
+model = { path = "../model" }
+module-host = { path = "../module-host" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+store = { path = "../store" }
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+zeroize = "1.9.2"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_IO"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tower = { version = "0.5.2", default-features = false, features = ["util"] }
