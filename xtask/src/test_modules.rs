@@ -3,7 +3,7 @@
 //! `tests/modules/*` and, without an option, runs the module host's tests
 //! against them. `--install <dir>` instead puts every package into the data
 //! folder `<dir>` (created if missing), as `modules/<id>/<version>/
-//! package.sitemod`, for `site-editor build` and the site fixtures.
+//! package.sitemod`, for `camilla build` and the site fixtures.
 //!
 //! Each test module is a `cdylib` crate. All are built in one cargo run for
 //! `wasm32-unknown-unknown` with the `wasm` profile and the same path

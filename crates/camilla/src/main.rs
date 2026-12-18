@@ -1,15 +1,15 @@
-//! `site-editor` (01 §1.1). Phase 13 adds its first command:
+//! `camilla` (01 §1.1). Phase 13 adds its first command:
 //!
 //! ```text
-//! site-editor build <workspace> --out <dir>
+//! camilla build <workspace> --out <dir>
 //! ```
 //!
 //! It builds the site in the folder `<workspace>` (its `_source/`) with
-//! the modules installed in the data folder (`SITE_EDITOR_DATA_DIR`, else
+//! the modules installed in the data folder (`CAMILLA_DATA_DIR`, else
 //! the per-user location; 01 §2.2, D5), exactly as a Save does
 //! (02 §2.2; phase 13 decision H). `<dir>` gets `site/`, `.site/build.json`
 //! and `.site/check-plan.json`; it must be empty or hold the marker
-//! `.site-editor-build` from an earlier run, and its contents are replaced
+//! `.camilla-build` from an earlier run, and its contents are replaced
 //! exactly, so no stale file survives. Warnings and errors go to stderr;
 //! any error fails the build (exit 1) and leaves `<dir>` untouched.
 
@@ -32,14 +32,14 @@ use store::{LocalFs, WorkspaceFolder};
 /// render-core, embedded by `build.rs`; empty when it wasn't built.
 const RENDER_CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/render-core.wasm"));
 
-const USAGE: &str = "usage: site-editor build <workspace> --out <dir>";
+const USAGE: &str = "usage: camilla build <workspace> --out <dir>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("site-editor: {e:#}");
+            eprintln!("camilla: {e:#}");
             ExitCode::FAILURE
         }
     }
@@ -55,7 +55,7 @@ fn run(args: &[String]) -> Result<ExitCode> {
     if RENDER_CORE.is_empty() {
         bail!(
             "this binary has no render-core.wasm: run `cargo xtask build-wasm`, then build \
-             site-editor again"
+             camilla again"
         );
     }
     let data = store::data_dir().context("the data folder")?;
@@ -71,7 +71,7 @@ fn run(args: &[String]) -> Result<ExitCode> {
             report(&diags);
             let n = diags.iter().filter(|d| d.is_error()).count();
             eprintln!(
-                "site-editor: the build failed with {n} error(s); {} is unchanged",
+                "camilla: the build failed with {n} error(s); {} is unchanged",
                 out.display()
             );
             return Ok(ExitCode::FAILURE);

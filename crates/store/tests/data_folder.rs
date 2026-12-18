@@ -1,6 +1,6 @@
 //! D5 data-folder safety: `LocalFs::open` claims only an empty folder
-//! or one with the `.site-editor-data` marker, so a mistaken
-//! `SITE_EDITOR_DATA_DIR` (`$HOME`, `.`) is refused before anything changes,
+//! or one with the `.camilla-data` marker, so a mistaken
+//! `CAMILLA_DATA_DIR` (`$HOME`, `.`) is refused before anything changes,
 //! and only the store's own temp files are deleted from `tmp/` (02 J8.1, D6).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -56,7 +56,7 @@ fn d5_missing_and_empty_folders_are_claimed_with_a_marker() {
         assert!(
             fs::read(&marker)
                 .unwrap()
-                .starts_with(b"site-editor data folder")
+                .starts_with(b"camilla data folder")
         );
         #[cfg(unix)]
         {

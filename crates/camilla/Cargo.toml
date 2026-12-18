@@ -1,6 +1,6 @@
 [package]
-name = "site-editor"
-description = "The site editor (01 §1.1). Phase 13: `site-editor build <workspace> --out <dir>`, the full site build from the command line (02 §2.2; phase 13 decision H)."
+name = "camilla"
+description = "Camilla's command-line tool and editor service (01 §1.1, DEC-29). Phase 13: `camilla build <workspace> --out <dir>`, the full site build from the command line (02 §2.2; phase 13 decision H)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

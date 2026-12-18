@@ -1,5 +1,5 @@
 //! A plain folder read as the `workspace` namespace (phase 13 decision H:
-//! `site-editor build <folder>`; 04 M8, D4).
+//! `camilla build <folder>`; 04 M8, D4).
 //!
 //! [`WorkspaceFolder`] reads a site's working tree that isn't in a data
 //! folder, such as the test sites under `tests/sites/`. Keys are the same

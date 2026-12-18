@@ -1,6 +1,6 @@
 //! Embeds `render-core.wasm` (01 §1.2; DEC-14 D1: one artifact, built by
 //! `cargo xtask build-wasm`). A build without it (`cargo build --workspace`
-//! runs before `build-wasm` in CI) embeds nothing, and `site-editor build`
+//! runs before `build-wasm` in CI) embeds nothing, and `camilla build`
 //! then says to run `cargo xtask build-wasm` first.
 
 use std::path::PathBuf;

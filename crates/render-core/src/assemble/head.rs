@@ -37,10 +37,10 @@ use crate::index::IndexedEntry;
 use crate::publish::resolve;
 use crate::render::esc;
 
-/// The generator meta's value: `site-editor <major.minor>` from
+/// The generator meta's value: `camilla <major.minor>` from
 /// render-core's version at compile time (02 §3.4 PROPOSAL, kept).
 const GENERATOR: &str = concat!(
-    "site-editor ",
+    "camilla ",
     env!("CARGO_PKG_VERSION_MAJOR"),
     ".",
     env!("CARGO_PKG_VERSION_MINOR")
@@ -764,7 +764,7 @@ mod tests {
         assert!(!out.head.contains("onload=\""));
     }
 
-    /// 02 §3.4 (PROPOSAL, kept): the generator is `site-editor` and
+    /// 02 §3.4 (PROPOSAL, kept): the generator is `camilla` and
     /// render-core's major and minor version.
     #[test]
     fn an20_generator_names_major_and_minor() {
@@ -776,7 +776,7 @@ mod tests {
         let out = plain(&config, &page, &meta("T"));
         assert_eq!(
             content(&out, "generator"),
-            Some(format!("site-editor {major}.{minor}").as_str())
+            Some(format!("camilla {major}.{minor}").as_str())
         );
     }
 }

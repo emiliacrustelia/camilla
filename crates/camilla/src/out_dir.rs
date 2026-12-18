@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use engine::tree::Tree;
 
-/// The marker that makes a folder `site-editor build`'s to replace.
-pub const MARKER: &str = ".site-editor-build";
-const MARKER_TEXT: &str = "site-editor build output; replaced by every build\n";
+/// The marker that makes a folder `camilla build`'s to replace.
+pub const MARKER: &str = ".camilla-build";
+const MARKER_TEXT: &str = "camilla build output; replaced by every build\n";
 
 /// Checks before building that `out` is missing, empty, or marked, and
 /// that it neither holds nor sits inside any of `keep` (the workspace and
@@ -60,8 +60,8 @@ pub fn replace(out: &Path, keep: &[&Path], tree: &Tree) -> Result<()> {
         bail!("--out {} has no parent folder", out.display());
     };
     let name = name.to_string_lossy();
-    let next = parent.join(format!(".{name}.site-editor-next"));
-    let old = parent.join(format!(".{name}.site-editor-old"));
+    let next = parent.join(format!(".{name}.camilla-next"));
+    let old = parent.join(format!(".{name}.camilla-old"));
     clear(&next)?;
     clear(&old)?;
     if let Err(e) = write_into(&next, tree) {
@@ -292,7 +292,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let out = d.path().join("out");
         replace(&out, &[], &tree(&[("site/index.html", "first")])).unwrap();
-        let next = d.path().join(".out.site-editor-next");
+        let next = d.path().join(".out.camilla-next");
         fs::create_dir(&next).unwrap();
         fs::write(next.join("mine.txt"), "keep").unwrap();
         let e = replace(&out, &[], &tree(&[("site/index.html", "second")])).unwrap_err();

@@ -34,6 +34,8 @@ dist/
 coverage/
 /out/
 *.cwasm
-# Throwaway site-editor data dirs for dev runs (CLAUDE.md "Security rules")
+# Throwaway data dirs for dev runs (CLAUDE.md "Security rules"); the
+# second is the name before DEC-29.
+/.camilla-dev/
 /.site-editor-dev/
 /spikes/**/target/

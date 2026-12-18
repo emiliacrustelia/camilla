@@ -20,7 +20,7 @@ use crate::ticker::EpochTicker;
 pub const WASMTIME_VERSION: &str = "48.0.11";
 
 /// The editor's version. Every workspace crate shares it, so this is the
-/// version of the `site-editor` binary that links this crate.
+/// version of the `camilla` binary that links this crate.
 pub const EDITOR_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// One epoch tick is one millisecond of monotonic time (DEC-16, S04), so a
@@ -30,7 +30,7 @@ pub const TICK_MS: u64 = 1;
 /// The string wasmtime writes into, and requires of, every precompiled
 /// artifact (`ModuleVersionStrategy::Custom`, DEC-16, S15).
 pub fn module_version_tag() -> String {
-    format!("wasmtime-{WASMTIME_VERSION}+site-editor-{EDITOR_VERSION}")
+    format!("wasmtime-{WASMTIME_VERSION}+camilla-{EDITOR_VERSION}")
 }
 
 /// Proposals the host never enables (04 M14). render-core and modules are
