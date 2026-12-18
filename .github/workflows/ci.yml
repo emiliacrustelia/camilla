@@ -89,7 +89,10 @@ jobs:
   # relaxed-SIMD instruction (DEC-16, S05), then runs the corpus in
   # tests/determinism/: two fresh instances must agree, and every case's
   # output hash must equal tests/determinism/expected.json. The wasm bytes
-  # may differ between OSes; the outputs must not.
+  # may differ between OSes; the outputs must not. Then the site fixtures in
+  # tests/sites/ are built twice from fresh hosts with the test modules, and
+  # each site tree id must equal tests/sites/expected.json (01 §3.6 items
+  # 3-4, 02 §3.4; phase 13 task 9).
   determinism:
     name: determinism (${{ matrix.os }})
     strategy:
@@ -123,6 +126,10 @@ jobs:
           echo "render-core.wasm on ${RUNNER_OS} ${RUNNER_ARCH}: \`${line%% *}\`" >> "$GITHUB_STEP_SUMMARY"
       - name: determinism corpus (fresh instances agree; hashes match expected.json)
         run: cargo test -p module-host --test determinism --locked
+      - name: build the test modules
+        run: cargo xtask test-modules --build-only
+      - name: site fixtures (two builds agree; site trees match tests/sites/expected.json)
+        run: cargo test -p engine --test sites --locked
 
   annotation-oracle:
     name: annotation-oracle

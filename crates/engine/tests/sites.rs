@@ -6,6 +6,14 @@
 //! test-modules --build-only`); a missing one fails with that instruction,
 //! never skips (phase 07 decision G). `UPDATE_GOLDEN=1` rewrites
 //! `tests/sites/expected.json`, whose site tree ids CI checks on three OSes.
+//!
+//! The renderers' bytes differ between OSes, as render-core.wasm's do in
+//! the determinism job, so each build runs on a copy of the fixture whose
+//! lock pins the packages built on this machine (04 M11 still checks
+//! them). The site tree doesn't depend on those bytes. The checked-in locks
+//! pin the macOS aarch64 build, so `site-editor build` runs on the fixtures
+//! as they are there; [`h_fixture_locks_pin_the_packages_built_here`]
+//! keeps them current.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -85,8 +93,71 @@ async fn data_folder() -> (tempfile::TempDir, LocalFs) {
     (dir, store)
 }
 
-/// Builds the site in the folder `site` on a fresh host.
+fn packages() -> PathBuf {
+    target().join("test-modules/packages")
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    <sha2::Sha256 as sha2::Digest>::digest(bytes)
+        .iter()
+        .map(|x| format!("{x:02x}"))
+        .collect()
+}
+
+/// `site`'s lock with each row's sha256 set to the package built here.
+fn pinned_lock(site: &Path) -> String {
+    let lock = fs::read_to_string(site.join("_source/_site/modules.lock")).unwrap();
+    let (mut id, mut version) = (String::new(), String::new());
+    let mut out = String::new();
+    for line in lock.lines() {
+        let value = |key: &str| {
+            line.strip_prefix(key)
+                .and_then(|r| r.strip_prefix(" = \""))
+                .and_then(|r| r.strip_suffix('"'))
+                .map(str::to_owned)
+        };
+        if let Some(v) = value("id") {
+            id = v;
+        } else if let Some(v) = value("version") {
+            version = v;
+        }
+        if value("sha256").is_some() {
+            let pkg = packages().join(&id).join(&version).join("package.sitemod");
+            let bytes = read_artifact(&pkg, "cargo xtask test-modules --build-only");
+            out.push_str(&format!("sha256 = \"{}\"\n", sha256_hex(&bytes)));
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// A copy of the folder `site` whose lock pins the packages built here.
+fn pinned_copy(site: &Path) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = Vec::new();
+    files_under(site, "", &mut files);
+    for (rel, bytes) in files {
+        let to = dir.path().join(rel);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::write(to, bytes).unwrap();
+    }
+    fs::write(
+        dir.path().join("_source/_site/modules.lock"),
+        pinned_lock(site),
+    )
+    .unwrap();
+    dir
+}
+
+/// Builds a pinned copy of the fixture folder `site` on a fresh host.
 async fn build(site: &Path) -> Result<Built, Vec<Diagnostic>> {
+    build_in_place(pinned_copy(site).path()).await
+}
+
+/// Builds the folder `site`, already pinned ([`copy_of`]), on a fresh host.
+async fn build_in_place(site: &Path) -> Result<Built, Vec<Diagnostic>> {
     let (_dir, store) = data_folder().await;
     let (registry, scan) = Registry::scan(&store).await.unwrap();
     assert!(scan.is_empty(), "{scan:#?}");
@@ -111,17 +182,9 @@ fn fixture(name: &str) -> PathBuf {
     repo().join("tests/sites").join(name)
 }
 
-/// A copy of a fixture to change, in a temp folder.
+/// A pinned copy of a fixture to change; build it with [`build_in_place`].
 fn copy_of(name: &str) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    let mut files = Vec::new();
-    files_under(&fixture(name), "", &mut files);
-    for (rel, bytes) in files {
-        let to = dir.path().join(rel);
-        fs::create_dir_all(to.parent().unwrap()).unwrap();
-        fs::write(to, bytes).unwrap();
-    }
-    dir
+    pinned_copy(&fixture(name))
 }
 
 fn codes(ds: &[Diagnostic]) -> Vec<&str> {
@@ -277,14 +340,15 @@ async fn x1_build_json_has_the_trees_hashes_and_pages() {
     assert_eq!(v["pages"]["blog/on-margins/"]["entry"], "on-margins");
     assert_eq!(v["pages"]["blog/on-margins/"]["module"], "t.page@0.1.0");
     let plan = b.tree.get(".site/check-plan.json").unwrap();
-    let hash: String = <sha2::Sha256 as sha2::Digest>::digest(plan)
-        .iter()
-        .map(|x| format!("{x:02x}"))
-        .collect();
-    assert_eq!(v["check_plan_sha256"], hash);
+    assert_eq!(v["check_plan_sha256"], sha256_hex(plan));
     // The source tree is git's id of the carried files (02 §3.3 item 1).
+    let lock = pinned_lock(&fixture("basic"));
     let carried = b.carry.iter().map(|p| {
-        let bytes = fs::read(fixture("basic").join(p)).unwrap();
+        let bytes = if p.ends_with("modules.lock") {
+            lock.clone().into_bytes()
+        } else {
+            fs::read(fixture("basic").join(p)).unwrap()
+        };
         (
             p.strip_prefix("_source/").unwrap(),
             engine::tree::blob_id(&bytes),
@@ -356,7 +420,7 @@ async fn m8_linked_media_fails_the_build() {
     let fig = site.path().join("_source/blog/fig.png");
     fs::remove_file(&fig).unwrap();
     std::os::unix::fs::symlink(outside.path().join("fig.png"), &fig).unwrap();
-    let ds = build(site.path()).await.unwrap_err();
+    let ds = build_in_place(site.path()).await.unwrap_err();
     let c = codes(&ds);
     assert!(c.contains(&"W-SOURCE-REFUSED"), "{ds:#?}");
     assert!(
@@ -390,7 +454,7 @@ async fn m8_parent_folder_and_html_media_fail_the_build() {
         let entry = site.path().join("_source/blog/on-margins.md");
         let src = fs::read_to_string(&entry).unwrap();
         fs::write(&entry, src.replace("![A figure](fig.png)", body)).unwrap();
-        let ds = build(site.path()).await.unwrap_err();
+        let ds = build_in_place(site.path()).await.unwrap_err();
         assert!(codes(&ds).contains(&code), "{body}: {ds:#?}");
     }
 }
@@ -409,6 +473,24 @@ async fn dec25_assembly_failure_fails_the_build() {
         src.replace("feed = true", "feed = true\nlist = true"),
     )
     .unwrap();
-    let ds = build(site.path()).await.unwrap_err();
+    let ds = build_in_place(site.path()).await.unwrap_err();
     assert!(codes(&ds).contains(&"E-ASSEMBLY-RESOURCE"), "{ds:#?}");
+}
+
+/// Phase 13 H: the checked-in locks pin the test packages as this
+/// machine's OS builds them, so `site-editor build` runs on the fixtures
+/// unchanged. Renderer bytes differ by OS, so this holds on macOS aarch64
+/// only, where the locks were made.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn h_fixture_locks_pin_the_packages_built_here() {
+    for name in FIXTURES {
+        let site = fixture(name);
+        let lock = fs::read_to_string(site.join("_source/_site/modules.lock")).unwrap();
+        assert_eq!(
+            lock,
+            pinned_lock(&site),
+            "{name}: a test module changed; pin its new sha256 in the fixture's lock"
+        );
+    }
 }
