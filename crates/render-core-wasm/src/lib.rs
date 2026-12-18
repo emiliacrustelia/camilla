@@ -20,6 +20,7 @@ wit_bindgen::generate!({
 
 use std::cell::RefCell;
 
+use exports::site::module::assets::Asset as WitAsset;
 use exports::site::module::build::{
     Assembled as WitAssembled, BuildEntry as WitBuildEntry, PublishFiles as WitPublishFiles,
     SharedFile as WitSharedFile,
@@ -32,6 +33,7 @@ use exports::site::module::types::{
     Output as WitOutput, Page as WitPage, Query as WitQuery, Severity as WitSeverity,
 };
 use render_core::assemble::{Assembled, Resource};
+use render_core::assets::Asset;
 use render_core::build::{BuildEntry, Instance};
 use render_core::{
     AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Output, Page, Profile,
@@ -279,6 +281,17 @@ pub fn instance_to_wit(i: Instance) -> WitInstance {
     }
 }
 
+/// render-core's [`Asset`] as the WIT `assets.asset` (R6, R7).
+pub fn asset_to_wit(a: Asset) -> WitAsset {
+    WitAsset {
+        url: a.url,
+        mime: a.mime,
+        bytes: a.bytes,
+        width: a.width,
+        height: a.height,
+    }
+}
+
 /// The `E-UNIMPLEMENTED` error for a function `phase` builds, as WIT
 /// (phase 06 task 2).
 fn unimplemented(function: &str, phase: u8) -> WitDiagnostic {
@@ -365,11 +378,19 @@ mod site_impl {
 mod assets_impl {
     use super::exports::site::module::assets::{Asset, Guest};
     use super::exports::site::module::types::Diagnostic;
-    use super::{Component, unimplemented};
+    use super::{Component, asset_to_wit, diagnostic_to_wit, with_core};
 
     impl Guest for Component {
-        fn resolve(_reference: String) -> Result<Asset, Diagnostic> {
-            Err(unimplemented("assets.resolve", 13))
+        /// R6, R7, requirement M5 (phase 13): resolved for the open call's
+        /// instance, and recorded for its copy plan.
+        #[allow(
+            clippy::result_large_err,
+            reason = "the WIT signature returns one diagnostic by value"
+        )]
+        fn resolve(reference: String) -> Result<Asset, Diagnostic> {
+            with_core(|core| core.resolve_asset(&reference))
+                .map(asset_to_wit)
+                .map_err(diagnostic_to_wit)
         }
     }
 }
@@ -696,11 +717,18 @@ mod tests {
     #[test]
     fn phase06_later_functions_return_e_unimplemented_with_their_phase() {
         let s = String::new;
-        let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![(
-            "assets.resolve",
-            13,
-            vec![<Component as assets::Guest>::resolve(s()).unwrap_err()],
-        )];
+        let cases: Vec<(&str, u8, Vec<WitDiagnostic>)> = vec![
+            (
+                "editor.sanitize-svg",
+                13,
+                <Component as editor::Guest>::sanitize_svg(s()).unwrap_err(),
+            ),
+            (
+                "build.copy-plan",
+                13,
+                <Component as build::Guest>::copy_plan(s()).unwrap_err(),
+            ),
+        ];
         for (function, phase, errs) in cases {
             assert_unimplemented(&errs, function, phase);
         }
@@ -927,6 +955,56 @@ mod tests {
                 ("body".to_owned(), "B\n".to_owned())
             ]
         );
+    }
+
+    /// R6, R7, requirement M5 (phase 13): `assets.resolve` resolves for the
+    /// open call's instance, as render-core does, refusals included.
+    #[test]
+    #[allow(
+        clippy::result_large_err,
+        reason = "the WIT signature returns one diagnostic by value"
+    )]
+    fn r6_assets_resolve_delegates_to_render_core() {
+        reset_core();
+        let snap = br#"{"version":1,"profile":"publish",
+            "files":[{"path":"_source/blog/f.png","bytes":9,"mime":"image/png",
+                      "width":4,"height":3}],
+            "entries":[{"path":"_source/blog/e.md",
+            "source":"+++\nid = \"e1\"\n+++\n::: title\nT\n:::\n::: body\nB\n:::\n"}]}"#;
+        assert_eq!(<Component as snapshot::Guest>::load(snap.to_vec()), Ok(()));
+        let mut expected = RenderCore::new();
+        expected.load(snap).expect("loads");
+        let caller = || snapshot::Caller {
+            module_id: "t.m".to_owned(),
+            instance: Some("e1".to_owned()),
+        };
+        let resolve = |r: &str| <Component as assets::Guest>::resolve(r.to_owned());
+        // Outside a call there is no instance to resolve for.
+        assert_eq!(
+            resolve("f.png"),
+            expected
+                .resolve_asset("f.png")
+                .map(asset_to_wit)
+                .map_err(diagnostic_to_wit)
+        );
+        <Component as snapshot::Guest>::enter_call(caller());
+        expected.enter_call(caller_from_wit(caller()));
+        for r in ["f.png", "x.html", "../f.png", "module:a.png"] {
+            assert_eq!(
+                resolve(r),
+                expected
+                    .resolve_asset(r)
+                    .map(asset_to_wit)
+                    .map_err(diagnostic_to_wit),
+                "{r}"
+            );
+        }
+        let a = resolve("f.png").expect("resolves");
+        assert_eq!(
+            (a.url.as_str(), a.mime.as_str(), a.bytes, a.width, a.height),
+            ("f.png", "image/png", 9, Some(4), Some(3))
+        );
+        let _ = <Component as snapshot::Guest>::exit_call();
     }
 
     #[test]

@@ -33,7 +33,8 @@ use model::effective::{EffectiveManifest, MAX_CHAIN_LEN, fold};
 use model::header::{E_ENV, E_HEADER_TYPE};
 use model::validate;
 use model::{
-    Diagnostic, EntryPath, Header, Manifest, ModuleRef, ModulesLock, Origin, SafePath, SiteConfig,
+    Diagnostic, EntryPath, Header, LockRow, Manifest, ModuleId, ModuleRef, ModulesLock, Origin,
+    SafePath, SiteConfig,
 };
 use serde_json::Value;
 
@@ -412,6 +413,10 @@ impl IndexedEntry {
     }
 }
 
+/// A module chain, child first: each manifest with its `(id, version)`
+/// key in [`SiteIndex::manifests`].
+pub(crate) type Chain<'s> = Vec<(&'s (String, String), &'s Manifest)>;
+
 /// A manifest as parsed (later phases resolve module chains from these).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ManifestEntry {
@@ -788,45 +793,11 @@ impl SiteIndex {
                 r.id, row.version
             )));
         }
-        let mut chain: Vec<&Manifest> = Vec::new();
-        let mut seen = BTreeSet::new();
-        let (mut id, mut version) = (r.id.clone(), row.version.clone());
-        loop {
-            if !seen.insert(id.clone()) {
-                return Err(fail(format!(
-                    "{reference}: the parent chain has a cycle at {id}"
-                )));
-            }
-            if chain.len() >= MAX_CHAIN_LEN {
-                return Err(fail(format!(
-                    "{reference}: the parent chain is longer than {MAX_CHAIN_LEN} modules"
-                )));
-            }
-            let m = self
-                .manifests
-                .get(&(id.to_string(), version.to_string()))
-                .and_then(|m| m.parsed.as_ref())
-                .ok_or_else(|| {
-                    fail(format!("{reference}: {id} {version} has no valid manifest"))
-                })?;
-            chain.push(m);
-            let Some(parent) = &m.module.parent else {
-                break;
-            };
-            let prow = lock.get(&parent.id).ok_or_else(|| {
-                fail(format!(
-                    "{reference}: {id}'s parent {} isn't in modules.lock",
-                    parent.id
-                ))
-            })?;
-            if !parent.version.matches(&prow.version) {
-                return Err(fail(format!(
-                    "{reference}: {id} needs its parent {} {}, but modules.lock uses {}",
-                    parent.id, parent.version, prow.version
-                )));
-            }
-            (id, version) = (parent.id.clone(), prow.version.clone());
-        }
+        let chain: Vec<&Manifest> = self
+            .chain(reference, lock, row)?
+            .into_iter()
+            .map(|(_, m)| m)
+            .collect();
         // Install checked these (01 §2.1), but a snapshot can be
         // hand-edited, and both reach the page: custom element names widen
         // the `module` sanitizer profile (04 M6), and added check ids name
@@ -847,6 +818,77 @@ impl SiteIndex {
             }
         }
         fold(&chain).map_err(|e| fail(format!("{reference}: {e}")))
+    }
+
+    /// The module `id` at the lock's version, then each parent at the
+    /// lock's version, which must match the parent's range (01 §2.3,
+    /// §2.4): the order of `module:` asset lookups (requirement M5; 01
+    /// §2.4 "Assets": the child first, then its ancestors). Each with its
+    /// `(id, version)` key in the snapshot's manifests.
+    pub(crate) fn module_chain(&self, id: &str) -> Result<Chain<'_>, Box<Diagnostic>> {
+        let fail = |m: String| Box::new(rc_error(E_ASSEMBLY_MODULE, m));
+        let shown = crate::diag::shown_code(id);
+        let mid = ModuleId::parse(id).map_err(|e| fail(format!("module {shown}: {e}")))?;
+        let lock = self
+            .lock
+            .as_ref()
+            .ok_or_else(|| fail(format!("{shown}: the site has no usable modules.lock")))?;
+        let row = lock
+            .get(&mid)
+            .ok_or_else(|| fail(format!("{shown}: {mid} isn't in modules.lock")))?;
+        self.chain(&mid.to_string(), lock, row)
+    }
+
+    /// The chain from the lock's `start` row up through its parents
+    /// (01 §2.4), each a parsed manifest of the snapshot; `reference`
+    /// names the chain in errors.
+    fn chain<'s>(
+        &'s self,
+        reference: &str,
+        lock: &ModulesLock,
+        start: &LockRow,
+    ) -> Result<Chain<'s>, Box<Diagnostic>> {
+        let fail = |m: String| Box::new(rc_error(E_ASSEMBLY_MODULE, m));
+        let mut chain = Vec::new();
+        let mut seen = BTreeSet::new();
+        let (mut id, mut version) = (start.id.clone(), start.version.clone());
+        loop {
+            if !seen.insert(id.clone()) {
+                return Err(fail(format!(
+                    "{reference}: the parent chain has a cycle at {id}"
+                )));
+            }
+            if chain.len() >= MAX_CHAIN_LEN {
+                return Err(fail(format!(
+                    "{reference}: the parent chain is longer than {MAX_CHAIN_LEN} modules"
+                )));
+            }
+            let (key, m) = self
+                .manifests
+                .get_key_value(&(id.to_string(), version.to_string()))
+                .and_then(|(k, m)| Some((k, m.parsed.as_ref()?)))
+                .ok_or_else(|| {
+                    fail(format!("{reference}: {id} {version} has no valid manifest"))
+                })?;
+            chain.push((key, m));
+            let Some(parent) = &m.module.parent else {
+                break;
+            };
+            let prow = lock.get(&parent.id).ok_or_else(|| {
+                fail(format!(
+                    "{reference}: {id}'s parent {} isn't in modules.lock",
+                    parent.id
+                ))
+            })?;
+            if !parent.version.matches(&prow.version) {
+                return Err(fail(format!(
+                    "{reference}: {id} needs its parent {} {}, but modules.lock uses {}",
+                    parent.id, parent.version, prow.version
+                )));
+            }
+            (id, version) = (parent.id.clone(), prow.version.clone());
+        }
+        Ok(chain)
     }
 
     /// The folded manifest of `e`'s module (01 §2.4), resolved when the

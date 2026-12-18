@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "profile": "publish",
+  "config": "url = \"https://example.org/\"\ntitle = \"Margins\"\nlang = \"en\"\ncitation-style = \"chicago\"\ndefault-image = \"media/site.png\"\n",
+  "lock": "version = 1\n\n[[module]]\nid = \"t.kid\"\nversion = \"0.3.1\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nsource = \"package\"\n\n[[module]]\nid = \"t.root\"\nversion = \"1.2.0\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\nsource = \"package\"\n",
+  "manifests": [
+    {
+      "id": "t.kid",
+      "version": "0.3.1",
+      "source": "[module]\nid = \"t.kid\"\nversion = \"0.3.1\"\nparent = { id = \"t.root\", version = \"^1.1\" }\nhost-api = \"^0.1\"\nformat = \"kid/1\"\n",
+      "assets": [
+        {
+          "path": "icons/kid.png",
+          "bytes": 300,
+          "mime": "image/png",
+          "width": 24,
+          "height": 24
+        },
+        {
+          "path": "icons/rss.svg",
+          "bytes": 400,
+          "mime": "image/svg+xml",
+          "width": 32,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "id": "t.root",
+      "version": "1.2.0",
+      "source": "[module]\nid = \"t.root\"\nversion = \"1.2.0\"\nhost-api = \"^0.1\"\nformat = \"root/1\"\n\n[renderer]\nwasm = \"renderer.wasm\"\nsha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n",
+      "assets": [
+        {
+          "path": "icons/rss.svg",
+          "bytes": 200,
+          "mime": "image/svg+xml",
+          "width": 16,
+          "height": 16
+        },
+        {
+          "path": "icons/feed.xml",
+          "bytes": 100,
+          "mime": "application/xml"
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "path": "_source/blog/fig.png",
+      "bytes": 2048,
+      "mime": "image/png",
+      "width": 800,
+      "height": 600
+    },
+    {
+      "path": "_source/blog/Fig.png",
+      "bytes": 2048,
+      "mime": "image/png",
+      "width": 10,
+      "height": 10
+    },
+    {
+      "path": "_source/blog/hero.jpg",
+      "bytes": 2048,
+      "mime": "image/jpeg",
+      "width": 1200,
+      "height": 630
+    },
+    {
+      "path": "_source/blog/img/b c.png",
+      "bytes": 2048,
+      "mime": "image/png",
+      "width": 320,
+      "height": 240
+    },
+    {
+      "path": "_source/blog/clip.mp4",
+      "bytes": 2048,
+      "mime": "video/mp4",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "path": "_source/blog/page.html",
+      "bytes": 2048,
+      "mime": "text/html"
+    },
+    {
+      "path": "_source/cover.png",
+      "bytes": 2048,
+      "mime": "image/png",
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "path": "_source/media/site.png",
+      "bytes": 2048,
+      "mime": "image/png",
+      "width": 1200,
+      "height": 630
+    },
+    "_source/blog/old.png"
+  ],
+  "entries": [
+    {
+      "path": "_source/blog/on-margins.md",
+      "source": "+++\nid = \"margins\"\nmodule = \"t.kid@0\"\ndate = 2026-12-01\nimage = \"hero.jpg\"\ntags = [\"m\"]\n+++\n::: title\nT\n:::\n::: body\n![A figure](fig.png)\n\nText ![](img/b%20c.png \"Two\") and ![far](https://example.org/x.png).\n:::\n"
+    },
+    {
+      "path": "_source/blog/notes.md",
+      "source": "+++\nid = \"notes\"\nmodule = \"t.kid@0\"\ndate = 2026-12-05\n+++\n::: title\nT\n:::\n::: body\nNo pictures.\n:::\n"
+    },
+    {
+      "path": "_source/blog/bad.md",
+      "source": "+++\nid = \"bad\"\nmodule = \"t.kid@0\"\n+++\n::: title\nT\n:::\n::: body\n![](page.html) ![](gone.png) ![](../cover.png)\n:::\n"
+    },
+    {
+      "path": "_source/blog/clash.md",
+      "source": "+++\nid = \"clash\"\nmodule = \"t.kid@0\"\n+++\n::: title\nT\n:::\n::: body\n![](Fig.png) ![](fig.png)\n:::\n"
+    },
+    {
+      "path": "_source/blog/draft.md",
+      "source": "+++\nid = \"draft\"\nmodule = \"t.kid@0\"\ndraft = true\ndate = 2026-12-09\n+++\n::: title\nT\n:::\n::: body\n![](fig.png)\n:::\n"
+    },
+    {
+      "path": "_source/index.md",
+      "source": "+++\nid = \"home\"\nmodule = \"t.root@1\"\n+++\n::: title\nT\n:::\n::: body\n![Cover](cover.png)\n:::\n"
+    }
+  ]
+}
