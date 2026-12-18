@@ -91,6 +91,7 @@ So `![45](cite:smith2020)` and `![p. 45](cite:smith2020)` give the same result, 
 | `E-REF-MISSING` | A citation (or an excerpt's `ref`) names a key that isn't in the `references` part. A key whose item is invalid counts as present, so it isn't reported twice. |
 | `W-REF-UNUSED` | A valid reference that no citation and no excerpt uses. It still appears in the bibliography. |
 | `E-BUDGET` | The entry has more than 250 references, more than 500 citations, or more than 100 citations in one group. A module's `refs` value over 1 MiB is refused too. |
+| `E-CITE-ENGINE` | The citation style couldn't be loaded from the styles built into render-core. Nothing you wrote causes it: the styles ship with render-core and a test loads both, so it means a bug. |
 
 Citation syntax errors use the embed codes, described in [annotations](annotations.md): `E-EMBED-SYNTAX` (a `cite:` destination that isn't `cite:KEY`) and `E-EMBED-PART` (a citation outside the body).
 
@@ -132,7 +133,7 @@ Citation syntax errors use the embed codes, described in [annotations](annotatio
 
 ## Requirement IDs
 
-B1, B4, B5, B6, DEC-15 (adjacent APA citations), DEC-16 (Hayagriva, locators, date refusals), DEC-23; spec §7.3 (citations), §7.4 (references), N-CITE, N-CITE-GROUP. Resource limit: 04 M9.
+B1, B4, B5, B6, DEC-15 (adjacent APA citations), DEC-16 (Hayagriva, locators, date refusals), DEC-23, DEC-27 (styles, E-CITE-ENGINE, caps); spec §7.3 (citations), §7.4 (references), N-CITE, N-CITE-GROUP. Resource limit: 04 M9.
 
 ## Security notes
 
