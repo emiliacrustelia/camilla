@@ -19,6 +19,11 @@ pub(crate) fn be_u32_at(b: &[u8], at: usize) -> Option<u32> {
     array_at(b, at).map(u32::from_be_bytes)
 }
 
+/// A little-endian `u32` at `at`.
+pub(crate) fn le_u32_at(b: &[u8], at: usize) -> Option<u32> {
+    array_at(b, at).map(u32::from_le_bytes)
+}
+
 /// Converts a length or offset read from the file. On 64-bit targets this
 /// never fails; on smaller ones a value that does not fit is out of range
 /// for any buffer anyway.

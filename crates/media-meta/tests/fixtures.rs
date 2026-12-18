@@ -210,3 +210,66 @@ fn dec19_png_clean_control_is_byte_identical() {
     assert_eq!(strip(&src, StripOptions::default()).expect("strip"), src);
     assert_eq!(strip(&src, ALL).expect("strip"), src);
 }
+
+/// Checks that only bytes inside `EXIF` and `XMP ` chunk data differ, and
+/// every other chunk (VP8X, ICCP, VP8L) is byte-identical.
+fn assert_webp_in_place(src: &[u8], out: &[u8]) {
+    assert_eq!(out.len(), src.len());
+    let (a, b) = (webp_chunks(src), webp_chunks(out));
+    assert_eq!(a.len(), b.len());
+    for ((fa, ra), (fb, rb)) in a.iter().zip(&b) {
+        assert_eq!((fa, ra), (fb, rb), "chunk layout");
+        if fa != b"EXIF" && fa != b"XMP " {
+            assert_eq!(src[ra.clone()], out[rb.clone()], "{fa:?}");
+        }
+    }
+    // Outside the chunk data (RIFF and chunk headers) nothing changed.
+    let mut outside_a = src.to_vec();
+    let mut outside_b = out.to_vec();
+    for (_, r) in &a {
+        outside_a[r.clone()].fill(0);
+        outside_b[r.clone()].fill(0);
+    }
+    assert_eq!(outside_a, outside_b);
+}
+
+#[test]
+fn m12b_webp_detection_matches_s12() {
+    let f = scan(&fixture("sensitive.webp")).expect("scan");
+    assert_eq!(s12_counts(&f), [10, 6, 3, 6, 4]);
+    let containers: Vec<&str> = f.iter().map(|x| x.container.as_str()).collect();
+    for c in ["EXIF chunk", "XMP chunk"] {
+        assert!(containers.contains(&c), "{c}");
+    }
+}
+
+#[test]
+fn m12b_webp_gps_stripped_losslessly() {
+    let src = fixture("sensitive.webp");
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    assert_stripped(&src, &out);
+    assert_webp_in_place(&src, &out);
+    assert_eq!(webp_data(&out, b"VP8L"), webp_data(&src, b"VP8L"));
+    assert_eq!(orientation(&out).expect("o").exif, Some(6));
+}
+
+#[test]
+fn d10_webp_author_credit_kept_by_default_removed_when_ticked() {
+    let src = fixture("sensitive.webp");
+    let out = strip(&src, StripOptions::default()).expect("strip");
+    assert_eq!(
+        of_kind(&scan(&out).expect("rescan"), FindingKind::AuthorCredit).len(),
+        4
+    );
+    let all = assert_stripped_all(&src);
+    assert_webp_in_place(&src, &all);
+}
+
+#[test]
+fn dec19_webp_clean_control_is_byte_identical() {
+    let src = fixture("clean.webp");
+    assert!(scan(&src).expect("scan").is_empty());
+    assert_eq!(orientation(&src).expect("o").exif, Some(6));
+    assert_eq!(strip(&src, StripOptions::default()).expect("strip"), src);
+    assert_eq!(strip(&src, ALL).expect("strip"), src);
+}
