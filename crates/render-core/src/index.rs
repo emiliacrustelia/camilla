@@ -43,8 +43,123 @@ use crate::envelope::PartName;
 use crate::json::{self, header_json};
 use crate::markdown::{self, AtomKind, Markdown};
 use crate::render;
-use crate::snapshot::{Delta, IndexProfile, Op, Snapshot, VERSION};
+use crate::snapshot::{Delta, FileInfo, FileItem, IndexProfile, Op, Snapshot, VERSION};
 use crate::{EntrySummary, Profile};
+
+/// A file's size, media type and pixel dimensions, as the snapshot gives
+/// them (phase 13; 01 §3.4, R7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FileMeta {
+    pub bytes: u64,
+    pub mime: String,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl FileMeta {
+    /// Width and height, when the snapshot gives both and neither is 0:
+    /// what an `<img>`'s `width` and `height` take (R7, DEC-15).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "image attributes use it from the next commit")
+    )]
+    pub(crate) fn size(&self) -> Option<(u32, u32)> {
+        match (self.width, self.height) {
+            (Some(w), Some(h)) if w > 0 && h > 0 => Some((w, h)),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `m` is a bare media type, `type/subtype` in RFC 6838's
+/// restricted-name characters, at most 127 bytes: modules get it back
+/// from `assets.resolve`, so it is checked like any other host input.
+fn mime_ok(m: &str) -> bool {
+    let token = |s: &str| {
+        !s.is_empty()
+            && s.bytes().all(|b| {
+                b.is_ascii_alphanumeric()
+                    || matches!(
+                        b,
+                        b'!' | b'#' | b'$' | b'&' | b'^' | b'_' | b'.' | b'+' | b'-'
+                    )
+            })
+    };
+    m.len() <= 127 && m.split_once('/').is_some_and(|(t, s)| token(t) && token(s))
+}
+
+/// [`FileMeta`] from a snapshot item, or why it is refused.
+fn file_meta(info: &FileInfo) -> Result<FileMeta, Vec<Diagnostic>> {
+    if !mime_ok(&info.mime) {
+        return Err(snapshot_error(format!(
+            "file {:?}: mime {:?} isn't a media type (type/subtype)",
+            info.path, info.mime
+        )));
+    }
+    Ok(FileMeta {
+        bytes: info.bytes,
+        mime: info.mime.clone(),
+        width: info.width,
+        height: info.height,
+    })
+}
+
+/// Adds `path` to `map` with `meta`; a path listed twice must carry the
+/// same metadata both times, so the state doesn't depend on which listing
+/// came last.
+fn insert_once(
+    map: &mut BTreeMap<String, Option<FileMeta>>,
+    path: String,
+    meta: Option<FileMeta>,
+) -> Result<(), Vec<Diagnostic>> {
+    match map.get(&path) {
+        Some(old) if *old != meta => Err(snapshot_error(format!(
+            "file {path:?} is listed twice with different metadata"
+        ))),
+        Some(_) => Ok(()),
+        None => {
+            map.insert(path, meta);
+            Ok(())
+        }
+    }
+}
+
+/// Every listed file, and the metadata of those that carry it.
+type Files = (BTreeSet<String>, BTreeMap<String, FileMeta>);
+
+/// The `files` list: every path (safe, under `_source/`), and the metadata
+/// of those that carry it (phase 13).
+fn file_list(items: &[FileItem]) -> Result<Files, Vec<Diagnostic>> {
+    let mut all = BTreeMap::new();
+    for item in items {
+        let path = file_path(item.path())?;
+        let meta = match item {
+            FileItem::Path(_) => None,
+            FileItem::Meta(info) => Some(file_meta(info)?),
+        };
+        insert_once(&mut all, path, meta)?;
+    }
+    let files = all.keys().cloned().collect();
+    let meta = all.into_iter().filter_map(|(p, m)| Some((p, m?))).collect();
+    Ok((files, meta))
+}
+
+/// A manifest's `assets`: package-relative safe paths with their metadata
+/// (requirement M5; phase 13).
+fn asset_list(
+    id: &str,
+    version: &str,
+    items: &[FileInfo],
+) -> Result<BTreeMap<String, FileMeta>, Vec<Diagnostic>> {
+    let mut all = BTreeMap::new();
+    for info in items {
+        let safe = SafePath::parse(&info.path).map_err(|e| {
+            snapshot_error(format!("{id}@{version}: asset path {:?}: {e}", info.path))
+        })?;
+        insert_once(&mut all, safe.as_str().to_owned(), Some(file_meta(info)?))?;
+    }
+    Ok(all.into_iter().filter_map(|(p, m)| Some((p, m?))).collect())
+}
 
 /// An entry's module can't be resolved through the site lock to a folded
 /// manifest chain (01 §2.4; phase 12).
@@ -302,6 +417,8 @@ impl IndexedEntry {
 pub(crate) struct ManifestEntry {
     pub parsed: Option<Manifest>,
     diagnostic: Option<Diagnostic>,
+    /// Its assets by package-relative path (requirement M5; phase 13).
+    pub assets: BTreeMap<String, FileMeta>,
 }
 
 /// The SiteIndex.
@@ -317,6 +434,8 @@ pub(crate) struct SiteIndex {
     pub manifests: BTreeMap<(String, String), ManifestEntry>,
     /// Every file under `_source/`.
     pub files: BTreeSet<String>,
+    /// The metadata of the files that carry it (phase 13).
+    pub meta: BTreeMap<String, FileMeta>,
     // Derived by `rebuild`.
     /// ID -> logical path of the entry that keeps it.
     by_id: BTreeMap<String, String>,
@@ -370,7 +489,12 @@ fn parse_lock(source: Option<&str>) -> (Option<ModulesLock>, Option<Diagnostic>)
     }
 }
 
-fn parse_manifest(id: &str, version: &str, source: &str) -> ManifestEntry {
+fn parse_manifest(
+    id: &str,
+    version: &str,
+    source: &str,
+    assets: BTreeMap<String, FileMeta>,
+) -> ManifestEntry {
     let (parsed, diagnostic) = match Manifest::parse(source) {
         Ok(m) if m.module.id.to_string() == id && m.module.version.to_string() == version => {
             (Some(m), None)
@@ -387,7 +511,11 @@ fn parse_manifest(id: &str, version: &str, source: &str) -> ManifestEntry {
         ),
         Err(d) => (None, Some(d.with_origin(Origin::RenderCore))),
     };
-    ManifestEntry { parsed, diagnostic }
+    ManifestEntry {
+        parsed,
+        diagnostic,
+        assets,
+    }
 }
 
 impl SiteIndex {
@@ -413,10 +541,7 @@ impl SiteIndex {
             }
             entries.insert(key, IndexedEntry::parse(&e.path, path, e.source));
         }
-        let mut files = BTreeSet::new();
-        for f in &snap.files {
-            files.insert(file_path(f)?);
-        }
+        let (files, meta) = file_list(&snap.files)?;
         let mut manifests = BTreeMap::new();
         for m in snap.manifests {
             let key = (m.id.clone(), m.version.clone());
@@ -426,7 +551,8 @@ impl SiteIndex {
                     m.id, m.version
                 )));
             }
-            manifests.insert(key, parse_manifest(&m.id, &m.version, &m.source));
+            let assets = asset_list(&m.id, &m.version, &m.assets)?;
+            manifests.insert(key, parse_manifest(&m.id, &m.version, &m.source, assets));
         }
         let (config, config_error) = parse_config(snap.config.as_deref());
         let (lock, lock_error) = parse_lock(snap.lock.as_deref());
@@ -439,6 +565,7 @@ impl SiteIndex {
             lock_error,
             manifests,
             files,
+            meta,
             by_id: BTreeMap::new(),
             effective: BTreeMap::new(),
             diagnostics: Vec::new(),
@@ -468,8 +595,9 @@ impl SiteIndex {
             .collect();
         let mut config: Option<String> = None;
         let mut lock: Option<String> = None;
-        let mut manifest_ops: BTreeMap<(String, String), Option<String>> = BTreeMap::new();
-        let mut files: Option<BTreeSet<String>> = None;
+        type Staged = (String, BTreeMap<String, FileMeta>);
+        let mut manifest_ops: BTreeMap<(String, String), Option<Staged>> = BTreeMap::new();
+        let mut files: Option<Files> = None;
         for op in delta.ops {
             match op {
                 Op::PutEntry { path, source } => {
@@ -506,8 +634,10 @@ impl SiteIndex {
                     id,
                     version,
                     source,
+                    assets,
                 } => {
-                    manifest_ops.insert((id, version), Some(source));
+                    let assets = asset_list(&id, &version, &assets)?;
+                    manifest_ops.insert((id, version), Some((source, assets)));
                 }
                 Op::RemoveManifest { id, version } => {
                     let key = (id, version);
@@ -524,11 +654,7 @@ impl SiteIndex {
                     manifest_ops.insert(key, None);
                 }
                 Op::PutFiles { files: list } => {
-                    let mut set = BTreeSet::new();
-                    for f in &list {
-                        set.insert(file_path(f)?);
-                    }
-                    files = Some(set);
+                    files = Some(file_list(&list)?);
                 }
             }
         }
@@ -552,8 +678,8 @@ impl SiteIndex {
         }
         for ((id, version), op) in manifest_ops {
             match op {
-                Some(src) => {
-                    let m = parse_manifest(&id, &version, &src);
+                Some((src, assets)) => {
+                    let m = parse_manifest(&id, &version, &src, assets);
                     self.manifests.insert((id, version), m);
                 }
                 None => {
@@ -561,8 +687,9 @@ impl SiteIndex {
                 }
             }
         }
-        if let Some(set) = files {
+        if let Some((set, meta)) = files {
             self.files = set;
+            self.meta = meta;
         }
         self.rebuild();
         Ok(())
@@ -1031,5 +1158,199 @@ mod module_tests {
             assert_eq!(d.code, E_ASSEMBLY_MODULE);
             assert!(d.message.contains(want), "{m}: {}", d.message);
         }
+    }
+}
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    const ROOT: &str = "[module]\nid = \"t.root\"\nversion = \"1.2.0\"\nhost-api = \"^0.1\"\n\
+        format = \"root/1\"\n[renderer]\nwasm = \"renderer.wasm\"\n\
+        sha256 = \"0000000000000000000000000000000000000000000000000000000000000000\"\n";
+
+    fn load(files: Value, assets: Value) -> Result<SiteIndex, Vec<Diagnostic>> {
+        let snap = json!({
+            "version": 1, "profile": "publish", "files": files,
+            "manifests": [{"id": "t.root", "version": "1.2.0", "source": ROOT, "assets": assets}],
+        });
+        SiteIndex::load(&serde_json::to_vec(&snap).unwrap_or_default())
+    }
+
+    fn png(path: &str) -> Value {
+        json!({"path": path, "bytes": 12345, "mime": "image/png", "width": 800, "height": 600})
+    }
+
+    /// `png(path)` with `extra`'s fields set.
+    fn png_with(path: &str, extra: Value) -> Value {
+        let mut v = png(path);
+        if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+            o.extend(e.clone());
+        }
+        v
+    }
+
+    fn manifest(i: &SiteIndex) -> &ManifestEntry {
+        i.manifests
+            .get(&("t.root".to_owned(), "1.2.0".to_owned()))
+            .expect("manifest")
+    }
+
+    /// R7, 01 §3.4 (phase 13): a `files` item is a path or an object with
+    /// the file's metadata; both are files, only the object has metadata.
+    #[test]
+    fn r7_file_items_carry_metadata() {
+        let i = load(
+            json!([
+                "_source/_site/config.toml",
+                png("_source/blog/fig.png"),
+                {"path": "_source/blog/a.pdf", "bytes": 9, "mime": "application/pdf"}
+            ]),
+            json!([]),
+        )
+        .expect("loads");
+        assert_eq!(
+            i.files.iter().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "_source/_site/config.toml",
+                "_source/blog/a.pdf",
+                "_source/blog/fig.png"
+            ]
+        );
+        let fig = i.meta.get("_source/blog/fig.png").expect("metadata");
+        assert_eq!((fig.bytes, fig.mime.as_str()), (12345, "image/png"));
+        assert_eq!(fig.size(), Some((800, 600)));
+        let pdf = i.meta.get("_source/blog/a.pdf").expect("metadata");
+        assert_eq!((pdf.width, pdf.height, pdf.size()), (None, None, None));
+        assert!(!i.meta.contains_key("_source/_site/config.toml"));
+        // A zero dimension is no size for an `<img>`.
+        let i = load(
+            json!([png_with("_source/z.png", json!({"width": 0}))]),
+            json!([]),
+        )
+        .expect("loads");
+        assert_eq!(i.meta.get("_source/z.png").and_then(FileMeta::size), None);
+    }
+
+    /// Requirement M5, 04 M8 (phase 13): a manifest's assets are
+    /// package-relative safe paths with metadata.
+    #[test]
+    fn m5_manifest_assets_load() {
+        let i = load(json!([]), json!([png("icons/rss.png")])).expect("loads");
+        assert_eq!(
+            manifest(&i)
+                .assets
+                .get("icons/rss.png")
+                .and_then(FileMeta::size),
+            Some((800, 600))
+        );
+    }
+
+    /// 04 M8, M9 (phase 13): the snapshot refuses metadata it can't trust:
+    /// unknown fields, a missing size, a media type that isn't a bare
+    /// `type/subtype`, a negative dimension, an unsafe asset path, and one
+    /// path with two different metadata.
+    #[test]
+    fn m8_bad_metadata_is_refused() {
+        let none = json!([]);
+        let cases = [
+            (
+                json!([png_with("_source/a.png", json!({"colour": "red"}))]),
+                none.clone(),
+                "colour",
+            ),
+            (
+                json!([{"path": "_source/a.png", "mime": "image/png"}]),
+                none.clone(),
+                "bytes",
+            ),
+            (
+                json!([png_with("_source/a.png", json!({"mime": "image/png; x=1"}))]),
+                none.clone(),
+                "media type",
+            ),
+            (
+                json!([png_with("_source/a.png", json!({"mime": "png"}))]),
+                none.clone(),
+                "media type",
+            ),
+            (
+                json!([png_with("_source/a.png", json!({"width": -1}))]),
+                none.clone(),
+                "-1",
+            ),
+            (json!([42]), none.clone(), "a path, or an object"),
+            (json!([png("/abs.png")]), none.clone(), "file path"),
+            (none.clone(), json!([png("../x.png")]), "asset path"),
+            (none.clone(), json!([png("/x.png")]), "asset path"),
+            (none.clone(), json!(["x.png"]), "invalid type"),
+            (
+                json!([
+                    png("_source/a.png"),
+                    png_with("_source/a.png", json!({"bytes": 1}))
+                ]),
+                none.clone(),
+                "listed twice",
+            ),
+            (
+                json!(["_source/a.png", png("_source/a.png")]),
+                none.clone(),
+                "listed twice",
+            ),
+            (
+                none.clone(),
+                json!([png("a.png"), png_with("a.png", json!({"bytes": 2}))]),
+                "listed twice",
+            ),
+        ];
+        for (files, assets, want) in cases {
+            let e = load(files.clone(), assets.clone()).expect_err(want);
+            assert_eq!(e[0].code, E_SNAPSHOT, "{files} {assets}");
+            assert!(e[0].message.contains(want), "{want}: {}", e[0].message);
+        }
+        // The same listing twice is one file, as before metadata.
+        let i = load(json!([png("_source/a.png"), png("_source/a.png")]), none).expect("loads");
+        assert_eq!(i.files.len(), 1);
+    }
+
+    /// 05 S1 (phase 13): `put-files` and `put-manifest` carry metadata and
+    /// assets, and the delta leaves the state a full load of the result
+    /// gives; a refused item changes nothing.
+    #[test]
+    fn s1_metadata_delta_equals_reload() {
+        let before = load(json!(["_source/a.png"]), json!([])).expect("loads");
+        let after = load(
+            json!([png("_source/a.png"), "_source/b.txt"]),
+            json!([png("icons/rss.png")]),
+        )
+        .expect("loads");
+        let delta = json!({"version": 1, "ops": [
+            {"op": "put-files", "files": [png("_source/a.png"), "_source/b.txt"]},
+            {"op": "put-manifest", "id": "t.root", "version": "1.2.0", "source": ROOT,
+             "assets": [png("icons/rss.png")]},
+        ]});
+        let mut i = before.clone();
+        i.apply(&serde_json::to_vec(&delta).unwrap_or_default())
+            .expect("applies");
+        assert_eq!(i, after);
+        let bad = json!({"version": 1, "ops": [
+            {"op": "put-files", "files": []},
+            {"op": "put-manifest", "id": "t.root", "version": "1.2.0", "source": ROOT,
+             "assets": [png("../x.png")]},
+        ]});
+        assert!(
+            i.apply(&serde_json::to_vec(&bad).unwrap_or_default())
+                .is_err()
+        );
+        assert_eq!(i, after);
+        // A manifest put without assets has none.
+        let bare = json!({"version": 1, "ops": [
+            {"op": "put-manifest", "id": "t.root", "version": "1.2.0", "source": ROOT},
+        ]});
+        i.apply(&serde_json::to_vec(&bare).unwrap_or_default())
+            .expect("applies");
+        assert!(manifest(&i).assets.is_empty());
+        assert_ne!(i, after);
     }
 }
