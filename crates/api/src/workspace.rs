@@ -599,6 +599,15 @@ impl Workspace {
             self.reload().await;
         }
     }
+
+    /// The header of an entry's source, when its front matter reads, with
+    /// no render-core call: the entry list's `draft`, and the checks of
+    /// `adopt` and `move` (plan G).
+    pub fn header(source: &str) -> Option<model::header::Header> {
+        front_matter(source)
+            .and_then(|fm| model::header::Header::parse(fm).ok())
+            .map(|(h, _)| h)
+    }
 }
 
 fn parsed(json: &str) -> Parsed {
