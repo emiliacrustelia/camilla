@@ -24,6 +24,7 @@ import {
   MAX_MODULE_DIAGNOSTICS,
   MAX_OUTPUT_BYTES,
   MAX_OUTPUT_MAIN_BYTES,
+  MAX_RETURN_BYTES,
 } from "./budget";
 import type { BundleModule, Diagnostic, GlueUrls } from "./worker-protocol";
 
@@ -318,6 +319,8 @@ export interface Call {
   readonly instances: WebAssembly.Instance[];
   /** The first `content.annotated` numbers, for the margin UI. */
   numbers: string | null;
+  /** Bytes returned to the call's modules so far ([`returnedBytes`]). */
+  returned: number;
 }
 
 export interface HostOptions {
@@ -327,9 +330,65 @@ export interface HostOptions {
   readonly onFrame?: (module: string | null) => void;
   /** render-core trapped: rebuild it before the next call. */
   readonly onRenderCoreTrap: () => void;
+  /** The return cap; tests lower it. Default [`MAX_RETURN_BYTES`]. */
+  readonly returnLimit?: number;
 }
 
 const PACKAGE = "site:module/";
+
+/** The UTF-8 length of `s`, as jco encodes it (a lone surrogate becomes
+ *  U+FFFD, three bytes). */
+function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) {
+      n += 1;
+    } else if (c < 0x800) {
+      n += 2;
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const d = s.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        n += 4;
+        i += 1;
+      } else {
+        n += 3;
+      }
+    } else {
+      n += 3;
+    }
+  }
+  return n;
+}
+
+/** The bytes a value carries into a module (04 M9): the UTF-8 length of
+ *  every string and the length of every byte list, as module-host's
+ *  `Returned` counts them. jco gives an enum case as a string, so enum
+ *  names count here too: a few bytes more than the server counts, never
+ *  fewer. */
+export function returnedBytes(v: unknown): number {
+  if (typeof v === "string") {
+    return utf8Length(v);
+  }
+  if (ArrayBuffer.isView(v)) {
+    return v.byteLength;
+  }
+  if (Array.isArray(v)) {
+    let n = 0;
+    for (const x of v as unknown[]) {
+      n += returnedBytes(x);
+    }
+    return n;
+  }
+  if (typeof v === "object" && v !== null) {
+    let n = 0;
+    for (const x of Object.values(v)) {
+      n += returnedBytes(x);
+    }
+    return n;
+  }
+  return 0;
+}
 
 export class ModuleHost {
   readonly #o: HostOptions;
@@ -374,6 +433,22 @@ export class ModuleHost {
     }
   }
 
+  /** Counts `v` against the call's return cap; past it the call stops
+   *  with `E-BUDGET-RETURN`, as module-host's `charge` does. */
+  #charge(call: Call, m: Loaded, v: unknown): void {
+    call.returned += returnedBytes(v);
+    const limit = this.#o.returnLimit ?? MAX_RETURN_BYTES;
+    if (call.returned > limit) {
+      throw new Stopped(
+        hostError(
+          "E-BUDGET-RETURN",
+          `module ${m.id} received more than ${String(limit)} bytes from the host while rendering ${call.instance}`,
+          null,
+        ),
+      );
+    }
+  }
+
   #guardRc<T>(f: () => T): T {
     try {
       return f();
@@ -386,15 +461,25 @@ export class ModuleHost {
   }
 
   /** render-core's interface for a module: each function passed through,
-   *  a trap marking render-core poisoned. */
-  #through(iface: Fns, call: Call, name: string): Fns {
+   *  a trap marking render-core poisoned, and what it returns (an `err`'s
+   *  payload too) counted against the return cap. */
+  #through(iface: Fns, call: Call, name: string, m: Loaded): Fns {
     const out: Fns = {};
     for (const [fname, fn] of Object.entries(iface)) {
       if (typeof fn !== "function") {
         continue;
       }
       out[fname] = (...args: never[]) => {
-        const r = this.#guardRc(() => fn(...args));
+        let r: unknown;
+        try {
+          r = this.#guardRc(() => fn(...args));
+        } catch (e) {
+          if (hasPayload(e)) {
+            this.#charge(call, m, e.payload);
+          }
+          throw e;
+        }
+        this.#charge(call, m, r);
         if (name === "content" && fname === "annotated" && call.numbers === null) {
           const numbers = (r as { numbers?: unknown }).numbers;
           if (typeof numbers === "string") {
@@ -410,11 +495,11 @@ export class ModuleHost {
   #instantiate(call: Call, m: Loaded): unknown {
     const rc = this.#o.rc();
     const provided: Record<string, object> = {
-      content: this.#through(rc.content, call, "content"),
-      site: this.#through(rc.site, call, "site"),
-      assets: this.#through(rc.assets, call, "assets"),
-      transclusion: this.#through(rc.transclusion, call, "transclusion"),
-      diagnostics: this.#through(rc.diagnostics, call, "diagnostics"),
+      content: this.#through(rc.content, call, "content", m),
+      site: this.#through(rc.site, call, "site", m),
+      assets: this.#through(rc.assets, call, "assets", m),
+      transclusion: this.#through(rc.transclusion, call, "transclusion", m),
+      diagnostics: this.#through(rc.diagnostics, call, "diagnostics", m),
       parent: this.#parent(call, m),
     };
     // Only what the manifest asks for (01 §4.2); `types` has no functions.
@@ -477,7 +562,11 @@ export class ModuleHost {
           ),
         );
       }
-      return this.frame(call, p, f);
+      // A parent's result counts against the cap; a refusal, built by the
+      // host, doesn't (module-host's `parent_call`).
+      const v = this.frame(call, p, f);
+      this.#charge(call, m, v);
+      return v;
     };
     return {
       describe: () => run((r) => r.describe(), () => "null"),

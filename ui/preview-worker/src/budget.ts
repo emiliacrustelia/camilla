@@ -15,6 +15,9 @@ export const MEMORY_LIMIT_BYTES = 256 * 1024 * 1024;
 export const MAX_MODULE_DIAGNOSTICS = 100;
 /** The deepest module chain (a module and its parents). */
 export const MAX_CHAIN_DEPTH = 8;
+/** The bytes render-core and `parent.*` may return to the modules of one
+ *  top-level call: string and byte payloads (`E-BUDGET-RETURN`). */
+export const MAX_RETURN_BYTES = 64 * 1024 * 1024;
 /** Output caps: `main`, each aux file, how many aux files, everything. */
 export const MAX_OUTPUT_MAIN_BYTES = 16 * 1024 * 1024;
 export const MAX_AUX_FILE_BYTES = 16 * 1024 * 1024;
