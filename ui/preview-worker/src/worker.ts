@@ -303,7 +303,7 @@ function onRender(gen: number, id: string): void {
   }
   post({ t: "started", gen, deadlineMs: loaded.deadlineMs });
   currentGen = gen;
-  const call: Call = { instance: id, stack: [], diagnostics: [], instances: [], numbers: null };
+  const call: Call = { instance: id, stack: [], diagnostics: [], instances: [], numbers: null, returned: 0 };
   let out: WitOutput | null = null;
   try {
     out = host.frame(call, loaded, (renderer) => {

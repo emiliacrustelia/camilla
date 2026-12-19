@@ -17,6 +17,7 @@ import {
   auxNameProblem,
   load,
   outputProblems,
+  returnedBytes,
 } from "./host";
 import type { BundleModule } from "./worker-protocol";
 
@@ -56,6 +57,9 @@ function fakeRc(): { rc: RenderCoreExports; log: string[]; pending: WitDiagnosti
       boom: () => {
         throw new RangeError("Maximum call stack size exceeded");
       },
+      refuse: () => {
+        throw Object.assign(new Error("refused"), { payload: [warn("W-".padEnd(100, "x"))] });
+      },
     },
     assets: { resolve: () => ({ url: "x.png" }) },
     transclusion: {},
@@ -91,7 +95,7 @@ function loaded(id: string, parent: Loaded | null, imports: string[] = ["site:mo
   return { id, deadlineMs: 2000, glue: { js: `${id}.js`, core: {} }, imports, parent };
 }
 
-function setup(glues: Record<string, Behaviour>) {
+function setup(glues: Record<string, Behaviour>, returnLimit?: number) {
   const { rc, log, pending } = fakeRc();
   const stats = { instances: 0, keys: [] as string[][] };
   const frames: (string | null)[] = [];
@@ -108,8 +112,9 @@ function setup(glues: Record<string, Behaviour>) {
     onRenderCoreTrap: () => {
       traps += 1;
     },
+    ...(returnLimit === undefined ? {} : { returnLimit }),
   });
-  const call = (): Call => ({ instance: "e1", stack: [], diagnostics: [], instances: [], numbers: null });
+  const call = (): Call => ({ instance: "e1", stack: [], diagnostics: [], instances: [], numbers: null, returned: 0 });
   return { host, log, pending, stats, frames, call, traps: () => traps };
 }
 
@@ -275,7 +280,7 @@ describe("ModuleHost", () => {
   });
 
   it("module-host's merge: at most 100 returned errors, the rest counted", () => {
-    const c: Call = { instance: "e1", stack: [], diagnostics: [], instances: [], numbers: null };
+    const c: Call = { instance: "e1", stack: [], diagnostics: [], instances: [], numbers: null, returned: 0 };
     ModuleHost.mergeModuleErrors(c, Array.from({ length: 103 }, (_, k) => warn(`W-${String(k)}`)), "t.a");
     expect(c.diagnostics).toHaveLength(101);
     expect(c.diagnostics.at(-1)).toMatchObject({
@@ -347,5 +352,80 @@ describe("output checks", () => {
     expect(outputProblems({ page: null, auxFiles: [["index.html", new Uint8Array()]] }, "t.a", "e1")[0]?.code).toBe(
       "E-AUX-NAME",
     );
+  });
+});
+
+describe("the return cap (04 M9, E-BUDGET-RETURN)", () => {
+  const CONTENT = "site:module/content";
+  const fn = (i: Imports, name: string) => i[CONTENT]?.[name] as (...a: unknown[]) => unknown;
+  const stoppedCode = (f: () => unknown): string => {
+    try {
+      f();
+    } catch (e) {
+      if (e instanceof Stopped) {
+        return e.diagnostic.code;
+      }
+      throw e;
+    }
+    return "none";
+  };
+
+  it("m9_returned_bytes_count_utf8_and_byte_lists", () => {
+    expect(returnedBytes("a")).toBe(1);
+    expect(returnedBytes("é")).toBe(2);
+    expect(returnedBytes("€")).toBe(3);
+    expect(returnedBytes("😀")).toBe(4);
+    expect(returnedBytes("\ud800x")).toBe(4);
+    expect(returnedBytes(new Uint8Array(5))).toBe(5);
+    expect(returnedBytes({ a: "ab", b: ["c", { tag: "some", val: 7 }], n: 3n, o: undefined })).toBe(7);
+  });
+
+  it("m9_return_cap_stops_a_module_that_takes_too_much", () => {
+    const s = setup(
+      {
+        "t.big": (i) => {
+          fn(i, "markdown")("x".repeat(40));
+          fn(i, "markdown")("x".repeat(40));
+          return OUT;
+        },
+      },
+      64,
+    );
+    const c = s.call();
+    const m = loaded("t.big", null, [CONTENT]);
+    expect(stoppedCode(() => s.host.frame(c, m, (r) => r.render(INST)))).toBe("E-BUDGET-RETURN");
+    expect(c.returned).toBe(94);
+    expect(s.traps()).toBe(0);
+  });
+
+  it("m9_return_cap_counts_err_payloads_and_parent_results", () => {
+    const refusing = setup(
+      {
+        "t.big": (i) => {
+          try {
+            fn(i, "refuse")();
+          } catch (e) {
+            // A guest gets the err as data, but can't catch a trap.
+            if (e instanceof Stopped) {
+              throw e;
+            }
+          }
+          return OUT;
+        },
+      },
+      64,
+    );
+    const m = loaded("t.big", null, [CONTENT]);
+    expect(stoppedCode(() => refusing.host.frame(refusing.call(), m, (r) => r.render(INST)))).toBe("E-BUDGET-RETURN");
+
+    const big: WitOutput = { page: { main: "y".repeat(100) }, auxFiles: [] };
+    const parents = setup({ "t.child": parentRender, "t.base": () => big }, 64);
+    const c = parents.call();
+    const chain = loaded("t.child", loaded("t.base", null));
+    expect(stoppedCode(() => parents.host.frame(c, chain, (r) => r.render(INST)))).toBe("E-BUDGET-RETURN");
+    expect(c.stack).toEqual([]);
+
+    const under = setup({ "t.child": parentRender, "t.base": () => big }, 128);
+    expect(under.host.frame(under.call(), chain, (r) => r.render(INST))).toBe(big);
   });
 });
