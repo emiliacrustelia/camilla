@@ -446,13 +446,16 @@ fn hidden_memory(module: &[u8]) -> wasmparser::Result<Option<u32>> {
 
 /// Refuses a core name that would end or escape the `'{name}'` jco writes
 /// it as: a quote of any kind, a backslash, a control character, or a
-/// line or paragraph separator (both end a line in JavaScript). Compilers
-/// write names such as `cabi_realloc`, `$root` or
-/// `[export]site:module/render@0.1.0`, which pass (04 M4, M11; T12.3).
+/// line or paragraph separator (both end a line in JavaScript). It also
+/// refuses `${` and `*/`, which would matter only if a later jco put names
+/// in a template literal or a block comment. Compilers write names such as
+/// `cabi_realloc`, `$root` or `[export]site:module/render@0.1.0`, which
+/// pass (04 M4, M11; T12.3). Audited against [`TRANSPILER`]'s `names.rs`
+/// (`maybe_quote_id`, `maybe_quote_member`).
 fn quotable(name: &str) -> Result<(), TranspileError> {
     let bad =
         |c: char| matches!(c, '\'' | '"' | '`' | '\\' | '\u{2028}' | '\u{2029}') || c.is_control();
-    if name.chars().any(bad) {
+    if name.chars().any(bad) || name.contains("${") || name.contains("*/") {
         return Err(TranspileError::UnquotableName(
             name.chars().take(80).collect(),
         ));
@@ -631,6 +634,11 @@ mod tests {
     /// escape jco's `'{name}'` are refused; compilers' own names pass.
     #[test]
     fn m11_core_names_must_be_quotable() {
+        assert_eq!(
+            TRANSPILER, "js-component-bindgen 2.11.0",
+            "quotable() and DECODERS were audited against 2.11.0's glue: before an upgrade, \
+             re-read its names.rs (maybe_quote_id, maybe_quote_member) and its TextDecoder lines"
+        );
         for ok in [
             "cabi_realloc",
             "$root",
@@ -655,6 +663,8 @@ mod tests {
             "a\0b",
             "a\u{7f}b",
             "a\u{85}b",
+            "a${b}",
+            "a*/b",
         ] {
             assert!(
                 matches!(quotable(bad), Err(TranspileError::UnquotableName(_))),
@@ -680,6 +690,12 @@ mod tests {
         assert!(check_input(&module(&[(2, b"\x01\x01m\x01x\x02\x00\x01")])).is_ok());
         assert!(refused(&module(&[(2, b"\x01\x02m'\x01x\x02\x00\x01")])));
         assert!(refused(&module(&[(2, b"\x01\x01m\x02x\n\x02\x00\x01")])));
+        // A module instantiated with an instance as argument `a`, then `a'`.
+        assert!(check_input(&component(&[(2, b"\x01\x00\x00\x01\x01a\x12\x00")])).is_ok());
+        assert!(refused(&component(&[(
+            2,
+            b"\x01\x00\x00\x01\x02a'\x12\x00"
+        )])));
         // A core instance made from exports, one of them named `a\`.
         assert!(check_input(&component(&[(2, b"\x01\x01\x01\x01a\x02\x00")])).is_ok());
         assert!(refused(&component(&[(2, b"\x01\x01\x01\x02a\\\x02\x00")])));
@@ -696,6 +712,18 @@ mod tests {
         assert!(refused(&component(&[(
             3,
             b"\x01\x50\x01\x00\x02m\"\x01x\x02\x00\x01"
+        )])));
+        // A core module type importing a memory as `m`.`x`, then `m`.`x'`.
+        assert!(
+            check_input(&component(&[(
+                3,
+                b"\x01\x50\x01\x00\x01m\x01x\x02\x00\x01"
+            )]))
+            .is_ok()
+        );
+        assert!(refused(&component(&[(
+            3,
+            b"\x01\x50\x01\x00\x01m\x02x'\x02\x00\x01"
         )])));
     }
 
