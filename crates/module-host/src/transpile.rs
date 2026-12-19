@@ -203,7 +203,7 @@ pub fn transpile(component: &[u8]) -> Result<Glue, TranspileError> {
         if name == js_name {
             let text = std::str::from_utf8(&bytes)
                 .map_err(|_| TranspileError::Output(format!("{name} isn't UTF-8")))?;
-            let text = decode_like_wasmtime(text)?;
+            let text = runner_apart(&decode_like_wasmtime(text)?)?;
             if let Some(line) = module_import(&text) {
                 return Err(TranspileError::Output(format!(
                     "{name} would load code itself: {line:?}"
@@ -282,6 +282,144 @@ fn decode_like_wasmtime(js: &str) -> Result<String, TranspileError> {
         )));
     }
     Ok(out)
+}
+
+/// The names js-component-bindgen 2.11.0's instantiation runner declares
+/// in `instantiate`'s own scope (its `transpile_bindgen.rs`, sync
+/// instantiation), without reserving them.
+const RUNNER_NAMES: [&str; 7] = [
+    "gen",
+    "promise",
+    "resolve",
+    "reject",
+    "normalizeInstantiationError",
+    "runNext",
+    "maybeSyncReturn",
+];
+
+/// The runner's first line, as 2.11.0 writes it: it opens the generator
+/// that instantiates the core modules.
+const RUNNER_HEAD: &str = "let gen = (function* _initGenerator () {";
+
+/// The rest of the runner, after the generator, as 2.11.0 writes it, up
+/// to `instantiate`'s closing brace. jco indents the whole runner like the
+/// scope around it (by 0 or 2 spaces, depending on the component), so the
+/// glue's lines are compared without their leading spaces.
+const RUNNER_TAIL: &str = r#"let promise, resolve, reject;
+function normalizeInstantiationError (e) {
+  // Native JSPI rejects a suspending import called from a
+  // core start function before entering its JS wrapper.
+  // At component instantiation time that always means the
+  // implicit synchronous task attempted to block.
+  if (typeof WebAssembly.SuspendError === 'function' && e instanceof WebAssembly.SuspendError) {
+    return new WebAssembly.RuntimeError('cannot block a synchronous task before returning');
+  }
+  return e;
+}
+function runNext (value) {
+  try {
+    let done;
+    do {
+      ({ value, done } = gen.next(value));
+    } while (!(value instanceof Promise) && !done);
+    if (done) {
+      if (resolve) return resolve(value);
+      else return value;
+    }
+    if (!promise) promise = new Promise((_resolve, _reject) => (resolve = _resolve, reject = _reject));
+    value.then(nextVal => done ? resolve() : runNext(nextVal), e => reject(normalizeInstantiationError(e)));
+  }
+  catch (e) {
+    e = normalizeInstantiationError(e);
+    if (reject) reject(e);
+    else throw e;
+  }
+}
+const maybeSyncReturn = runNext(null);
+return promise || maybeSyncReturn;"#;
+
+/// The glue with its instantiation runner's names out of the imports' way
+/// (01 §3.5; phase 15, found by `preview-e2e`):
+///
+/// js-component-bindgen 2.11.0 binds each function a component imports by
+/// its own name in `instantiate`'s scope, as in
+/// `const { resolve } = imports['site:module/assets'];`, and its runner
+/// declares [`RUNNER_NAMES`] in that same scope. A module that imports a
+/// function with one of those names gets glue that doesn't parse, so the
+/// worker can't load it: `assets.resolve` (01 §4.1) is one. The runner's
+/// names get a `$` in front. jco names an import binding after its WIT
+/// name in camel case, and a WIT name holds no `$`; what guarantees no
+/// binding has one of the new names, though, is the check below, which
+/// refuses glue that holds any of them already.
+///
+/// The runner must appear once, exactly as 2.11.0 writes it but for each
+/// line's leading spaces, and none of the new names may be in the glue
+/// already, or the transpile fails: a transpiler that writes it
+/// differently must be looked at, not passed through.
+fn runner_apart(js: &str) -> Result<String, TranspileError> {
+    let unknown = |why: String| {
+        TranspileError::Output(format!(
+            "the glue's instantiation runner isn't the one the preview knows: {why}"
+        ))
+    };
+    let lines: Vec<&str> = js.split_inclusive('\n').collect();
+    let is = |i: usize, want: &str| {
+        lines
+            .get(i)
+            .is_some_and(|l| l.trim_start_matches(' ').trim_end_matches('\n') == want)
+    };
+    let tail: Vec<&str> = RUNNER_TAIL
+        .lines()
+        .map(|l| l.trim_start_matches(' '))
+        .collect();
+    let heads: Vec<usize> = (0..lines.len()).filter(|&i| is(i, RUNNER_HEAD)).collect();
+    let tails: Vec<usize> = (0..lines.len())
+        .filter(|&i| tail.iter().enumerate().all(|(k, want)| is(i + k, want)))
+        .collect();
+    let (head, first) = match (heads.as_slice(), tails.as_slice()) {
+        (&[h], &[t]) if h < t => (h, t),
+        ([_], [_]) => return Err(unknown("its ending comes first".to_owned())),
+        _ => {
+            return Err(unknown(format!(
+                "{} first lines, {} endings",
+                heads.len(),
+                tails.len()
+            )));
+        }
+    };
+    if let Some(name) = RUNNER_NAMES.iter().find(|n| js.contains(&format!("${n}"))) {
+        return Err(unknown(format!("the glue already holds ${name}")));
+    }
+    let runner = first..first + tail.len();
+    let mut out = String::with_capacity(js.len() + 64);
+    for (i, line) in lines.iter().enumerate() {
+        if i == head || runner.contains(&i) {
+            out.push_str(&dollar_runner_names(line));
+        } else {
+            out.push_str(line);
+        }
+    }
+    Ok(out)
+}
+
+/// `text` with a `$` before every whole identifier in [`RUNNER_NAMES`]:
+/// `resolve` becomes `$resolve`, while `_resolve` and `Promise` stay.
+fn dollar_runner_names(text: &str) -> String {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$';
+    let mut out = String::with_capacity(text.len() + 64);
+    let mut rest = text;
+    while let Some(start) = rest.find(word) {
+        let (before, from) = rest.split_at(start);
+        let (w, after) = from.split_at(from.find(|c: char| !word(c)).unwrap_or(from.len()));
+        out.push_str(before);
+        if RUNNER_NAMES.contains(&w) {
+            out.push('$');
+        }
+        out.push_str(w);
+        rest = after;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Whether `name` is `component.core.wasm` or `component.core<N>.wasm`.
@@ -594,6 +732,66 @@ mod tests {
         }
     }
 
+    /// The runner's names get a `$`, so a module can import `resolve`
+    /// (`assets`, 01 §4.1) and its glue still parses, at either of jco's
+    /// indentations; any other runner is refused (phase 15, `preview-e2e`).
+    #[test]
+    fn s05_runner_names_leave_room_for_imports() {
+        let indent = |text: &str, by: &str| -> String {
+            text.lines().map(|l| format!("{by}{l}\n")).collect()
+        };
+        for by in ["", "  "] {
+            let import = format!("{by}const {{ resolve }} = imports['site:module/assets'];\n");
+            // The generator's body calls the import, as jco's trampolines do.
+            let body = format!("{by}  yield resolve(1);\n");
+            let glue = format!(
+                "export function instantiate(getCoreModule, imports) {{\n{import}{}{body}{by}}})();\n{}}};\n",
+                indent(RUNNER_HEAD, by),
+                indent(RUNNER_TAIL, by),
+            );
+            let out = runner_apart(&glue).unwrap();
+            assert!(out.contains(&import), "the import keeps its name");
+            assert!(out.contains(&body), "calls to the import keep its name");
+            for line in [
+                "let $gen = (function* _initGenerator () {\n",
+                "let $promise, $resolve, $reject;\n",
+                "function $normalizeInstantiationError (e) {\n",
+                "      ({ value, done } = $gen.next(value));\n",
+                "      if ($resolve) return $resolve(value);\n",
+                "    if (!$promise) $promise = new Promise((_resolve, _reject) => ($resolve = \
+                 _resolve, $reject = _reject));\n",
+                "const $maybeSyncReturn = $runNext(null);\n",
+                "return $promise || $maybeSyncReturn;\n",
+            ] {
+                assert!(out.contains(&format!("\n{by}{line}")), "{by:?} {line}");
+            }
+            // Only names changed, and none is left bare.
+            assert_eq!(out.replace('$', ""), glue);
+            let runner = out.replace(&import, "").replace(&body, "");
+            assert_eq!(dollar_runner_names(&runner), runner, "a name is left bare");
+            for bad in [
+                glue.replace(&indent(RUNNER_HEAD, by), ""),
+                glue.replace(&indent(RUNNER_HEAD, by), &indent(RUNNER_HEAD, by).repeat(2)),
+                glue.replace(&indent(RUNNER_TAIL, by), ""),
+                format!("{glue}{}", indent(RUNNER_TAIL, by)),
+                format!("{}{}", indent(RUNNER_TAIL, by), indent(RUNNER_HEAD, by)),
+                glue.replace("let promise, resolve", "let promise,  resolve"),
+                glue.replace("return e;", "return e ;"),
+                glue.replace(&import, "const { $resolve } = imports['x'];\n"),
+            ] {
+                assert!(
+                    matches!(runner_apart(&bad), Err(TranspileError::Output(_))),
+                    "{bad}"
+                );
+            }
+        }
+        assert!(!RUNNER_TAIL.contains('$'));
+        assert_eq!(
+            dollar_runner_names("_resolve Promise resolves"),
+            "_resolve Promise resolves"
+        );
+    }
+
     /// A core module: the header, then sections given as (id, contents).
     fn core(sections: &[(u8, &[u8])]) -> Vec<u8> {
         let mut m = b"\0asm\x01\0\0\0".to_vec();
@@ -644,8 +842,9 @@ mod tests {
     fn m11_core_names_must_be_quotable() {
         assert_eq!(
             TRANSPILER, "js-component-bindgen 2.11.0",
-            "quotable() and DECODERS were audited against 2.11.0's glue: before an upgrade, \
-             re-read its names.rs (maybe_quote_id, maybe_quote_member) and its TextDecoder lines"
+            "quotable(), DECODERS and the RUNNER_ constants were audited against 2.11.0's glue: \
+             before an upgrade, re-read its names.rs (maybe_quote_id, maybe_quote_member), its \
+             TextDecoder lines and its instantiation runner (transpile_bindgen.rs)"
         );
         for ok in [
             "cabi_realloc",
