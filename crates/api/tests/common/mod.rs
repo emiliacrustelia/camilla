@@ -70,6 +70,18 @@ impl Svc {
     /// A service whose workspace starts with these files (repository
     /// paths, e.g. `_source/a.md`).
     pub async fn with_files(files: &[(&str, &[u8])]) -> Self {
+        Self::build(files, |_| {}).await
+    }
+
+    /// A service on an empty data folder that serves these dev page files
+    /// (phase 15 decision G).
+    #[cfg(feature = "dev-pages")]
+    #[allow(dead_code)] // Each test binary uses a different part of this module.
+    pub async fn with_dev_pages(pages: api::dev_pages::DevPages) -> Self {
+        Self::build(&[], move |st| st.dev_pages = pages).await
+    }
+
+    async fn build(files: &[(&str, &[u8])], tweak: impl FnOnce(&mut AppState)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("data");
         // Claimed first (D5: an unmarked folder with files is refused).
@@ -86,13 +98,15 @@ impl Svc {
         let ws = Workspace::open(store, engine, pool, changes, &rc)
             .await
             .unwrap();
-        let state = Arc::new(AppState {
+        let mut state = AppState {
             scripts: PreviewScripts {
                 worker: WORKER_JS.into(),
                 frame: FRAME_JS.into(),
             },
             ..AppState::new(PORT, ws, data.join("run"), rc)
-        });
+        };
+        tweak(&mut state);
+        let state = Arc::new(state);
         let app = api::routes::router(Arc::clone(&state));
         Self { dir, state, app }
     }

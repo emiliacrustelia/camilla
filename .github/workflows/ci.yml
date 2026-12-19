@@ -38,6 +38,15 @@ jobs:
       # The test-only dev page (phase 15 decision G) is code too.
       - name: clippy (dev-pages)
         run: cargo clippy -p api -p camilla --all-targets --locked --features api/dev-pages,camilla/dev-pages -- -D warnings
+      # Phase 15 decision G: a default camilla build doesn't turn on api's
+      # test-only dev-pages feature (with it, `cargo tree` prints
+      # `api feature "dev-pages"`). Release builds refuse it at compile time.
+      - name: no dev page in a default build (dev-pages)
+        run: |
+          if cargo tree -p camilla -e features -i api --locked | grep -F 'api feature "dev-pages"'; then
+            echo "::error::a default camilla build turns on api's dev-pages feature"
+            exit 1
+          fi
       # The component glue in render-core-wasm only compiles for wasm32.
       - name: clippy (render-core-wasm, wasm32)
         run: cargo clippy -p render-core-wasm --target wasm32-unknown-unknown --locked -- -D warnings
@@ -81,7 +90,7 @@ jobs:
       - name: test
         run: cargo test --workspace --locked
       - name: test the dev page's routes (dev-pages)
-        run: cargo test -p api --locked --features dev-pages --lib
+        run: cargo test -p api --locked --features dev-pages
       # 04 M1, T13.2: another OS user who can reach the instance socket gets
       # no answer (phase 14 plan M). The ignored test runs its probe as
       # `nobody` through passwordless sudo, which the Ubuntu runner has.
