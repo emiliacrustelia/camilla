@@ -36,9 +36,12 @@ pub fn editor_snapshot(inputs: &Inputs) -> Result<Value, Vec<Diagnostic>> {
     snapshot(inputs, "editor")
 }
 
-/// One `files` item: a media file's metadata from its bytes (or, when
-/// `data` is `None` because the file is too large to read, its type and
-/// `bytes`), any other file by path.
+/// One `files` item: a media file's metadata from its bytes, with their
+/// sha256 (or, when `data` is `None` because the file is too large to
+/// read, its type and `bytes`), any other file by path. The sha256 names
+/// the medium in the preview (`/p/{cap}/media/<sha256>`, DEC-14 D6), and a
+/// lossless metadata strip, which keeps size and dimensions, still changes
+/// the item, so the write reaches the change feed (phase 14 decision 2).
 pub fn file_item(path: &str, data: Option<&[u8]>, bytes: u64) -> Value {
     let info = match data {
         Some(d) => media::info(path, d),
@@ -48,7 +51,10 @@ pub fn file_item(path: &str, data: Option<&[u8]>, bytes: u64) -> Value {
             size: None,
         }),
     };
-    info.map_or_else(|| Value::String(path.to_owned()), |i| described(path, &i))
+    info.map_or_else(
+        || Value::String(path.to_owned()),
+        |i| described(path, &i, data),
+    )
 }
 
 /// One `manifests` item: a locked module's manifest with its media assets
@@ -61,7 +67,7 @@ pub fn manifest_item(m: &crate::LockedModule) -> Option<Value> {
         .package
         .files()
         .iter()
-        .filter_map(|(p, d)| media::info(p.as_str(), d).map(|i| described(p.as_str(), &i)))
+        .filter_map(|(p, d)| media::info(p.as_str(), d).map(|i| described(p.as_str(), &i, Some(d))))
         .collect();
     Some(json!({
         "id": m.id.as_str(),
@@ -107,8 +113,8 @@ fn snapshot(inputs: &Inputs, profile: &str) -> Result<Value, Vec<Diagnostic>> {
     }))
 }
 
-/// A file item with its metadata.
-fn described(path: &str, info: &MediaInfo) -> Value {
+/// A file item with its metadata, and the sha256 of `data` when given.
+fn described(path: &str, info: &MediaInfo, data: Option<&[u8]>) -> Value {
     let mut o = Map::new();
     o.insert("path".into(), json!(path));
     o.insert("bytes".into(), json!(info.bytes));
@@ -116,6 +122,9 @@ fn described(path: &str, info: &MediaInfo) -> Value {
     if let Some((w, h)) = info.size {
         o.insert("width".into(), json!(w));
         o.insert("height".into(), json!(h));
+    }
+    if let Some(d) = data {
+        o.insert("sha256".into(), json!(crate::site::sha256_hex(d)));
     }
     Value::Object(o)
 }
@@ -190,10 +199,47 @@ mod tests {
         assert_eq!(
             files[1],
             serde_json::json!({"path": "_source/blog/fig.png", "bytes": 33,
-                               "mime": "image/png", "width": 4, "height": 3})
+                               "mime": "image/png", "width": 4, "height": 3,
+                               "sha256": crate::site::sha256_hex(&png)})
         );
         assert_eq!(files[2], "_source/blog/index.md");
         assert_eq!(files[3], "_source/notes.txt");
+    }
+
+    /// DEC-14 D6 (phase 15; phase 14 decision 2): a medium read from its
+    /// bytes carries their sha256, so the preview can name it and a
+    /// same-size rewrite changes the item; a file too large to read has
+    /// none.
+    #[test]
+    fn d6_file_items_carry_sha256() {
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x04\0\0\0\x03\x08\x06\0\0\0";
+        let item = file_item("_source/fig.png", Some(png), png.len() as u64);
+        assert_eq!(item["sha256"], crate::site::sha256_hex(png));
+        let mut other = png.to_vec();
+        // The interlace byte: neither the size nor the dimensions change.
+        other[28] ^= 1;
+        let changed = file_item("_source/fig.png", Some(&other), other.len() as u64);
+        for k in ["bytes", "mime", "width", "height"] {
+            assert_eq!(changed[k], item[k], "{k}");
+        }
+        assert_ne!(changed, item, "a same-size rewrite changes the item");
+        let big = file_item("_source/fig.png", None, 1 << 40);
+        assert_eq!(big["mime"], "image/png");
+        assert_eq!(big.get("sha256"), None);
+    }
+
+    /// DEC-25 as amended by phase 15 decision C: the engine makes only
+    /// publish and editor snapshots, never a `preview` one (which
+    /// assembles drafts) and never one with a capability prefix.
+    #[test]
+    fn dec25_engine_makes_no_preview_snapshot() {
+        let i = inputs(&[("_source/a.md", b"+++\nid = \"a\"\ndraft = true\n+++\n")]);
+        let publish: Value = serde_json::from_slice(&publish_snapshot(&i).unwrap()).unwrap();
+        let editor = editor_snapshot(&i).unwrap();
+        for (v, profile) in [(&publish, "publish"), (&editor, "editor")] {
+            assert_eq!(v["profile"], profile);
+            assert_eq!(v.get("prefix"), None);
+        }
     }
 
     #[test]

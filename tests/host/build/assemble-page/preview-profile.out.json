@@ -1,0 +1,36 @@
+[
+  {
+    "call": "build.assemble-page",
+    "result": {
+      "ok": {
+        "html": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <base href=\"/p/fixture-cap_0/s/\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Home</title>\n  <meta property=\"og:type\" content=\"article\">\n  <meta property=\"og:title\" content=\"Home\">\n  <meta name=\"twitter:card\" content=\"summary\">\n  <meta property=\"og:url\" content=\"https://example.org/\">\n  <meta property=\"og:site_name\" content=\"Margins\">\n  <link rel=\"canonical\" href=\"https://example.org/\">\n  <meta name=\"generator\" content=\"camilla 0.0\">\n</head>\n<body>\n<main><section data-field=\"body\"><img src=\"../media/c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0\" alt=\"Cover\" width=\"1600\" height=\"900\"><img src=\"../m/a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7/icons/rss.svg\" alt=\"Feed\" loading=\"lazy\" width=\"16\" height=\"16\"><img src=\"https://example.org/x.png\" alt=\"Far\" loading=\"lazy\"><video src=\"blog/on-margins/clip.mp4\" controls=\"\"></video><ul class=\"list\"></ul></section></main>\n<script src=\"../rt/list-search.0d1e2f.js\"></script>\n</body>\n</html>\n",
+        "index": "[{\"id\":\"draft\",\"url\":\"blog/draft/\",\"title\":\"T\",\"subtitle\":null,\"date\":\"2026-12-09\",\"tags\":[]},{\"id\":\"notes\",\"url\":\"blog/notes/\",\"title\":\"T\",\"subtitle\":null,\"date\":\"2026-12-05\",\"tags\":[]},{\"id\":\"margins\",\"url\":\"blog/on-margins/\",\"title\":\"T\",\"subtitle\":null,\"date\":\"2026-12-01\",\"tags\":[\"m\"]},{\"id\":\"bad\",\"url\":\"blog/bad/\",\"title\":\"T\",\"subtitle\":null,\"date\":null,\"tags\":[]},{\"id\":\"clash\",\"url\":\"blog/clash/\",\"title\":\"T\",\"subtitle\":null,\"date\":null,\"tags\":[]}]",
+        "path": "",
+        "plan": "{\"checks\":[{\"id\":\"layout-shift\"},{\"id\":\"blank-screen\"},{\"id\":\"overlap\"},{\"id\":\"horizontal-overflow\"},{\"id\":\"clipped-content\"},{\"id\":\"small-text\"},{\"id\":\"tap-targets\"},{\"id\":\"media-size\"},{\"id\":\"resize-rotation\"},{\"id\":\"hidden-under-fixed\"},{\"id\":\"jank\"},{\"id\":\"broken-resources\"}],\"exemptions\":[],\"module\":\"t.root@1.2.0\",\"page\":\"\",\"requires_js\":false,\"waivers\":[]}",
+        "resources": [
+          "rt/list-search.0d1e2f.js"
+        ],
+        "warnings": [
+          {
+            "code": "W-IMG-SIZE",
+            "entry": "home",
+            "field": null,
+            "message": "the picture \"https://example.org/x.png\" has no width and height, so the page shifts as it loads; give its file's size, or set both",
+            "part": null,
+            "range": null,
+            "severity": "warning"
+          },
+          {
+            "code": "W-VIDEO-SIZE",
+            "entry": "home",
+            "field": null,
+            "message": "the video \"blog/on-margins/clip.mp4\" has no width and height, so the page shifts as it loads; give its file's size, or set both",
+            "part": null,
+            "range": null,
+            "severity": "warning"
+          }
+        ]
+      }
+    }
+  }
+]

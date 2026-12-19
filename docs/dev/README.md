@@ -27,3 +27,9 @@ The toolchain is pinned in `rust-toolchain.toml`. Dev runs of `camilla` use a th
 
 - [entry-model.md](entry-model.md): the entry model JSON.
 - [sanitizer.md](sanitizer.md): the sanitizer's profiles, reserved vocabulary, canonical form and budgets.
+
+## ui/ workspace
+
+[ui.md](ui.md): the pnpm workspace in `ui/`, `cargo xtask ui` (pnpm inside a pinned container, 04 M21), the install settings and the M21 check.
+
+[preview.md](preview.md): the live preview: the worker, the budgets, the sandboxed frame, the browser glue, the dev page and the end-to-end tests.

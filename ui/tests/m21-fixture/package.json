@@ -1,0 +1,9 @@
+{
+  "name": "m21-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "description": "04 M21 fixture: a dependency with an unapproved build script. container/check-m21.sh installs it and expects pnpm to refuse; it is not a workspace package.",
+  "scripts": {
+    "postinstall": "node -e \"require('node:fs').writeFileSync(process.env.M21_MARKER, 'postinstall ran')\""
+  }
+}

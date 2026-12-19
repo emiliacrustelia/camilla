@@ -1,0 +1,23 @@
+{
+  "name": "@camilla/ui-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The ui/ pnpm workspace root: shared ESLint and TypeScript settings and their tests (phase 15; 04 M4, M21).",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "lint": "eslint eslint.config.js tests",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --dir tests"
+  },
+  "devDependencies": {
+    "@eslint/js": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@camilla/site-checks",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The site-checks harness, vendored into site templates (02 §4.1, 05 B21). Phase 22 fills it.",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

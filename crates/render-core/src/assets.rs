@@ -192,7 +192,7 @@ pub(crate) fn media_size(index: &SiteIndex, entry_file: &str, src: &str) -> Opti
 /// The site path a page-relative `src` names from the page at logical
 /// path `page` (`blog/a`): `None` for a URL, an absolute path or one that
 /// climbs above the site root.
-fn site_path(page: &str, src: &str) -> Option<String> {
+pub(crate) fn site_path(page: &str, src: &str) -> Option<String> {
     if publish::is_external(src) {
         return None;
     }

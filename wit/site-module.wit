@@ -164,9 +164,11 @@ interface build {          // D9, DEC-15, 04 M12; 01 §3.2 (phase 12 decision A)
   // The instance a module renders for a published entry (01 §2.6, A7):
   // id, path, the whole header as JSON, and each part's text after L1
   // (LF line ends, the `\:::` escape undone), in file order, as
-  // `content.annotated` reads it. Publish snapshots only.
+  // `content.annotated` reads it. Publish and preview snapshots only (a
+  // preview one, which only the browser worker loads, shows drafts too).
   instance: func(id: entry-id) -> result<entry-instance, list<diagnostic>>;
-  // Publish snapshots only. `out` is what the entry's module returned.
+  // Publish and preview snapshots only; a preview one gives the preview's
+  // output profile (01 §7.5). `out` is what the entry's module returned.
   assemble-page: func(id: entry-id, out: output, resources: list<shared-file>)
     -> result<assembled, list<diagnostic>>;
   // One entry's `fragments.json` (spec §7.2, TR5), for the host to write

@@ -353,6 +353,151 @@ async fn m3_ui_csp_and_frame_ancestors() {
     assert_eq!(header(res.headers(), "cache-control"), "no-store");
 }
 
+/// Phase 15 task 9 (04 M3): the UI document can't compile wasm; the
+/// preview worker's scripts carry their own CSP, which can, and which
+/// reaches only the preview route. Reads only, same-origin only.
+#[tokio::test]
+async fn m3_wasm_only_in_the_worker_csp() {
+    let svc = Svc::new().await;
+    let s = svc.session().await;
+    let r = req(Method::GET, "/")
+        .header("cookie", &s.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let ui = svc.send(r).await;
+    assert!(!header(ui.headers(), "content-security-policy").contains("wasm-unsafe-eval"));
+    assert!(
+        header(ui.headers(), "content-security-policy")
+            .contains("worker-src http://127.0.0.1:4321/ui/worker/preview.js;")
+    );
+    let w = svc
+        .send(
+            req(Method::GET, "/ui/worker/preview.js")
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(
+        header(w.headers(), "content-security-policy"),
+        "default-src 'none'; script-src http://127.0.0.1:4321/ui/worker/preview.js \
+         http://127.0.0.1:4321/p/ 'wasm-unsafe-eval'; connect-src http://127.0.0.1:4321/p/; \
+         base-uri 'none'; frame-ancestors 'none'"
+    );
+    assert_eq!(header(w.headers(), "x-frame-options"), "DENY");
+    // Any other path under /ui/worker/ is an ordinary UI response: no wasm.
+    let other = svc
+        .send(
+            req(Method::GET, "/ui/worker/other.js")
+                .header("cookie", &s.cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert!(!header(other.headers(), "content-security-policy").contains("wasm-unsafe-eval"));
+    assert_eq!(w.status(), StatusCode::OK);
+    assert_eq!(
+        header(w.headers(), "content-type"),
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(header(w.headers(), "x-content-type-options"), "nosniff");
+    assert_eq!(
+        header(w.headers(), "cross-origin-resource-policy"),
+        "same-origin"
+    );
+    for site in ["cross-site", "same-site", "none"] {
+        let res = svc
+            .send(
+                req(Method::GET, "/ui/worker/preview.js")
+                    .header("sec-fetch-site", site)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{site}");
+    }
+    let post = req(Method::POST, "/ui/worker/preview.js")
+        .header("origin", "http://127.0.0.1:4321")
+        .header("content-type", "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    assert_eq!(
+        svc.send(post).await.status(),
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+}
+
+/// Phase 15 decision G (security re-review): with the `dev-pages` feature,
+/// the dev page is guarded like the rest of the UI. It gets the UI CSP
+/// (with `frame-ancestors 'none'`) and is never stored, a rebinding `Host`
+/// or a cross-site request is refused, and only the embedded files exist.
+/// That a default build has no dev page at all is checked in CI with
+/// `cargo tree` (the `lint` job), since no test in a default build can
+/// fill the table.
+#[cfg(feature = "dev-pages")]
+#[tokio::test]
+async fn g_dev_page_is_guarded_like_the_ui() {
+    use api::dev_pages::DevPages;
+    let pages = DevPages::from_static(&[
+        ("index.html", b"<!DOCTYPE html><title>dev</title>"),
+        ("dev.js", b"// dev"),
+    ]);
+    let svc = Svc::with_dev_pages(pages).await;
+    let s = svc.session().await;
+    let get = |path: &str| {
+        req(Method::GET, path)
+            .header("cookie", &s.cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    for (path, kind) in [
+        ("/ui/dev/preview/", "text/html; charset=utf-8"),
+        ("/ui/dev/preview/index.html", "text/html; charset=utf-8"),
+        ("/ui/dev/preview/dev.js", "text/javascript; charset=utf-8"),
+    ] {
+        let res = svc.send(get(path)).await;
+        assert_eq!(res.status(), StatusCode::OK, "{path}");
+        let h = res.headers();
+        assert_eq!(header(h, "content-type"), kind, "{path}");
+        assert_eq!(
+            header(h, "content-security-policy"),
+            api::guard::ui_csp(ORIGIN),
+            "{path}"
+        );
+        assert!(header(h, "content-security-policy").contains("frame-ancestors 'none'"));
+        assert_eq!(header(h, "cache-control"), "no-store", "{path}");
+        assert_eq!(header(h, "x-content-type-options"), "nosniff", "{path}");
+
+        let rebound = axum::http::Request::builder()
+            .uri(path)
+            .header("host", "evil.example:4321")
+            .header("cookie", &s.cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.send(rebound).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(json(res).await["error"]["code"], "host");
+
+        let cross = req(Method::GET, path)
+            .header("cookie", &s.cookie)
+            .header("sec-fetch-site", "cross-site")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            svc.send(cross).await.status(),
+            StatusCode::FORBIDDEN,
+            "{path}"
+        );
+    }
+    for path in ["/ui/dev/preview/other.js", "/ui/dev/preview/../index.html"] {
+        assert_eq!(
+            svc.send(get(path)).await.status(),
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+}
+
 /// 04 M3: no GET response ever carries the session's header token.
 #[tokio::test]
 async fn m3_no_get_returns_the_session_token() {

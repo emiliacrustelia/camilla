@@ -12,8 +12,12 @@
 //!    `core.*` from packages, 04 M11);
 //! 4. the renderer compiles (through the editor's cache, 01 §2.2), its
 //!    actual imports are a subset of `capabilities.imports`
-//!    (`E-MODULE-IMPORTS`, 01 §4.2), and `describe()` equals `schema.json`
-//!    (`E-MODULE-SCHEMA`);
+//!    (`E-MODULE-IMPORTS`, 01 §4.2), `describe()` equals `schema.json`
+//!    (`E-MODULE-SCHEMA`), and jco can turn it into browser glue
+//!    (`E-MODULE-TRANSPILE`; 01 §2.2 "transpile for the browser", phase 15
+//!    decision D). The glue is thrown away: the editor makes it again in
+//!    memory from the hash-checked package when a preview needs it (04
+//!    M11), and nothing of it is written to disk;
 //! 5. the unchanged `.sitemod` is stored at
 //!    `modules/<id>/<version>/package.sitemod`, created only if absent
 //!    (decision D), and the registry learns it.
@@ -29,7 +33,9 @@ use wasmtime::component::Component;
 
 use crate::HostError;
 use crate::cache::{load_component, sha256_hex};
-use crate::codes::{E_MODULE_HASH, E_MODULE_IMPORTS, E_MODULE_SCHEMA, E_PACKAGE};
+use crate::codes::{
+    E_MODULE_HASH, E_MODULE_IMPORTS, E_MODULE_SCHEMA, E_MODULE_TRANSPILE, E_PACKAGE,
+};
 use crate::engine::HostEngine;
 use crate::package::{Package, SCHEMA_FILE, read_package};
 use crate::registry::{ModuleError, Registry, RegistryEntry, package_key, split_errors};
@@ -170,8 +176,10 @@ async fn store_package(
 
 /// The component checks of 01 §2.1: the renderer compiles (through the
 /// editor's cache, 01 §2.2), imports only declared capabilities (01 §4.2),
-/// and `describe()` equals `schema.json`. A package without its own
-/// renderer (it inherits its parent's, 01 §2.4) has nothing to check.
+/// `describe()` equals `schema.json`, and it transpiles to browser glue
+/// ([`crate::transpile`], `E-MODULE-TRANSPILE`; phase 15 decision D). A
+/// package without its own renderer (it inherits its parent's, 01 §2.4)
+/// has nothing to check.
 pub async fn check_component(
     engine: &HostEngine,
     store: &dyn Store,
@@ -197,9 +205,23 @@ pub async fn check_component(
         return Err(ModuleError::Refused(refused));
     }
     let described = describe(&component, package.manifest()).map_err(ModuleError::Refused)?;
-    match compare_schema(&described, package.schema()) {
-        Some(d) => Err(ModuleError::one(d)),
-        None => Ok(()),
+    if let Some(d) = compare_schema(&described, package.schema()) {
+        return Err(ModuleError::one(d));
+    }
+    check_transpile(wasm).map_err(|d| ModuleError::one(*d))
+}
+
+/// `E-MODULE-TRANSPILE` unless the renderer transpiles to the preview
+/// worker's glue ([`crate::transpile::transpile`]; 01 §2.2 "transpile for
+/// the browser", phase 15 decision D). The glue is dropped; nothing is
+/// written.
+pub fn check_transpile(wasm: &[u8]) -> Result<(), Box<Diagnostic>> {
+    match crate::transpile::transpile(wasm) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(Box::new(Diagnostic::error(
+            E_MODULE_TRANSPILE,
+            format!("the renderer can't run in the browser preview: {e}"),
+        ))),
     }
 }
 
@@ -443,6 +465,18 @@ mod tests {
         assert_eq!(out[0].field.as_deref(), Some("capabilities.imports"));
         assert!(check_import_names(names[..2].iter().copied(), &[Capability::Content]).is_empty());
         assert!(check_import_names([], &[]).is_empty());
+    }
+
+    /// Phase 15 decision D: a renderer jco can't transpile is refused at
+    /// install with its own code, and the reason is in the message.
+    #[test]
+    fn d_untranspilable_renderer_is_e_module_transpile() {
+        let d = check_transpile(b"\0asm\x01\0\0\0").unwrap_err();
+        assert_eq!(d.code, E_MODULE_TRANSPILE);
+        assert!(d.message.contains("browser preview"), "{}", d.message);
+        assert!(d.message.contains("core module"), "{}", d.message);
+        let d = check_transpile(b"").unwrap_err();
+        assert_eq!(d.code, E_MODULE_TRANSPILE);
     }
 
     #[test]

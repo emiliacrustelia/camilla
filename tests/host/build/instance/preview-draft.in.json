@@ -1,0 +1,28 @@
+{
+  "about": "build.instance in a preview snapshot shows drafts (phase 15, DEC-25 as amended by phase 15 decision C); build.entries, build.copy-plan and build.fragments stay publish-only (E-ASSEMBLY-PROFILE, 04 M12(a)).",
+  "snapshot": "assets-site-preview",
+  "calls": [
+    {
+      "call": "build.instance",
+      "args": [
+        "draft"
+      ]
+    },
+    {
+      "call": "build.entries",
+      "args": []
+    },
+    {
+      "call": "build.copy-plan",
+      "args": [
+        "draft"
+      ]
+    },
+    {
+      "call": "build.fragments",
+      "args": [
+        "draft"
+      ]
+    }
+  ]
+}

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use api::changes::ChangeLog;
-use api::state::AppState;
+use api::state::{AppState, PreviewScripts};
 use api::workspace::Workspace;
 use axum::Router;
 use axum::body::Body;
@@ -21,6 +21,9 @@ use tower::ServiceExt;
 pub const PORT: u16 = 4321;
 pub const HOST: &str = "127.0.0.1:4321";
 pub const ORIGIN: &str = "http://127.0.0.1:4321";
+/// Stand-ins for the built preview scripts (phase 15).
+pub const WORKER_JS: &str = "/* the preview worker */";
+pub const FRAME_JS: &str = "/* the preview frame */";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -67,6 +70,18 @@ impl Svc {
     /// A service whose workspace starts with these files (repository
     /// paths, e.g. `_source/a.md`).
     pub async fn with_files(files: &[(&str, &[u8])]) -> Self {
+        Self::build(files, |_| {}).await
+    }
+
+    /// A service on an empty data folder that serves these dev page files
+    /// (phase 15 decision G).
+    #[cfg(feature = "dev-pages")]
+    #[allow(dead_code)] // Each test binary uses a different part of this module.
+    pub async fn with_dev_pages(pages: api::dev_pages::DevPages) -> Self {
+        Self::build(&[], move |st| st.dev_pages = pages).await
+    }
+
+    async fn build(files: &[(&str, &[u8])], tweak: impl FnOnce(&mut AppState)) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path().join("data");
         // Claimed first (D5: an unmarked folder with files is refused).
@@ -83,7 +98,15 @@ impl Svc {
         let ws = Workspace::open(store, engine, pool, changes, &rc)
             .await
             .unwrap();
-        let state = Arc::new(AppState::new(PORT, ws, data.join("run"), rc));
+        let mut state = AppState {
+            scripts: PreviewScripts {
+                worker: WORKER_JS.into(),
+                frame: FRAME_JS.into(),
+            },
+            ..AppState::new(PORT, ws, data.join("run"), rc)
+        };
+        tweak(&mut state);
+        let state = Arc::new(state);
         let app = api::routes::router(Arc::clone(&state));
         Self { dir, state, app }
     }
@@ -181,4 +204,31 @@ pub async fn json(res: Response<Body>) -> Value {
 
 pub fn header<'a>(h: &'a HeaderMap, name: &str) -> &'a str {
     h.get(name).map_or("", |v| v.to_str().unwrap())
+}
+
+/// A test module's package (`cargo xtask test-modules --build-only`), or a
+/// failure that says how to build it (phase 07 decision G: never skip).
+pub fn test_package(id: &str) -> Vec<u8> {
+    let path = target()
+        .join("test-modules/packages")
+        .join(id)
+        .join("0.1.0/package.sitemod");
+    std::fs::read(&path).unwrap_or_else(|e| {
+        panic!(
+            "{} is missing ({e}): run `cargo xtask test-modules --build-only` first \
+             (phase 07 decision G: these tests never skip)",
+            path.display()
+        )
+    })
+}
+
+/// A file the test-module build wrote, `target/test-modules/<id>/<path>`.
+pub fn test_module_file(id: &str, path: &str) -> Vec<u8> {
+    let path = target().join("test-modules").join(id).join(path);
+    std::fs::read(&path).unwrap_or_else(|e| {
+        panic!(
+            "{} is missing ({e}): run `cargo xtask test-modules --build-only` first",
+            path.display()
+        )
+    })
 }

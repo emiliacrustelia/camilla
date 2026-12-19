@@ -40,6 +40,16 @@ use store::{LocalFs, WorkspaceFolder};
 
 /// render-core, embedded by `build.rs`; empty when it wasn't built.
 const RENDER_CORE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/render-core.wasm"));
+/// The preview worker and frame scripts (phase 15), embedded by `build.rs`;
+/// empty when `cargo xtask ui build` hasn't run.
+const PREVIEW_WORKER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/preview.js"));
+const PREVIEW_FRAME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/frame.js"));
+
+/// The test-only preview dev page (phase 15 decision G).
+#[cfg(feature = "dev-pages")]
+mod dev_pages {
+    include!(concat!(env!("OUT_DIR"), "/dev_pages.rs"));
+}
 
 const USAGE: &str = "usage:
   camilla open [--no-browser]
@@ -96,6 +106,9 @@ fn service(boot: bool, browser: bool) -> Result<ExitCode> {
         boot,
         browser,
         render_core: Arc::from(RENDER_CORE),
+        preview_scripts: api::state::PreviewScripts::from_static(PREVIEW_WORKER, PREVIEW_FRAME),
+        #[cfg(feature = "dev-pages")]
+        dev_pages: api::dev_pages::DevPages::from_static(dev_pages::DEV_PAGES),
         // Phase 14 decision 6: only exactly `1` allows an elevated start.
         allow_admin: std::env::var_os(api::serve::ALLOW_ADMIN_VAR).is_some_and(|v| v == "1"),
     };

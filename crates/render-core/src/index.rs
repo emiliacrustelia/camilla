@@ -55,6 +55,8 @@ pub(crate) struct FileMeta {
     pub mime: String,
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// The bytes' sha256, lowercase hex, when the host read them (phase 15).
+    pub sha256: Option<String>,
 }
 
 impl FileMeta {
@@ -93,11 +95,22 @@ fn file_meta(info: &FileInfo) -> Result<FileMeta, Vec<Diagnostic>> {
             info.path, info.mime
         )));
     }
+    if let Some(h) = info
+        .sha256
+        .as_deref()
+        .filter(|h| !model::lock::is_sha256_hex(h))
+    {
+        return Err(snapshot_error(format!(
+            "file {:?}: sha256 {h:?} isn't 64 lowercase hex digits",
+            info.path
+        )));
+    }
     Ok(FileMeta {
         bytes: info.bytes,
         mime: info.mime.clone(),
         width: info.width,
         height: info.height,
+        sha256: info.sha256.clone(),
     })
 }
 
@@ -403,10 +416,23 @@ impl IndexedEntry {
             series: h.series.clone(),
             part: h.part.map(|p| match p {
                 model::PartNumber::Integer(i) => i as f64,
-                model::PartNumber::Float(f) => f,
+                model::PartNumber::Float(f) => wit_f64(f),
             }),
         })
     }
+}
+
+/// The quiet NaN with a clear sign bit, which JavaScript engines keep.
+const CANONICAL_NAN: f64 = f64::from_bits(0x7ff8_0000_0000_0000);
+
+/// An f64 as it crosses the WIT boundary (`entry-summary.part`, the only
+/// float in the WIT): every NaN becomes [`CANONICAL_NAN`]. Firefox and
+/// WebKit don't keep a NaN's sign or payload in a JavaScript number, so a
+/// `-nan` would reach the preview as `+nan` and differ from wasmtime (01
+/// §3.6 item 4c; phase 15 CONFLICT B, user decision 2026-12-18). Inside
+/// render-core the header keeps its value, so sorting is unchanged.
+pub(crate) fn wit_f64(x: f64) -> f64 {
+    if x.is_nan() { CANONICAL_NAN } else { x }
 }
 
 /// A module chain, child first: each manifest with its `(id, version)`
@@ -426,6 +452,9 @@ pub(crate) struct ManifestEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SiteIndex {
     pub profile: IndexProfile,
+    /// The capability prefix of a `preview` snapshot, `/p/<cap>/` (phase
+    /// 15; 01 §6.2, §7.5); `None` in every other profile.
+    pub prefix: Option<String>,
     /// Entries by logical path.
     pub entries: BTreeMap<String, IndexedEntry>,
     pub config: Option<SiteConfig>,
@@ -448,6 +477,50 @@ pub(crate) struct SiteIndex {
 
 fn snapshot_error(message: impl Into<String>) -> Vec<Diagnostic> {
     vec![rc_error(E_SNAPSHOT, message)]
+}
+
+/// The most bytes a preview's capability prefix may have.
+const MAX_PREFIX_BYTES: usize = 256;
+
+/// A `preview` snapshot's capability prefix, checked (phase 15; 01 §6.2):
+/// required there and refused elsewhere; a rooted path of one or more
+/// segments of ASCII letters, digits, `-` and `_`, ending in `/`
+/// (`/p/<cap>/`). It goes into URLs and the `<base>` element render-core
+/// writes, so nothing else may be in it.
+fn preview_prefix(
+    profile: IndexProfile,
+    prefix: Option<String>,
+) -> Result<Option<String>, Vec<Diagnostic>> {
+    match (profile, prefix) {
+        (IndexProfile::Preview, Some(p)) => {
+            let ok = p.len() <= MAX_PREFIX_BYTES
+                && p.strip_prefix('/')
+                    .and_then(|r| r.strip_suffix('/'))
+                    .is_some_and(|r| {
+                        r.split('/').all(|seg| {
+                            !seg.is_empty()
+                                && seg
+                                    .bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                        })
+                    });
+            if ok {
+                Ok(Some(p))
+            } else {
+                Err(snapshot_error(
+                    "the preview prefix must be a rooted path of letters, digits, - and _ \
+                     segments ending in / (/p/<cap>/)",
+                ))
+            }
+        }
+        (IndexProfile::Preview, None) => Err(snapshot_error(
+            "a preview snapshot needs its capability prefix",
+        )),
+        (_, Some(_)) => Err(snapshot_error(
+            "only a preview snapshot has a capability prefix",
+        )),
+        (_, None) => Ok(None),
+    }
 }
 
 /// Validates an entry file path: a safe path that maps to an entry.
@@ -555,10 +628,12 @@ impl SiteIndex {
             let assets = asset_list(&m.id, &m.version, &m.assets)?;
             manifests.insert(key, parse_manifest(&m.id, &m.version, &m.source, assets));
         }
+        let prefix = preview_prefix(snap.profile, snap.prefix)?;
         let (config, config_error) = parse_config(snap.config.as_deref());
         let (lock, lock_error) = parse_lock(snap.lock.as_deref());
         let mut index = SiteIndex {
             profile: snap.profile,
+            prefix,
             entries,
             config,
             config_error,
@@ -916,7 +991,7 @@ impl SiteIndex {
     /// Whether this entry is in the profile's view (DEC-14 D9).
     pub(crate) fn visible(&self, e: &IndexedEntry) -> bool {
         match self.profile {
-            IndexProfile::Editor => true,
+            IndexProfile::Editor | IndexProfile::Preview => true,
             IndexProfile::Publish => e.blocking_errors().next().is_none() && !e.is_draft(),
         }
     }
@@ -975,6 +1050,27 @@ impl SiteIndex {
 mod tests {
     use super::*;
     use crate::envelope;
+
+    /// 01 §3.6 item 4c (phase 15 CONFLICT B): every NaN crosses the WIT as
+    /// the one NaN all engines keep; other values pass unchanged.
+    #[test]
+    fn dec10_nan_parts_cross_the_wit_as_one_canonical_nan() {
+        let negative = f64::from_bits(0xfff8_0000_0000_0000);
+        let payload = f64::from_bits(0x7ff0_0000_0000_0001);
+        for nan in [negative, payload, f64::NAN, -f64::NAN] {
+            assert_eq!(wit_f64(nan).to_bits(), 0x7ff8_0000_0000_0000);
+        }
+        for x in [
+            0.0,
+            -0.0,
+            2.5,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MIN_POSITIVE,
+        ] {
+            assert_eq!(wit_f64(x).to_bits(), x.to_bits());
+        }
+    }
 
     /// Indexes `source` as `_source/blog/e1.md`, and counts the envelope
     /// reads.
@@ -1271,6 +1367,25 @@ mod meta_tests {
         assert_eq!(i.meta.get("_source/z.png").and_then(FileMeta::size), None);
     }
 
+    /// DEC-14 D6 (phase 15): a file item may carry its bytes' sha256, which
+    /// the preview names a medium by; the index keeps it.
+    #[test]
+    fn d6_file_items_carry_sha256() {
+        let h = "ab".repeat(32);
+        let i = load(
+            json!([png_with("_source/blog/fig.png", json!({ "sha256": h }))]),
+            json!([]),
+        )
+        .expect("loads");
+        let fig = i.meta.get("_source/blog/fig.png").expect("metadata");
+        assert_eq!(fig.sha256.as_deref(), Some(h.as_str()));
+        let i = load(json!([png("_source/blog/fig.png")]), json!([])).expect("loads");
+        assert_eq!(
+            i.meta.get("_source/blog/fig.png").expect("metadata").sha256,
+            None
+        );
+    }
+
     /// Requirement M5, 04 M8 (phase 13): a manifest's assets are
     /// package-relative safe paths with metadata.
     #[test]
@@ -1287,8 +1402,9 @@ mod meta_tests {
 
     /// 04 M8, M9 (phase 13): the snapshot refuses metadata it can't trust:
     /// unknown fields, a missing size, a media type that isn't a bare
-    /// `type/subtype`, a negative dimension, an unsafe asset path, and one
-    /// path with two different metadata.
+    /// `type/subtype`, a sha256 that isn't lowercase hex (phase 15), a
+    /// negative dimension, an unsafe asset path, and one path with two
+    /// different metadata.
     #[test]
     fn m8_bad_metadata_is_refused() {
         let none = json!([]);
@@ -1317,6 +1433,19 @@ mod meta_tests {
                 json!([png_with("_source/a.png", json!({"width": -1}))]),
                 none.clone(),
                 "-1",
+            ),
+            (
+                json!([png_with(
+                    "_source/a.png",
+                    json!({"sha256": "AB".repeat(32)})
+                )]),
+                none.clone(),
+                "lowercase hex",
+            ),
+            (
+                json!([png_with("_source/a.png", json!({"sha256": "ab"}))]),
+                none.clone(),
+                "lowercase hex",
             ),
             (json!([42]), none.clone(), "a path, or an object"),
             (json!([png("/abs.png")]), none.clone(), "file path"),

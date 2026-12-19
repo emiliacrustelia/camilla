@@ -2,8 +2,9 @@
 //! decision I):
 //!
 //! - `GET /preview/bundle`: what the preview worker loads, under the
-//!   session's capability prefix. Today render-core's wasm; phase 15 adds
-//!   the jco glue and the modules' files to the lists left empty here.
+//!   session's capability prefix: render-core's wasm and jco glue, and
+//!   every locked module's glue, chain, imports, budget and libraries
+//!   (phase 15; the glue is made in memory, [`crate::code`]).
 //! - `GET /preview/snapshot`: the Editor-profile snapshot (drafts
 //!   included) with the feed's `rev` taken with it, gzip-compressed. Media
 //!   appear as metadata only, never as bytes (D6): the frame loads them
@@ -23,10 +24,15 @@ use flate2::write::GzEncoder;
 use secrecy::ExposeSecret;
 use serde_json::{Value, json};
 
+use module_host::install::{WIT_PACKAGE, capability_name};
+use module_host::transpile::Glue;
+
+use crate::code::Renderer;
 use crate::error::{ApiError, ApiResult};
 use crate::guard::{TOKEN_HEADER, session_cookies};
 use crate::routes::cap;
 use crate::state::AppState;
+use crate::workspace::PreviewModule;
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -38,12 +44,38 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
 ///
 /// ```json
 /// { "prefix": "/p/<cap>/", "rev": "<rev>",
-///   "render-core": { "wasm": "/p/<cap>/rc/<sha256>.wasm", "glue": [] },
-///   "modules": [] }
+///   "render-core": {
+///     "wasm": "/p/<cap>/rc/<sha256>.wasm",
+///     "glue": { "js": "/p/<cap>/g/<component-sha256>/component.js",
+///               "core": { "component.core.wasm":
+///                         "/p/<cap>/g/<component-sha256>/component.core.wasm" } } },
+///   "modules": [ { "id": "…", "version": "…", "sha256": "<package sha256>",
+///                  "parent": { "id": "…", "version": "…" } | null,
+///                  "imports": ["site:module/content", …],
+///                  "deadline-ms": 2000,
+///                  "glue": { "js": …, "core": { … } } | null,
+///                  "libraries": [ { "key": "lib:<owner>/<file>",
+///                                   "url": "/p/<cap>/m/<package-sha256>/<file>" } ],
+///                  "editor": null } ],
+///   "runtime": [], "katex": null }
 /// ```
 ///
-/// `glue` and `modules` stay empty until phase 15 transpiles components
-/// with jco. The capability is the requesting session's own (04 M4).
+/// - `modules`: every module the workspace's lock resolves, in id order
+///   ([`PreviewModule`]). `sha256` is the package's, the lock's value.
+///   `imports` are the manifest's `capabilities.imports`, spelled as the
+///   glue's import object keys them. `deadline-ms` is the effective
+///   manifest's (default 2000, at most 10000; 01 §4.3). `glue` is `null`
+///   for a module without its own renderer: the nearest ancestor's runs
+///   (01 §2.4). `libraries` are the effective manifest's files, ancestors
+///   first, each served from its owner's package.
+/// - `editor` stays `null` until module editors arrive (phase 17);
+///   `runtime` and `katex` stay empty until the page runtime and KaTeX
+///   are served (phase 18).
+///
+/// The capability is the requesting session's own (04 M4). A renderer jco
+/// refuses (install refuses those, so only a package installed before
+/// phase 15 could) fails the request rather than leave a module without
+/// code.
 async fn bundle(State(st): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     // The guard admitted this request with both credentials; this finds
     // the same session again for its capability.
@@ -57,15 +89,99 @@ async fn bundle(State(st): State<Arc<AppState>>, headers: HeaderMap) -> ApiResul
         .ok_or_else(ApiError::unauthorized)?;
     let cap = cap.expose_secret();
     let sha256 = cap::render_core_sha256(&st).await?;
+    let rc_glue = st
+        .code
+        .glue(&sha256, Arc::clone(&st.render_core))
+        .await?
+        .map_err(|e| ApiError::internal(&format!("render-core's glue: {e}")))?;
+    // The rev and the modules from one view (every change pushes its
+    // event while holding the view's lock).
+    let (rev, locked) = {
+        let view = st.workspace.view().await;
+        (st.changes.rev(), view.modules.clone())
+    };
+    let mut modules = Vec::with_capacity(locked.len());
+    for m in locked.values() {
+        modules.push(module_json(&st, cap, m).await?);
+    }
     Ok(Json(json!({
         "prefix": cap::prefix(cap),
-        "rev": st.changes.rev(),
+        "rev": rev,
         "render-core": {
             "wasm": cap::render_core_url(cap, &sha256),
-            "glue": [],
+            "glue": glue_json(cap, &rc_glue),
         },
-        "modules": [],
+        "modules": modules,
+        // Phase 18 serves the page runtime and the pinned KaTeX.
+        "runtime": [],
+        "katex": null,
     })))
+}
+
+/// `{ "js": url, "core": { name: url } }` for a glue.
+fn glue_json(cap: &str, glue: &Glue) -> Value {
+    let core: serde_json::Map<String, Value> = glue
+        .core
+        .keys()
+        .map(|name| {
+            (
+                name.clone(),
+                json!(cap::glue_url(cap, &glue.component_sha256, name)),
+            )
+        })
+        .collect();
+    json!({
+        "js": cap::glue_url(cap, &glue.component_sha256, &glue.js.name),
+        "core": core,
+    })
+}
+
+/// One `modules` item; makes the module's glue if it has a renderer, and
+/// lets `/p/{cap}/m/` serve its package's files and its libraries' owners'.
+async fn module_json(st: &AppState, cap: &str, m: &PreviewModule) -> ApiResult<Value> {
+    let manifest = m.package.manifest();
+    let id = &manifest.module.id;
+    st.code.remember(&m.package);
+    let glue = match &manifest.renderer {
+        Some(r) => {
+            let glue = st
+                .code
+                .glue(&r.sha256, Renderer(Arc::clone(&m.package)))
+                .await?
+                .map_err(|e| ApiError::internal(&format!("{id}'s glue: {e}")))?;
+            glue_json(cap, &glue)
+        }
+        None => Value::Null,
+    };
+    let mut libraries = Vec::new();
+    for f in &m.libraries {
+        // Only what `/p/{cap}/m/` serves, so every URL resolves.
+        if crate::code::servable(&f.package, &f.path).is_some() {
+            st.code.remember(&f.package);
+            libraries.push(json!({
+                "key": f.key,
+                "url": cap::package_url(cap, f.package.sha256(), &f.path),
+            }));
+        }
+    }
+    let imports: Vec<String> = manifest
+        .capabilities
+        .imports
+        .iter()
+        .map(|c| format!("{WIT_PACKAGE}/{}", capability_name(*c)))
+        .collect();
+    Ok(json!({
+        "id": id.as_str(),
+        "version": manifest.module.version.to_string(),
+        "sha256": m.package.sha256(),
+        "parent": m.parent.as_ref().map(|(id, v)| json!({ "id": id.as_str(), "version": v })),
+        "imports": imports,
+        "deadline-ms": m.deadline_ms,
+        "glue": glue,
+        "libraries": libraries,
+        // Module editors come in phase 17.
+        "editor": null,
+    }))
 }
 
 /// `GET /api/v1/preview/snapshot` (01 §6.2, §7.1 step 3): `{rev,

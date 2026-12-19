@@ -1,0 +1,9 @@
+{
+  "$comment": "The workspace root package: the shared ESLint config and its tests (phase 15 task 1). Packages have their own tsconfig.json.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true
+  },
+  "include": ["eslint.config.js", "tests/*.ts"]
+}

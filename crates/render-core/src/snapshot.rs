@@ -13,8 +13,13 @@
 //!               "mime": "image/png", "width": 800, "height": 600 }] }
 //! ```
 //!
-//! - `profile`: `editor` (the preview: drafts are visible) or `publish`
-//!   (drafts are absent, DEC-14 D9).
+//! - `profile`: `editor` (the editor service's own view: drafts are
+//!   visible), `publish` (drafts are absent, DEC-14 D9) or `preview` (the
+//!   browser preview, phase 15: drafts visible as in `editor`, and pages
+//!   assemble in render-core's preview output profile, 01 §7.5).
+//! - `prefix` (`preview` only, and required there): the capability prefix
+//!   the preview's resources load from, `/p/<cap>/` (01 §6.2). Any other
+//!   profile with a `prefix` is refused.
 //! - `entries[].path` and `files[]` are repository paths under `_source/`
 //!   (R4, DEC-15); every one must be a [`model::SafePath`], and an entry path
 //!   must map to an entry ([`model::EntryPath::from_source_file`]).
@@ -25,14 +30,16 @@
 //!   object with the file's metadata ([`FileInfo`]; phase 13, 01 §3.4: "the
 //!   browser reads them from the snapshot"): `bytes`, `mime`, and `width`
 //!   and `height` in pixels when the host could read them from the file's
-//!   header. `assets.resolve` answers only for a file with metadata, and
-//!   an image's dimensions become its `width` and `height` (R7).
+//!   header, and `sha256` (lowercase hex, phase 15) when it read the bytes.
+//!   `assets.resolve` answers only for a file with metadata, and an image's
+//!   dimensions become its `width` and `height` (R7).
 //! - `manifests[].assets` (optional) lists the module's assets with their
 //!   metadata (requirement M5, 01 §3.4). Each `path` is relative to the
 //!   module package's root, a [`model::SafePath`], and is exactly what
 //!   `module:<path>` names.
-//! - A path listed twice with different metadata is refused, and so is a
-//!   `mime` that isn't a bare `type/subtype`.
+//! - A path listed twice with different metadata is refused, and so are a
+//!   `mime` that isn't a bare `type/subtype` and a `sha256` that isn't 64
+//!   lowercase hex digits.
 //!
 //! Version 1 leaves room for optional fields that later phases add
 //! (references in phase 10, anchors in 11, asset metadata in 13). Unknown
@@ -57,10 +64,16 @@ pub const VERSION: u32 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum IndexProfile {
-    /// The editor's preview: every entry, drafts included.
+    /// The editor service's view: every entry, drafts included.
     Editor,
     /// The site build: `draft = true` entries are absent (04 M12(a), T4.7).
     Publish,
+    /// The browser preview (phase 15; 01 §7.5): every entry, drafts
+    /// included, as in [`Self::Editor`], and `build.instance` and
+    /// `build.assemble-page` answer in the preview output profile. Only the
+    /// preview worker loads one; the engine never makes one, so no page
+    /// assembled from drafts can reach `site/` (DEC-25, DEC-14 D9).
+    Preview,
 }
 
 /// One entry file.
@@ -107,6 +120,12 @@ pub struct FileInfo {
     /// Its height in pixels, for an image whose header gives it.
     #[serde(default)]
     pub height: Option<u32>,
+    /// The lowercase hex sha256 of its bytes, when the host read them
+    /// (phase 15; DEC-14 D6): the preview names a medium by it,
+    /// `/p/{cap}/media/<sha256>`, and a rewrite that keeps the size (a
+    /// lossless metadata strip) still changes the item.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 /// One `files` item: the path alone, or the path with its metadata.
@@ -163,8 +182,12 @@ impl<'de> Deserialize<'de> for FileItem {
 pub struct Snapshot {
     /// Always [`VERSION`].
     pub version: u32,
-    /// Editor or publish.
+    /// Editor, publish or preview.
     pub profile: IndexProfile,
+    /// The capability prefix, `/p/<cap>/`: `preview` only, and required
+    /// there (phase 15).
+    #[serde(default)]
+    pub prefix: Option<String>,
     /// The entry files.
     #[serde(default)]
     pub entries: Vec<EntryFile>,

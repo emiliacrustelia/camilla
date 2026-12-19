@@ -1,0 +1,17 @@
+{
+  "name": "@camilla/editor-kit",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The editor kit, Lit custom elements ek-* (01 §1.1, DEC-4). Phase 17 fills it.",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

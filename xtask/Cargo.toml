@@ -21,6 +21,10 @@ sha2 = "0.11.3"
 # phase 13 security review). Both are already in the lock.
 bytes = "1.12.2"
 store = { version = "0.0.0", path = "../crates/store" }
+# `transpile` runs the editor's own transpile function, so CI and the
+# editor make the same glue (01 §1.3; phase 15 decisions B and D). A path
+# dependency: js-component-bindgen comes through it, nothing else is new.
+module-host = { version = "0.0.0", path = "../crates/module-host" }
 tokio = { version = "1.54.2", features = ["rt"] }
 wasmparser = "0.264.0"
 wit-component = "0.264.0"

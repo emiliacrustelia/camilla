@@ -35,6 +35,26 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The test-only dev page (phase 15 decision G) is code too.
+      - name: clippy (dev-pages)
+        run: cargo clippy -p api -p camilla --all-targets --locked --features api/dev-pages,camilla/dev-pages -- -D warnings
+      # Phase 15 decision G: a default camilla build doesn't turn on api's
+      # test-only dev-pages feature (with it, `cargo tree` prints
+      # `api feature "dev-pages"`). Release builds refuse it at compile time.
+      # A failed `cargo tree` fails the step, and the tree must name api, so
+      # an empty or renamed listing can't pass.
+      - name: no dev page in a default build (dev-pages)
+        shell: bash
+        run: |
+          tree="$(cargo tree -p camilla -e features -i api --locked)"
+          if ! grep -qE '^api v[0-9]' <<<"$tree"; then
+            echo "::error::cargo tree didn't list api; fix this check"
+            exit 1
+          fi
+          if grep -F 'api feature "dev-pages"' <<<"$tree"; then
+            echo "::error::a default camilla build turns on api's dev-pages feature"
+            exit 1
+          fi
       # The component glue in render-core-wasm only compiles for wasm32.
       - name: clippy (render-core-wasm, wasm32)
         run: cargo clippy -p render-core-wasm --target wasm32-unknown-unknown --locked -- -D warnings
@@ -77,6 +97,8 @@ jobs:
         run: cargo xtask test-modules --build-only
       - name: test
         run: cargo test --workspace --locked
+      - name: test the dev page's routes (dev-pages)
+        run: cargo test -p api --locked --features dev-pages
       # 04 M1, T13.2: another OS user who can reach the instance socket gets
       # no answer (phase 14 plan M). The ignored test runs its probe as
       # `nobody` through passwordless sudo, which the Ubuntu runner has.
@@ -234,3 +256,73 @@ jobs:
         run: cargo install --locked "cargo-deny@${CARGO_DENY_VERSION}"
       - name: cargo deny (advisories, licences, bans, sources)
         run: cargo deny --locked check
+
+  # The ui/ workspace (phase 15; 04 M21, plan decision E): pnpm runs in the
+  # pinned Node image through the same `cargo xtask ui` commands developers
+  # use, so CI checks what they run. The install is frozen and goes through
+  # the M21 policies; check-m21 shows each policy refusing what it should.
+  # Informational at first, like `determinism`: not a required check yet.
+  ui:
+    name: ui
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      # The containers run as uid 1000 and write only to target/ui; the
+      # runner's own user is another uid.
+      - name: let the containers write target/ui
+        run: mkdir -p target/ui && chmod 0777 target/ui
+      - name: install (frozen lockfile, M21 policies)
+        run: cargo xtask ui install --frozen
+      - name: lint
+        run: cargo xtask ui lint
+      - name: typecheck
+        run: cargo xtask ui typecheck
+      - name: unit tests
+        run: cargo xtask ui test
+      - name: build the preview worker, frame and dev page
+        run: cargo xtask ui build
+      - name: M21 policies refuse unapproved build scripts and exotic sources
+        run: cargo xtask ui check-m21
+
+  # The preview end to end (phase 15 tasks 6, 8-10; 04 M4, T3.1, T3.2, T3.6;
+  # E5): Playwright in its pinned image (workflows.md), Chromium, Firefox and
+  # WebKit, against a camilla built with the test-only `dev-pages` feature
+  # on loopback inside the container, plus the jco determinism smoke (01
+  # §3.6 item 4c). Informational at first, like `determinism`.
+  preview-e2e:
+    name: preview-e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: let the containers write target/ui
+        run: mkdir -p target/ui && chmod 0777 target/ui
+      - name: build render-core.wasm and its glue
+        run: |
+          cargo xtask build-wasm
+          cargo xtask transpile
+      - name: build the test modules
+        run: cargo xtask test-modules --build-only
+      - name: install and build the ui workspace
+        run: |
+          cargo xtask ui install --frozen
+          cargo xtask ui build
+      # After `ui build`: camilla's build script embeds the worker, the frame
+      # and (dev-pages only) the dev page from target/ui/preview-worker.
+      - name: build camilla with the dev page
+        run: cargo build -p camilla --features dev-pages --locked
+      - name: Playwright (three engines)
+        run: cargo xtask ui e2e --camilla target/debug/camilla

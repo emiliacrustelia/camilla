@@ -1,0 +1,18 @@
+{
+  "m21-exotic-parent": {
+    "1.0.0": {
+      "published": "2020-01-01T00:00:00.000Z",
+      "dependencies": { "m21-tarball": "{other-host}/m21-tarball/-/m21-tarball-1.0.0.tgz" }
+    }
+  },
+  "m21-tarball": {
+    "1.0.0": { "published": "2020-01-01T00:00:00.000Z" }
+  },
+  "m21-fresh": {
+    "1.0.0": { "published": "now" }
+  },
+  "m21-trust": {
+    "1.0.0": { "published": "2020-01-01T00:00:00.000Z", "provenance": true },
+    "1.0.1": { "published": "2020-02-01T00:00:00.000Z" }
+  }
+}

@@ -18,6 +18,10 @@
 //!   the snapshot (01 §7.2).
 //! - Entry ids come from render-core's own parse of each entry; the id
 //!   index is the view itself, always current.
+//! - The locked modules' packages, as the load read and hash-checked them
+//!   (04 M11), stay in the view with their resolved chains
+//!   ([`PreviewModule`]): the preview bundle's code comes from these bytes,
+//!   never from disk (01 §6.2; phase 15 decision D).
 //!
 //! Logs name paths and ids only, never entry text or diagnostic messages
 //! (security-editor-service.md; diagnostics quote entry text).
@@ -26,9 +30,13 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
+use engine::LockedModule;
 use futures::StreamExt;
 use model::diagnostic::{Diagnostic, Origin};
+use model::effective::fold;
+use model::{Manifest, ModuleId, ModulesLock};
 use module_host::HostEngine;
+use module_host::package::Package;
 use module_host::pool::CallPool;
 use module_host::rc::{RenderCoreHost, from_wit_list};
 use module_host::registry::Registry;
@@ -73,8 +81,117 @@ pub struct View {
     pub lock: Option<String>,
     /// The locked modules' manifest items.
     pub manifests: Vec<Value>,
+    /// The locked modules whose chain resolves, by id, for the preview
+    /// bundle (01 §6.2).
+    pub modules: BTreeMap<ModuleId, PreviewModule>,
     /// Why the last full load failed, if it did; the view is then empty.
     pub load_errors: Vec<Diagnostic>,
+}
+
+/// One locked module as the preview worker needs it (01 §6.2, §7.1, §7.3;
+/// phase 15).
+#[derive(Debug, Clone)]
+pub struct PreviewModule {
+    /// Its package, read and hash-checked by this load (04 M11). Its
+    /// renderer and files are what the preview serves.
+    pub package: Arc<Package>,
+    /// Its parent as the site lock resolves it: id and exact version.
+    pub parent: Option<(ModuleId, String)>,
+    /// `limits.deadline-ms` of the effective manifest (01 §2.4, §4.3).
+    pub deadline_ms: u32,
+    /// The effective manifest's library files, ancestors first, each
+    /// script after its style sheets, as the site build lists them.
+    pub libraries: Vec<LibraryFile>,
+}
+
+/// One file of a library in effect for a module (01 §2.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LibraryFile {
+    /// The shared-file key render-core asks for: `lib:<owner>/<file>`.
+    pub key: String,
+    /// The owner's package.
+    pub package: Arc<Package>,
+    /// The file's path in that package.
+    pub path: String,
+}
+
+/// The start of the warning for a locked module the preview leaves out.
+const LEFT_OUT: &str = "the preview leaves a locked module out";
+
+/// The preview's view of the locked modules: each one's chain resolved as
+/// the site build resolves it (the registry with the lock, 01 §2.4, DEC-22)
+/// and folded. A module whose chain doesn't resolve or fold is left out,
+/// with a warning that names it: its pages can't render anywhere, and the
+/// site build reports why.
+fn preview_modules(
+    registry: &Registry,
+    lock: &ModulesLock,
+    locked: BTreeMap<ModuleId, LockedModule>,
+) -> BTreeMap<ModuleId, PreviewModule> {
+    let packages: BTreeMap<ModuleId, Arc<Package>> = locked
+        .into_iter()
+        .map(|(id, m)| (id, Arc::new(m.package)))
+        .collect();
+    let mut out = BTreeMap::new();
+    for (id, package) in &packages {
+        let version = &package.manifest().module.version;
+        let chain = match registry.resolve_chain(id, version, Some(lock)) {
+            Ok(chain) => chain,
+            Err(ds) => {
+                let codes: Vec<&str> = ds.iter().map(|d| d.code.as_str()).collect();
+                tracing::warn!(module = %id, ?codes, "{LEFT_OUT}: its chain doesn't resolve");
+                continue;
+            }
+        };
+        let members: Option<Vec<&Arc<Package>>> = chain
+            .iter()
+            .map(|e| {
+                let p = packages.get(&e.id)?;
+                let same = p.manifest().module.version == e.version && p.sha256() == e.sha256;
+                same.then_some(p)
+            })
+            .collect();
+        let Some(members) = members else {
+            tracing::warn!(module = %id, "{LEFT_OUT}: its chain leaves the site lock");
+            continue;
+        };
+        let manifests: Vec<&Manifest> = members.iter().map(|p| p.manifest()).collect();
+        let effective = match fold(&manifests) {
+            Ok(e) => e,
+            Err(e) => {
+                tracing::warn!(module = %id, error = %e, "{LEFT_OUT}: its chain doesn't fold");
+                continue;
+            }
+        };
+        let mut libraries = Vec::new();
+        for (owner, lib) in &effective.libraries {
+            let Some(owner_package) = members.iter().find(|p| &p.manifest().module.id == owner)
+            else {
+                continue;
+            };
+            for f in lib.css.iter().chain(std::iter::once(&lib.script)) {
+                libraries.push(LibraryFile {
+                    key: format!("lib:{owner}/{f}"),
+                    package: Arc::clone(owner_package),
+                    path: f.as_str().to_owned(),
+                });
+            }
+        }
+        let parent = members.get(1).map(|p| {
+            let m = &p.manifest().module;
+            (m.id.clone(), m.version.to_string())
+        });
+        out.insert(
+            id.clone(),
+            PreviewModule {
+                package: Arc::clone(package),
+                parent,
+                deadline_ms: effective.deadline_ms,
+                libraries,
+            },
+        );
+    }
+    out
 }
 
 impl View {
@@ -301,7 +418,7 @@ impl Workspace {
 
     async fn load(&self) -> View {
         let registry = self.registry.read().await;
-        let inputs = match engine::gather(
+        let mut inputs = match engine::gather(
             engine::Workspace::Store(&self.store),
             &self.store,
             &registry,
@@ -317,8 +434,19 @@ impl Workspace {
                 };
             }
         };
+        let manifests = inputs
+            .modules
+            .values()
+            .filter_map(engine::manifest_item)
+            .collect();
+        let locked = std::mem::take(&mut inputs.modules);
+        let modules = preview_modules(&registry, &inputs.lock, locked);
         drop(registry);
-        let mut view = View::default();
+        let mut view = View {
+            manifests,
+            modules,
+            ..View::default()
+        };
         for (path, data) in &inputs.files {
             if engine::is_entry_file(path) {
                 continue;
@@ -340,11 +468,6 @@ impl Workspace {
         view.lock = inputs
             .file(engine::LOCK_PATH)
             .map(|d| String::from_utf8_lossy(d).into_owned());
-        view.manifests = inputs
-            .modules
-            .values()
-            .filter_map(engine::manifest_item)
-            .collect();
         let mut errors = Vec::new();
         for (path, data) in &inputs.files {
             if !engine::is_entry_file(path) {
