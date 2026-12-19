@@ -43,7 +43,12 @@ cargo xtask transpile path/to/component.wasm path/to/out
 
 With no arguments, it transpiles `target/render-core.wasm` into `target/glue/<component sha256>/`.
 
-Install refuses a renderer the transpiler can't handle without rewriting its core wasm (`E-MODULE-TRANSPILE`), so the browser runs the bytes wasmtime runs.
+Install refuses a renderer the transpiler can't handle without rewriting its core wasm (`E-MODULE-TRANSPILE`), so the browser runs the bytes wasmtime runs. Transpile also refuses, before jco runs:
+
+- a core module that defines a memory it doesn't export, since the worker measures memories through their exports (04 M9);
+- a core name (an import, an export, a core instance's argument or export, an alias of one, or a name in a core module type) with a quote, a backslash, a control character, or U+2028 or U+2029. js-component-bindgen 2.11.0 writes core names into the glue as `'<name>'` without escaping them, so such a name could put code into the glue (04 M4, M11). Compilers write names like `cabi_realloc` and `[export]site:module/render@0.1.0`, which pass.
+
+The check that the glue loads no code by itself (`module_import`) reads jco's own output line by line. It is not what keeps a component's code out of the glue; the name check above is, and the worker CSP (no eval, scripts only from `/p/`) contains the worker either way.
 
 Two details keep the browser's output byte for byte the same as wasmtime's (01 §3.6 item 4c), which the jco determinism smoke checks ([ui.md](ui.md#the-jco-determinism-smoke)):
 

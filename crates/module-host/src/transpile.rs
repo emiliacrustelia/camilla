@@ -33,7 +33,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use bytes::Bytes;
 use js_component_bindgen::{InstantiationMode, TranspileOpts};
-use wasmparser::{Encoding, ExternalKind, Parser, Payload, TypeRef};
+use wasmparser::{
+    ComponentAlias, CoreType, Encoding, ExternalKind, Instance, ModuleTypeDeclaration, Parser,
+    Payload, TypeRef,
+};
 
 use crate::cache::sha256_hex;
 use crate::install::WIT_PACKAGE;
@@ -117,6 +120,15 @@ pub enum TranspileError {
         "a core module defines memory {0} without exporting it, so the preview can't check its size"
     )]
     HiddenMemory(u32),
+    /// A core name (an import, an export, a core instance's argument or
+    /// export, or a name in a core module type) holds a character that
+    /// would end or escape a JavaScript string. js-component-bindgen 2.11.0
+    /// writes core names into the glue as `'{name}'` with no escaping, so
+    /// such a name could put code into it (04 M4, M11; T12.3).
+    #[error(
+        "a core name ({0:?}) holds a quote, a backslash or a control character, which the preview's glue can't carry"
+    )]
+    UnquotableName(String),
     /// The transpiler refused the component.
     #[error("jco can't transpile the component: {0}")]
     Refused(String),
@@ -276,6 +288,12 @@ fn is_core_file_name(name: &str) -> bool {
 /// The first line of `js` that would load code by itself: a static
 /// `import`, an `export … from`, a dynamic `import(…)` or `import.meta`
 /// (S05: the sync glue has none; the worker hands it everything).
+///
+/// This checks jco's own output, line by line, and is no defence against a
+/// component that tries to put code into the glue: [`check_input`] keeps
+/// that out by refusing core names jco can't quote ([`quotable`]). The
+/// worker CSP is the containment either way (no eval; scripts only from
+/// `/p/`).
 pub fn module_import(js: &str) -> Option<&str> {
     js.lines().find(|line| {
         let t = line.trim_start();
@@ -328,6 +346,61 @@ fn check_input(bytes: &[u8]) -> Result<Vec<&[u8]>, TranspileError> {
             }
             Payload::ComponentSection { .. } => depth += 1,
             Payload::End(_) => depth = depth.saturating_sub(1),
+            // Every core name, in nested modules too (`parse_all` walks into
+            // them), must be one jco can write as `'{name}'`.
+            Payload::ImportSection(reader) => {
+                for import in reader.into_imports() {
+                    let import = import.map_err(|e| not_a_component(&e))?;
+                    quotable(import.module)?;
+                    quotable(import.name)?;
+                }
+            }
+            Payload::ExportSection(reader) => {
+                for export in reader {
+                    quotable(export.map_err(|e| not_a_component(&e))?.name)?;
+                }
+            }
+            Payload::InstanceSection(reader) => {
+                for instance in reader {
+                    match instance.map_err(|e| not_a_component(&e))? {
+                        Instance::Instantiate { args, .. } => {
+                            for arg in &args {
+                                quotable(arg.name)?;
+                            }
+                        }
+                        Instance::FromExports(exports) => {
+                            for export in &exports {
+                                quotable(export.name)?;
+                            }
+                        }
+                    }
+                }
+            }
+            Payload::ComponentAliasSection(reader) => {
+                for alias in reader {
+                    if let ComponentAlias::CoreInstanceExport { name, .. } =
+                        alias.map_err(|e| not_a_component(&e))?
+                    {
+                        quotable(name)?;
+                    }
+                }
+            }
+            Payload::CoreTypeSection(reader) => {
+                for ty in reader {
+                    if let CoreType::Module(decls) = ty.map_err(|e| not_a_component(&e))? {
+                        for decl in &decls {
+                            match decl {
+                                ModuleTypeDeclaration::Import(import) => {
+                                    quotable(import.module)?;
+                                    quotable(import.name)?;
+                                }
+                                ModuleTypeDeclaration::Export { name, .. } => quotable(name)?,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -369,6 +442,22 @@ fn hidden_memory(module: &[u8]) -> wasmparser::Result<Option<u32>> {
         }
     }
     Ok((imported..imported.saturating_add(defined)).find(|i| !exported.contains(i)))
+}
+
+/// Refuses a core name that would end or escape the `'{name}'` jco writes
+/// it as: a quote of any kind, a backslash, a control character, or a
+/// line or paragraph separator (both end a line in JavaScript). Compilers
+/// write names such as `cabi_realloc`, `$root` or
+/// `[export]site:module/render@0.1.0`, which pass (04 M4, M11; T12.3).
+fn quotable(name: &str) -> Result<(), TranspileError> {
+    let bad =
+        |c: char| matches!(c, '\'' | '"' | '`' | '\\' | '\u{2028}' | '\u{2029}') || c.is_control();
+    if name.chars().any(bad) {
+        return Err(TranspileError::UnquotableName(
+            name.chars().take(80).collect(),
+        ));
+    }
+    Ok(())
 }
 
 /// Why the browser can't provide this import, or `None` for a
@@ -525,6 +614,89 @@ mod tests {
         assert_eq!(hidden(&[IMPORT_MEMORY]), None);
         assert_eq!(hidden(&[IMPORT_MEMORY, ONE_MEMORY, (7, &e0)]), Some(1));
         assert_eq!(hidden(&[IMPORT_MEMORY, ONE_MEMORY, (7, &e1)]), None);
+    }
+
+    /// A component around `sections`, given as (id, contents).
+    fn component(sections: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut c = b"\0asm\x0d\0\x01\0".to_vec();
+        for (id, body) in sections {
+            c.push(*id);
+            c.push(u8::try_from(body.len()).expect("a short test section"));
+            c.extend_from_slice(body);
+        }
+        c
+    }
+
+    /// Security re-review (T12.3; 04 M4, M11): names that would end or
+    /// escape jco's `'{name}'` are refused; compilers' own names pass.
+    #[test]
+    fn m11_core_names_must_be_quotable() {
+        for ok in [
+            "cabi_realloc",
+            "$root",
+            "[export]site:module/render@0.1.0",
+            "[resource-drop]entry",
+            "wit-component:shim",
+            "0",
+            "été",
+            "",
+        ] {
+            assert!(quotable(ok).is_ok(), "{ok:?}");
+        }
+        for bad in [
+            "a'b",
+            "a\"b",
+            "a`b",
+            "a\\b",
+            "a\nb",
+            "a\rb",
+            "a\u{2028}b",
+            "a\u{2029}b",
+            "a\0b",
+            "a\u{7f}b",
+            "a\u{85}b",
+        ] {
+            assert!(
+                matches!(quotable(bad), Err(TranspileError::UnquotableName(_))),
+                "{bad:?}"
+            );
+        }
+    }
+
+    /// The same check, where `check_input` finds the names: a nested core
+    /// module's imports and exports, a core instance's exports, an alias of
+    /// a core instance's export, and a core module type's names.
+    #[test]
+    fn m11_check_input_refuses_unquotable_core_names() {
+        const MEMORY: (u8, &[u8]) = (5, b"\x01\x00\x01");
+        let module = |sections: &[(u8, &[u8])]| component(&[(1, &core(sections))]);
+        let refused =
+            |bytes: &[u8]| matches!(check_input(bytes), Err(TranspileError::UnquotableName(_)));
+
+        // A memory exported as `m`, then as `m'`.
+        assert!(check_input(&module(&[MEMORY, (7, b"\x01\x01m\x02\x00")])).is_ok());
+        assert!(refused(&module(&[MEMORY, (7, b"\x01\x02m'\x02\x00")])));
+        // A memory imported from `m'`.`x`, and from `m`.`x\n`.
+        assert!(check_input(&module(&[(2, b"\x01\x01m\x01x\x02\x00\x01")])).is_ok());
+        assert!(refused(&module(&[(2, b"\x01\x02m'\x01x\x02\x00\x01")])));
+        assert!(refused(&module(&[(2, b"\x01\x01m\x02x\n\x02\x00\x01")])));
+        // A core instance made from exports, one of them named `a\`.
+        assert!(check_input(&component(&[(2, b"\x01\x01\x01\x01a\x02\x00")])).is_ok());
+        assert!(refused(&component(&[(2, b"\x01\x01\x01\x02a\\\x02\x00")])));
+        // An alias of core instance 0's memory export `a`, then `a'`.
+        assert!(check_input(&component(&[(6, b"\x01\x00\x02\x01\x00\x01a")])).is_ok());
+        assert!(refused(&component(&[(6, b"\x01\x00\x02\x01\x00\x02a'")])));
+        // A core module type exporting a memory `m`, then `m'`, and one
+        // importing it from `m"`.`x`.
+        assert!(check_input(&component(&[(3, b"\x01\x50\x01\x03\x01m\x02\x00\x01")])).is_ok());
+        assert!(refused(&component(&[(
+            3,
+            b"\x01\x50\x01\x03\x02m'\x02\x00\x01"
+        )])));
+        assert!(refused(&component(&[(
+            3,
+            b"\x01\x50\x01\x00\x02m\"\x01x\x02\x00\x01"
+        )])));
     }
 
     #[test]
