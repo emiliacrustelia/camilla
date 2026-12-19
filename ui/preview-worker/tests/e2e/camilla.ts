@@ -8,11 +8,11 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Page } from "@playwright/test";
+import { type Page, expect } from "@playwright/test";
 
 const BIN = process.env["CAMILLA_BIN"] ?? "";
 const REPO = process.env["CAMILLA_REPO"] ?? "";
@@ -126,8 +126,30 @@ export async function install(page: Page, ids: readonly string[]): Promise<strin
   return lock;
 }
 
+/** The number of entry files (`.md` outside `_site/`) under `dir`. */
+async function entryFiles(dir: string): Promise<number> {
+  const files = await readdir(dir, { recursive: true });
+  return files.filter((f) => f.endsWith(".md") && !f.split(/[\\/]/u).includes("_site")).length;
+}
+
+/** How many entries the editor lists with an id, asked from the page. */
+function listed(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const r = await fetch("/api/v1/entries", {
+      headers: { "X-Camilla-Token": sessionStorage.getItem("camilla.session") ?? "" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!r.ok) {
+      return -1;
+    }
+    const list = (await r.json()) as { id: string | null }[];
+    return list.filter((e) => e.id !== null).length;
+  });
+}
+
 /** The `basic` site with `modules` installed and locked, then any extra
- *  files; resolves once the entry list shows `wantEntries` entries. */
+ *  files; resolves once the editor lists every entry with its id. */
 export async function site(
   page: Page,
   c: Camilla,
@@ -140,18 +162,21 @@ export async function site(
   for (const [path, bytes] of Object.entries(extra)) {
     await c.write(path, bytes);
   }
-  // The watcher picks the files up; wait until the entries are listed.
-  await page.waitForFunction(
-    async () => {
-      const r = await fetch("/api/v1/entries", {
-        headers: { "X-Camilla-Token": sessionStorage.getItem("camilla.session") ?? "" },
-      });
-      const list = (await r.json()) as unknown[];
-      return list.length > 0;
-    },
-    undefined,
-    { timeout: 20_000, polling: 250 },
-  );
+  // The watcher picks the files up; wait until every entry is listed with
+  // its id. This polls from here: Playwright's `waitForFunction` doesn't
+  // await a promise its predicate returns, and a promise is truthy, so an
+  // async predicate passes at once (the first `preview-e2e` run, PR 51).
+  const extraEntries = Object.keys(extra).filter(
+    (p) => p.startsWith("_source/") && !p.startsWith("_source/_site/") && p.endsWith(".md"),
+  ).length;
+  const want = (await entryFiles(join(REPO, "tests/sites/basic/_source"))) + extraEntries;
+  await expect
+    .poll(() => listed(page), {
+      message: `the editor lists the site's ${String(want)} entries`,
+      timeout: 20_000,
+      intervals: [250],
+    })
+    .toBe(want);
 }
 
 /** Opens the dev page and waits until it is ready. */
@@ -164,5 +189,9 @@ export async function devPage(page: Page, c: Camilla): Promise<void> {
   const status = await page.evaluate(() => (globalThis as unknown as { previewDev: { status: string } }).previewDev.status);
   if (status !== "ready") {
     throw new Error(`the dev page failed: ${await page.locator("#status").textContent() ?? ""}`);
+  }
+  // The page reads the entry list once, at load.
+  if ((await page.locator("#entry option").count()) === 0) {
+    throw new Error("the dev page lists no entries: it loaded before the editor had read the site");
   }
 }

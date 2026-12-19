@@ -38,7 +38,8 @@ declare module "node:crypto" {
 declare module "node:fs/promises" {
   export function readFile(path: string): Promise<NodeBytes>;
   export function readFile(path: string, encoding: "utf8"): Promise<string>;
-  export function readdir(path: string): Promise<string[]>;
+  /** With `recursive`, every path under `path`, relative to it (Node 20.1+). */
+  export function readdir(path: string, options?: { recursive: true }): Promise<string[]>;
   export function writeFile(path: string, data: string | Uint8Array): Promise<void>;
   export function mkdir(path: string, options: { recursive: true }): Promise<string | undefined>;
   export function mkdtemp(prefix: string): Promise<string>;
