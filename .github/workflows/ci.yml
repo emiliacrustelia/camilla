@@ -261,7 +261,7 @@ jobs:
   # pinned Node image through the same `cargo xtask ui` commands developers
   # use, so CI checks what they run. The install is frozen and goes through
   # the M21 policies; check-m21 shows each policy refusing what it should.
-  # Informational at first, like `determinism`: not a required check yet.
+  # A required check on `main` (PR #51 proposal 10, accepted 2026-12-19).
   ui:
     name: ui
     runs-on: ubuntu-24.04
@@ -295,7 +295,8 @@ jobs:
   # E5): Playwright in its pinned image (workflows.md), Chromium, Firefox and
   # WebKit, against a camilla built with the test-only `dev-pages` feature
   # on loopback inside the container, plus the jco determinism smoke (01
-  # §3.6 item 4c). Informational at first, like `determinism`.
+  # §3.6 item 4c). A required check on `main` (PR #51 proposal 10,
+  # accepted 2026-12-19): only Firefox and WebKit catch some frame bugs.
   preview-e2e:
     name: preview-e2e
     runs-on: ubuntu-24.04
