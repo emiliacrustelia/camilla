@@ -267,6 +267,13 @@ describe("ModuleHost", () => {
     expect(s.stats.keys[0]).toEqual(["site:module/assets", "site:module/site", "site:module/types"]);
   });
 
+  it("01 §4.2: render-core's own interfaces and inherited names are never imports", () => {
+    const s = setup({});
+    const asked = ["snapshot", "build", "editor", "constructor", "toString", "__proto__"].map((n) => `site:module/${n}`);
+    s.host.frame(s.call(), loaded("t.child", null, asked), (r) => r.render(INST));
+    expect(s.stats.keys[0]).toEqual(["site:module/types"]);
+  });
+
   it("spec §4.2: content.annotated's numbers are kept for the margin UI", () => {
     const s = setup({
       "t.child": (i) => {

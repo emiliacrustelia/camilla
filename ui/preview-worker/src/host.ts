@@ -25,6 +25,7 @@ import {
   MAX_OUTPUT_BYTES,
   MAX_OUTPUT_MAIN_BYTES,
   MAX_RETURN_BYTES,
+  utf8Length,
 } from "./budget";
 import type { BundleModule, Diagnostic, GlueUrls } from "./worker-protocol";
 
@@ -336,31 +337,6 @@ export interface HostOptions {
 
 const PACKAGE = "site:module/";
 
-/** The UTF-8 length of `s`, as jco encodes it (a lone surrogate becomes
- *  U+FFFD, three bytes). */
-function utf8Length(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i += 1) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) {
-      n += 1;
-    } else if (c < 0x800) {
-      n += 2;
-    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
-      const d = s.charCodeAt(i + 1);
-      if (d >= 0xdc00 && d <= 0xdfff) {
-        n += 4;
-        i += 1;
-      } else {
-        n += 3;
-      }
-    } else {
-      n += 3;
-    }
-  }
-  return n;
-}
-
 /** The bytes a value carries into a module (04 M9): the UTF-8 length of
  *  every string and the length of every byte list, as module-host's
  *  `Returned` counts them. jco gives an enum case as a string, so enum
@@ -505,7 +481,9 @@ export class ModuleHost {
     // Only what the manifest asks for (01 §4.2); `types` has no functions.
     const imports: Record<string, object> = { [`${PACKAGE}types`]: {} };
     for (const key of m.imports) {
-      const iface = key.startsWith(PACKAGE) ? provided[key.slice(PACKAGE.length)] : undefined;
+      const name = key.startsWith(PACKAGE) ? key.slice(PACKAGE.length) : "";
+      // Own properties only: `site:module/constructor` is not an import.
+      const iface = Object.hasOwn(provided, name) ? provided[name] : undefined;
       if (iface !== undefined) {
         imports[key] = iface;
       }
