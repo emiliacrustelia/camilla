@@ -17,7 +17,7 @@
 // - Nothing here waits on the server (E5): the host fetches the snapshot
 //   and feeds deltas; the worker never sees the session token.
 
-import { Backoff, MAX_DEADLINE_MS, RENDER_CORE_DEADLINE_MS } from "./budget";
+import { Backoff, MAX_DEADLINE_MS, RENDER_CORE_DEADLINE_MS, deadlineMs, utf8Length } from "./budget";
 import type { Bundle, Compiled, Diagnostic, FromWorker, ToWorker } from "./worker-protocol";
 
 /** The debounce before a render (01 §7.2). */
@@ -140,7 +140,7 @@ export class PreviewClient {
    *  debounce. */
   apply(delta: string): void {
     this.#deltas.push(delta);
-    this.#deltaBytes += delta.length;
+    this.#deltaBytes += utf8Length(delta);
     if (this.#deltas.length > MAX_KEPT_DELTAS || this.#deltaBytes > MAX_KEPT_DELTA_BYTES) {
       this.#o.onProblem?.({ kind: "reload", diagnostics: [] });
     }
@@ -274,7 +274,7 @@ export class PreviewClient {
       case "started":
         if (head?.kind === "render" && head.gen === m.gen) {
           head.started = true;
-          head.ms = m.deadlineMs;
+          head.ms = deadlineMs(m.deadlineMs);
           this.#frames = [];
           this.#time();
         }

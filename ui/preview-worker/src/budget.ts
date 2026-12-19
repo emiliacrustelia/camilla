@@ -28,6 +28,31 @@ export const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 export const RESPAWN_FIRST_MS = 250;
 export const RESPAWN_MAX_MS = 8_000;
 
+/** The UTF-8 length of `s`, as jco encodes it (a lone surrogate becomes
+ *  U+FFFD, three bytes). */
+export function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) {
+      n += 1;
+    } else if (c < 0x800) {
+      n += 2;
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const d = s.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        n += 4;
+        i += 1;
+      } else {
+        n += 3;
+      }
+    } else {
+      n += 3;
+    }
+  }
+  return n;
+}
+
 /** A manifest's `deadline-ms` as the server reads it: the default when
  *  absent, clamped to [1, MAX_DEADLINE_MS]. */
 export function deadlineMs(fromManifest: number | null | undefined): number {
