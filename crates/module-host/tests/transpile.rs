@@ -168,6 +168,194 @@ fn s05_test_modules_transpile_to_sync_glue() {
     }
 }
 
+/// The names one glue declares in `instantiate`'s own scope, with whether
+/// each binds an import. jco 2.11.0 writes one declaration a line (`let a,
+/// b;`, `const { a, b: c } = imports['…'];`, `function f (…)`), indented
+/// like the runner's first line (0 or 2 spaces, depending on the
+/// component). A reading for tests, not a JavaScript parser.
+fn top_scope_names(js: &str) -> Vec<(String, bool)> {
+    let head = "let $gen = (function* _initGenerator () {";
+    let base = js
+        .lines()
+        .find(|l| l.trim_start() == head)
+        .map(|l| &l[..l.len() - head.len()])
+        .expect("the glue has the runner, renamed");
+    let mut out = Vec::new();
+    for line in js.lines() {
+        let Some(decl) = line.strip_prefix(base).filter(|d| !d.starts_with(' ')) else {
+            continue;
+        };
+        let Some(rest) = ["let ", "const ", "var ", "function ", "class "]
+            .iter()
+            .find_map(|k| decl.strip_prefix(k))
+        else {
+            continue;
+        };
+        if let Some(inner) = rest.strip_prefix("{ ") {
+            let (names, from) = inner.split_once(" } = ").unwrap();
+            for name in names.split(", ") {
+                let local = name.rsplit(": ").next().unwrap();
+                out.push((local.to_owned(), from.starts_with("imports[")));
+            }
+        } else {
+            let end = rest
+                .find(|c: char| {
+                    !(c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == ',' || c == ' ')
+                })
+                .unwrap_or(rest.len());
+            for name in rest[..end].split(',') {
+                let name = name.split_whitespace().next().unwrap_or("");
+                if !name.is_empty() {
+                    out.push((name.to_owned(), false));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// No glue declares a name twice in `instantiate`'s scope, or it wouldn't
+/// parse: jco 2.11.0's runner declared `resolve`, which `t.page` imports
+/// from `assets` (01 §4.1), so the preview couldn't load it (phase 15,
+/// `preview-e2e`).
+#[test]
+fn s05_glue_declares_each_name_once() {
+    let mut glues = vec![(
+        "render-core".to_owned(),
+        transpile(&common::render_core_wasm()).unwrap(),
+    )];
+    for (id, wasm) in all_test_modules() {
+        glues.push((id, transpile(&wasm).unwrap()));
+    }
+    let mut imported_resolve = false;
+    for (id, glue) in &glues {
+        let js = std::str::from_utf8(&glue.js.bytes).unwrap();
+        let names = top_scope_names(js);
+        assert!(names.len() > 10, "{id}: {} names", names.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for (name, _) in &names {
+            assert!(seen.insert(name), "{id}: {name} is declared twice");
+        }
+        imported_resolve |= names.iter().any(|(n, import)| n == "resolve" && *import);
+        assert!(js.contains("let $promise, $resolve, $reject;\n"), "{id}");
+    }
+    assert!(imported_resolve, "no test module imports assets.resolve");
+}
+
+/// The parameters of the glue's `instantiate`, which share its scope:
+/// `getCoreModule, imports, instantiateCore = (module, importObject) => …`
+/// in jco 2.11.0 (security review: jco doesn't reserve `getCoreModule`).
+fn instantiate_parameters(js: &str) -> Vec<String> {
+    let line = js
+        .lines()
+        .find_map(|l| l.strip_prefix("export function instantiate("))
+        .expect("the glue exports instantiate");
+    let (mut depth, mut start, mut out) = (0_i32, 0, Vec::new());
+    for (i, c) in line.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            ',' | ')' if depth == 0 => {
+                let name = line[start..i].split('=').next().unwrap_or("").trim();
+                out.push(name.to_owned());
+                start = i + 1;
+                if c == ')' {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(out.len(), 3, "{line}");
+    out
+}
+
+/// The functions a module may import: those of the interfaces the
+/// `content-module` world imports in `wit/site-module.wit`, camel-cased as
+/// jco names them (`plain-text` is `plainText`), each with its interface.
+fn wit_import_functions() -> Vec<(String, String)> {
+    let wit = std::fs::read_to_string(common::root().join("wit/site-module.wit")).unwrap();
+    let world = wit.split("world content-module {").nth(1).unwrap();
+    let world = &world[..world.find('}').unwrap()];
+    let mut out = Vec::new();
+    for iface in world
+        .split(';')
+        .filter_map(|s| s.trim().strip_prefix("import "))
+    {
+        let body = wit.split(&format!("\ninterface {iface} ")).nth(1).unwrap();
+        let body = &body[..body.find("\n}").unwrap_or_else(|| body.find('}').unwrap())];
+        for part in body.split([';', '{', '\n']) {
+            if let Some((name, _)) = part.trim().split_once(": func") {
+                let mut camel = String::new();
+                let mut up = false;
+                for c in name.chars() {
+                    if c == '-' {
+                        up = true;
+                    } else {
+                        camel.push(if up { c.to_ascii_uppercase() } else { c });
+                        up = false;
+                    }
+                }
+                out.push((iface.to_owned(), camel));
+            }
+        }
+    }
+    out
+}
+
+/// No function a module may import is named like something jco declares
+/// itself in `instantiate`'s scope, in any glue here, so a WIT change that
+/// adds one must check its glue still parses (01 §4.1; phase 15). `parent`
+/// mirrors the module's own `renderer` exports; jco names the two apart,
+/// as `t.child` shows (it imports `parent.render` and its glue declares
+/// each name once, `s05_glue_declares_each_name_once`).
+#[test]
+fn s05_wit_import_names_are_not_glue_names() {
+    let functions = wit_import_functions();
+    for (iface, f) in [
+        ("assets", "resolve"),
+        ("content", "plainText"),
+        ("diagnostics", "report"),
+        ("transclusion", "embed"),
+        ("parent", "render"),
+    ] {
+        assert!(
+            functions.contains(&(iface.to_owned(), f.to_owned())),
+            "{iface}.{f}: {functions:?}"
+        );
+    }
+    let mut own = std::collections::BTreeSet::new();
+    let mut imported = std::collections::BTreeSet::new();
+    let mut wasms = vec![common::render_core_wasm()];
+    wasms.extend(all_test_modules().into_iter().map(|(_, w)| w));
+    for wasm in wasms {
+        let glue = transpile(&wasm).unwrap();
+        let js = std::str::from_utf8(&glue.js.bytes).unwrap();
+        for (name, import) in top_scope_names(js) {
+            if import {
+                imported.insert(name);
+            } else {
+                own.insert(name);
+            }
+        }
+        own.extend(instantiate_parameters(js));
+    }
+    assert!(own.contains("getCoreModule"), "{own:?}");
+    assert!(
+        imported.contains("render") && imported.contains("resolve"),
+        "{imported:?}"
+    );
+    for (iface, f) in &functions {
+        if iface == "parent" {
+            continue;
+        }
+        assert!(
+            !own.contains(f),
+            "the WIT import {iface}.{f} is also a name jco's glue declares"
+        );
+    }
+}
+
 /// The same bytes give the same glue, byte for byte (01 §3.6): the cache
 /// key is the component's hash, so the output may depend on nothing else.
 #[test]

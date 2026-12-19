@@ -50,6 +50,11 @@ Install refuses a renderer the transpiler can't handle without rewriting its cor
 
 The check that the glue loads no code by itself (`module_import`) reads jco's own output line by line. It is not what keeps a component's code out of the glue; the name check above is, and the worker CSP (no eval, scripts only from `/p/`) contains the worker either way.
 
+Transpile also renames the variables of jco's instantiation runner. js-component-bindgen 2.11.0 binds each imported function by its own name in `instantiate`'s scope, for example `const { resolve } = imports['site:module/assets'];`. Its runner declares `gen`, `promise`, `resolve`, `reject`, `normalizeInstantiationError`, `runNext` and `maybeSyncReturn` in that same scope, and jco doesn't reserve those names. So the glue of any module that imports `assets.resolve` didn't parse, and the worker stopped with "Identifier 'resolve' has already been declared". Transpile puts a `$` in front of each runner name (`$resolve`). jco names an import after its WIT name in camel case, and a WIT name holds no `$`; to be sure, transpile refuses glue that already holds one of the new names. The runner must match 2.11.0's text exactly, apart from each line's indentation, which jco sets per component (0 or 2 spaces); any other runner is refused. Two tests in `crates/module-host/tests/transpile.rs` guard this:
+
+- `s05_glue_declares_each_name_once` checks that no glue declares a name twice in that scope;
+- `s05_wit_import_names_are_not_glue_names` checks that no function a module may import has the name of something jco declares itself. A WIT function that fails it needs a look at its glue.
+
 Two details keep the browser's output byte for byte the same as wasmtime's (01 §3.6 item 4c), which the jco determinism smoke checks ([ui.md](ui.md#the-jco-determinism-smoke)):
 
 - The glue's string decoders keep a leading U+FEFF and throw on invalid UTF-8. A default `TextDecoder` drops the mark and replaces invalid input with U+FFFD, where wasmtime keeps the mark and traps. So transpile rewrites jco's decoder lines (`ignoreBOM: true, fatal: true`) and refuses glue that decodes strings any other way. A decoder error in a module's glue is `E-MODULE-TRAP` for that render; the worker stays up. jco's UTF-16 transcoder, used only by components with UTF-16 strings, still replaces lone surrogates.
