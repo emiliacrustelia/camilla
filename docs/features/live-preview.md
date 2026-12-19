@@ -52,6 +52,7 @@ A render past its deadline (`E-BUDGET-DEADLINE`), memory past its limit (`E-BUDG
 - No editor screen yet: the preview pane comes in phase 16.
 - The published site's own scripts (the page runtime, phase 18) and KaTeX's files are not loaded in the preview yet.
 - Module editors (phase 17) are not loaded yet.
+- A module that sends text that isn't valid UTF-8 fails that render in the preview, as it fails the build. Modules written in Rust can't send such text. A module using UTF-16 strings could still show a replacement character in the preview where the build fails.
 - Memory is checked after each call, not during it: a module can use more for the rest of a call, until its deadline. The browser itself stops any WebAssembly memory at 4 GiB.
 - Tested in Chromium, Firefox and WebKit (Playwright 1.66.0) on Linux, in CI. Desktop Safari, and browsers on Windows, are not tested.
 
