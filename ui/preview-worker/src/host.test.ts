@@ -235,6 +235,34 @@ describe("ModuleHost", () => {
     expect(s.log).toEqual(["enter t.child e1", "enter t.base e1", "exit", "exit"]);
   });
 
+  it("dec10: invalid UTF-8 from a module fails that render only, as in wasmtime", () => {
+    // The glue's decoders are fatal (phase 15 CONFLICT C), so a module
+    // that sends invalid UTF-8 throws a TypeError inside its glue.
+    const decoder = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
+    let invalid = true;
+    const s = setup({
+      "t.child": () => {
+        if (invalid) {
+          decoder.decode(new Uint8Array([0x61, 0xff]));
+        }
+        return OUT;
+      },
+    });
+    let stopped: unknown;
+    try {
+      s.host.frame(s.call(), loaded("t.child", null), (r) => r.render(INST));
+    } catch (e) {
+      stopped = e;
+    }
+    expect(stopped).toBeInstanceOf(Stopped);
+    expect((stopped as Stopped).diagnostic).toMatchObject({ code: "E-MODULE-TRAP", origin: "host" });
+    expect((stopped as Stopped).diagnostic.message).toMatch(/^module t\.child stopped while rendering e1: /);
+    // render-core isn't marked for a rebuild, and the module renders again.
+    expect(s.traps()).toBe(0);
+    invalid = false;
+    expect(s.host.frame(s.call(), loaded("t.child", null), (r) => r.render(INST))).toEqual(OUT);
+  });
+
   it("a module's err passes through as data", () => {
     const s = setup({
       "t.child": () => {
