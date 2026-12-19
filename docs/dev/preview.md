@@ -1,0 +1,112 @@
+# The live preview
+
+How the browser preview is put together (01 §7.1–§7.5; E5, DEC-10, DEC-14 D1, D6; phase 15). The author-facing description is [features/live-preview.md](../features/live-preview.md).
+
+## Pieces
+
+| Piece | Code | Runs in |
+|---|---|---|
+| Browser glue: a component's jco glue and core wasm files, made in memory | `crates/module-host/src/transpile.rs` | the editor service |
+| The bundle and the snapshot | `crates/api/src/routes/preview.rs`, `crates/api/src/code.rs` | the editor service |
+| The capability routes: render-core, glue, module files, media, `frame.html`, `frame.js` | `crates/api/src/routes/cap.rs` | the editor service |
+| The worker: render-core, the modules, the budgets | `ui/preview-worker/src/worker.ts`, `host.ts`, `budget.ts` | a dedicated Web Worker, `/ui/worker/preview.js` |
+| The client: debounce, render numbers, the watchdog and restarts | `ui/preview-worker/src/client.ts` | the editor page |
+| The frame: shows a page, reports links and clicks | `ui/preview-worker/src/frame.ts` | `<iframe sandbox="allow-scripts">` on `/p/{cap}/frame.html` |
+| The frame host: one frame per page, the handshake, the checks | `ui/preview-worker/src/frame-host.ts`, `frame-protocol.ts` | the editor page |
+| The change feed follower | `ui/preview-worker/src/feed.ts` | the editor page |
+| The dev page | `ui/preview-worker/dev/`, `crates/api/src/dev_pages.rs` | test builds only (`dev-pages`) |
+
+## One render
+
+1. The client numbers each request and sends the latest after about 100 ms without typing. One render is in flight at a time, and a result for an older number is dropped.
+2. The worker asks render-core for the entry's instance and its module, and resolves the module's chain from the bundle. A module missing from the lock gives `E-MODULE-LOCK`, and a broken chain `E-MODULE-CHAIN`.
+3. Every module call runs on a fresh instance, between `enter-call` and `exit-call`, with only the imports its manifest lists. `parent.*` runs the parent in a fresh instance of its own, at most 8 deep. What render-core and the parents return is counted against 64 MiB (`E-BUDGET-RETURN`).
+4. The worker checks the output (aux names, output caps) and calls `build.assemble-page`, as the site build does.
+5. After every call, the worker reads the size of each WebAssembly memory it created, render-core's included. Past 256 MiB it reports `over-memory`, and the client restarts it.
+6. The client times the oldest request it is owed an answer for: 60 s for compiling the code, 10 s for loading the site data and for each change replayed after a restart, 2 s for a live change, and for a render its module's deadline from when the worker says it began. Past it, the client terminates the worker and starts a new one with the modules it already compiled. The new worker loads the snapshot and replays the changes since (at most 256 changes or 32 MiB of them; past that, the client asks for a fresh snapshot).
+
+The numbers live in `budget.ts`, which names the server constants they match (`crates/module-host/src/limits.rs`).
+
+## Browser glue
+
+The editor transpiles render-core and every locked module in memory, from bytes it has just checked against their sha256 (04 M11; phase 15 decision D). The glue is served under the session's capability prefix as `/p/{cap}/g/<component sha256>/<file>`. Nothing is written to disk.
+
+To look at the glue, or to use it in CI, write the same files with the same function:
+
+```bash
+cargo xtask transpile
+```
+
+```bash
+cargo xtask transpile path/to/component.wasm path/to/out
+```
+
+With no arguments, it transpiles `target/render-core.wasm` into `target/glue/<component sha256>/`.
+
+Install refuses a renderer the transpiler can't handle without rewriting its core wasm (`E-MODULE-TRANSPILE`), so the browser runs the bytes wasmtime runs.
+
+## The frame
+
+- The frame is created per page, on `frame.html#<nonce>`. `frame.html` has its own CSP: `sandbox allow-scripts`, `default-src 'none'`, and sources limited to the capability prefix, `blob:` and `data:` (04 M4).
+- The frame posts one hello to the editor's origin, carrying the nonce and one end of a `MessageChannel`. The frame host accepts it only from that frame's window, from origin `null`, with the matching nonce and exactly one port. After that, both sides talk only over the channel, and every message is checked against `frame-protocol.ts`.
+- A second `load` event means the frame navigated. The host drops the frame, ignores anything it sends, and shows the page in a new frame.
+- The frame turns link clicks into `navigate` (same site) or `open-link` (other sites, `http` and `https` only) messages, and clicks on `data-field` elements into `focus-field`. The host opens off-site links with `noopener,noreferrer`.
+
+## Builds
+
+`cargo xtask ui build` runs three Vite builds of `ui/preview-worker`, one per mode, into `<target>/ui/preview-worker/`:
+
+| Mode | Output | Served at |
+|---|---|---|
+| `worker` | `preview.js`, an ES module worker | `/ui/worker/preview.js` |
+| `frame` | `frame.js`, a classic script with no imports | `/p/{cap}/frame.js` |
+| `dev` | `dev/index.html` and `dev/assets/` | `/ui/dev/preview/`, with `dev-pages` only |
+
+`crates/camilla/build.rs` embeds `preview.js` and `frame.js`, so build the ui before building `camilla`. When they're missing, `camilla` still builds, and both routes answer 404.
+
+## The dev page
+
+A test-only page that runs the worker and the frame against a running `camilla`. A release build never includes it: it needs the `dev-pages` cargo feature.
+
+1. Build render-core, the test modules and the ui:
+
+   ```bash
+   cargo xtask build-wasm
+   ```
+
+   ```bash
+   cargo xtask test-modules --build-only
+   ```
+
+   ```bash
+   cargo xtask ui install --frozen && cargo xtask ui build
+   ```
+
+2. Build `camilla` with the dev page:
+
+   ```bash
+   cargo build -p camilla --features dev-pages --locked
+   ```
+
+3. Start it on a throwaway data folder, never your real one:
+
+   ```bash
+   CAMILLA_DATA_DIR="$(mktemp -d)" target/debug/camilla open
+   ```
+
+4. The browser opens the editor. The page needs a site with entries and their modules installed. The end-to-end tests set one up from `tests/sites/basic` (see `site()` in `ui/preview-worker/tests/e2e/camilla.ts`).
+5. In the same tab, so the session is kept, go to `/ui/dev/preview/`.
+
+`window.previewDev` holds what the tests read: the status, the results, the latencies and the frame's messages.
+
+## End-to-end tests
+
+The Playwright tests in `ui/preview-worker/tests/e2e/` start `camilla` on loopback, on a temporary data folder, and run in Chromium, Firefox and WebKit. They cover a render round trip, no `/api` request but the change feed while editing (with the edit-to-render latency), `frame.html` and a `/p/` SVG opened top-level, a navigated frame, links, click-to-edit, a runaway render and a render over its memory (`t.loop`, `t.alloc`), and an outside edit arriving through the feed.
+
+They run in Playwright's image, pinned by digest, with no network:
+
+```bash
+cargo xtask ui e2e --camilla <a Linux camilla built with dev-pages>
+```
+
+`camilla` has to run inside the container, because the container can't reach the host's loopback. So on macOS and Windows the server tests are skipped: `cargo xtask ui e2e` without `--camilla` runs only the tests that need no server. CI's `preview-e2e` job runs them all on Linux. Arguments after `--` go to `playwright test`, for example `cargo xtask ui e2e -- --project webkit`. Traces of failures go to `<target>/ui/e2e-results/`.
