@@ -943,6 +943,16 @@ async fn m11_glue_key_must_be_the_hash_of_the_bytes() {
     assert!(code.glue_file(&wrong, "component.core.wasm").is_none());
     // The right key still works.
     let right = sha256_hex(&rc);
-    assert!(code.glue(&right, rc).await.unwrap().is_ok());
+    assert!(code.glue(&right, Arc::clone(&rc)).await.unwrap().is_ok());
     assert!(code.glue_file(&right, "component.js").is_some());
+
+    // A mismatch isn't cached (security re-review nit): wrong bytes under
+    // a key, here bytes jco would refuse, leave it for the right bytes.
+    let fresh = PreviewCode::default();
+    let other: Arc<[u8]> = b"not a component".to_vec().into();
+    let got = fresh.glue(&right, other).await.unwrap();
+    assert!(matches!(got, Err(TranspileError::Output(_))), "{got:?}");
+    assert!(fresh.glue_file(&right, "component.js").is_none());
+    assert!(fresh.glue(&right, rc).await.unwrap().is_ok());
+    assert!(fresh.glue_file(&right, "component.js").is_some());
 }

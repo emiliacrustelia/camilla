@@ -92,6 +92,14 @@ impl ComponentBytes for Renderer {
     }
 }
 
+/// Why [`PreviewCode::glue`] left the cache empty.
+enum NotCached {
+    /// The bytes don't hash to their key.
+    Mismatch,
+    /// The transpile task couldn't run.
+    Task(ApiError),
+}
+
 impl PreviewCode {
     /// The lowercase hex sha256 of render-core's embedded bytes, hashed
     /// once, off the async threads (a few MiB).
@@ -111,6 +119,12 @@ impl PreviewCode {
     /// on first need off the async threads, then cached (decision D).
     /// `Err` only if the transpile task couldn't run; a component jco
     /// refuses is `Ok(Err(…))`.
+    ///
+    /// The bytes are hashed before they are transpiled, and bytes that
+    /// don't match `sha256` give `Ok(Err(TranspileError::Output))` without
+    /// filling the cache: what is cached under a key, glue or refusal, is
+    /// always that of the bytes the key names, and the right bytes can
+    /// still fill it later (04 M11).
     pub async fn glue<B: ComponentBytes>(&self, sha256: &str, bytes: B) -> ApiResult<GlueResult> {
         let cell = {
             let mut glue = self.glue.lock().unwrap_or_else(PoisonError::into_inner);
@@ -123,20 +137,24 @@ impl PreviewCode {
         let result = cell
             .get_or_try_init(|| async move {
                 tokio::task::spawn_blocking(move || {
-                    let glue = transpile(bytes.bytes())?;
-                    // The key must be the hash of what was transpiled.
-                    if glue.component_sha256 != expected {
-                        return Err(TranspileError::Output(
-                            "the component's bytes don't have the expected sha256".to_owned(),
-                        ));
+                    let bytes = bytes.bytes();
+                    // The key must be the hash of what is transpiled.
+                    if module_host::cache::sha256_hex(bytes) != expected {
+                        return Err(NotCached::Mismatch);
                     }
-                    Ok(Arc::new(glue))
+                    Ok(transpile(bytes).map(Arc::new))
                 })
                 .await
-                .map_err(|e| ApiError::internal(&e))
+                .map_err(|e| NotCached::Task(ApiError::internal(&e)))?
             })
-            .await?;
-        Ok(result.clone())
+            .await;
+        match result {
+            Ok(glue) => Ok(glue.clone()),
+            Err(NotCached::Mismatch) => Ok(Err(TranspileError::Output(
+                "the component's bytes don't have the expected sha256".to_owned(),
+            ))),
+            Err(NotCached::Task(e)) => Err(e),
+        }
     }
 
     /// A file of a glue already made: its type and bytes, or `None` for a
