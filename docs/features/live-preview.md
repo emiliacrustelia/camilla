@@ -30,7 +30,7 @@ The preview applies the same budgets as the site build (01 §4.3, 04 M9):
 
 | What | Budget |
 |---|---|
-| Compiling the preview's code when it opens | 60 s |
+| Compiling the preview's code, when it opens and after each restart | 60 s |
 | Rendering an entry | the module's `deadline-ms`: 2 s by default, at most 10 s |
 | A change render-core applies by itself | 2 s |
 | Loading the site data, and replaying recent changes after a restart | 10 s |
@@ -39,7 +39,7 @@ The preview applies the same budgets as the site build (01 §4.3, 04 M9):
 
 A module that crashes (`E-MODULE-TRAP`) or is sent too much data (`E-BUDGET-RETURN`) fails only that render. Every render starts the module afresh, so the next one is not affected.
 
-A render past its deadline (`E-BUDGET-DEADLINE`), memory past its limit (`E-BUDGET-MEMORY`) and a crash render-core can't recover from (`E-MODULE-TRAP`) stop the preview's worker. The editor starts a new one with the same site data, waiting 250 ms the first time and twice as long after each failure in a row, up to 8 s. A render that succeeds resets the wait. The failed render isn't tried again: the next edit renders the page again.
+A render past its deadline (`E-BUDGET-DEADLINE`), memory past its limit (`E-BUDGET-MEMORY`) and a crash render-core can't recover from (`E-MODULE-TRAP`) stop the preview's worker. The editor starts a new one with the same site data, which compiles the code again (about 0.1 s), waiting 250 ms the first time and twice as long after each failure in a row, up to 8 s. A render that succeeds resets the wait. The failed render isn't tried again: the next edit renders the page again.
 
 ## Configuration
 

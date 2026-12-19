@@ -60,12 +60,13 @@ export interface Bundle {
   readonly katex: KeyedUrl | null;
 }
 
-/** Compiled core modules by URL; structured-cloneable, so a respawned
- *  worker needn't compile again (01 §7.3). A URL names its file's hash. */
-export type Compiled = Record<string, WebAssembly.Module>;
+// No compiled module crosses to the page: each worker compiles its own
+// (phase 15 CONFLICT D). Firefox checks the page's CSP when the page
+// receives a `WebAssembly.Module`, and the editor's CSP doesn't allow wasm
+// (04 M3), so such a message would never arrive there.
 
 export type ToWorker =
-  | { readonly t: "init"; readonly bundle: Bundle; readonly compiled: Compiled }
+  | { readonly t: "init"; readonly bundle: Bundle }
   /** The editor snapshot's JSON text; the worker loads it as `preview`. */
   | { readonly t: "load"; readonly snapshot: string }
   /** A snapshot delta's JSON text (`{"version": 1, "ops": [...]}`). */
@@ -73,8 +74,8 @@ export type ToWorker =
   | { readonly t: "render"; readonly gen: number; readonly id: string };
 
 export type FromWorker =
-  /** Init is done: what it compiled, for the client to keep. */
-  | { readonly t: "ready"; readonly compiled: Compiled }
+  /** Init is done. */
+  | { readonly t: "ready" }
   /** Init failed; the worker is useless. */
   | { readonly t: "fatal"; readonly message: string }
   /** A snapshot load or a delta finished. */

@@ -10,15 +10,17 @@
 //   load and each delta replayed after a respawn 10 s, a live delta 2 s,
 //   and a render its module's deadline from when the worker says it began
 //   (10 s until then). Past it, the worker is terminated and respawned with
-//   the compiled modules and the snapshot, after a backoff of 250 ms
-//   doubling to 8 s that a successful render resets. A memory over its
-//   limit respawns it the same way. The render that failed isn't retried:
-//   the next change asks again.
+//   the snapshot, after a backoff of 250 ms doubling to 8 s that a
+//   successful render resets. A memory over its limit, and a message from
+//   the worker that can't be read, respawn it the same way. The render
+//   that failed isn't retried: the next change asks again.
+// - A new worker compiles its own modules: none comes to the page, whose
+//   CSP allows no wasm (phase 15 CONFLICT D).
 // - Nothing here waits on the server (E5): the host fetches the snapshot
 //   and feeds deltas; the worker never sees the session token.
 
 import { Backoff, MAX_DEADLINE_MS, RENDER_CORE_DEADLINE_MS, deadlineMs, utf8Length } from "./budget";
-import type { Bundle, Compiled, Diagnostic, FromWorker, ToWorker } from "./worker-protocol";
+import type { Bundle, Diagnostic, FromWorker, ToWorker } from "./worker-protocol";
 
 /** The debounce before a render (01 §7.2). */
 export const DEBOUNCE_MS = 100;
@@ -36,6 +38,7 @@ export interface WorkerLike {
   terminate(): void;
   onmessage: ((e: MessageEvent<FromWorker>) => void) | null;
   onerror: ((e: Event) => void) | null;
+  onmessageerror: ((e: MessageEvent) => void) | null;
 }
 
 export type PreviewResult =
@@ -103,7 +106,6 @@ function defaultSpawn(url: string): WorkerLike {
 export class PreviewClient {
   readonly #o: PreviewClientOptions;
   #bundle: Bundle;
-  #compiled: Compiled = {};
   #snapshot: string;
   #deltas: string[] = [];
   #deltaBytes = 0;
@@ -160,8 +162,7 @@ export class PreviewClient {
   }
 
   /** New module code (a module installed, linked or removed): a new
-   *  worker for the new bundle. Compiled modules are kept by URL; a URL
-   *  carries its file's hash. */
+   *  worker for the new bundle. */
   replaceBundle(bundle: Bundle, snapshot: string): void {
     this.#bundle = bundle;
     this.#snapshot = snapshot;
@@ -205,7 +206,14 @@ export class PreviewClient {
         );
       }
     };
-    this.#post({ t: "init", bundle: this.#bundle, compiled: this.#compiled }, { kind: "init", ms: BOOT_TIMEOUT_MS });
+    // A message that can't be deserialized would otherwise vanish, and the
+    // client would wait for it until the watchdog (CONFLICT D; 04 M9).
+    w.onmessageerror = () => {
+      if (this.#worker === w) {
+        this.#fail("E-MODULE-TRAP", "a message from the preview worker couldn't be read");
+      }
+    };
+    this.#post({ t: "init", bundle: this.#bundle }, { kind: "init", ms: BOOT_TIMEOUT_MS });
     this.#post({ t: "load", snapshot: this.#snapshot }, { kind: "load", ms: MAX_DEADLINE_MS });
     for (const delta of this.#deltas) {
       this.#post({ t: "delta", delta }, { kind: "delta", ms: MAX_DEADLINE_MS });
@@ -255,7 +263,6 @@ export class PreviewClient {
     switch (m.t) {
       case "ready":
         if (head?.kind === "init") {
-          this.#compiled = { ...this.#compiled, ...m.compiled };
           this.#answered();
         }
         break;

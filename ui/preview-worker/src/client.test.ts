@@ -30,6 +30,7 @@ class FakeWorker implements WorkerLike {
   terminated = false;
   onmessage: ((e: MessageEvent<FromWorker>) => void) | null = null;
   onerror: ((e: Event) => void) | null = null;
+  onmessageerror: ((e: MessageEvent) => void) | null = null;
 
   postMessage(m: ToWorker): void {
     this.sent.push(m);
@@ -45,7 +46,7 @@ class FakeWorker implements WorkerLike {
 
   /** Answers init and the load (and any replayed deltas). */
   boot(): void {
-    this.reply({ t: "ready", compiled: {} });
+    this.reply({ t: "ready" });
     for (const m of this.sent) {
       if (m.t === "load" || m.t === "delta") {
         this.reply({ t: "applied", ok: true, diagnostics: [] });
@@ -242,7 +243,7 @@ describe("PreviewClient", () => {
   it("decision F: a snapshot load gets 10 s, a live delta 2 s", () => {
     const { client, workers } = setup();
     const w = nth(workers, 0);
-    w.reply({ t: "ready", compiled: {} });
+    w.reply({ t: "ready" });
     vi.advanceTimersByTime(9_999);
     expect(w.terminated).toBe(false);
     w.reply({ t: "applied", ok: true, diagnostics: [] });
@@ -311,17 +312,38 @@ describe("PreviewClient", () => {
     expect(w.sent.at(-1)).toEqual({ t: "load", snapshot: '{"version":1,"profile":"editor","entries":[]}' });
   });
 
-  it("01 §7.3: compiled modules are kept for the next worker", () => {
+  it("CONFLICT D: a respawned worker gets the bundle only, and compiles its own modules", () => {
+    // Firefox checks the page's CSP, which allows no wasm (04 M3), when the
+    // page receives a compiled module: nothing compiled crosses the page.
     const { client, workers } = setup();
     const w = nth(workers, 0);
-    const mod = {} as WebAssembly.Module;
-    w.reply({ t: "ready", compiled: { "/p/cap/g/x/component.core.wasm": mod } });
+    expect(w.sent[0]).toStrictEqual({ t: "init", bundle: BUNDLE });
+    w.reply({ t: "ready" });
     w.reply({ t: "over-memory", gen: null, bytes: 1 });
     vi.advanceTimersByTime(250);
-    const init = nth(workers, 1).sent[0];
-    expect(init?.t === "init" ? init.compiled["/p/cap/g/x/component.core.wasm"] : undefined).toBe(mod);
+    expect(nth(workers, 1).sent[0]).toStrictEqual({ t: "init", bundle: BUNDLE });
     client.dispose();
     expect(nth(workers, 1).terminated).toBe(true);
+  });
+
+  it("CONFLICT D: a message from the worker that can't be read fails the render and respawns", () => {
+    const { client, workers, results, problems } = setup();
+    const w = nth(workers, 0);
+    w.boot();
+    client.open("e1");
+    vi.advanceTimersByTime(0);
+    w.reply({ t: "started", gen: 1, deadlineMs: 2000 });
+    w.onmessageerror?.({} as MessageEvent);
+    expect(w.terminated).toBe(true);
+    expect(results.map((r) => [r.ok, r.ok ? null : r.diagnostics[0]?.code])).toEqual([[false, "E-MODULE-TRAP"]]);
+    expect(problems).toEqual([
+      { kind: "respawn", reason: "a message from the preview worker couldn't be read", waitMs: 250 },
+    ]);
+    vi.advanceTimersByTime(250);
+    expect(nth(workers, 1).sent[0]).toStrictEqual({ t: "init", bundle: BUNDLE });
+    // A late event from the old worker changes nothing.
+    w.onmessageerror?.({} as MessageEvent);
+    expect(problems).toHaveLength(1);
   });
 
   it("a worker that can't start is not respawned", () => {

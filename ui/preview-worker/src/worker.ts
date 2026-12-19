@@ -3,9 +3,11 @@
 // that may compile wasm; it reaches nothing but the capability route.
 //
 // - `init` compiles render-core and every module's core wasm in parallel
-//   (`compileStreaming`), unless the client hands back modules compiled by
-//   a previous worker, imports the jco glue, and instantiates render-core
-//   once: it lives as long as the worker and holds the snapshot.
+//   (`compileStreaming`), imports the jco glue, and instantiates
+//   render-core once: it lives as long as the worker and holds the
+//   snapshot. Each worker compiles its own modules, and none goes back to
+//   the page (phase 15 CONFLICT D: Firefox checks the page's CSP, which
+//   allows no wasm, when the page receives a compiled module).
 // - `load` takes the editor snapshot and loads it as a `preview` one with
 //   the capability prefix (phase 15 decision C), so drafts show and the
 //   page's URLs go through `/p/{cap}/`.
@@ -37,7 +39,6 @@ import {
 import type {
   Bundle,
   BundleModule,
-  Compiled,
   Diagnostic,
   FromWorker,
   GlueUrls,
@@ -113,13 +114,9 @@ function glueUrls(b: Bundle): GlueUrls[] {
   return out;
 }
 
-async function init(b: Bundle, cached: Compiled): Promise<void> {
+async function init(b: Bundle): Promise<void> {
   bundle = b;
   modules = new Map(b.modules.map((m) => [m.id, m]));
-  for (const [url, m] of Object.entries(cached)) {
-    compiled.set(url, m);
-  }
-  const fresh: Compiled = {};
   const all = glueUrls(b);
   const cores = [...new Set(all.flatMap((g) => Object.values(g.core)))].filter((u) => !compiled.has(u));
   const scripts = [...new Set(all.map((g) => g.js))].filter((u) => !glues.has(u));
@@ -127,7 +124,6 @@ async function init(b: Bundle, cached: Compiled): Promise<void> {
     ...cores.map(async (url) => {
       const m = await WebAssembly.compileStreaming(fetch(url, { credentials: "omit" }));
       compiled.set(url, m);
-      fresh[url] = m;
     }),
     ...scripts.map(async (url) => {
       const g = (await import(/* @vite-ignore */ url)) as Glue;
@@ -135,7 +131,7 @@ async function init(b: Bundle, cached: Compiled): Promise<void> {
     }),
   ]);
   instantiateRenderCore();
-  post({ t: "ready", compiled: fresh });
+  post({ t: "ready" });
 }
 
 function instantiateRenderCore(): void {
@@ -369,7 +365,7 @@ async function handle(m: ToWorker): Promise<void> {
   switch (m.t) {
     case "init":
       try {
-        await init(m.bundle, m.compiled);
+        await init(m.bundle);
       } catch (e) {
         post({ t: "fatal", message: e instanceof Error ? e.message : String(e) });
       }
