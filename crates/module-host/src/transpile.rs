@@ -191,12 +191,13 @@ pub fn transpile(component: &[u8]) -> Result<Glue, TranspileError> {
         if name == js_name {
             let text = std::str::from_utf8(&bytes)
                 .map_err(|_| TranspileError::Output(format!("{name} isn't UTF-8")))?;
-            if let Some(line) = module_import(text) {
+            let text = keep_byte_order_marks(text)?;
+            if let Some(line) = module_import(&text) {
                 return Err(TranspileError::Output(format!(
                     "{name} would load code itself: {line:?}"
                 )));
             }
-            js = Some(GlueFile::new(name, bytes));
+            js = Some(GlueFile::new(name, text.into_bytes()));
         } else if is_core_file_name(&name) {
             if !embedded.contains(&bytes.as_slice()) {
                 return Err(TranspileError::Output(format!(
@@ -216,6 +217,52 @@ pub fn transpile(component: &[u8]) -> Result<Glue, TranspileError> {
         js,
         core,
     })
+}
+
+/// jco's string decoders, as js-component-bindgen 2.11.0 writes them
+/// (UTF-8, and UTF-16 for components that use that string encoding), each
+/// with the line the glue gets instead: the same decoder, keeping a
+/// leading U+FEFF.
+const DECODERS: [(&str, &str); 2] = [
+    (
+        "const TEXT_DECODER_UTF8 = new TextDecoder();",
+        "const TEXT_DECODER_UTF8 = new TextDecoder(\"utf-8\", { ignoreBOM: true });",
+    ),
+    (
+        "const utf16Decoder = new TextDecoder('utf-16');",
+        "const utf16Decoder = new TextDecoder(\"utf-16\", { ignoreBOM: true });",
+    ),
+];
+
+/// The glue with its string decoder keeping a leading U+FEFF (01 §3.6
+/// item 4c; phase 15 CONFLICT A, user decision 2026-12-18). A default
+/// `TextDecoder` drops a byte-order mark at the start of every string it
+/// decodes, so a title starting with U+FEFF would lose it in the preview
+/// and differ from wasmtime. Each of jco's decoder lines may appear at
+/// most once, and the glue may hold no other `TextDecoder`, or the
+/// transpile fails: a transpiler that writes them differently must be
+/// looked at, not passed through.
+fn keep_byte_order_marks(js: &str) -> Result<String, TranspileError> {
+    let decoders = js.matches("new TextDecoder(").count();
+    let mut known = 0;
+    let mut out = js.to_owned();
+    for (jco, ours) in DECODERS {
+        let n = js.matches(jco).count();
+        if n > 1 {
+            return Err(TranspileError::Output(format!(
+                "the glue has {n} lines {jco:?}"
+            )));
+        }
+        known += n;
+        out = out.replacen(jco, ours, 1);
+    }
+    if decoders != known {
+        return Err(TranspileError::Output(format!(
+            "the glue decodes strings in a way the preview doesn't know ({decoders} TextDecoder, \
+             {known} known)"
+        )));
+    }
+    Ok(out)
 }
 
 /// Whether `name` is `component.core.wasm` or `component.core<N>.wasm`.
@@ -414,6 +461,36 @@ mod tests {
             "",
         ] {
             assert!(refused_import(name).is_some(), "{name}");
+        }
+    }
+
+    /// Phase 15 CONFLICT A: the glue's decoder keeps a leading U+FEFF, and
+    /// a glue that decodes any other way is refused.
+    #[test]
+    fn dec10_glue_keeps_byte_order_marks() {
+        let [(utf8, utf8_kept), (utf16, utf16_kept)] = DECODERS;
+        let glue = format!("  {utf16}\nlet a = 1;\n  {utf8}\nlet b = 2;\n");
+        let kept = keep_byte_order_marks(&glue).unwrap();
+        assert_eq!(
+            kept,
+            format!("  {utf16_kept}\nlet a = 1;\n  {utf8_kept}\nlet b = 2;\n")
+        );
+        assert_eq!(kept.matches("ignoreBOM: true").count(), 2);
+        assert_eq!(
+            keep_byte_order_marks(utf8).unwrap(),
+            utf8_kept,
+            "one decoder alone"
+        );
+        assert_eq!(keep_byte_order_marks("no strings").unwrap(), "no strings");
+        for bad in [
+            format!("{utf8}\n{utf8}"),
+            "const D = new TextDecoder('utf-16le');".to_owned(),
+            format!("{utf8}\nconst E = new TextDecoder();"),
+        ] {
+            assert!(
+                matches!(keep_byte_order_marks(&bad), Err(TranspileError::Output(_))),
+                "{bad}"
+            );
         }
     }
 
