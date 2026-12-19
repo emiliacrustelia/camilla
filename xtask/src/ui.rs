@@ -17,11 +17,20 @@
 //!   environment, credentials, SSH agent or Docker socket).
 //!
 //! `--native` runs the same commands directly in `ui/`, for CI on Linux.
+//!
+//! `e2e` runs the preview's Playwright tests in Playwright's own image,
+//! pinned by digest ([`PLAYWRIGHT_IMAGE`]), with the same lockdown and the
+//! same volume (phase 15 tasks 9 and 10). It also reads, read-only,
+//! `tests/`, the test-module packages, render-core and its glue, and the
+//! `camilla` binary given with `--camilla`: a Linux build with the
+//! `dev-pages` feature, which the tests start on loopback. Without one, only
+//! the tests that need no server run.
+//!
 //! docs/dev/ui.md is the user-facing description.
 
 use std::fs;
 use std::io::{self, IsTerminal, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::build_wasm::sha256_hex;
@@ -43,6 +52,12 @@ pub enum UiTask {
     CheckM21,
     /// `exec -- <command...>`: any command in the workspace folder.
     Exec(Vec<String>),
+    /// `e2e [--camilla <path>] [-- <playwright args...>]`: the preview's
+    /// Playwright tests, in [`PLAYWRIGHT_IMAGE`].
+    E2e {
+        camilla: Option<PathBuf>,
+        args: Vec<String>,
+    },
 }
 
 /// The parsed `ui` arguments.
@@ -72,6 +87,7 @@ pub fn parse(args: &[String]) -> Result<UiArgs, String> {
             UiTask::Exec(command.to_vec())
         }
         ("exec", _) => return Err("ui exec: usage: ui exec -- <command...>".to_owned()),
+        ("e2e", rest) => parse_e2e(rest)?,
         ("install" | "lint" | "typecheck" | "test" | "build" | "check-m21", [extra, ..]) => {
             return Err(format!("ui {name}: unexpected argument {extra:?}"));
         }
@@ -79,6 +95,40 @@ pub fn parse(args: &[String]) -> Result<UiArgs, String> {
     };
     Ok(UiArgs { native, task })
 }
+
+/// `e2e [--camilla <path>] [-- <playwright args...>]`.
+fn parse_e2e(mut rest: &[String]) -> Result<UiTask, String> {
+    let mut camilla = None;
+    if let Some((flag, after)) = rest.split_first()
+        && flag == "--camilla"
+    {
+        let (path, after) = after
+            .split_first()
+            .ok_or("ui e2e: --camilla needs a path")?;
+        camilla = Some(PathBuf::from(path));
+        rest = after;
+    }
+    let args = match rest.split_first() {
+        None => Vec::new(),
+        Some((dashes, args)) if dashes == "--" => args.to_vec(),
+        Some((extra, _)) => return Err(format!("ui e2e: unexpected argument {extra:?}")),
+    };
+    Ok(UiTask::E2e { camilla, args })
+}
+
+/// Playwright's image for `e2e` (04 M21, workflows.md): pinned by its
+/// multi-arch index digest, at the version of `@playwright/test` in the
+/// catalog (`m21_playwright_image_matches_the_catalog`).
+pub const PLAYWRIGHT_IMAGE: &str = "mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe";
+/// The Playwright image's uid 1000, which owns the volume's files (the
+/// Node image's `node`).
+const E2E_USER: &str = "1000:1000";
+/// Browsers need more scratch and shared memory than pnpm.
+const E2E_TMPFS: &str = "/tmp:rw,nosuid,nodev,size=2g";
+/// Where `e2e` sees the repo's read-only inputs (`CAMILLA_REPO`).
+const E2E_REPO: &str = "/repo";
+/// Where `e2e` sees the `camilla` binary.
+const E2E_CAMILLA: &str = "/opt/camilla/camilla";
 
 /// Where the container sees things (`ui/container/run.sh` uses the same).
 const SRC_UI: &str = "/src/ui";
@@ -126,6 +176,18 @@ fn command(task: &UiTask, out: &str, ui: &str) -> Vec<String> {
             ui.to_owned(),
         ],
         UiTask::Exec(command) => command.clone(),
+        // pnpm isn't in Playwright's image; the package's own shim runs
+        // Playwright with the image's Node.
+        UiTask::E2e { args, .. } => {
+            let mut c = words(&[
+                "sh",
+                "-c",
+                "cd preview-worker && exec ./node_modules/.bin/playwright test \"$@\"",
+                "e2e",
+            ]);
+            c.extend(args.iter().cloned());
+            c
+        }
     }
 }
 
@@ -147,6 +209,40 @@ fn run_sh_args(task: &UiTask) -> Vec<String> {
     args
 }
 
+/// The host paths `e2e` mounts read-only, as (host, container) pairs:
+/// what exists of `tests/`, the test-module packages, render-core and its
+/// glue, and the `camilla` binary.
+fn e2e_mounts(
+    root: &Path,
+    target: &Path,
+    camilla: Option<&Path>,
+) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for (host, inner) in [
+        (root.join("tests"), format!("{E2E_REPO}/tests")),
+        (
+            target.join("test-modules").join("packages"),
+            format!("{E2E_REPO}/target/test-modules/packages"),
+        ),
+        (
+            target.join("render-core.wasm"),
+            format!("{E2E_REPO}/target/render-core.wasm"),
+        ),
+        (target.join("glue"), format!("{E2E_REPO}/target/glue")),
+    ] {
+        if host.exists() {
+            out.push((mount_path(&host)?, inner));
+        }
+    }
+    if let Some(bin) = camilla {
+        let bin = bin
+            .canonicalize()
+            .map_err(|e| format!("--camilla {}: {e}", bin.display()))?;
+        out.push((mount_path(&bin)?, E2E_CAMILLA.to_owned()));
+    }
+    Ok(out)
+}
+
 /// Host paths and names for one run in the container.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Container {
@@ -158,6 +254,8 @@ struct Container {
     volume: String,
     /// The image tag.
     image: String,
+    /// `e2e` only: read-only (host, container) mounts.
+    inputs: Vec<(String, String)>,
 }
 
 /// A host path for `docker run --mount`: absolute UTF-8, with no character
@@ -209,6 +307,7 @@ fn docker_run_args(c: &Container, task: &UiTask, tty: bool) -> Vec<String> {
     } else {
         "none"
     };
+    let e2e = matches!(task, UiTask::E2e { .. });
     let mut args: Vec<String> = [
         "run",
         "--rm",
@@ -216,10 +315,10 @@ fn docker_run_args(c: &Container, task: &UiTask, tty: bool) -> Vec<String> {
         "--network",
         network,
         "--user",
-        USER,
+        if e2e { E2E_USER } else { USER },
         "--read-only",
         "--tmpfs",
-        TMPFS,
+        if e2e { E2E_TMPFS } else { TMPFS },
         "--cap-drop",
         "ALL",
         "--security-opt",
@@ -230,6 +329,23 @@ fn docker_run_args(c: &Container, task: &UiTask, tty: bool) -> Vec<String> {
     .map(|s| (*s).to_owned())
     .collect();
     args.push(format!("HOME={HOME}"));
+    if let UiTask::E2e { camilla, .. } = task {
+        args.extend(["--shm-size".to_owned(), "1g".to_owned()]);
+        args.extend(["--env".to_owned(), format!("CAMILLA_REPO={E2E_REPO}")]);
+        args.extend([
+            "--env".to_owned(),
+            format!("CAMILLA_E2E_OUT={OUT_UI}/e2e-results"),
+        ]);
+        if camilla.is_some() {
+            args.extend(["--env".to_owned(), format!("CAMILLA_BIN={E2E_CAMILLA}")]);
+        }
+        for (host, inner) in &c.inputs {
+            args.extend([
+                "--mount".to_owned(),
+                format!("type=bind,src={host},dst={inner},readonly"),
+            ]);
+        }
+    }
     args.extend([
         "--mount".to_owned(),
         format!("type=volume,src={},dst={VOLUME_ROOT}", c.volume),
@@ -313,6 +429,9 @@ pub fn run(root: &Path, target: &Path, args: &UiArgs) -> Result<(), String> {
     let ui = root.join("ui");
     let out = target.join("ui");
     fs::create_dir_all(&out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    if args.native && matches!(args.task, UiTask::E2e { .. }) {
+        return Err("e2e runs only in Playwright's pinned image (workflows.md)".to_owned());
+    }
     if args.native {
         let ui_str = mount_path(&ui)?;
         let c = command(&args.task, &mount_path(&out)?, &ui_str);
@@ -322,13 +441,23 @@ pub fn run(root: &Path, target: &Path, args: &UiArgs) -> Result<(), String> {
     let dockerfile = ui.join("container").join("Dockerfile");
     let bytes =
         fs::read(&dockerfile).map_err(|e| format!("cannot read {}: {e}", dockerfile.display()))?;
+    let (image, inputs) = match &args.task {
+        UiTask::E2e { camilla, .. } => (
+            PLAYWRIGHT_IMAGE.to_owned(),
+            e2e_mounts(root, target, camilla.as_deref())?,
+        ),
+        _ => (image_tag(&bytes), Vec::new()),
+    };
     let container = Container {
         ui: mount_path(&ui)?,
         out: mount_path(&out)?,
         volume: volume_name(root),
-        image: image_tag(&bytes),
+        image,
+        inputs,
     };
-    ensure_image(&ui, &container.image)?;
+    if !matches!(args.task, UiTask::E2e { .. }) {
+        ensure_image(&ui, &container.image)?;
+    }
     let handed = out.join("pnpm-lock.yaml");
     if handed.exists() {
         fs::remove_file(&handed).map_err(|e| format!("cannot remove {}: {e}", handed.display()))?;
@@ -544,7 +673,112 @@ mod tests {
             out: "/repo/target/ui".to_owned(),
             volume: "camilla-ui-0123456789abcdef".to_owned(),
             image: "camilla-ui:fedcba9876543210".to_owned(),
+            inputs: Vec::new(),
         }
+    }
+
+    /// Phase 15 tasks 9 and 10: `e2e` with and without a `camilla`.
+    #[test]
+    fn parses_e2e() {
+        let parsed = |list: &[&str]| parse(&args(list)).map(|a| a.task);
+        assert_eq!(
+            parsed(&["e2e"]),
+            Ok(UiTask::E2e {
+                camilla: None,
+                args: Vec::new()
+            })
+        );
+        assert_eq!(
+            parsed(&[
+                "e2e",
+                "--camilla",
+                "/b/camilla",
+                "--",
+                "tests/jco",
+                "--project",
+                "webkit"
+            ]),
+            Ok(UiTask::E2e {
+                camilla: Some(PathBuf::from("/b/camilla")),
+                args: args(&["tests/jco", "--project", "webkit"])
+            })
+        );
+        for bad in [
+            &["e2e", "--camilla"][..],
+            &["e2e", "tests/jco"],
+            &["e2e", "--x"],
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    /// 04 M21, M4: `e2e` runs in Playwright's pinned image with the same
+    /// lockdown, no network (loopback only), and its inputs read-only.
+    #[test]
+    fn e2e_runs_locked_down_in_the_playwright_image() {
+        let mut c = container();
+        c.image = PLAYWRIGHT_IMAGE.to_owned();
+        c.inputs = vec![
+            ("/r/tests".to_owned(), "/repo/tests".to_owned()),
+            ("/b/camilla".to_owned(), E2E_CAMILLA.to_owned()),
+        ];
+        let task = UiTask::E2e {
+            camilla: Some(PathBuf::from("/b/camilla")),
+            args: args(&["tests/jco"]),
+        };
+        let a = docker_run_args(&c, &task, false).join(" ");
+        for want in [
+            "--network none",
+            "--user 1000:1000",
+            "--read-only",
+            "--cap-drop ALL",
+            "--security-opt no-new-privileges",
+            "--env CAMILLA_REPO=/repo",
+            "--env CAMILLA_BIN=/opt/camilla/camilla",
+            "type=bind,src=/r/tests,dst=/repo/tests,readonly",
+            "type=bind,src=/b/camilla,dst=/opt/camilla/camilla,readonly",
+            "type=bind,src=/repo/ui,dst=/src/ui,readonly",
+            PLAYWRIGHT_IMAGE,
+            "playwright test \"$@\" e2e tests/jco",
+        ] {
+            assert!(a.contains(want), "{want}: {a}");
+        }
+        let none = UiTask::E2e {
+            camilla: None,
+            args: Vec::new(),
+        };
+        assert!(
+            !docker_run_args(&c, &none, false)
+                .join(" ")
+                .contains("CAMILLA_BIN")
+        );
+    }
+
+    /// workflows.md: the image is pinned by digest, at the catalog's
+    /// `@playwright/test` version.
+    #[test]
+    fn m21_playwright_image_matches_the_catalog() {
+        let catalog = fs::read_to_string(
+            crate::workspace_root()
+                .join("ui")
+                .join("pnpm-workspace.yaml"),
+        )
+        .expect("ui/pnpm-workspace.yaml");
+        let version = catalog
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("\"@playwright/test\": "))
+            .expect("@playwright/test in the catalog")
+            .trim();
+        assert!(
+            PLAYWRIGHT_IMAGE.starts_with(&format!(
+                "mcr.microsoft.com/playwright:v{version}-noble@sha256:"
+            )),
+            "{PLAYWRIGHT_IMAGE} vs {version}"
+        );
+        let digest = PLAYWRIGHT_IMAGE
+            .rsplit_once("@sha256:")
+            .map_or("", |(_, d)| d);
+        assert!(digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit()));
     }
 
     #[test]
