@@ -416,10 +416,23 @@ impl IndexedEntry {
             series: h.series.clone(),
             part: h.part.map(|p| match p {
                 model::PartNumber::Integer(i) => i as f64,
-                model::PartNumber::Float(f) => f,
+                model::PartNumber::Float(f) => wit_f64(f),
             }),
         })
     }
+}
+
+/// The quiet NaN with a clear sign bit, which JavaScript engines keep.
+const CANONICAL_NAN: f64 = f64::from_bits(0x7ff8_0000_0000_0000);
+
+/// An f64 as it crosses the WIT boundary (`entry-summary.part`, the only
+/// float in the WIT): every NaN becomes [`CANONICAL_NAN`]. Firefox and
+/// WebKit don't keep a NaN's sign or payload in a JavaScript number, so a
+/// `-nan` would reach the preview as `+nan` and differ from wasmtime (01
+/// §3.6 item 4c; phase 15 CONFLICT B, user decision 2026-12-18). Inside
+/// render-core the header keeps its value, so sorting is unchanged.
+pub(crate) fn wit_f64(x: f64) -> f64 {
+    if x.is_nan() { CANONICAL_NAN } else { x }
 }
 
 /// A module chain, child first: each manifest with its `(id, version)`
@@ -1037,6 +1050,27 @@ impl SiteIndex {
 mod tests {
     use super::*;
     use crate::envelope;
+
+    /// 01 §3.6 item 4c (phase 15 CONFLICT B): every NaN crosses the WIT as
+    /// the one NaN all engines keep; other values pass unchanged.
+    #[test]
+    fn dec10_nan_parts_cross_the_wit_as_one_canonical_nan() {
+        let negative = f64::from_bits(0xfff8_0000_0000_0000);
+        let payload = f64::from_bits(0x7ff0_0000_0000_0001);
+        for nan in [negative, payload, f64::NAN, -f64::NAN] {
+            assert_eq!(wit_f64(nan).to_bits(), 0x7ff8_0000_0000_0000);
+        }
+        for x in [
+            0.0,
+            -0.0,
+            2.5,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MIN_POSITIVE,
+        ] {
+            assert_eq!(wit_f64(x).to_bits(), x.to_bits());
+        }
+    }
 
     /// Indexes `source` as `_source/blog/e1.md`, and counts the envelope
     /// reads.
