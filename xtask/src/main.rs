@@ -302,7 +302,8 @@ fn usage() -> &'static str {
      target/glue/<component-sha256>/), as the editor makes it\n  \
      ui [--native] <task>                  run pnpm for ui/ in the pinned container (docs/dev/ui.md):\n                                        \
      install [--frozen], lint, typecheck, test, build,\n                                        \
-     check-m21, exec -- <command...>"
+     check-m21, exec -- <command...>,\n                                        \
+     e2e [--camilla <linux binary>] [-- <playwright args...>]"
 }
 
 /// The target folder ([`target_dir::target_dir`]).

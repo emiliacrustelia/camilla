@@ -7,7 +7,10 @@ import { defineConfig, devices } from "@playwright/test";
 // a developer machine: this runs in CI or in the pinned Playwright image
 // (docs/dev/ui.md).
 export default defineConfig({
-  testDir: "tests/e2e",
+  testDir: "tests",
+  // `cargo xtask ui e2e` points this at <target>/ui/e2e-results, so traces
+  // of failures reach the host.
+  outputDir: process.env["CAMILLA_E2E_OUT"] ?? "test-results",
   forbidOnly: true,
   fullyParallel: false,
   workers: 1,
