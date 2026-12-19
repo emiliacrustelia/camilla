@@ -41,9 +41,17 @@ jobs:
       # Phase 15 decision G: a default camilla build doesn't turn on api's
       # test-only dev-pages feature (with it, `cargo tree` prints
       # `api feature "dev-pages"`). Release builds refuse it at compile time.
+      # A failed `cargo tree` fails the step, and the tree must name api, so
+      # an empty or renamed listing can't pass.
       - name: no dev page in a default build (dev-pages)
+        shell: bash
         run: |
-          if cargo tree -p camilla -e features -i api --locked | grep -F 'api feature "dev-pages"'; then
+          tree="$(cargo tree -p camilla -e features -i api --locked)"
+          if ! grep -qE '^api v[0-9]' <<<"$tree"; then
+            echo "::error::cargo tree didn't list api; fix this check"
+            exit 1
+          fi
+          if grep -F 'api feature "dev-pages"' <<<"$tree"; then
             echo "::error::a default camilla build turns on api's dev-pages feature"
             exit 1
           fi
