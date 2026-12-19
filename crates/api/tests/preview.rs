@@ -195,6 +195,18 @@ async fn m4_frame_bootstrap_is_sandboxed_with_its_own_csp() {
     assert_eq!(html.matches("<script").count(), 1);
     assert!(html.contains("<script src=\"frame.js\" defer></script>"));
 
+    // A query string is ignored: the e2e test that navigates the frame
+    // relies on `frame.html?navigated` being the same page (04 M4).
+    let q = svc
+        .send(frame(Method::GET, &format!("{p}frame.html?navigated")))
+        .await;
+    assert_eq!(q.status(), StatusCode::OK);
+    assert_eq!(
+        header(q.headers(), "content-security-policy"),
+        api::routes::cap::frame_csp(common::ORIGIN, cap)
+    );
+    assert_eq!(String::from_utf8(body(q).await).unwrap(), html);
+
     let js = svc.send(frame(Method::GET, &format!("{p}frame.js"))).await;
     assert_eq!(js.status(), StatusCode::OK);
     assert_eq!(

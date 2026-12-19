@@ -170,10 +170,14 @@ test("m4: a frame that navigates is dropped, and nothing it sends arrives", asyn
   // A page script navigates the frame (its own link handling never does) to
   // the bootstrap page, whose frame.js says hello again with the old nonce.
   // The host drops the frame on its second `load` and ignores the hello.
+  // The query makes it a new document: the frame's URL is already
+  // `frame.html`, so a URL that differs only in its fragment would be a
+  // same-document navigation, with no `load` and no frame.js run. The
+  // capability route ignores the query.
   await frame
     .evaluate((url) => {
       location.href = url;
-    }, `${c.origin}${before.prefix}frame.html#${nonce}`)
+    }, `${c.origin}${before.prefix}frame.html?navigated#${nonce}`)
     .catch(() => undefined);
   await page.waitForFunction(
     (n) => (globalThis as unknown as { previewDev: Dev }).previewDev.problems.length > n,
