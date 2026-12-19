@@ -208,7 +208,7 @@ The smoke first found two differences (2026-12-18), both CONFLICTs the user deci
 
 | Case | Difference found | Fix |
 |---|---|---|
-| `unicode` | jco's glue decoded strings with `new TextDecoder()`, which drops a leading U+FEFF, so entry `bom`'s title lost it in every browser | Transpile rewrites jco's UTF-8 and UTF-16 decoder lines to keep it (`ignoreBOM: true`), and refuses glue that decodes strings any other way (`keep_byte_order_marks` in `crates/module-host/src/transpile.rs`) |
+| `unicode` | jco's glue decoded strings with `new TextDecoder()`, which drops a leading U+FEFF, so entry `bom`'s title lost it in every browser | Transpile rewrites jco's UTF-8 and UTF-16 decoder lines to keep it (`ignoreBOM: true`), and refuses glue that decodes strings any other way (`decode_like_wasmtime` in `crates/module-host/src/transpile.rs`). Since the security re-review (CONFLICT C), the same lines also get `fatal: true`, so invalid UTF-8 fails the render, as in wasmtime; the corpus has none, and still matches |
 | `headers-and-config` | `part = -nan` crossed as `0xfff8…`, which Firefox and WebKit turn into `0x7ff8…`: their JavaScript numbers don't keep a NaN's sign | render-core sends every NaN `part` as `0x7ff8000000000000` (`wit_f64` in `crates/render-core/src/index.rs`), so `expected.json` changed for this case only |
 
 ## Build outputs

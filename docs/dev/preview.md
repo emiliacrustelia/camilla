@@ -52,7 +52,7 @@ The check that the glue loads no code by itself (`module_import`) reads jco's ow
 
 Two details keep the browser's output byte for byte the same as wasmtime's (01 §3.6 item 4c), which the jco determinism smoke checks ([ui.md](ui.md#the-jco-determinism-smoke)):
 
-- The glue's string decoders keep a leading U+FEFF. A default `TextDecoder` drops it, so transpile rewrites jco's decoder lines and refuses glue that decodes strings any other way.
+- The glue's string decoders keep a leading U+FEFF and throw on invalid UTF-8. A default `TextDecoder` drops the mark and replaces invalid input with U+FFFD, where wasmtime keeps the mark and traps. So transpile rewrites jco's decoder lines (`ignoreBOM: true, fatal: true`) and refuses glue that decodes strings any other way. A decoder error in a module's glue is `E-MODULE-TRAP` for that render; the worker stays up. jco's UTF-16 transcoder, used only by components with UTF-16 strings, still replaces lone surrogates.
 - `entry-summary.part`, the only float in the WIT, crosses as one canonical NaN when it is NaN. JavaScript engines don't all keep a NaN's sign.
 
 ## The frame
