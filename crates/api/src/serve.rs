@@ -235,6 +235,10 @@ pub async fn run(
         )
     });
     tracing::info!(port, "the editor service is listening on 127.0.0.1");
+    #[cfg(feature = "dev-pages")]
+    tracing::warn!(
+        "this is a test build: it serves the preview dev page at /ui/dev/preview/ (dev-pages)"
+    );
 
     let watcher = tokio::spawn(Arc::clone(&ws).watch());
     let expiry = tokio::spawn(expire_boot_files(Arc::clone(&state)));

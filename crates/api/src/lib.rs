@@ -9,6 +9,12 @@ pub mod changes;
 pub mod code;
 #[cfg(feature = "dev-pages")]
 pub mod dev_pages;
+
+// The dev page is for tests only (phase 15 decision G; security review
+// finding 3): a release build with it, `--all-features` included, doesn't
+// compile. CI's preview-e2e job builds it in debug.
+#[cfg(all(feature = "dev-pages", not(debug_assertions)))]
+compile_error!("the `dev-pages` feature is test-only: build it without --release");
 pub mod doctor;
 pub mod error;
 pub mod guard;
