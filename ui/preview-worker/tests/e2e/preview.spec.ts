@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 
 import { type Page, expect, test } from "@playwright/test";
 
+import { HELLO } from "../../src/frame-protocol";
 import { type Camilla, boot, devPage, site, startCamilla } from "./camilla";
 
 interface Dev {
@@ -82,10 +83,14 @@ test("e5: edits render in the browser without the server", async ({ page }) => {
   await choose(page, "blog/on-margins");
   await expect(shown(page).locator("h1")).toHaveText("On margins");
   const calls: string[] = [];
+  const polls: string[] = [];
   page.on("request", (r) => {
     const u = new URL(r.url());
-    // The feed's long poll runs all the time; it isn't caused by edits.
-    if (u.pathname.startsWith("/api/") && u.pathname !== "/api/v1/changes") {
+    // The feed's long poll runs all the time; it isn't caused by edits, but
+    // edits mustn't make it poll more than its 25 s wait allows.
+    if (u.pathname === "/api/v1/changes") {
+      polls.push(u.searchParams.get("since") ?? "");
+    } else if (u.pathname.startsWith("/api/")) {
       calls.push(`${r.method()} ${u.pathname}`);
     }
   });
@@ -101,11 +106,13 @@ test("e5: edits render in the browser without the server", async ({ page }) => {
   }
   await expect(shown(page).locator("article")).toContainText("and again");
   expect(calls).toEqual([]);
+  expect(polls.length).toBeLessThanOrEqual(1);
   const { latencies } = await dev(page);
-  test.info().annotations.push({
-    type: "edit-to-render latency (ms)",
-    description: latencies.map((x) => x.toFixed(0)).join(", "),
-  });
+  const measured = latencies.map((x) => x.toFixed(0)).join(", ");
+  test.info().annotations.push({ type: "edit-to-render latency (ms)", description: measured });
+  // The list reporter prints test output, not annotations: this line is
+  // how CI's log carries the number the PR records (phase 15 acceptance).
+  console.log(`E5 edit-to-render latency (ms) [${test.info().project.name}]: ${measured}`);
 });
 
 test("m4: frame.html opened top-level is sandboxed and can't call the API", async ({ page }) => {
@@ -136,13 +143,38 @@ test("m4: a /p/ SVG opened top-level runs no script", async ({ page }) => {
 test("m4: a frame that navigates is dropped, and nothing it sends arrives", async ({ page }) => {
   await choose(page, "blog/on-margins");
   await expect(shown(page).locator("h1")).toHaveText("On margins");
-  const before = await dev(page);
-  // A page script navigating the frame (the frame's own link handling
-  // never does): the host drops it on its second `load`.
+  const src = (await page.locator("#frames iframe:not([hidden])").getAttribute("src")) ?? "";
+  const nonce = src.slice(src.indexOf("#") + 1);
   const frame = page.frames().find((f) => f.url().includes("/frame.html"));
-  await frame?.evaluate(() => {
-    location.href = "frame.html#00";
-  });
+  if (frame === undefined) {
+    throw new Error("no preview frame");
+  }
+  // A second hello from the frame on screen, with its own nonce and a fresh
+  // port, gets nothing: only a pending frame's first hello counts (T3.5).
+  const answered = await frame.evaluate(
+    async ([origin, n, hello]) => {
+      const ch = new MessageChannel();
+      let got = 0;
+      ch.port1.onmessage = () => {
+        got += 1;
+      };
+      window.parent.postMessage({ type: hello, nonce: n }, origin, [ch.port2]);
+      ch.port1.postMessage({ type: "navigate", path: "forged/" });
+      await new Promise((r) => setTimeout(r, 500));
+      return got;
+    },
+    [c.origin, nonce, HELLO] as const,
+  );
+  expect(answered).toBe(0);
+  const before = await dev(page);
+  // A page script navigates the frame (its own link handling never does) to
+  // the bootstrap page, whose frame.js says hello again with the old nonce.
+  // The host drops the frame on its second `load` and ignores the hello.
+  await frame
+    .evaluate((url) => {
+      location.href = url;
+    }, `${c.origin}${before.prefix}frame.html#${nonce}`)
+    .catch(() => undefined);
   await page.waitForFunction(
     (n) => (globalThis as unknown as { previewDev: Dev }).previewDev.problems.length > n,
     before.problems.length,
@@ -152,10 +184,14 @@ test("m4: a frame that navigates is dropped, and nothing it sends arrives", asyn
   // The page comes back in a fresh frame; the navigated one is gone.
   await expect(shown(page).locator("h1")).toHaveText("On margins");
   await expect(page.locator("#frames iframe")).toHaveCount(1);
-  // Whatever the gone frame might send never reaches the host.
-  expect(after.focus).toEqual(before.focus);
-  expect(after.navigate).toEqual(before.navigate);
-  expect(after.links).toEqual(before.links);
+  // Give a late hello from the navigated frame time to arrive: nothing it
+  // sends is heard, and only the fresh frame was shown.
+  await page.waitForTimeout(500);
+  const later = await dev(page);
+  expect(later.shown).toBe(before.shown + 1);
+  expect(later.focus).toEqual(before.focus);
+  expect(later.navigate).toEqual(before.navigate);
+  expect(later.links).toEqual(before.links);
 });
 
 test("m4: links become host requests, and off-site ones are checked", async ({ page }) => {
