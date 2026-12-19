@@ -104,7 +104,15 @@ test("e5: edits render in the browser without the server", async ({ page }) => {
   const source = page.locator("#source");
   for (const word of ["Edited", "again", "and again"]) {
     const before = (await dev(page)).latencies.length;
-    await source.press("End");
+    // Type at the end of the body's last line, inside the part. The entry
+    // ends with `:::` and a newline, so End would put the caret after
+    // every part, and the envelope would have an error (no render).
+    await source.evaluate((el) => {
+      const t = el as HTMLTextAreaElement;
+      const at = t.value.lastIndexOf("\n:::");
+      t.focus();
+      t.setSelectionRange(at, at);
+    });
     await source.pressSequentially(` ${word}`);
     await page.waitForFunction(
       (n) => (globalThis as unknown as { previewDev: Dev }).previewDev.latencies.length > n,
@@ -219,7 +227,12 @@ test("m4: links become host requests, and off-site ones are checked", async ({ p
   const before = await dev(page);
   await shown(page).getByRole("link", { name: "Home" }).click();
   await shown(page).getByRole("link", { name: "Off" }).click();
-  await shown(page).getByRole("link", { name: "Bad" }).click();
+  // The sanitizer drops a `javascript:` URL, so "Bad" has no href: it is
+  // text, and a click on it goes nowhere.
+  const bad = shown(page).locator("a", { hasText: "Bad" });
+  await expect(bad).not.toHaveAttribute("href");
+  await expect(shown(page).getByRole("link", { name: "Bad" })).toHaveCount(0);
+  await bad.click();
   await page.waitForTimeout(300);
   const after = await dev(page);
   expect(after.navigate.slice(before.navigate.length)).toEqual([""]);
