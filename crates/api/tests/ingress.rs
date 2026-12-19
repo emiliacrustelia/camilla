@@ -368,7 +368,7 @@ async fn m3_wasm_only_in_the_worker_csp() {
     assert!(!header(ui.headers(), "content-security-policy").contains("wasm-unsafe-eval"));
     assert!(
         header(ui.headers(), "content-security-policy")
-            .contains("worker-src http://127.0.0.1:4321/ui/worker/;")
+            .contains("worker-src http://127.0.0.1:4321/ui/worker/preview.js;")
     );
     let w = svc
         .send(
@@ -380,9 +380,21 @@ async fn m3_wasm_only_in_the_worker_csp() {
         .await;
     assert_eq!(
         header(w.headers(), "content-security-policy"),
-        "default-src 'none'; script-src http://127.0.0.1:4321/ui/worker/ \
-         http://127.0.0.1:4321/p/ 'wasm-unsafe-eval'; connect-src http://127.0.0.1:4321/p/"
+        "default-src 'none'; script-src http://127.0.0.1:4321/ui/worker/preview.js \
+         http://127.0.0.1:4321/p/ 'wasm-unsafe-eval'; connect-src http://127.0.0.1:4321/p/; \
+         base-uri 'none'; frame-ancestors 'none'"
     );
+    assert_eq!(header(w.headers(), "x-frame-options"), "DENY");
+    // Any other path under /ui/worker/ is an ordinary UI response: no wasm.
+    let other = svc
+        .send(
+            req(Method::GET, "/ui/worker/other.js")
+                .header("cookie", &s.cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert!(!header(other.headers(), "content-security-policy").contains("wasm-unsafe-eval"));
     assert_eq!(w.status(), StatusCode::OK);
     assert_eq!(
         header(w.headers(), "content-type"),

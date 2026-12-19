@@ -56,16 +56,17 @@ pub enum Class {
     Boot,
     /// `/p/{cap}/…`, the preview capability route (M4).
     Cap,
-    /// `/ui/worker/…`, the preview worker's scripts (01 §7.3; phase 15
-    /// task 9): the only responses whose CSP allows compiling wasm.
+    /// [`WORKER_SCRIPT`], the preview worker (01 §7.3; phase 15 task 9):
+    /// the only response whose CSP allows compiling wasm, so the class is
+    /// that one exact path (security review finding 4).
     Worker,
     /// Everything else: UI documents and their assets.
     Ui,
 }
 
-/// Where the preview worker's scripts are served (01 §7.3). Their own CSP
+/// Where the preview worker is served (01 §7.3). Its own CSP
 /// ([`worker_csp`]) is the only one with `'wasm-unsafe-eval'`.
-pub const WORKER_PATH: &str = "/ui/worker/";
+pub const WORKER_SCRIPT: &str = "/ui/worker/preview.js";
 
 /// Classifies a request path.
 pub fn classify(path: &str) -> Class {
@@ -75,7 +76,7 @@ pub fn classify(path: &str) -> Class {
         Class::Boot
     } else if path == "/api" || path.starts_with("/api/") {
         Class::Api
-    } else if path.starts_with(WORKER_PATH) {
+    } else if path == WORKER_SCRIPT {
         Class::Worker
     } else {
         Class::Ui
@@ -257,7 +258,7 @@ fn set(h: &mut HeaderMap, name: HeaderName, value: &str) {
 pub fn ui_csp(origin: &str) -> String {
     format!(
         "default-src 'self'; script-src {origin}/ui/ {origin}/modules/; \
-         worker-src {origin}{WORKER_PATH}; connect-src 'self'; frame-src {origin}/p/; \
+         worker-src {origin}{WORKER_SCRIPT}; connect-src 'self'; frame-src {origin}/p/; \
          img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; \
          form-action 'none'; frame-ancestors 'none'"
     )
@@ -269,11 +270,12 @@ pub fn ui_csp(origin: &str) -> String {
 /// preview route; nothing else. It never reaches `/api`: the main thread
 /// fetches the snapshot and hands the worker its bytes, so the session
 /// token stays out of the worker. Like [`ui_csp`], it names `<origin>/p/`,
-/// never a capability.
+/// never a capability. `base-uri` and `frame-ancestors` are there because
+/// every UI response carries them (M1, M3), though a worker uses neither.
 pub fn worker_csp(origin: &str) -> String {
     format!(
-        "default-src 'none'; script-src {origin}{WORKER_PATH} {origin}/p/ 'wasm-unsafe-eval'; \
-         connect-src {origin}/p/"
+        "default-src 'none'; script-src {origin}{WORKER_SCRIPT} {origin}/p/ 'wasm-unsafe-eval'; \
+         connect-src {origin}/p/; base-uri 'none'; frame-ancestors 'none'"
     )
 }
 
@@ -337,6 +339,7 @@ fn finish(res: &mut Response, st: &AppState, class: Class) {
         Class::Worker => {
             set(h, CONTENT_SECURITY_POLICY, &worker_csp(&st.origin));
             set(h, CORP, "same-origin");
+            set(h, X_FRAME_OPTIONS, "DENY");
             if !h.contains_key(CACHE_CONTROL) {
                 set(h, CACHE_CONTROL, "no-store");
             }
@@ -407,6 +410,8 @@ mod tests {
         assert_eq!(classify("/apix"), Class::Ui);
         assert_eq!(classify("/"), Class::Ui);
         assert_eq!(classify("/ui/worker/preview.js"), Class::Worker);
+        assert_eq!(classify("/ui/worker/other.js"), Class::Ui);
+        assert_eq!(classify("/ui/worker/preview.js/x"), Class::Ui);
         assert_eq!(classify("/ui/workers"), Class::Ui);
         assert_eq!(classify("/ui/x.js"), Class::Ui);
     }
@@ -440,7 +445,7 @@ mod tests {
             "connect-src 'self'",
             "frame-src http://127.0.0.1:9/p/;",
             "script-src http://127.0.0.1:9/ui/ http://127.0.0.1:9/modules/;",
-            "worker-src http://127.0.0.1:9/ui/worker/;",
+            "worker-src http://127.0.0.1:9/ui/worker/preview.js;",
         ] {
             assert!(c.contains(part), "{part}");
         }
@@ -455,8 +460,9 @@ mod tests {
         let w = worker_csp("http://127.0.0.1:9");
         assert_eq!(
             w,
-            "default-src 'none'; script-src http://127.0.0.1:9/ui/worker/ \
-             http://127.0.0.1:9/p/ 'wasm-unsafe-eval'; connect-src http://127.0.0.1:9/p/"
+            "default-src 'none'; script-src http://127.0.0.1:9/ui/worker/preview.js \
+             http://127.0.0.1:9/p/ 'wasm-unsafe-eval'; connect-src http://127.0.0.1:9/p/; \
+             base-uri 'none'; frame-ancestors 'none'"
         );
         assert!(!ui_csp("http://127.0.0.1:9").contains("wasm-unsafe-eval"));
         assert!(!w.contains("'unsafe-eval'") && !w.contains("unsafe-inline"));

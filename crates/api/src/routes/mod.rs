@@ -34,7 +34,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(cap::routes())
         .route("/", get(ui::index))
         .route("/boot", get(ui::boot_page))
-        .route("/ui/worker/preview.js", get(ui::worker))
+        .route(crate::guard::WORKER_SCRIPT, get(ui::worker))
         .route("/ui/{*path}", get(ui::asset));
     #[cfg(feature = "dev-pages")]
     let app = app.merge(crate::dev_pages::routes());
