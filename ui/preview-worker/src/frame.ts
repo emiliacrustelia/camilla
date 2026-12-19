@@ -98,6 +98,16 @@ function showPendingMedia(media: RenderMessage["media"]): void {
  *  the same attributes; `async = false` keeps their document order. */
 function write(html: string): void {
   const parsed = new DOMParser().parseFromString(html, "text/html");
+  // Firefox and WebKit fetch an `<img>` as it is adopted, against this
+  // document's base URL at that moment (the HTML spec's image "relevant
+  // mutations"). Without the page's `<base>` here first, `../../../media/…`
+  // resolves from frame.html, outside the prefix, and the frame CSP blocks
+  // it. The new root brings the same `<base>`, so the page's base is the
+  // one it would have anyway, under `base-uri` (04 M4).
+  const base = parsed.querySelector("base[href]");
+  if (base !== null) {
+    document.head.prepend(document.importNode(base, false));
+  }
   const root = document.adoptNode(parsed.documentElement);
   for (const old of root.querySelectorAll("script")) {
     const fresh = document.createElement("script");

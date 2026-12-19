@@ -65,6 +65,7 @@ Two details keep the browser's output byte for byte the same as wasmtime's (01 Â
 - The frame is created per page, on `frame.html#<nonce>`. `frame.html` has its own CSP: `sandbox allow-scripts`, `default-src 'none'`, and sources limited to the capability prefix, `blob:` and `data:` (04 M4).
 - The frame posts one hello to the editor's origin, carrying the nonce and one end of a `MessageChannel`. The frame host accepts it only from that frame's window, from origin `null`, with the matching nonce and exactly one port. After that, both sides talk only over the channel, and every message is checked against `frame-protocol.ts`.
 - A second `load` event means the frame navigated. The host drops the frame, ignores anything it sends, and shows the page in a new frame.
+- The frame shows a page by parsing it and moving its root into `frame.html`'s document. It first puts the page's `<base>` into that document: Firefox and WebKit fetch an image when it is moved in, against the document's base at that moment, so without it a relative image URL resolves from `frame.html`, outside the prefix, and the CSP blocks it.
 - The frame turns link clicks into `navigate` (same site) or `open-link` (other sites, `http` and `https` only) messages, and clicks on `data-field` elements into `focus-field`. The host opens off-site links with `noopener,noreferrer`.
 
 ## Builds
@@ -116,7 +117,7 @@ A test-only page that runs the worker and the frame against a running `camilla`.
 
 ## End-to-end tests
 
-The Playwright tests in `ui/preview-worker/tests/e2e/` start `camilla` on loopback, on a temporary data folder, and run in Chromium, Firefox and WebKit. They cover a render round trip, no `/api` request but the change feed while editing (with the edit-to-render latency), `frame.html` and a `/p/` SVG opened top-level, a navigated frame, links, click-to-edit, a runaway render and a render over its memory (`t.loop`, `t.alloc`), and an outside edit arriving through the feed.
+The Playwright tests in `ui/preview-worker/tests/e2e/` start `camilla` on loopback, on a temporary data folder, and run in Chromium, Firefox and WebKit. They cover a render round trip, the page's images loading from the prefix, no `/api` request but the change feed while editing (with the edit-to-render latency), `frame.html` and a `/p/` SVG opened top-level, a navigated frame, links, click-to-edit, a runaway render and a render over its memory (`t.loop`, `t.alloc`), and an outside edit arriving through the feed.
 
 They run in Playwright's image, pinned by digest, with no network:
 

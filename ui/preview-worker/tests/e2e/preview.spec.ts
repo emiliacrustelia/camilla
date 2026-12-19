@@ -133,6 +133,42 @@ test("e5: edits render in the browser without the server", async ({ page }) => {
   console.log(`E5 edit-to-render latency (ms) [${test.info().project.name}]: ${measured}`);
 });
 
+test("01 §7.4: the frame's images load from the prefix, through the page's <base>", async ({ page }) => {
+  // Firefox and WebKit fetch an image as the frame adopts the page, so the
+  // page's `<base>` must already be in place; before, they asked for
+  // `/media/…` outside the prefix, and the frame CSP blocked it (04 M4).
+  await choose(page, "blog/on-margins");
+  await expect(shown(page).locator("h1")).toHaveText("On margins");
+  const want = `${c.origin}${(await dev(page)).prefix}`;
+  const imgs = await shown(page).locator("img").all();
+  // The figure and the photo (media by hash) and the module's icon (a
+  // module asset).
+  expect(imgs.length).toBeGreaterThanOrEqual(3);
+  for (const img of imgs) {
+    await img.scrollIntoViewIfNeeded();
+    const name = (await img.getAttribute("src")) ?? "";
+    await expect
+      .poll(
+        () =>
+          img.evaluate((i, w) => {
+            const el = i as HTMLImageElement;
+            // On a failure, the URL the browser used is in the message.
+            const src = el.currentSrc.startsWith(w) ? "under the prefix" : el.currentSrc;
+            return { src, loaded: el.complete && el.naturalWidth > 0 };
+          }, want),
+        { message: `the image ${name} loads from the prefix` },
+      )
+      .toEqual({ src: "under the prefix", loaded: true });
+  }
+  // Both kinds stay covered if the fixture changes: media by hash, and a
+  // module's asset.
+  const srcs = await shown(page)
+    .locator("img")
+    .evaluateAll((els) => els.map((e) => (e as HTMLImageElement).currentSrc));
+  expect(srcs.filter((s) => s.startsWith(`${want}media/`)).length).toBeGreaterThanOrEqual(1);
+  expect(srcs.filter((s) => s.startsWith(`${want}m/`)).length).toBeGreaterThanOrEqual(1);
+});
+
 test("m4: frame.html opened top-level is sandboxed and can't call the API", async ({ page }) => {
   const { prefix } = await dev(page);
   await page.goto(`${c.origin}${prefix}frame.html`);
