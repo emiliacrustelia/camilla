@@ -110,6 +110,9 @@ test("e5: edits render in the browser without the server", async ({ page }) => {
     await source.evaluate((el) => {
       const t = el as HTMLTextAreaElement;
       const at = t.value.lastIndexOf("\n:::");
+      if (at <= 0) {
+        throw new Error("the entry has no closing ::: to type before");
+      }
       t.focus();
       t.setSelectionRange(at, at);
     });
@@ -228,15 +231,35 @@ test("m4: links become host requests, and off-site ones are checked", async ({ p
   await shown(page).getByRole("link", { name: "Home" }).click();
   await shown(page).getByRole("link", { name: "Off" }).click();
   // The sanitizer drops a `javascript:` URL, so "Bad" has no href: it is
-  // text, and a click on it goes nowhere.
+  // text, and a click on it asks for nothing.
   const bad = shown(page).locator("a", { hasText: "Bad" });
   await expect(bad).not.toHaveAttribute("href");
   await expect(shown(page).getByRole("link", { name: "Bad" })).toHaveCount(0);
   await bad.click();
+  // Past the sanitizer, the frame itself stops any link that isn't
+  // http(s): give the anchor a `javascript:` href inside the frame, click
+  // it, and check that the frame's click handler cancelled it. A listener
+  // added now runs after the frame's own.
+  const title = await bad.evaluate(() => document.title);
+  await bad.evaluate((a) => {
+    a.setAttribute("href", "javascript:void(document.title='ran')");
+    const w = window as unknown as { cancelled?: boolean };
+    window.addEventListener(
+      "click",
+      (e) => {
+        w.cancelled = e.defaultPrevented;
+      },
+      { once: true },
+    );
+  });
+  await bad.click();
+  expect(await bad.evaluate(() => (window as unknown as { cancelled?: boolean }).cancelled)).toBe(true);
   await page.waitForTimeout(300);
+  expect(await bad.evaluate(() => document.title)).toBe(title);
   const after = await dev(page);
   expect(after.navigate.slice(before.navigate.length)).toEqual([""]);
   expect(after.links.slice(before.links.length)).toEqual(["https://example.org/x"]);
+  expect(after.focus).toEqual(before.focus);
   // No navigation happened: the same frame is still on screen.
   expect(after.shown).toBe(before.shown);
   expect(after.problems).toEqual(before.problems);
