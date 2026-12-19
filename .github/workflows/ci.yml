@@ -35,6 +35,9 @@ jobs:
         run: cargo fmt --all --check
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The test-only dev page (phase 15 decision G) is code too.
+      - name: clippy (dev-pages)
+        run: cargo clippy -p api -p camilla --all-targets --locked --features api/dev-pages,camilla/dev-pages -- -D warnings
       # The component glue in render-core-wasm only compiles for wasm32.
       - name: clippy (render-core-wasm, wasm32)
         run: cargo clippy -p render-core-wasm --target wasm32-unknown-unknown --locked -- -D warnings
@@ -77,6 +80,8 @@ jobs:
         run: cargo xtask test-modules --build-only
       - name: test
         run: cargo test --workspace --locked
+      - name: test the dev page's routes (dev-pages)
+        run: cargo test -p api --locked --features dev-pages --lib
       # 04 M1, T13.2: another OS user who can reach the instance socket gets
       # no answer (phase 14 plan M). The ignored test runs its probe as
       # `nobody` through passwordless sudo, which the Ubuntu runner has.

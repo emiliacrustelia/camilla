@@ -427,6 +427,26 @@ async fn m3_wasm_only_in_the_worker_csp() {
     );
 }
 
+/// Phase 15 decision G (security review finding 3): a build without the
+/// `dev-pages` feature has no dev page.
+#[cfg(not(feature = "dev-pages"))]
+#[tokio::test]
+async fn g_no_dev_page_in_a_default_build() {
+    let svc = Svc::new().await;
+    let s = svc.session().await;
+    for path in ["/ui/dev/preview/", "/ui/dev/preview/index.html"] {
+        let res = svc
+            .send(
+                req(Method::GET, path)
+                    .header("cookie", &s.cookie)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
 /// 04 M3: no GET response ever carries the session's header token.
 #[tokio::test]
 async fn m3_no_get_returns_the_session_token() {
