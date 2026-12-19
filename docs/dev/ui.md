@@ -227,4 +227,4 @@ Two cases differ today (2026-12-18). They are open CONFLICTs that wait for a dec
 | `cannot mount … into the container` | The checkout path has a comma, quote or newline, which `docker run --mount` can't take. Move the checkout. |
 | `ui: unknown task "--native"` | There is no `--native`: pnpm runs only in the container, in CI too. |
 
-Playwright browsers are not in this image. The e2e tests run in CI, and locally later in Playwright's own digest-pinned image (phase 15).
+Playwright's browsers aren't in the Node image: `cargo xtask ui e2e` runs Playwright in its own digest-pinned image (see "Build outputs" above and [preview.md](preview.md#end-to-end-tests)).
