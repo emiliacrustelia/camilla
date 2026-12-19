@@ -8,7 +8,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
-    "build": "vite build",
+    "build": "vite build --mode worker && vite build --mode frame && vite build --mode dev",
     "test:e2e": "playwright test"
   },
   "devDependencies": {

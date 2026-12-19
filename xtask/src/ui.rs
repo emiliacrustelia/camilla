@@ -109,17 +109,15 @@ fn command(task: &UiTask, out: &str, ui: &str) -> Vec<String> {
         UiTask::Lint => words(&["pnpm", "-r", "lint"]),
         UiTask::Typecheck => words(&["pnpm", "-r", "typecheck"]),
         UiTask::Test => words(&["pnpm", "-r", "test"]),
+        // Three Vite builds (the worker, the frame, the dev page), so the
+        // output folder goes in the environment rather than as `--outDir`
+        // (ui/preview-worker/vite.config.ts).
         UiTask::Build => {
-            let mut c = words(&[
-                "pnpm",
-                "--filter",
-                BUILD_PACKAGE,
-                "run",
-                "build",
-                "--outDir",
-            ]);
-            c.push(format!("{out}/preview-worker"));
-            c.push("--emptyOutDir".to_owned());
+            let mut c = vec![
+                "env".to_owned(),
+                format!("CAMILLA_UI_OUT={out}/preview-worker"),
+            ];
+            c.extend(words(&["pnpm", "--filter", BUILD_PACKAGE, "run", "build"]));
             c
         }
         UiTask::CheckM21 => vec![
@@ -627,14 +625,13 @@ mod tests {
         assert_eq!(
             command(&UiTask::Build, "/t/ui", "/ui"),
             [
+                "env",
+                "CAMILLA_UI_OUT=/t/ui/preview-worker",
                 "pnpm",
                 "--filter",
                 "@camilla/preview-worker",
                 "run",
-                "build",
-                "--outDir",
-                "/t/ui/preview-worker",
-                "--emptyOutDir"
+                "build"
             ]
         );
     }
@@ -653,7 +650,7 @@ mod tests {
             ["run", "pnpm", "ls"]
         );
         let build = run_sh_args(&UiTask::Build);
-        assert!(build.contains(&"/camilla/target/ui/preview-worker".to_owned()));
+        assert!(build.contains(&"CAMILLA_UI_OUT=/camilla/target/ui/preview-worker".to_owned()));
     }
 
     fn value_after<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
