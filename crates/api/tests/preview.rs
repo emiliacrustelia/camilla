@@ -911,3 +911,26 @@ async fn m11_glue_comes_from_the_checked_load_not_disk() {
     assert!(!view.load_errors.is_empty());
     assert!(view.modules.is_empty());
 }
+
+/// 04 M11 (security review finding 7): the glue cache is keyed by the
+/// sha256 of the bytes transpiled. Bytes that don't match their key give
+/// no glue, and nothing is served under the wrong key.
+#[tokio::test]
+async fn m11_glue_key_must_be_the_hash_of_the_bytes() {
+    use std::sync::Arc;
+
+    use api::code::PreviewCode;
+    use module_host::transpile::TranspileError;
+
+    let code = PreviewCode::default();
+    let rc: Arc<[u8]> = common::render_core().into();
+    let wrong = "0".repeat(64);
+    let got = code.glue(&wrong, Arc::clone(&rc)).await.unwrap();
+    assert!(matches!(got, Err(TranspileError::Output(_))), "{got:?}");
+    assert!(code.glue_file(&wrong, "component.js").is_none());
+    assert!(code.glue_file(&wrong, "component.core.wasm").is_none());
+    // The right key still works.
+    let right = sha256_hex(&rc);
+    assert!(code.glue(&right, rc).await.unwrap().is_ok());
+    assert!(code.glue_file(&right, "component.js").is_some());
+}
