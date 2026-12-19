@@ -45,6 +45,11 @@ With no arguments, it transpiles `target/render-core.wasm` into `target/glue/<co
 
 Install refuses a renderer the transpiler can't handle without rewriting its core wasm (`E-MODULE-TRANSPILE`), so the browser runs the bytes wasmtime runs.
 
+Two details keep the browser's output byte for byte the same as wasmtime's (01 §3.6 item 4c), which the jco determinism smoke checks ([ui.md](ui.md#the-jco-determinism-smoke)):
+
+- The glue's string decoders keep a leading U+FEFF. A default `TextDecoder` drops it, so transpile rewrites jco's decoder lines and refuses glue that decodes strings any other way.
+- `entry-summary.part`, the only float in the WIT, crosses as one canonical NaN when it is NaN. JavaScript engines don't all keep a NaN's sign.
+
 ## The frame
 
 - The frame is created per page, on `frame.html#<nonce>`. `frame.html` has its own CSP: `sandbox allow-scripts`, `default-src 'none'`, and sources limited to the capability prefix, `blob:` and `data:` (04 M4).
