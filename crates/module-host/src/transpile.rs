@@ -28,12 +28,12 @@
 //! bytes it has just hash-checked (04 M11; decision D), and
 //! `cargo xtask transpile` writes files with this same function.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use bytes::Bytes;
 use js_component_bindgen::{InstantiationMode, TranspileOpts};
-use wasmparser::{Encoding, Parser, Payload};
+use wasmparser::{Encoding, ExternalKind, Parser, Payload, TypeRef};
 
 use crate::cache::sha256_hex;
 use crate::install::WIT_PACKAGE;
@@ -110,6 +110,13 @@ pub enum TranspileError {
     /// `site:module`, which the browser never provides (01 §4.2).
     #[error("the component imports {0:?}; {1}")]
     Import(String, &'static str),
+    /// A core module defines a memory it doesn't export: the preview
+    /// worker measures memories through their exports, so it couldn't hold
+    /// this one to the memory budget (04 M9).
+    #[error(
+        "a core module defines memory {0} without exporting it, so the preview can't check its size"
+    )]
+    HiddenMemory(u32),
     /// The transpiler refused the component.
     #[error("jco can't transpile the component: {0}")]
     Refused(String),
@@ -266,6 +273,9 @@ fn check_input(bytes: &[u8]) -> Result<Vec<&[u8]>, TranspileError> {
                     .zip(usize::try_from(unchecked_range.end).ok())
                     .and_then(|(start, end)| bytes.get(start..end))
                     .ok_or_else(|| not_a_component(&"a module section is out of bounds"))?;
+                if let Some(index) = hidden_memory(module).map_err(|e| not_a_component(&e))? {
+                    return Err(TranspileError::HiddenMemory(index));
+                }
                 modules.push(module);
                 depth += 1;
             }
@@ -278,6 +288,40 @@ fn check_input(bytes: &[u8]) -> Result<Vec<&[u8]>, TranspileError> {
         return Err(not_a_component(&"it is empty"));
     }
     Ok(modules)
+}
+
+/// The first memory `module` (a core module) defines but doesn't export
+/// (04 M9; phase 15 security review finding 5). The preview worker checks
+/// memory sizes after each call through the memories instances export,
+/// while the server's `StoreLimits` sees every memory, so every memory a
+/// module defines must be exported. A memory a module imports is defined,
+/// and so exported, by another module of the component.
+fn hidden_memory(module: &[u8]) -> wasmparser::Result<Option<u32>> {
+    let mut imported = 0u32;
+    let mut defined = 0u32;
+    let mut exported = BTreeSet::new();
+    for payload in Parser::new(0).parse_all(module) {
+        match payload? {
+            Payload::ImportSection(reader) => {
+                for import in reader.into_imports() {
+                    if matches!(import?.ty, TypeRef::Memory(_)) {
+                        imported = imported.saturating_add(1);
+                    }
+                }
+            }
+            Payload::MemorySection(reader) => defined = defined.saturating_add(reader.count()),
+            Payload::ExportSection(reader) => {
+                for export in reader {
+                    let export = export?;
+                    if export.kind == ExternalKind::Memory {
+                        exported.insert(export.index);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok((imported..imported.saturating_add(defined)).find(|i| !exported.contains(i)))
 }
 
 /// Why the browser can't provide this import, or `None` for a
@@ -371,6 +415,39 @@ mod tests {
         ] {
             assert!(refused_import(name).is_some(), "{name}");
         }
+    }
+
+    /// A core module: the header, then sections given as (id, contents).
+    fn core(sections: &[(u8, &[u8])]) -> Vec<u8> {
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        for (id, body) in sections {
+            m.push(*id);
+            m.push(u8::try_from(body.len()).expect("a short test section"));
+            m.extend_from_slice(body);
+        }
+        m
+    }
+
+    /// 04 M9 (security review finding 5): every memory a module defines is
+    /// exported, so the worker's after-call check sees it.
+    #[test]
+    fn m9_a_memory_must_be_exported_to_be_measured() {
+        const IMPORT_MEMORY: (u8, &[u8]) = (2, b"\x01\x01m\x01x\x02\x00\x01");
+        const ONE_MEMORY: (u8, &[u8]) = (5, b"\x01\x00\x01");
+        let export = |index: u8| -> Vec<u8> {
+            let mut b = b"\x01\x06memory\x02".to_vec();
+            b.push(index);
+            b
+        };
+        let e0 = export(0);
+        let e1 = export(1);
+        let hidden = |sections: &[(u8, &[u8])]| hidden_memory(&core(sections)).expect("parses");
+        assert_eq!(hidden(&[]), None);
+        assert_eq!(hidden(&[ONE_MEMORY]), Some(0));
+        assert_eq!(hidden(&[ONE_MEMORY, (7, &e0)]), None);
+        assert_eq!(hidden(&[IMPORT_MEMORY]), None);
+        assert_eq!(hidden(&[IMPORT_MEMORY, ONE_MEMORY, (7, &e0)]), Some(1));
+        assert_eq!(hidden(&[IMPORT_MEMORY, ONE_MEMORY, (7, &e1)]), None);
     }
 
     #[test]
