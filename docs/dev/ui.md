@@ -198,18 +198,18 @@ cargo xtask ui install --frozen
 cargo xtask ui e2e -- tests/jco
 ```
 
-The 36 tests (one per case per engine, plus a check that every case is covered or excluded) took 13 s on 2026-12-18.
+The 36 tests (one per case per engine, plus a check that every case is covered or excluded) took 6 to 13 s on 2026-12-18.
 
 - **Excluded cases:** none. A new case fails `dec10_jco_corpus_is_covered_or_excluded` until it is added to `COVERED` or `EXCLUDED` (with a reason) in `corpus.ts`.
 - **On a mismatch,** the worker's output goes to `<target>/ui/e2e-results/jco-<engine>-<case>.json`, and the failure lists a short hash per output line. For wasmtime's side, `UPDATE_GOLDEN=1 cargo test -p module-host --test determinism --locked` writes `target/determinism/<case>.json`. It also rewrites `tests/determinism/expected.json`, so check `git status` afterwards.
 - **Synchronous on purpose.** In Firefox, a promise that `worker.evaluate` waited on settled about 5 s late whenever the worker had no other task queued. So the runner's functions return plain values, and the spec polls `loadState` until the glue is loaded.
 
-Two cases differ today (2026-12-18). They are open CONFLICTs that wait for a decision:
+The smoke first found two differences (2026-12-18), both CONFLICTs the user decided the same day. All 11 cases now match in all three engines:
 
-| Case | Engines | Difference |
+| Case | Difference found | Fix |
 |---|---|---|
-| `unicode` | all three | The glue decodes every string with `new TextDecoder()`, which drops a leading U+FEFF. Entry `bom`'s title, `﻿BOM inside, CRLF` in wasmtime, comes back without it (output line 8, `site.find`) |
-| `headers-and-config` | Firefox, WebKit | `part = -nan` has the bits `0xfff8000000000000` in wasmtime and Chromium. Firefox and WebKit give `0x7ff8000000000000`: their JS numbers don't keep a NaN's sign (output line 18, `site.find` by `part`) |
+| `unicode` | jco's glue decoded strings with `new TextDecoder()`, which drops a leading U+FEFF, so entry `bom`'s title lost it in every browser | Transpile rewrites jco's UTF-8 and UTF-16 decoder lines to keep it (`ignoreBOM: true`), and refuses glue that decodes strings any other way (`keep_byte_order_marks` in `crates/module-host/src/transpile.rs`) |
+| `headers-and-config` | `part = -nan` crossed as `0xfff8…`, which Firefox and WebKit turn into `0x7ff8…`: their JavaScript numbers don't keep a NaN's sign | render-core sends every NaN `part` as `0x7ff8000000000000` (`wit_f64` in `crates/render-core/src/index.rs`), so `expected.json` changed for this case only |
 
 ## Build outputs
 
