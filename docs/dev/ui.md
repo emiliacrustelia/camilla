@@ -176,8 +176,40 @@ A subdependency of a local (`file:`) package is not checked by `blockExoticSubde
 - **No Node types.** `types` is empty and `@types/node` isn't installed. `skipLibCheck` keeps the Node references inside Vite's, Vitest's and Playwright's own type files from failing the check. A package whose own code needs Node's types (the site-checks harness, phase 22) needs `@types/node`, which needs the user's OK.
 - **ESLint** (`ui/eslint.config.js`): `@eslint/js` recommended and typescript-eslint `strictTypeChecked`, with type information from each package's `tsconfig.json` through the project service. Each package's `lint` is `eslint .`.
 - **04 M4, no `postMessage(…, "*")`.** `no-restricted-syntax` refuses a `postMessage` call whose second argument is `"*"`, `'*'` or `` `*` ``, in any call form (`x.postMessage`, `x["postMessage"]`, `x?.postMessage?.()`, a bare `postMessage`), and `{ targetOrigin: "*" }`. `ui/tests/eslint-m4.test.ts` runs snippets through the real config. ESLint doesn't read `.html` or `.vue` files yet, so the xtask test `m4_no_post_message_star` also scans every TypeScript, JavaScript (`.js`, `.mjs`, `.cjs` and the like), `.html` and `.vue` file under `ui/` (skipping `node_modules`, `dist` and other output folders) and fails with the file and line. Lines that start as comments are skipped. It must find the snippets in `ui/tests/eslint-m4.test.ts` and nothing anywhere else.
-- **Vitest**: each package's `test` is `vitest run`. `preview-worker` runs only `src/**/*.test.ts`; its Playwright tests go under `tests/e2e/` and run with `test:e2e`.
+- **Vitest**: each package's `test` is `vitest run`. `preview-worker` runs only `src/**/*.test.ts`; its Playwright tests go under `tests/e2e/` and `tests/jco/` and run with `test:e2e`.
 - **Scripts in `ui/container/`** run only inside the container (or in Linux CI), and no package lints or type-checks them.
+
+## The jco determinism smoke
+
+`ui/preview-worker/tests/jco/` checks 01 §3.6 item 4c (DEC-10, DEC-16, DEC-22): render-core gives the same bytes through its jco glue in a browser as in wasmtime. It runs the determinism corpus (`tests/determinism/cases/`), the same calls that `crates/module-host/tests/determinism.rs` makes in wasmtime, in a dedicated Web Worker in Chromium, Firefox and WebKit. Each case gets a fresh render-core instance, and the sha256 of its output must equal the case's entry in `tests/determinism/expected.json`. Both sides load the same snapshots with the same profile, so no URL normalization is needed.
+
+| File | Runs in | What it does |
+|---|---|---|
+| `corpus.ts` | Node | Reads the cases, builds each call's arguments in the glue's shapes, and writes the output in the corpus's canonical format. It ports the wasmtime runner's argument checks and its site generator (SplitMix64, in BigInt), so `generated-500` runs too |
+| `runner.ts` | the worker | Instantiates render-core from the glue, makes the calls, and turns each result into the JSON the wasmtime runner writes |
+| `determinism.spec.ts` | Playwright | Serves a page, a module worker, the glue and its core modules from `http://jco.test` with `page.route`, runs each case through `worker.evaluate`, and compares the hash |
+
+Run it with no `camilla` binary and no network:
+
+```sh
+cargo xtask build-wasm
+cargo xtask transpile
+cargo xtask ui install --frozen
+cargo xtask ui e2e -- tests/jco
+```
+
+The 36 tests (one per case per engine, plus a check that every case is covered or excluded) took 13 s on 2026-12-18.
+
+- **Excluded cases:** none. A new case fails `dec10_jco_corpus_is_covered_or_excluded` until it is added to `COVERED` or `EXCLUDED` (with a reason) in `corpus.ts`.
+- **On a mismatch,** the worker's output goes to `<target>/ui/e2e-results/jco-<engine>-<case>.json`, and the failure lists a short hash per output line. For wasmtime's side, `UPDATE_GOLDEN=1 cargo test -p module-host --test determinism --locked` writes `target/determinism/<case>.json`. It also rewrites `tests/determinism/expected.json`, so check `git status` afterwards.
+- **Synchronous on purpose.** In Firefox, a promise that `worker.evaluate` waited on settled about 5 s late whenever the worker had no other task queued. So the runner's functions return plain values, and the spec polls `loadState` until the glue is loaded.
+
+Two cases differ today (2026-12-18). They are open CONFLICTs that wait for a decision:
+
+| Case | Engines | Difference |
+|---|---|---|
+| `unicode` | all three | The glue decodes every string with `new TextDecoder()`, which drops a leading U+FEFF. Entry `bom`'s title, `﻿BOM inside, CRLF` in wasmtime, comes back without it (output line 8, `site.find`) |
+| `headers-and-config` | Firefox, WebKit | `part = -nan` has the bits `0xfff8000000000000` in wasmtime and Chromium. Firefox and WebKit give `0x7ff8000000000000`: their JS numbers don't keep a NaN's sign (output line 18, `site.find` by `part`) |
 
 ## Build outputs
 
