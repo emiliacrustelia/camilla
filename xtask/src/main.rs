@@ -20,7 +20,7 @@
 //!   component's browser glue (default `target/render-core.wasm` into
 //!   `target/glue/<component-sha256>/`) with the editor's own transpile
 //!   function ([`transpile`]; 01 §1.3, phase 15 decision D).
-//! - `cargo xtask ui [--native] <task>` runs pnpm for the `ui/` workspace
+//! - `cargo xtask ui <task>` runs pnpm for the `ui/` workspace
 //!   in a pinned container ([`ui`]; 04 M21, phase 15).
 //!
 //! `target/` above means the target folder: `CARGO_TARGET_DIR`, read from
@@ -135,7 +135,7 @@ enum Task {
         component: Option<PathBuf>,
         out: Option<PathBuf>,
     },
-    /// `ui [--native] <task>`.
+    /// `ui <task>`.
     Ui(ui::UiArgs),
 }
 
@@ -300,7 +300,7 @@ fn usage() -> &'static str {
      transpile [component.wasm [out-dir]]  write the component's browser glue (default\n                                        \
      target/render-core.wasm) into out-dir (default\n                                        \
      target/glue/<component-sha256>/), as the editor makes it\n  \
-     ui [--native] <task>                  run pnpm for ui/ in the pinned container (docs/dev/ui.md):\n                                        \
+     ui <task>                             run pnpm for ui/ in the pinned container (docs/dev/ui.md):\n                                        \
      install [--frozen], lint, typecheck, test, build,\n                                        \
      check-m21, exec -- <command...>,\n                                        \
      e2e [--camilla <linux binary>] [-- <playwright args...>]"

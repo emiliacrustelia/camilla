@@ -93,18 +93,9 @@ docker image ls camilla-ui
 
 Removing the volume removes `node_modules` and the store; the next `install` downloads again.
 
-## CI: `--native`
+## CI
 
-`cargo xtask ui --native <command>` runs the same pnpm command directly in `ui/`, with no container. It is for CI on Linux, where the runner is already a throwaway machine. xtask refuses `--native` on macOS and Windows, because developers install only inside the container (04 M21). CI installs with the frozen lockfile:
-
-```sh
-cargo xtask ui --native install --frozen
-cargo xtask ui --native lint
-cargo xtask ui --native typecheck
-cargo xtask ui --native test
-```
-
-`pnpm install --frozen-lockfile` followed by `pnpm -r lint` (and so on) in `ui/` does the same. The CI job itself is phase 15 task 12.
+CI's `ui` job runs the same `cargo xtask ui` commands in the same container: `install --frozen`, `lint`, `typecheck`, `test`, `build` and `check-m21`. There is no way to run pnpm on the host, on a developer machine or in CI (04 M21). The `preview-e2e` job runs `cargo xtask ui e2e` (see [preview.md](preview.md#end-to-end-tests)).
 
 ## Install settings (04 M21)
 
@@ -202,6 +193,6 @@ A subdependency of a local (`file:`) package is not checked by `blockExoticSubde
 | `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN` | A manifest changed since the last install. Run `cargo xtask ui install`. |
 | The first build hangs while pulling the base image | Docker's credential helper may be waiting (seen with `docker-credential-desktop` in a sandboxed shell). The image is public, so pull it once without credentials: `DOCKER_CONFIG="$(mktemp -d)" docker pull node:26.15.1-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e`. |
 | `cannot mount … into the container` | The checkout path has a comma, quote or newline, which `docker run --mount` can't take. Move the checkout. |
-| `--native is for CI on Linux` | Drop `--native`; on a developer machine pnpm runs in the container. |
+| `ui: unknown task "--native"` | There is no `--native`: pnpm runs only in the container, in CI too. |
 
 Playwright browsers are not in this image. The e2e tests run in CI, and locally later in Playwright's own digest-pinned image (phase 15).

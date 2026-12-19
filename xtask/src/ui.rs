@@ -1,4 +1,4 @@
-//! `cargo xtask ui [--native] <task>` (phase 15 task 1; 04 M21; plan
+//! `cargo xtask ui <task>` (phase 15 task 1; 04 M21; plan
 //! decision E, approved 2026-12-18): runs pnpm for the `ui/` workspace.
 //!
 //! By default every command runs inside a container built from
@@ -16,7 +16,8 @@
 //! - only `install` has a network; nothing from the host is passed in (no
 //!   environment, credentials, SSH agent or Docker socket).
 //!
-//! `--native` runs the same commands directly in `ui/`, for CI on Linux.
+//! There is no way to run pnpm on the host: CI uses the same container
+//! (security review finding 6).
 //!
 //! `e2e` runs the preview's Playwright tests in Playwright's own image,
 //! pinned by digest ([`PLAYWRIGHT_IMAGE`]), with the same lockdown and the
@@ -63,18 +64,12 @@ pub enum UiTask {
 /// The parsed `ui` arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiArgs {
-    /// `--native`: run on the host, not in the container (CI on Linux).
-    pub native: bool,
     pub task: UiTask,
 }
 
 /// Parses the arguments after `cargo xtask ui`.
 pub fn parse(args: &[String]) -> Result<UiArgs, String> {
-    let (native, rest) = match args.split_first() {
-        Some((flag, rest)) if flag == "--native" => (true, rest),
-        _ => (false, args),
-    };
-    let (name, rest) = rest.split_first().ok_or("ui: no task given")?;
+    let (name, rest) = args.split_first().ok_or("ui: no task given")?;
     let task = match (name.as_str(), rest) {
         ("install", []) => UiTask::Install { frozen: false },
         ("install", [flag]) if flag == "--frozen" => UiTask::Install { frozen: true },
@@ -93,7 +88,7 @@ pub fn parse(args: &[String]) -> Result<UiArgs, String> {
         }
         (other, _) => return Err(format!("ui: unknown task {other:?}")),
     };
-    Ok(UiArgs { native, task })
+    Ok(UiArgs { task })
 }
 
 /// `e2e [--camilla <path>] [-- <playwright args...>]`.
@@ -419,25 +414,9 @@ fn take_lockfile(handed: &Path, ui: &Path) -> Result<(), String> {
 
 /// Runs `args` for the workspace at `root`, with the target folder `target`.
 pub fn run(root: &Path, target: &Path, args: &UiArgs) -> Result<(), String> {
-    if args.native && !cfg!(target_os = "linux") {
-        return Err(
-            "--native is for CI on Linux; on a developer machine pnpm runs only in the \
-             container (04 M21, docs/dev/ui.md)"
-                .to_owned(),
-        );
-    }
     let ui = root.join("ui");
     let out = target.join("ui");
     fs::create_dir_all(&out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
-    if args.native && matches!(args.task, UiTask::E2e { .. }) {
-        return Err("e2e runs only in Playwright's pinned image (workflows.md)".to_owned());
-    }
-    if args.native {
-        let ui_str = mount_path(&ui)?;
-        let c = command(&args.task, &mount_path(&out)?, &ui_str);
-        let (program, rest) = c.split_first().ok_or("empty command")?;
-        return status(program, rest, &ui);
-    }
     let dockerfile = ui.join("container").join("Dockerfile");
     let bytes =
         fs::read(&dockerfile).map_err(|e| format!("cannot read {}: {e}", dockerfile.display()))?;
@@ -784,12 +763,7 @@ mod tests {
     #[test]
     fn parses_every_task() {
         let parsed = |list: &[&str]| parse(&args(list));
-        let task = |task| {
-            Ok(UiArgs {
-                native: false,
-                task,
-            })
-        };
+        let task = |task| Ok(UiArgs { task });
         assert_eq!(
             parsed(&["install"]),
             task(UiTask::Install { frozen: false })
@@ -807,13 +781,6 @@ mod tests {
             parsed(&["exec", "--", "pnpm", "ls", "-r"]),
             task(UiTask::Exec(args(&["pnpm", "ls", "-r"])))
         );
-        assert_eq!(
-            parsed(&["--native", "install", "--frozen"]),
-            Ok(UiArgs {
-                native: true,
-                task: UiTask::Install { frozen: true }
-            })
-        );
     }
 
     #[test]
@@ -828,6 +795,7 @@ mod tests {
             &["exec", "--"],
             &["exec", "pnpm", "ls"],
             &["lint", "--native"],
+            &["--native", "lint"],
             &["check-m21", "x"],
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?}");
