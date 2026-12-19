@@ -29,6 +29,14 @@ const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
 
 const ON_MARGINS = "_source/blog/on-margins.md";
 
+// These tests start a Linux camilla on loopback, in the container, so they
+// run only when `cargo xtask ui e2e --camilla <path>` gives one (CI's
+// preview-e2e job does); without it, the server-free tests still run.
+test.skip(
+  (process.env["CAMILLA_BIN"] ?? "") === "",
+  "needs a Linux camilla built with dev-pages: cargo xtask ui e2e --camilla <path>",
+);
+
 let c: Camilla;
 
 test.beforeEach(async ({ page }) => {
