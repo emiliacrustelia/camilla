@@ -30,6 +30,13 @@ const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
 
 const ON_MARGINS = "_source/blog/on-margins.md";
 
+/** An entry for `module`, with the `title` and `body` parts every entry
+ *  needs: without them the envelope has errors, the entry has no header,
+ *  and render-core can't find it by its ID (`E-SNAPSHOT`), in the browser
+ *  as in wasmtime. */
+const entry = (id: string, module: string): string =>
+  `+++\nid = "${id}"\nmodule = "${module}"\n+++\n::: title\n${id}\n:::\n::: body\n${id}\n:::\n`;
+
 // These tests start a Linux camilla on loopback, in the container, so they
 // run only when `cargo xtask ui e2e --camilla <path>` gives one (CI's
 // preview-e2e job does); without it, the server-free tests still run.
@@ -45,8 +52,8 @@ test.beforeEach(async ({ page }) => {
   await boot(page, c);
   await site(page, c, ["t.page", "t.loop", "t.alloc"], {
     "_source/img/evil.svg": SVG,
-    "_source/loop.md": '+++\nid = "loop"\nmodule = "t.loop@0"\n+++\n',
-    "_source/alloc.md": '+++\nid = "alloc"\nmodule = "t.alloc@0"\n+++\n',
+    "_source/loop.md": entry("loop", "t.loop@0"),
+    "_source/alloc.md": entry("alloc", "t.alloc@0"),
   });
   await devPage(page, c);
 });
