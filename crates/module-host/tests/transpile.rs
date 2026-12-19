@@ -135,6 +135,9 @@ fn dec10_render_core_transpiles_to_sync_glue() {
         "render-core's glue reads an import"
     );
     assert!(js.contains("site:module/snapshot@0.1.0"));
+    // Phase 15 CONFLICT A: strings keep a leading U+FEFF, as in wasmtime.
+    assert!(js.contains("new TextDecoder(\"utf-8\", { ignoreBOM: true })"));
+    assert_eq!(js.matches("new TextDecoder(").count(), 1);
     assert!(glue.file("component.js").is_some());
     assert!(glue.file("component.core.wasm").is_some());
     assert!(glue.file("module.toml").is_none());
