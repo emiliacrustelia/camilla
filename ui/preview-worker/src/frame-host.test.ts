@@ -28,7 +28,7 @@ class FakePort {
 
 class FakeIframe {
   readonly attrs = new Map<string, string>();
-  readonly contentWindow = {};
+  contentWindow: object | null = {};
   hidden = false;
   src = "";
   removed = false;
@@ -182,6 +182,23 @@ describe("FrameHost", () => {
       }
     }
     // The real hello still works afterwards.
+    expect(world.hello(0).sent).toHaveLength(1);
+  });
+
+  it("m4_a_hello_with_no_source_is_refused_when_the_frame_has_no_window", () => {
+    world.host.show("<p>x</p>");
+    const f = world.frames[0];
+    if (f === undefined) {
+      throw new Error("no frame");
+    }
+    // An iframe that is detached has no window, and a hello with no source
+    // must not match it (security re-review nit).
+    f.contentWindow = null;
+    const port = new FakePort();
+    world.post({ source: null, origin: "null", ports: [port], data: { type: HELLO, nonce: nonceOf(f) } });
+    expect(port.sent).toEqual([]);
+    expect(port.onmessage).toBeNull();
+    f.contentWindow = {};
     expect(world.hello(0).sent).toHaveLength(1);
   });
 

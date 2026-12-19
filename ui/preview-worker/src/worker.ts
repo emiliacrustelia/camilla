@@ -1,6 +1,6 @@
 // The preview worker (01 §7.1–§7.3; E5; DEC-10, DEC-14 D1, D6; 04 M9,
-// T3.6). Served from `/ui/worker/`, whose own CSP is the only one that may
-// compile wasm; it reaches nothing but the capability route.
+// T3.6). Served from `/ui/worker/preview.js`, whose own CSP is the only one
+// that may compile wasm; it reaches nothing but the capability route.
 //
 // - `init` compiles render-core and every module's core wasm in parallel
 //   (`compileStreaming`), unless the client hands back modules compiled by

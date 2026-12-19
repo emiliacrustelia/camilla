@@ -3,7 +3,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PreviewClient, type PreviewResult, type ClientProblem, type WorkerLike } from "./client";
+import { utf8Length } from "./budget";
+import {
+  MAX_KEPT_DELTA_BYTES,
+  PreviewClient,
+  type PreviewResult,
+  type ClientProblem,
+  type WorkerLike,
+} from "./client";
 import type { Bundle, FromWorker, ToWorker } from "./worker-protocol";
 
 const BUNDLE: Bundle = {
@@ -244,6 +251,38 @@ describe("PreviewClient", () => {
     expect(w.terminated).toBe(false);
     vi.advanceTimersByTime(1);
     expect(w.terminated).toBe(true);
+  });
+
+  it("decision F: a render's deadline is the manifest's, clamped to 10 s", () => {
+    // A worker that reports 60 s is still stopped at 10 s, like the
+    // server (security re-review nit).
+    const { client, workers } = setup();
+    const w = nth(workers, 0);
+    w.boot();
+    client.open("e1");
+    vi.advanceTimersByTime(0);
+    const gen = nth(w.renders(), 0).gen;
+    w.reply({ t: "started", gen, deadlineMs: 60_000 });
+    vi.advanceTimersByTime(9_999);
+    expect(w.terminated).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(w.terminated).toBe(true);
+  });
+
+  it("04 M9: kept deltas are counted in UTF-8 bytes, as jco sends them", () => {
+    expect(utf8Length("a\u00e9\u20ac\u{1f600}\ud800")).toBe(1 + 2 + 3 + 4 + 3);
+    // One delta just over the cap in UTF-8 bytes, though its UTF-16 length
+    // is a third of that: the host is asked to reload.
+    const count = Math.floor(MAX_KEPT_DELTA_BYTES / 3) + 1;
+    const wide = setup();
+    nth(wide.workers, 0).boot();
+    wide.client.apply("\u20ac".repeat(count));
+    expect(wide.problems).toContainEqual({ kind: "reload", diagnostics: [] });
+    // The same length in ASCII is under it.
+    const narrow = setup();
+    nth(narrow.workers, 0).boot();
+    narrow.client.apply("a".repeat(count));
+    expect(narrow.problems).toEqual([]);
   });
 
   it("01 §7.2: a refused delta asks the host for the snapshot", () => {

@@ -65,7 +65,8 @@ export type ClientProblem =
   | { readonly kind: "fatal"; readonly message: string };
 
 export interface PreviewClientOptions {
-  /** The worker script, under `/ui/worker/`. */
+  /** The worker script, `/ui/worker/preview.js`: the one path the
+   *  worker CSP is sent on. */
   readonly workerUrl: string;
   readonly bundle: Bundle;
   /** The editor snapshot's JSON text (`/preview/snapshot`'s `snapshot`). */
