@@ -76,7 +76,7 @@ Two details keep the browser's output byte for byte the same as wasmtime's (01 Â
 
 ## The dev page
 
-A test-only page that runs the worker and the frame against a running `camilla`. A release build never includes it: it needs the `dev-pages` cargo feature.
+A test-only page that runs the worker and the frame against a running `camilla`. It needs the `dev-pages` cargo feature, which a build refuses with `--release` (`compile_error!`), and a binary built with it logs a warning at startup. CI checks three things: a default `camilla` build doesn't turn the feature on (`cargo tree`, `lint` job); clippy passes with it; and with it, the page gets the UI's CSP and guards (`g_dev_page_is_guarded_like_the_ui` in `crates/api/tests/ingress.rs`, `test` job).
 
 1. Build render-core, the test modules and the ui:
 

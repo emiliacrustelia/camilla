@@ -427,23 +427,74 @@ async fn m3_wasm_only_in_the_worker_csp() {
     );
 }
 
-/// Phase 15 decision G (security review finding 3): a build without the
-/// `dev-pages` feature has no dev page.
-#[cfg(not(feature = "dev-pages"))]
+/// Phase 15 decision G (security re-review): with the `dev-pages` feature,
+/// the dev page is guarded like the rest of the UI. It gets the UI CSP
+/// (with `frame-ancestors 'none'`) and is never stored, a rebinding `Host`
+/// or a cross-site request is refused, and only the embedded files exist.
+/// That a default build has no dev page at all is checked in CI with
+/// `cargo tree` (the `lint` job), since no test in a default build can
+/// fill the table.
+#[cfg(feature = "dev-pages")]
 #[tokio::test]
-async fn g_no_dev_page_in_a_default_build() {
-    let svc = Svc::new().await;
+async fn g_dev_page_is_guarded_like_the_ui() {
+    use api::dev_pages::DevPages;
+    let pages = DevPages::from_static(&[
+        ("index.html", b"<!DOCTYPE html><title>dev</title>"),
+        ("dev.js", b"// dev"),
+    ]);
+    let svc = Svc::with_dev_pages(pages).await;
     let s = svc.session().await;
-    for path in ["/ui/dev/preview/", "/ui/dev/preview/index.html"] {
-        let res = svc
-            .send(
-                req(Method::GET, path)
-                    .header("cookie", &s.cookie)
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await;
-        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{path}");
+    let get = |path: &str| {
+        req(Method::GET, path)
+            .header("cookie", &s.cookie)
+            .body(Body::empty())
+            .unwrap()
+    };
+    for (path, kind) in [
+        ("/ui/dev/preview/", "text/html; charset=utf-8"),
+        ("/ui/dev/preview/index.html", "text/html; charset=utf-8"),
+        ("/ui/dev/preview/dev.js", "text/javascript; charset=utf-8"),
+    ] {
+        let res = svc.send(get(path)).await;
+        assert_eq!(res.status(), StatusCode::OK, "{path}");
+        let h = res.headers();
+        assert_eq!(header(h, "content-type"), kind, "{path}");
+        assert_eq!(
+            header(h, "content-security-policy"),
+            api::guard::ui_csp(ORIGIN),
+            "{path}"
+        );
+        assert!(header(h, "content-security-policy").contains("frame-ancestors 'none'"));
+        assert_eq!(header(h, "cache-control"), "no-store", "{path}");
+        assert_eq!(header(h, "x-content-type-options"), "nosniff", "{path}");
+
+        let rebound = axum::http::Request::builder()
+            .uri(path)
+            .header("host", "evil.example:4321")
+            .header("cookie", &s.cookie)
+            .body(Body::empty())
+            .unwrap();
+        let res = svc.send(rebound).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(json(res).await["error"]["code"], "host");
+
+        let cross = req(Method::GET, path)
+            .header("cookie", &s.cookie)
+            .header("sec-fetch-site", "cross-site")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(
+            svc.send(cross).await.status(),
+            StatusCode::FORBIDDEN,
+            "{path}"
+        );
+    }
+    for path in ["/ui/dev/preview/other.js", "/ui/dev/preview/../index.html"] {
+        assert_eq!(
+            svc.send(get(path)).await.status(),
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
     }
 }
 
