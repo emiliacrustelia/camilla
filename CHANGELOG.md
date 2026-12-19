@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `camilla doctor` checks the data folder, the running service, listening on `127.0.0.1` and process hardening, and warns when the data folder is on a network or shared file system (E1; phase 14 decision N).
 - The editor service's interface for the coming editor: entries (list, create, open, save with a version check, give an older entry an ID, move, delete with a warning about entries that embed it), media uploads with size, SVG and photo-detail checks and stripping, site configuration, module install and removal, the live preview's data and a change feed of edits made inside or outside the editor (01 §6.1–§6.3; R6, R7, TR6, requirement M2, DEC-14 D10, DEC-19).
 
+- In-browser preview using the same render-core.wasm as the site build (E5, DEC-10, DEC-14 D1).
+- Installing a module checks that its renderer can run in the browser preview (`E-MODULE-TRANSPILE`; 01 §2.2).
 ### Changed
 
 - The command-line tool is now called `camilla`, not `site-editor`: the data folder is `…/camilla`, set with `CAMILLA_DATA_DIR`, and published pages name `camilla` in their generator tag (DEC-29).
@@ -63,6 +65,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: the site fixtures in `tests/sites/` are built on Linux, macOS and Windows, and their site tree ids must match (01 §3.6).
 - Internal: `engine::strip_metadata` rewrites one workspace image without its location, owner and camera details, losslessly, when called; the editor offers it from phase 14 (DEC-14 D10, DEC-19, 04 M12(b)).
 
+- Internal: the `ui/` pnpm workspace, with pnpm run only in a container pinned by digest through `cargo xtask ui` (04 M21).
+- Internal: `cargo xtask transpile` writes a component's browser glue, and `cargo xtask ui e2e` runs the preview's browser tests in Playwright's pinned image (01 §1.3, 04 M21).
 ### Security
 
 - wasmtime 48.0.12 (from 48.0.11), the fix for RUSTSEC-2026-0691, -0692 and -0693. They concern GC roots across threads, a nested call's stack limit on async fibers, and Winch's table instructions. camilla enables none of those, but a RustSec advisory against wasmtime means a release within 7 days (04 M14). Precompiled modules are rebuilt once, as the version is part of their cache key.

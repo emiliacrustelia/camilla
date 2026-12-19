@@ -36,9 +36,10 @@ Run these from the repo root. Docker must be running.
 | `cargo xtask ui lint` | `pnpm -r lint` | No |
 | `cargo xtask ui typecheck` | `pnpm -r typecheck` | No |
 | `cargo xtask ui test` | `pnpm -r test` | No |
-| `cargo xtask ui build` | the preview worker's Vite build, into `<target>/ui/preview-worker/` | No |
+| `cargo xtask ui build` | the preview worker, frame and dev page builds, into `<target>/ui/preview-worker/` | No |
 | `cargo xtask ui check-m21` | `ui/container/check-m21.sh` (see below) | No |
 | `cargo xtask ui exec -- <command...>` | any command, for example `cargo xtask ui exec -- pnpm ls -r` | No |
+| `cargo xtask ui e2e [--camilla <path>] [-- <args...>]` | `playwright test` in `ui/preview-worker`, in Playwright's own image (see [preview.md](preview.md#end-to-end-tests)) | No |
 
 `<target>` is the target folder: `CARGO_TARGET_DIR` if set, else `target/` (`xtask/src/target_dir.rs`).
 
@@ -189,7 +190,9 @@ A subdependency of a local (`file:`) package is not checked by `blockExoticSubde
 
 ## Build outputs
 
-`cargo xtask ui build` runs the preview worker's Vite build with `--outDir <target>/ui/preview-worker --emptyOutDir`. Run directly, `pnpm build` in `ui/preview-worker` writes to `../../target/ui/preview-worker`, which is the same place unless `CARGO_TARGET_DIR` is set. Nothing is built into `ui/`.
+`cargo xtask ui build` runs the preview worker package's three Vite builds (worker, frame and dev page; see [preview.md](preview.md#builds)) with `CAMILLA_UI_OUT=<target>/ui/preview-worker`. Run directly, `pnpm build` in `ui/preview-worker` writes to `../../target/ui/preview-worker`, which is the same place unless `CARGO_TARGET_DIR` is set. Nothing is built into `ui/`.
+
+`cargo xtask ui e2e` runs in `mcr.microsoft.com/playwright`, pinned by digest in `xtask/src/ui.rs` (`PLAYWRIGHT_IMAGE`) at the catalog's `@playwright/test` version; a test checks the two agree. It uses the same volume and lockdown as the other tasks, as uid 1000, and also mounts read-only `tests/`, the test-module packages, render-core and its glue, and the `camilla` given with `--camilla`. Its results go to `<target>/ui/e2e-results/`.
 
 ## Troubleshooting
 

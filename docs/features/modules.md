@@ -48,7 +48,8 @@ Install stops at the first step that refuses:
 2. The parent chain resolves (`E-MODULE-CHAIN`) and the manifest passes its checks.
 3. The renderer compiles. Its actual imports must be a subset of `capabilities.imports` (`E-MODULE-IMPORTS`). `site:module/types` is always allowed. render-core's own interfaces `snapshot`, `editor` and `build` are never allowed, and neither is WASI or an import from another WIT version.
 4. The module's `describe()` result must equal `schema.json`, compared as JSON (`E-MODULE-SCHEMA`). If the call pool is too busy to run `describe()`, install stops with `E-HOST-BUSY` and nothing is stored; try again.
-5. The package is stored and registered.
+5. The renderer must also run in the browser preview: the editor turns it into browser code, as the preview will, and discards the result. A renderer it can't turn into browser code without changing its WebAssembly gives `E-MODULE-TRANSPILE`.
+6. The package is stored and registered.
 
 ### Capabilities
 
@@ -131,7 +132,6 @@ More than 32 namespace declarations in one file give `E-BUDGET`. HTML inside a f
 
 - No editor screen yet: install, uninstall and the module list come in phase 26.
 - Dev links, `module build`, `module pack` and `module test` are not built yet.
-- Modules don't run in the browser preview yet (phase 15).
 - Field-schema folding for inheritance waits for a schema format.
 - Package caps: 4,096 files, 32 MiB per file, 128 MiB in total.
 - Built-in modules (`core.*`) are not shipped yet; the host can register them.
@@ -165,3 +165,4 @@ M2, M5, M6, SEC5, S2 (partly), DEC-4, DEC-9, DEC-14 D8, DEC-16, DEC-20; 01 §2.1
 | 2026-12-14 | Unreleased | In progress: module host with packages, install checks, capabilities, limits, inheritance, site lock, and the determinism corpus. | — |
 | 2026-12-15 | Unreleased | The `module` sanitizer profile, not yet applied to module output (04 M6). | — |
 | 2026-12-17 | Unreleased | Page assembly refuses `.xml` aux files a browser could run script from (`E-AUX-CONTENT`). | [#40](https://github.com/emiliacrustelia/camilla/pull/40) |
+| 2026-12-18 | Unreleased | Modules run in the browser preview; install refuses a renderer that can't (`E-MODULE-TRANSPILE`). | — |
