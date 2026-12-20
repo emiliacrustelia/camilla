@@ -2047,7 +2047,7 @@ Example line: `[]{anchor-start=defn}A margin is the space beside the text[]{anch
 
 - Every block the anchor touches keeps its block element; a partly covered block holds only its covered atoms.
 - There are no annotation wrappers, numbers, note links or anchor spans.
-- Formulas pass through as `.math`, and inline code and pictures as they are.
+- Formulas pass through as `.math`, and inline code and pictures as they are. *Amended by DEC-30 (2026-12-19):* "as they are" holds for the fragment and for `fragments.json`. In a copy the build inserts on another page, a relative picture `src` becomes `data-tx-src` followed by the `src`, so it names the file the source page publishes, and a picture with neither `width` nor `height` gets that file's size. URLs, absolute paths and fragment-only `src` stay. `data-tx-hash` is still the hash of the copy as `fragments.json` holds it, and `tx-refresh.js` must rebase a fetched copy's pictures the same way (phase 28; 01 §3.3). Only pictures are rewritten; links, `srcset`, `video` and `source` are open (phase 28). The conformance runner compares case v29's fragment in this form; no case changed.
 - Citations become plain text in the site style's short in-text form, wrapped in `<cite>`, with no b-number and no pop-up. The b-sequence belongs to the source page. *Amended by DEC-28 (2026-12-17):* in APA the parenthetical, one `<cite>` per group; in Chicago the short note in parentheses without its final period, as the reference checker writes them. The text is CSL's, so a Chicago `<cite>` keeps the `<i>` around a title.
 - A transclusion inside the anchor becomes `<p class="tx-ref" data-tx-entry=… data-tx-anchor=…>`, which the build turns into a link to its source. Only one level is expanded, so transclusion cycles are impossible. *Amended by DEC-28 (2026-12-17):* until a design gives the link's text, the build leaves the `p.tx-ref` as it is.
 - An excerpt inside the anchor becomes its `<blockquote>` copy.
@@ -2494,3 +2494,9 @@ After the phase 10 and 11 decisions (DEC-27, DEC-28), accepted by the user; phas
 - §7.2: the hash's form, what counts as missing, and the placeholder without a loaded site.
 - §7.3: Chicago before a site configuration is loaded, the tags render-core writes, E-CITE-ENGINE, and the APA delimiter and empty-member repairs.
 - §7.5: E-EX-UNSAFE's check, the media `file` and URL rules, and the ISO "as of" date for now.
+
+## Revision 2026-12-19 (DEC-30)
+
+After phase 13 (assets and the full site build), accepted by the user. The source syntax, the reference checker and its cases are unchanged.
+
+- §7.1: in a copy on another page, a relative picture `src` points at the source page's file; `fragments.json` keeps the picture as the source page has it.
