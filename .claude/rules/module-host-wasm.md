@@ -14,7 +14,7 @@ paths:
 
 # Module host and WASM rules
 
-Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC-10, DEC-14 D1, DEC-25; 04 TB4, M8, M9, M11, M14; SEC5.
+Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC-10, DEC-14 D1, DEC-25, DEC-32; 04 TB4, M8, M9, M11, M14; SEC5.
 
 ## Layering and determinism (01 §1.2, §3.6)
 
@@ -27,13 +27,14 @@ Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC
 
 - The host links only the interfaces listed in the manifest's `capabilities.imports`. A component whose actual imports aren't a subset of that list is refused at install and fails to instantiate.
 - No WASI is ever linked into a module. In the browser, the jco glue receives only render-core's exports.
+- Install transpiles each renderer for the browser and refuses with `E-MODULE-TRANSPILE` one jco can't transpile without rewriting its core wasm, an import outside `site:module/`, a core module with a memory it doesn't export, and a core name jco would write into the glue unsafely (DEC-32). The glue's string decoders keep a leading U+FEFF and fail on invalid UTF-8, as wasmtime does; never loosen that rewrite.
 - Host imports return data. None of them calls back into its caller (01 §4.4 rule 1).
 
 ## Limits and containment (01 §4.3, 04 M9)
 
 - **One budget, enforced by both hosts:** `limits.deadline-ms` (default 2000, at most 10000) per top-level call, and 256 MiB per linear memory.
 - **Server:** epoch deadline and `StoreLimits` on the module's Store **and** on render-core's Store.
-- **Worker:** a watchdog with the same deadline terminates and respawns the worker; after each call, check memory size against the limit (`E-BUDGET-MEMORY`).
+- **Worker:** a watchdog with the same deadline terminates and respawns the worker; after each call, check memory size against the limit (`E-BUDGET-MEMORY`). A respawned worker compiles its own modules: no compiled module crosses to the page, whose CSP allows no wasm (DEC-32).
 - **Input caps:** source ≤ 1 MiB (DEC-24); ≤ 5,000 query results; `main` and each aux file ≤ 16 MiB; nesting depth and annotations per entry capped (`E-BUDGET`); bytes returned to the guest capped per call; a time limit per build.
 - **On a trap:** return `Err`, drop the Store, and emit a diagnostic that names the module and the instance. The build fails. There is no "last good page".
 - Each top-level call gets a **fresh module instance**. No state carries between calls.

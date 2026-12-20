@@ -13,7 +13,7 @@ paths:
 
 # Security rules: editor service, GitHub, storage
 
-Sources: 04 §4 (M1–M4, M8, M10, M12, M13, M17, M18), 01 §6.4, research/localhost-security.md A–C. The editor holds GitHub credentials and unpublished drafts, and any web page the author visits can try to reach it. These rules are not optional. If one can't be met, raise a CONFLICT.
+Sources: 04 §4 (M1–M4, M8, M10, M12, M13, M17, M18), DEC-31, DEC-32, 01 §6.4, research/localhost-security.md A–C. The editor holds GitHub credentials and unpublished drafts, and any web page the author visits can try to reach it. These rules are not optional. If one can't be met, raise a CONFLICT.
 
 ## Ingress lockdown (M1, T1.1, T1.2, T13.1, T14.1)
 
@@ -23,20 +23,20 @@ Sources: 04 §4 (M1–M4, M8, M10, M12, M13, M17, M18), 01 §6.4, research/local
 - Send no CORS headers, except `/p/{cap}/…`: `Access-Control-Allow-Origin: *`, never with credentials.
 - **Session bootstrap:** a one-time boot token, valid 60 s, written to a 0600 HTML file. `POST /boot` swaps it for a `sid` cookie (`HttpOnly; SameSite=Strict; Path=/`) and a session header token.
 - **Every `/api` request, GETs and long-polls included,** needs both the cookie and `X-Camilla-Token`. No GET ever returns the session token.
-- **Mutations** also need an exact `Origin` (scheme, host and port) and `Content-Type: application/json`. `Origin: null`, `text/plain` and form encodings are refused.
+- **Mutations** also need an exact `Origin` (scheme, host and port) and `Content-Type: application/json`. The two upload routes, `POST /api/v1/entries/{id}/assets` and `POST /api/v1/modules/install`, take `application/octet-stream` instead: it isn't CORS-safelisted, so a cross-site page's preflight is still refused, and they still need the exact `Origin`, the cookie and the header token (DEC-31). `Origin: null`, `text/plain` and form encodings are refused.
 - Send `Content-Security-Policy: frame-ancestors 'none'` on every UI response.
-- **Single instance:** a lock file plus a local socket in a per-user 0700 directory, with a peer-UID check. On Windows, a named pipe with an explicit DACL for the current user and `PIPE_REJECT_REMOTE_CLIENTS`. Only the owner can ask it for a fresh boot token.
+- **Single instance:** one per data folder: a lock file plus a local socket in the data folder's `run/`, 0700 and owned by the current user (a link, or a folder another user owns, is refused), with a peer-UID check (DEC-31). On Windows, a named pipe with an explicit DACL for the current user and `PIPE_REJECT_REMOTE_CLIENTS`. Only the owner can ask it for a fresh boot token.
 - **Tests (matrix):** rebinding `Host`, wrong port, cross-site form POST, `Origin: null`, `text/plain` body, a GET without the header, a cookie replayed from another port, and a second OS user (Linux and Windows CI).
 
 ## Host UI XSS (M3, T1.3)
 
-- UI CSP: `script-src` limited to the UI's own paths and the module paths (no `'unsafe-inline'`, no `'unsafe-eval'`; `'wasm-unsafe-eval'` only where the worker needs it), `object-src 'none'`, `base-uri 'none'`, `connect-src 'self'`, `frame-src` set to the preview route `<origin>/p/`. The capability itself never appears in a response that needs only the cookie, such as `GET /`: a server on another local port can receive the cookie and replay it. The editor gets its capability from the API, which also needs the header token (user decision 2026-12-18, phase 14; in local mode the capability is the preview's only access control, and a hosted mode would replace it with server-side access control). Trusted Types in report-only mode.
+- UI CSP: `script-src` limited to the UI's own paths and the module paths (no `'unsafe-inline'`, no `'unsafe-eval'`; `'wasm-unsafe-eval'` only in the CSP of the worker's own script, `/ui/worker/preview.js`, never on a UI document: that CSP is `default-src 'none'`, scripts from itself and `<origin>/p/`, connections to `<origin>/p/` only, DEC-32), `object-src 'none'`, `base-uri 'none'`, `connect-src 'self'`, `frame-src` set to the preview route `<origin>/p/`. The capability itself never appears in a response that needs only the cookie, such as `GET /`: a server on another local port can receive the cookie and replay it. The editor gets its capability from the API, which also needs the header token (user decision 2026-12-18, phase 14; in local mode the capability is the preview's only access control, and a hosted mode would replace it with server-side access control). Trusted Types in report-only mode.
 - `vue/no-v-html` is an error. Module diagnostics, titles and file names render as text.
 - Excerpt previews render only inside the sandboxed preview frame.
 
 ## Preview containment (M4, T3.1, T3.2)
 
-- Every `/p/{cap}/…` response sends `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. `frame.html` and pre-flight build pages add `sandbox allow-scripts` and `default-src 'none'`, with sources limited to the capability prefix, `blob:` and `data:`.
+- Every `/p/{cap}/…` response sends `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. `frame.html` and pre-flight build pages add `sandbox allow-scripts` and `default-src 'none'`, with sources limited to the capability prefix, `blob:` and `data:`: `script-src` is the prefix alone (no `'unsafe-inline'`, `blob:` or `data:`), `base-uri` the prefix, `form-action 'none'`, and `frame-ancestors` the editor's origin. The only other allowances are `style-src-attr 'unsafe-inline'` for module and KaTeX style attributes and `media-src {prefix} blob:` (DEC-32).
 - The capability is 256 bits and per session. The route is GET only and serves immutable resources only: preview code, media by hash, and pre-flight build pages. It never serves sources or API data.
 - Host and frame talk over a `MessageChannel` set up by a nonce handshake. Never `postMessage(…, "*")`. A second `load` event re-creates the frame. Links open in a `noopener` tab.
 - Check inbound messages against a schema and `event.source`.
@@ -56,7 +56,7 @@ Sources: 04 §4 (M1–M4, M8, M10, M12, M13, M17, M18), 01 §6.4, research/local
 - A tracing redaction layer drops or masks `Authorization`, `Cookie`, `Set-Cookie`, `X-Camilla-Token`, boot tokens, capability prefixes, OAuth `code`/`state`/`code_verifier`, client secrets and anything matching `gh[uorsp]_`, `ghr_` or `github_pat_`.
 - Never log entry content, draft text or excerpt HTML. Log entry IDs and paths.
 - Errors shown in the UI, toasts and the change feed carry no secrets. The **canary test** (M2) runs a full flow with a fake token, then greps logs, `state/`, `.git/config`, dumps, argv and the change feed for it.
-- Keep an append-only audit log of publish, install, setup and permission changes (T1.5).
+- Keep an audit record of publish, install, setup and permission changes: one create-only object per event, `state/audit/<ulid>.json`, never changed or deleted by the editor (T1.5, DEC-31).
 
 ## Paths and storage (M8, T4.2, T4.3, T5.3, T5.5)
 

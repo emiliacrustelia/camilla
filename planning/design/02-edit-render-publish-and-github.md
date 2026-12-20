@@ -64,17 +64,17 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 
 ### J3 · Creating and editing entries with live preview (E5, DEC-10)
 
-1. **New entry:** choose a module and a path. Paths are lowercase, unique, with no leading `_` (*DEC-20 D3: segments of lowercase letters, digits, `-` and `_`; `index` refused at any depth and `shared` at the top level; unique on the case-folded NFC form; at most 200 bytes; 01 §5.1*). `POST /entries` mints the ULID and writes `_source/<path>.md`.
+1. **New entry:** choose a module and a path. Paths are lowercase, unique, with no leading `_` (*DEC-20 D3: segments of lowercase letters, digits, `-` and `_`; `index` refused at any depth and `shared` at the top level; unique on the case-folded NFC form; at most 200 bytes; 01 §5.1*). `POST /entries` mints the ULID and writes `_source/<path>.md`. *DEC-31 (2026-12-19): render-core's `serialize-entry` writes the new file. An older file without an `id` is listed without one until the author adopts it and picks its module (`POST /entries/adopt`); the editor never guesses the module.*
 2. **Edit:** each change goes to the worker as `apply-delta` and renders into the frame; the server is not involved (DEC-10).
 3. **Autosave:** a debounced `PUT /entries/{id}` with `If-Match` writes the workspace atomically (§2.1). A 412 (the file changed on disk) asks: mine, theirs, or a text merge against the `main` version.
-4. **Media** go next to the entry (R6). Files over 1 MB get a warning (R7, confirmed in DEC-15); files over 100 MB are refused because GitHub rejects them. **Location and camera metadata (D10):** a photo with GPS/location data, owner name or device serials raises a warning at upload with **Strip location and camera data** (lossless; pixels untouched, 01 §3.4). The warning comes back at pre-flight if the author keeps the data.
+4. **Media** go next to the entry (R6). Files over 1 MB get a warning (R7, confirmed in DEC-15); files over 100 MB are refused because GitHub rejects them. *DEC-31 (2026-12-19): 100 MiB or more is refused (413), before the body is read when its size is sent. A name that differs from an existing file's only in case is refused, and an upload never replaces a file. An SVG is stored as `editor.sanitize-svg` cleaned it, and the findings name fields, never values.* **Location and camera metadata (D10):** a photo with GPS/location data, owner name or device serials raises a warning at upload with **Strip location and camera data** (lossless; pixels untouched, 01 §3.4). The warning comes back at pre-flight if the author keeps the data.
 5. **Draft (D9):** `draft = true` keeps the entry on this machine; it is never committed. Media used only by draft entries stay local too. Marking a live entry as draft takes it offline at the next save (DEC-15).
-6. **Move:** the ID is kept, and dependent anchors are warned about (TR6).
+6. **Move:** the ID is kept, and dependent anchors are warned about (TR6). *DEC-31 (2026-12-19): a move carries only the `.md` file. Unless forced, it is refused with the entries that embed it, the media it uses that wouldn't resolve from the new folder, and the entries left under its old folder. Media and child entries don't move, and the old URL 404s on Pages (phases 17 and 19).*
 7. **Entry states (05 B6):** *unsaved*, *changed since live*, *in review* (in an open save PR), *draft*.
 
 ### J4 · Installing a module (M2, P5, SEC5)
 
-1. **Install** a `.sitemod` (or `module link`). Validation (01 §2.1) shows id, version, parent chain, `requires-js`, imports, header keys, contributions, checks and waivers with reasons. The author approves (SEC5). The editor installs, precompiles and transpiles it, and the worker reloads.
+1. **Install** a `.sitemod` (or `module link`). *DEC-31 (2026-12-19): the API takes the raw `.sitemod` bytes; `module link` answers 501 until phase 26.* Validation (01 §2.1) shows id, version, parent chain, `requires-js`, imports, header keys, contributions, checks and waivers with reasons. The author approves (SEC5). The editor installs, precompiles and transpiles it, and the worker reloads.
 2. **Instance:** for contributing or singleton modules (e.g. `core.feed`), the editor offers to create the instance; contributions come only from instances (A5).
 3. **Lock (D8):** when an entry first uses the module, `modules.lock` records its id, version, sha256 and source, with parents. The next Save rebuilds the whole site (§2.2) and carries the module's check probes to CI (§4.4).
 
@@ -123,7 +123,7 @@ One list for every doc (05 B11, as decided by D14):
 
 ### J8 · Recovery after a crash or restart
 
-1. **Process:** a lock file plus a socket keep one instance; a stale lock is taken over. `LocalFs` writes are atomic, and leftover temp files are deleted (*DEC-20 D5, D6: temp files live only in `<data>/tmp/`, and only the store's own are deleted; a marker file claims the data folder, 01 §5.3*).
+1. **Process:** a lock file plus a socket keep one instance; a stale lock is taken over. *DEC-31 (2026-12-19): the lock and socket are per data folder, in `<data>/run/`, so a `CAMILLA_DATA_DIR` run has its own instance. The OS releases the lock when the process exits, however it exits, so no lock is stale; a stale socket file is replaced, and boot files a crash left are deleted at the next start. A second process takes the lock before it opens the store, so it never deletes temp files under a running instance.* `LocalFs` writes are atomic, and leftover temp files are deleted (*DEC-20 D5, D6: temp files live only in `<data>/tmp/`, and only the store's own are deleted; a marker file claims the data folder, 01 §5.3*).
 2. **Workspace:** autosave writes the workspace atomically, and it is the draft store (05 S7), so there is nothing to reconcile. At most one autosave interval (about 1 s) of typing is lost; an optional OPFS cache could cover it (DEC-13).
 3. **Git, jobs, auth:** fetch `origin` and reconcile `main` (§2.4). Unfinished jobs resume from their journal (§2.5). Discarded-save refs older than 30 days are pruned. A dead refresh token reruns only sign-in.
 4. **New machine:** "Connect existing site" re-registers the app (secrets can't be recovered), clones the repo and installs the locked modules. An open `save/*` PR is offered as "continue the unfinished save", with its `_source/` checked out into the workspace; this is DEC-13's cross-machine store. **Drafts and discarded saves stay on the machine that made them** (D9, D13); the editor says so and points to the data directory for backups.
@@ -141,6 +141,9 @@ One list for every doc (05 B11, as decided by D14):
 | `<data>/git/`, outside every namespace | the git directory; its working tree is `workspace/` (DEC-20 D5) | git2 |
 | `state/jobs/<job>.json` | publish journal (§2.5) | each stage |
 | `state/excerpts/` | iteration 2: excerpt `last-checked` and status (B14) | re-check |
+| `state/audit/<ulid>.json` | *DEC-31:* one audit record per event (04 T1.5): module install and delete, logout; publish, setup and permission events with their phases | once, create-only; never changed or deleted |
+| `<data>/run/`, outside every namespace | *DEC-31:* `instance.lock`, the owner-only socket `api.sock`, and boot files `boot-<16 hex>.html` (0600) | `camilla open` and `serve`; boot files deleted when used or expired |
+| `<data>/logs/`, outside every namespace | *DEC-31:* `editor.log`, redacted (0600, 10 MiB plus one older file) | the running service |
 
 ```mermaid
 sequenceDiagram
@@ -159,7 +162,7 @@ sequenceDiagram
 
 ### 2.2 Builds: full rebuild on every Save (D5)
 
-`engine::build(&Store, Profile::Publish)` (01 §8) serializes the publish snapshot (drafts absent, D9), loads it into a fresh `render-core.wasm` instance, renders **every** instance in the publish view, assembles each page, writes the host outputs (`index.json`, `fragments.json`) and executes the copy plan. `site/` is always the exact output map, so moved or deleted entries leave no orphans, and a module that fails to render fails the build (no stale page can reach the site). Estimated 2–4 s for 200 entries, to be measured; media are reused git blobs.
+`engine::build(&Store, Profile::Publish)` (01 §8) serializes the publish snapshot (drafts absent, D9), loads it into a fresh `render-core.wasm` instance, renders **every** instance in the publish view, assembles each page, writes the host outputs (`index.json`, `fragments.json`) and executes the copy plan. `site/` is always the exact output map, so moved or deleted entries leave no orphans, and a module that fails to render fails the build (no stale page can reach the site). Estimated 2–4 s for 200 entries, to be measured; media are reused git blobs. *Amended by DEC-30 (2026-12-19):* built in `engine` (01 §8). Entries render in file order, one after another on one module host; parallelize only after measuring (D5). The host writes a page's aux files and `index.json` only after its assembly succeeded. Any error fails the build, and nothing is written. An `.svg` is published as the `svg` profile writes it, so it is a new blob. `camilla build <workspace> --out <dir>` runs the same build on a plain folder, with the modules in the data folder. `<dir>` must be empty or marked by `.camilla-build`, must not overlap the workspace or the data folder, and is replaced in whole by two renames.
 
 **Later: incremental builds** (only once a Save's build is measured above about 10 s). Start from a **dirty set** (entries whose blob differs from the base commit, plus media, config and the lock), re-render everything reachable through reverse edges recorded during rendering, and stop at any re-render whose value didn't change (early cutoff). Edges: page → own entry; page → (entry, anchor) for transclusion copies; page → query result summaries; page → asset bytes; page → contributing instance's manifest; instance → locked module chain; in iteration 2, composite → member `main`. A full build would still run after any version change, a `config.toml` change, or on request, and framework CI would assert incremental == full, byte for byte.
 
@@ -174,7 +177,7 @@ sequenceDiagram
 | `.github/**`, `.site/templates.json` | `origin/main`, except in template-upgrade PRs (§4.9) |
 | anything else | `origin/main` (the user's own files) |
 
-A tree equal to `origin/main`'s produces no commit ("nothing to publish"), except for **Run again** (J6.6, 05 B35). The message is `Save: <n> entries (<paths>)` with trailers `Camilla:`, `Render-Core:`, `Source-Tree:` and `Job:`. The author is the user's noreply identity, and GitHub signs the squash merge.
+A tree equal to `origin/main`'s produces no commit ("nothing to publish"), except for **Run again** (J6.6, 05 B35). The message is `Save: <n> entries (<paths>)` with trailers `Camilla:`, `Render-Core:`, `Source-Tree:` and `Job:`. The author is the user's noreply identity, and GitHub signs the squash merge. *Amended by DEC-30 (2026-12-19):* `_source/**` also carries every `_source/` file a page's copy plan published, such as media a module resolved through `assets.resolve` (01 §3.4).
 
 **git2 for all git work (DEC-14 technical choice, 05 S13, B1):** fetch, objects, tree building and push, with an in-process credential callback so the token is never in a URL or argv. gitoxide can't push yet (06 #39); revisit when it can. The Git Data API is no substitute, because content creation is limited to about 80 requests per minute. The push names exactly one ref (`refs/heads/save/…`); `refs/camilla/*` are never pushed. *Amended by DEC-18 (2026-12-12), spike S06: git2 is built with its `https` and `vendored-openssl` features, so release binaries link OpenSSL statically (with `https` alone, macOS builds link Homebrew's `libssl` dynamically). The lease is enforced in git2's `push_negotiation` callback, which compares the remote tip with the expected one before any data is sent.*
 
@@ -274,6 +277,8 @@ Each ends as `couldnt-complete {reason}` with the run link where there is one. R
 | responsive checks (P3–P8, DEC-12) | in-page probes in the author's browser, on pages whose output changed, at the seven widths (01 §7.6). Criteria 3–10, 12 and module checks stop the Save (Keep editing / confirmed Push anyway); 1 and 11 advisory; 2 CI only (confirmed by DEC-19, S08) | **required**, every page, three engines (§4.2, D16) |
 | EX3 source re-check (iteration 2) | not in iteration 1 | no |
 
+*Amended by DEC-30 (2026-12-19):* the build checks sizes in MiB: `E-MEDIA-SIZE` for a file of 100 MiB or more, `W-MEDIA-VERY-LARGE` over 50 MiB, `W-MEDIA-LARGE` for an image in `site/` over 1 MiB, and `E-SITE-SIZE` when `site/` reaches 10⁹ bytes. It warns `W-MEDIA-METADATA` for each carried image with location, owner or camera metadata. Links and case twins under `_source/` are left out (`W-SOURCE-REFUSED`), and a page that uses one fails the build.
+
 ---
 
 ## 3. What's stored in GitHub
@@ -303,7 +308,7 @@ Each ends as `couldnt-complete {reason}` with the run link where there is one. R
     └── site-checks/             # vendored harness: package.json, package-lock.json, harness.mjs, verify.mjs, probes/
 ```
 
-Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so the copy costs no repo space. Pages limits: the repo is recommended to stay under 1 GB, the published site must be under 1 GB, and a deployment times out after 10 minutes.
+Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so the copy costs no repo space. *Amended by DEC-30 (2026-12-19):* except an `.svg`, which is published as the `svg` profile writes it. `site/shared/` also holds `media/`, with the default image as `<name>.<hash12>.<ext>`; module assets under `m/<module>/<ver>/` keep their names, and library files are `lib/<module>/<name>.<hash12>.<ext>`. Pages limits: the repo is recommended to stay under 1 GB, the published site must be under 1 GB, and a deployment times out after 10 minutes.
 
 ### 3.2 Not stored
 
@@ -347,6 +352,8 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
 The lock pins each module's exact version and package sha256, parents included. Built-ins keep their own semver and record the editor that ships them: `{id = "core.blog", version = "1.2.0", source = "builtin", editor = "0.4.1"}` (05 B20). **PROPOSAL:** pages carry `<meta name="generator" content="camilla 0.4">` (major.minor only, so patch releases don't rewrite every page). The same source tree, lock and editor version always produce the same `site/` tree id; framework CI checks this on three OSes (01 §3.6).
 
 *Amended by DEC-20 D9 (2026-12-13):* built-in rows keep `sha256` too, the embedded package's hash, as 01 §2.2 has it. A Save is refused while any entry uses a dev-linked module, which has no lock row.
+
+*Amended by DEC-30 (2026-12-19):* built with this shape. `source_tree` is the git tree id of the carried `_source/` files and `site_tree` that of `site/`, both computed with `sha1` (git2 comes with phase 24); `render_core` is the editor's version. `.site/check-plan.json` is `{"schema": 1, "pages": […]}`. Neither file holds diagnostics. Framework CI's `determinism` job builds the site fixtures on three OSes (01 §3.6).
 
 ---
 
@@ -606,7 +613,7 @@ Drift is checked at start and before every Save, against `main`:
 | supply chain | `cargo deny check`, `cargo audit`, `pnpm audit --prod`, `--locked` / `--frozen-lockfile` |
 | fuzz (nightly) | parser, sanitizer profiles, TOML header, `.sitemod` unpacking, image metadata stripper |
 
-The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-actions` with cooldown (this is where template pins and the harness lockfile get updated); a ruleset on `main` (PR, CI, linear history); CODEOWNERS on `.github/`, `templates/`, `wit/` and `render-core/`; and a weekly OpenSSF Scorecard run.
+The §4.8 rules apply here too, plus: Dependabot for `cargo`, `npm` and `github-actions` with cooldown (this is where template pins and the harness lockfile get updated); a ruleset on `main` (PR, CI, linear history); CODEOWNERS on `.github/`, `templates/`, `wit/` and `render-core/`; and a weekly OpenSSF Scorecard run. *DEC-31 (2026-12-19): the `test` job also runs the instance socket test as a second OS user (`nobody`, through sudo), and the macOS and Windows `determinism` legs run clippy and `cargo test -p api -p camilla` for the editor service's platform code.*
 
 ### 5.2 SBOM and reproducible builds
 
@@ -756,3 +763,23 @@ The binary and its names are `camilla`, not `site-editor` (DEC-29, asked by the 
 - §2.1, §2.4: `refs/camilla/discarded/<job>`; template branches `camilla/templates-v<N>`.
 - §3.4: the generator meta is `camilla <major.minor>`.
 - §4.x: owned files start with `# Managed by camilla (template <id> v<N>)`.
+
+## Revision 2026-12-19 (DEC-30)
+
+Applies the phase 13 decisions (DEC-30), accepted by the user.
+
+- §2.2: the build as built, one entry after another on one host; `camilla build`.
+- §2.3: the commit carries the `_source/` files that copies published.
+- §2.6: size limits in MiB and their codes; the metadata warning.
+- §3.1: SVG copies are new blobs; `shared/media/`, `m/` and `lib/` names.
+- §3.4: `build.json` and `check-plan.json` as built.
+
+## Revision 2026-12-19 (DEC-31)
+
+Applies the phase 14 decisions (DEC-31), accepted by the user.
+
+- J3: older files without an id are adopted (J3.1); upload limits and the SVG pass (J3.4); what a move carries (J3.6).
+- J4: install takes the raw package; `module link` waits for phase 26.
+- J8: one instance per data folder; the lock is never stale.
+- §2.1: audit records, `run/` and `logs/`.
+- §5.1: the second-OS-user test, and the editor service tests on macOS and Windows.
