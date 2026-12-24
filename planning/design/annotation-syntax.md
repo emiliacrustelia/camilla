@@ -605,7 +605,7 @@ Result: these 55 checks pass (74/74 in total with the draft-3 citation and group
   - The toggle exposes the state through `aria-pressed`.
   - Each note carries a visually hidden excerpt ("Annotates: …"), so users who can't see the highlighting still learn what the note is about.
   - Dimmed content is never `aria-hidden`: it is still content.
-- **Visual (for Figma).** Numbers, toggles and back-links need visible focus indicators (WCAG 2.4.7) and adequate target sizes (2.5.8). Dimmed text is still text, so check its contrast (1.4.3).
+- **Visual (for Figma).** Numbers, toggles and back-links need visible focus indicators (WCAG 2.4.7) and adequate target sizes (2.5.8). Dimmed text is still text, so check its contrast. *Amended by DEC-33 (2026-12-24):* it keeps at least 3:1, a deliberate exception to 1.4.3's 4.5:1, and at least 4.5:1 under `prefers-contrast: more`.
 
 ### 3.9 Without JavaScript (AN20, M7)
 
@@ -2500,3 +2500,9 @@ After the phase 10 and 11 decisions (DEC-27, DEC-28), accepted by the user; phas
 After phase 13 (assets and the full site build), accepted by the user. The source syntax, the reference checker and its cases are unchanged.
 
 - §7.1: in a copy on another page, a relative picture `src` points at the source page's file; `fragments.json` keeps the picture as the source page has it.
+
+## Revision 2026-12-24 (DEC-33)
+
+After the Design 1 check, decided by the user. The source syntax, the reference checker and its cases are unchanged.
+
+- §3.8: dimmed text keeps at least 3:1 instead of 1.4.3's 4.5:1, and at least 4.5:1 under `prefers-contrast: more`.

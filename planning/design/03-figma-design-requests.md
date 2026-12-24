@@ -23,8 +23,8 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 - **States**: link default/visited/hover/focus/active; text selection colour.
 - **Interactions**: none; show reduced-motion variant of durations.
 - **Responsive**: type scale per breakpoint (fluid or stepped); show body line length at all V7.
-- **Accessibility**: contrast table for every text/background pair including dimmed text (WCAG 1.4.3), focus ring 3:1 (2.4.11), minimum target 24px (2.5.8).
-- **Tokens**: `--site-color-{bg,surface,text,text-muted,text-dimmed,link,link-visited,accent,border,focus-ring,danger,warning,success,info}`, `--site-font-{body,heading,mono}`, `--site-text-{xs..3xl}`, `--site-leading-*`, `--site-space-{1..10}`, `--site-radius-{1..3}`, `--site-shadow-{1..3}`, `--site-motion-{fast,base}`, `--site-measure` (line length), `--site-bp-{sm,md,lg}`. Mirror set as `--ed-*` for editor (see Design 15).
+- **Accessibility** (*amended by DEC-33, 2026-12-24*): contrast table for every text/background pair (WCAG 1.4.3). Dimmed text in annotation focus mode is a deliberate exception: at least 3:1, and at least 4.5:1 under `prefers-contrast: more` (see DEC-33). Focus ring at least 3:1 against adjacent colours (1.4.11); 1px ring with 2px gap and soft glow (meets AA, not AAA 2.4.13). Minimum target 24px (2.5.8). Links always underlined (1.4.1).
+- **Tokens** (*extended 2026-12-24 with the tokens added while Design 1 was built*): `--site-color-{bg,surface,surface-raised,text,text-muted,text-dimmed,text-dimmed-more,link,link-visited,link-underline,link-dimmed,link-dimmed-more,accent,border,border-strong,focus-ring,focus-glow,selection,danger,warning,success,info,shadow}`, `--site-font-{body,heading,mono}`, `--site-text-{xs..3xl}`, `--site-leading-{body,heading,h2,h3,ui,small}`, `--site-space-{1..10}`, `--site-radius-{1..3}`, `--site-shadow-{1..3}`, `--site-motion-{fast,base}`, `--site-measure` (line length), `--site-bp-{sm,md,lg}`, `--site-z-{base,raised,sticky,popover,overlay,toast}`. Mirror set as `--ed-*` for editor (see Design 15), plus `--ed-font-ui`, `--ed-text-prose` and `--ed-leading-{ui,prose,heading,code}`.
 
 ## 2. Blog entry reader: layout, title, subtitle, body, notes list (I1)
 - **Purpose**: the main published view.
@@ -45,8 +45,8 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 - **States**: marker default, hover, focused (keyboard), active-focus (its annotation is the current one), pressed; dimmed marker; lit marker; marker inside lit text; marker in a heading; marker in dark mode.
 - **Interactions to prototype**: click number -> text lights, rest dims, note scrolls into view and gets focus; click note -> same; click elsewhere or Esc -> clears; click another number while one is focused; back-link returns; transition timing and `prefers-reduced-motion` variant. Hover must do nothing.
 - **Responsive**: V7; pay attention to 360 width (marker target size inside tight text).
-- **Accessibility**: marker target >= 24px without enlarging line height; dim contrast still passes 1.4.3; focus indicator visible on both bright and dim backgrounds; no reliance on colour alone for "lit" (suggest e.g. underline or bar) is **PROPOSAL**.
-- **Tokens**: `--site-ann-dim-opacity` (or dim colour), `--site-ann-lit-*`, `--site-ann-marker-{size,color,bg,hover-bg,focus-ring,active-bg}`, `--site-ann-transition`.
+- **Accessibility**: marker target >= 24px without enlarging line height; dimmed text keeps at least 3:1 (deliberate exception to 1.4.3; at least 4.5:1 under `prefers-contrast: more`, see Design 1 and DEC-33); focus indicator visible on both bright and dim backgrounds; no reliance on colour alone for "lit" (suggest e.g. underline or bar) is **PROPOSAL**.
+- **Tokens**: dimmed text uses Design 1's `text-dimmed` and `link-dimmed` colours; pictures and blocks use `--site-ann-dim-opacity` (about 0.5–0.6) and `--site-ann-dim-saturation` (about 0.4); `--site-ann-lit-*`, `--site-ann-marker-{size,color,bg,hover-bg,focus-ring,active-bg}`, `--site-ann-transition`.
 
 ## 4. Narrow-screen notes behaviour (I1)
 - **Purpose**: AN19 on phones and portrait tablets.
@@ -371,3 +371,10 @@ Applies DEC-14 and the 03-related items of 05 Part B.
 
 - Design 10: the Save dialog's metadata warning lists author credit (Artist, Copyright and similar) on its own row, kept unless ticked (spike S12); the local pre-flight gets a paused state while the tab is in the background (spike S08).
 - Design 12: the picture's metadata warning lists author credit the same way (S12).
+
+## Revision 2026-12-24 (DEC-33)
+
+- Applies the user's Design 1 decisions (`planning/figma/design-decisions/01.md`).
+- Design 1, accessibility: dimmed text in annotation focus mode keeps at least 3:1, a deliberate exception to WCAG 1.4.3, and at least 4.5:1 under `prefers-contrast: more`. The focus ring's 3:1 now cites 1.4.11: in the final WCAG 2.2, 2.4.11 is "Focus Not Obscured (Minimum)". Links are always underlined.
+- Design 1, tokens: the list names the tokens added while the design was built.
+- Design 3: the same exception for dimmed text; dimming uses Design 1's dimmed colours for text, and opacity plus partial desaturation for pictures and blocks.

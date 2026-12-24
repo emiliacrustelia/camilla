@@ -426,6 +426,11 @@ These are candidate architectures the user has floated for quick feedback. They 
   - **E5 (E5; PR proposal 8):** Playwright measures edit-to-render in the three engines (111–121 ms on CI, the 100 ms debounce included) and fails on any `/api` request during edits other than the change feed's long poll, which runs whether or not the author types.
   - **Test page and CI (plan G; PR proposals 9, 10):** a test-only dev page at `/ui/dev/preview/` exists only with the `dev-pages` cargo feature, which a release build refuses. The `ui` and `preview-e2e` CI jobs are required checks on `main`.
   - **Security review (04 M3, M4, M9, M11, M21, T3.1–T3.6):** six passes. The first had one Medium finding (handshake and lifecycle tests) and six Low ones; later passes, on the CONFLICT fixes, jco's runner names and the frame's images, found no Blocker, High or Medium. Every finding was fixed or listed in PR #51. Open: the M4 test of a pre-flight page opened top-level (phase 24) and M3's `<img onerror>` injection test of the UI (phase 16); glue that doesn't parse stops the whole worker, not only its module's renders.
+- **DEC-33 (2026-12-24): Dimmed text in annotation focus mode is exempt from WCAG 1.4.3's 4.5:1. Decided by the user** ("Keep 3:1", 2026-12-23; `figma/design-decisions/01.md`, decision 13). It settles the CONFLICT between Design 1 as drawn and the accessibility lines of 03 Design 3 and the annotation spec (§3.8).
+  - **Rationale:** dimming is reader-initiated and cleared with one click or Esc; dimmed text is context, not the reading target.
+  - **Floor:** 3:1 (ISO/ANSI minimum for normal vision). Readers with `prefers-contrast: more` get at least 4.5:1.
+  - **Pictures** dim by opacity plus partial desaturation (not covered by 1.4.3).
+  - **Amends:** 03 Design 1 (accessibility, tokens) and Design 3 (accessibility, tokens), and annotation spec §3.8. The annotation syntax, the reference checker and its cases are unchanged.
 
 **Design package (2026-12-11):** `design/00-overview.md` indexes 01–06. Decisions D1–D18 were accepted (DEC-14); resolution pass in progress.
 
