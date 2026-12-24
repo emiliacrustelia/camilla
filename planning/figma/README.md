@@ -37,6 +37,7 @@ Then run `/figma-checkpoint <NN>`.
   - Editor screens need at least laptop, tablet landscape 1280x800 and tablet portrait 768x1024. Other sizes are optional.
 - **Variables and tokens:**
   - Collections `primitive`, `semantic` (modes Light, and Dark if you want dark mode) and `component`.
+  - Collection `responsive` (modes base, sm, md, lg) holds breakpoint-dependent tokens such as `--site-text-*`; its modes map to min-width media queries at `--site-bp-*`, not to `[data-theme]`.
   - Variable names map one-to-one to CSS custom properties: `site/color/text` → `--site-color-text`, `ed/space/2` → `--ed-space-2`.
   - The published site uses `--site-*`; the editor and module editors use `--ed-*`. Only semantic tokens reach code; primitives stay in Figma.
   - Please leave no raw hex values in components.
