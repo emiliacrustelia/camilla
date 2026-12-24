@@ -36,12 +36,12 @@ Then run `/figma-checkpoint <NN>`.
   - **V7** (published pages): laptop 1920x1080@1, tablet portrait 768x1024@2, tablet landscape 1280x800@2, phones 360x640@3, 390x844@3, 430x932@3, 414x896@3 (P6).
   - Editor screens need at least laptop, tablet landscape 1280x800 and tablet portrait 768x1024. Other sizes are optional.
 - **Variables and tokens:**
-  - Collections `primitive`, `semantic` (modes Light, and Dark if you want dark mode) and `component`.
+  - Collections `primitive`, `semantic` (modes Light and Dark) and `component`.
   - Collection `responsive` (modes base, sm, md, lg) holds breakpoint-dependent tokens such as `--site-text-*`; its modes map to min-width media queries at `--site-bp-*`, not to `[data-theme]`.
   - Variable names map one-to-one to CSS custom properties: `site/color/text` → `--site-color-text`, `ed/space/2` → `--ed-space-2`.
   - The published site uses `--site-*`; the editor and module editors use `--ed-*`. Only semantic tokens reach code; primitives stay in Figma.
   - Please leave no raw hex values in components.
-  - Figma modes become `[data-theme="…"]` selectors. Light and dark are a PROPOSAL in 03: if the semantic collection has a Dark mode, Claude builds both; if not, light only.
+  - Figma modes become `[data-theme="…"]` selectors. Both modes are wanted for every frame (03 conventions), and Claude builds both.
 - **Components:** variants for state (`State=default|hover|focus|active|disabled`), plus the extra states each request lists. Boolean properties for optional parts. Auto layout, so that spacing reads as tokens.
 - **Prototypes:** for the interactions marked in 03 (Designs 3, 4, 6, 9, 10, 13, 27), one flow per interaction, named on the page.
 - **Annotations:** add short Figma notes for behaviour that isn't visible.
