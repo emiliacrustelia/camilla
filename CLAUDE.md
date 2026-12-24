@@ -45,7 +45,7 @@ Don't load the big docs at session start. Read the sections that a phase prompt 
 - Every UI's structure, layout, states and look come from the **Figma designs**: through the Figma MCP server (`.mcp.json`, server `figma`) using the links in `planning/figma/LINKS.md`, or from exports in `planning/figma/<NN>-<slug>/`. 03 gives each design's number.
 - Styling uses design tokens only: `var(--site-*)` on the published site, `var(--ed-*)` in the editor. No raw colours, font sizes, spacing, radii, shadows or durations in code.
 - If a needed design or state is missing, that's a 🎨 checkpoint: stop and ask. Before the design arrives you may build non-visual parts (state, API clients, tests), but no markup or styling beyond what 03 and the spec define.
-- A PROPOSAL element in 03 (command menu, slash menu, copy button, colour picker, light/dark modes) is built only if it appears in the Figma file.
+- A PROPOSAL element in 03 (command menu, slash menu, copy button, colour picker) is built only if it appears in the Figma file.
 
 ## Security rules
 

@@ -11,7 +11,7 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 - **Tokens**: published site uses `--site-*`, editor and module editors use `--ed-*` (module editor contract). Semantic tokens only; primitives stay inside Figma. Each request lists the tokens it adds beyond Design 1.
 - **Entry states** (used in Designs 8, 10, 11): *unsaved* (typing not yet autosaved), *changed since live*, *in review* (part of an open save), *draft* (never leaves this computer). The word "unpublished" is not used.
 - **Check names**: criteria are shown with number and name, e.g. "4 · horizontal overflow" (02 §4.3).
-- Light and dark modes for every frame (Figma Variables modes -> `[data-theme]`) is **PROPOSAL**; confirm if wanted.
+- Light and dark modes for every frame (Figma Variables modes -> `[data-theme]`). *Confirmed by the user, 2026-12-24 (`planning/figma/design-decisions/01.md`, decision 2); it was a PROPOSAL.*
 
 ---
 
@@ -375,6 +375,7 @@ Applies DEC-14 and the 03-related items of 05 Part B.
 ## Revision 2026-12-24 (DEC-33)
 
 - Applies the user's Design 1 decisions (`planning/figma/design-decisions/01.md`).
+- Conventions: light and dark modes for every frame are confirmed, no longer a PROPOSAL.
 - Design 1, accessibility: dimmed text in annotation focus mode keeps at least 3:1, a deliberate exception to WCAG 1.4.3, and at least 4.5:1 under `prefers-contrast: more`. The focus ring's 3:1 now cites 1.4.11: in the final WCAG 2.2, 2.4.11 is "Focus Not Obscured (Minimum)". Links are always underlined.
 - Design 1, tokens: the list names the tokens added while the design was built.
 - Design 3: the same exception for dimmed text; dimming uses Design 1's dimmed colours for text, and opacity plus partial desaturation for pictures and blocks.
