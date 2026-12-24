@@ -1,9 +1,11 @@
-# Design 01: Design tokens and base type scale, checkpoint report (2026-12-23)
+# Design 01: Design tokens and base type scale, checkpoint report (2026-12-24)
 
 Source: https://www.figma.com/design/XgUw6l3DiweXsojMlqI292/Camilla-Published-site?node-id=0-1 (page `01 Design tokens and base type scale`, 21 frames)
-Verdict: usable with gaps
+Verdict: complete for the published site (`--site-*`). The full `--ed-*` set now lives in the editor's Figma file and is checked with Design 8.
 
-Read through the Figma connector, read-only: frame list, all local variables and styles, and previews of eight frames. The contrast table was recomputed from the variables, and every ratio matches.
+The decisions behind this design are in [`design-decisions/01.md`](../design-decisions/01.md). Its hex values are starting points; the Figma variables are final.
+
+Second check; the first (2026-12-23) found it usable with gaps. Read through the Figma connector, read-only: all frames, variables, styles and sheet text, and previews of seven frames. The contrast ratios were recomputed from the variables, and all of them match the sheet.
 
 | Requested (03) | Found | Notes |
 |---|---|---|
@@ -15,14 +17,21 @@ Read through the Figma connector, read-only: frame list, all local variables and
 | Text selection colour | yes | `site/color/selection` |
 | Reduced-motion variant of durations | yes | as notes: both durations become 0ms |
 | Type scale per breakpoint | yes | `responsive` collection, modes base, sm, md, lg; stepped, with one step at 480px |
-| Body line length at all V7 | yes | 14 prose frames, V7 in light and dark; about 66 letters from 768px up, about 41–50 on phones (estimated from the text width) |
-| Contrast table, every pair including dimmed text | partly | `01 / contrast / sheet`; dimmed text on `surface` is missing and fails (gap 2) |
+| Body line length at all V7 | yes | 14 prose frames, V7 in light and dark; text 531px wide from 768px up, 312–382px on phones |
+| Contrast table, every pair including dimmed text | yes | `01 / contrast / sheet`, now with dimmed text and links on `surface`; two small pairs aren't listed (question 4) |
 | Focus ring 3:1 | yes | 5.44:1 or better on `bg`, `surface` and `surface-raised` |
-| Minimum target 24px (2.5.8) | no | gap 5 |
+| Minimum target 24px (2.5.8) | yes | `01 / notes / sheet`: every control at least 24×24px, links inside a sentence exempt |
 | `--site-*` tokens | yes | all present; `--site-shadow-1` to `-3` are effect styles, not variables |
-| `--ed-*` mirror set | partly | in this file too; no `ed/bp/*`, `ed/leading/heading`, `ed/color/text-dimmed-more` or `ed/color/link-dimmed-more` (gap 4) |
-| No raw hex values | yes | every solid fill and stroke is bound to a variable |
+| `--ed-*` mirror set | starting copy | the notes say the editor file has the full set and wins if the two differ; not verified, since that file has no link yet (question 1) |
+| No raw hex values | yes | all 1,654 solid fills and strokes are bound to a variable |
 | Components, prototype flows | none asked | |
+
+## Changes since the first check
+
+- Dimmed text and links on `surface` now reach 3:1 in both modes (3.05:1 or better), and the `-more` colours reach 4.5:1 there (4.58:1 or better).
+- New line-height variables: `site/leading/h2`, `h3` and `small`; `ed/leading/heading` and `code`. The type sheet names the three new `site` ones where they apply.
+- New notes on target size and on where the editor tokens live. The contrast sheet and the notes record the 3:1 floor for dimmed text as a decision.
+- `ed/color/text-dimmed` and `ed/color/link-dimmed` no longer match the published site: they are now about 2:1 (question 2).
 
 ## Token map
 
@@ -31,13 +40,13 @@ Every `semantic` and `responsive` variable carries its CSS name as web code synt
 | Figma variable | CSS custom property | Modes |
 |---|---|---|
 | `site/color/{bg,surface,surface-raised,text,text-muted,text-dimmed,text-dimmed-more,link,link-visited,link-underline,link-dimmed,link-dimmed-more,accent,border,border-strong,focus-ring,focus-glow,selection,danger,warning,success,info,shadow}` | `--site-color-*` | Light, Dark |
-| `ed/color/*`: the same, without `text-dimmed-more` and `link-dimmed-more` | `--ed-color-*` | Light, Dark (same values as `site`) |
+| `ed/color/*`: the same, without `text-dimmed-more` and `link-dimmed-more` | `--ed-color-*` | Light, Dark (same values as `site`, except `text-dimmed` and `link-dimmed`) |
 | `site/font/{body,heading,mono}` | `--site-font-*` | same in both; Figma holds stand-in fonts, the real stacks are on the type sheet |
 | `ed/font/{body,heading,ui,mono}` | `--ed-font-*` | same in both |
 | `site/text/{xs,sm,base,lg,xl,2xl,3xl}` | `--site-text-*` | base: 12, 14, 17, 20, 24, 29, 35; sm, md, lg: 12, 14, 18, 22, 28, 35, 44 |
 | `ed/text/{xs,sm,base,lg,xl,2xl,3xl,prose}` | `--ed-text-*` | 11, 12, 14, 16, 18, 22, 28; prose 18 |
-| `site/leading/{body,heading,ui}` | `--site-leading-*` | 1.6, 1.2, 1.4 |
-| `ed/leading/{ui,prose}` | `--ed-leading-*` | 1.4, 1.6 |
+| `site/leading/{body,heading,h2,h3,ui,small}` | `--site-leading-*` | 1.6, 1.2, 1.25, 1.3, 1.4, 1.5 |
+| `ed/leading/{prose,heading,ui,code}` | `--ed-leading-*` | 1.6, 1.2, 1.4, 1.5 |
 | `site/space/1`–`10`, `ed/space/1`–`10` | `--site-space-*`, `--ed-space-*` | 4, 8, 12, 16, 24, 32, 48, 64, 96, 128 px |
 | `site/radius/1`–`3`, `ed/radius/1`–`3` | `--site-radius-*`, `--ed-radius-*` | 2, 4, 8 px |
 | `site/motion/{fast,base}`, `ed/motion/{fast,base}` | `--site-motion-*`, `--ed-motion-*` | 120, 200 ms; 0 ms with reduced motion |
@@ -49,22 +58,28 @@ Every `semantic` and `responsive` variable carries its CSS name as web code synt
 
 For phase 16's token pipeline:
 
+- There are two source files: `--site-*` from this one, `--ed-*` from the editor file. The `ed/*` variables here are only a starting copy, so don't generate `ed.css` from them.
 - Number variables have no unit in Figma. The units (px, em, ms, none) come from the sheets.
 - Shadows and the focus glow must be read from the effect styles.
 - Font stacks come from the type sheet, not from the variables' values.
+- Text styles hold their line height as a plain percentage. The type sheet says which `leading` variable each style uses.
 - `var()` doesn't work in a media query, so breakpoints have to be written into the generated CSS and TS constants.
 
 ## Gaps and questions for the designer
 
-1. **Contrast of dimmed text: decided, keep 3:1** (user, 2026-12-23). The design gives dimmed text and links a 3:1 floor, with 4.5:1 under `prefers-contrast: more`. 03 Design 3 says "dim contrast still passes 1.4.3", which is 4.5:1 for body text, and the annotation spec's accessibility section also names 1.4.3 for dimmed text, so this was raised as a CONFLICT. The 3:1 floor is now a deliberate exception, recorded in `prompts/PROGRESS.md` until it is folded into a DEC, 03 and the spec. It applies from phase 18 (annotation focus).
-2. **Dimmed text on `surface`** (the code block background) isn't in the contrast table. In dark mode it is 2.88:1, and dimmed links are 2.99:1, both under the 3:1 floor, so these need a fix in Figma before phase 18. On `surface` the `-more` colours also miss 4.5:1: text 4.42:1 in light, links 4.32:1 in light and 4.41:1 in dark.
-3. **Line heights without a token.** The type sheet uses 1.25 (h2), 1.3 (h3) and 1.5 (small, caption, code), but only 1.6, 1.2 and 1.4 have variables. Code can't use raw values, so either add variables (for example `site/leading/h2`, `h3`, `small`, and `ed/leading/code`) or move those styles to the existing three.
-4. **Missing editor tokens.** Is it intended that the editor has no `ed/bp/*`, no `ed/leading/heading` (the `ed/prose-heading` style uses 1.2) and no `-more` dimmed colours? `ed/z/*` can wait for Design 8, which lists it.
-5. **Minimum target size (24px)** isn't shown or noted. The site checks already enforce 24×24 px (02 §4.3, check 7), so a note is enough.
-6. **How dark mode is chosen** isn't stated: follow the system setting, a switch for the reader or author, or both. A switch needs a place in Design 2 (site) and Design 8 (editor).
-7. **Text on `accent`** has no token, for example the label of a filled "Publish" button. `bg` on `accent` would pass (5.84:1 light, 9.31:1 dark). Best settled in Design 8.
-8. **Montserrat SemiBold** is self-hosted by the design. The font file isn't in the repo, and adding it (with its licence) needs the user's OK when a phase first uses it.
+None of these blocks Design 1.
+
+1. **Editor token set: check with Design 8.** This file has no `ed/bp/*`, `ed/z/*` or `-more` dimmed colours for the editor. The notes say the editor file has the full set.
+2. **Dimmed text in the editor is about 2:1** (2.03:1 on `bg`, 1.7:1 on `surface-raised` in dark mode), "on purpose (Design 8)". The user's 3:1 decision covers annotation focus on the published site only, and Design 13 asks for a focus preview that mirrors the reader's dim mode. If these colours are only for disabled controls, WCAG 1.4.3 exempts them; if they are for text people still read, it's a further exception that needs the user's decision. To settle when Design 8 is checked.
+3. **How dark mode is chosen** isn't stated: follow the system setting, a switch, or both. A switch needs a place in Design 2 (site) and Design 8 (editor).
+4. **Two pairs missing from the contrast table.** `text-muted` on `selection` is 4.14:1 in light and 4.12:1 in dark, just under 4.5:1 (a selected caption). Dimmed text on `surface-raised` is 2.76:1 in dark mode, so dimmed content must not sit on that colour; to check in Designs 3 and 5.
+5. **Text on `accent`** has no token, for example the label of a filled "Publish" button. `bg` on `accent` would pass (5.84:1 light, 9.31:1 dark). Best settled in Design 8.
+6. **Montserrat SemiBold** is self-hosted by the design. The font file isn't in the repo, and adding it (with its licence) needs the user's OK when a phase first uses it.
+7. **Wording only:** both colour sheets still say the `--ed-color-*` set uses the same values, which is no longer true for the two dimmed colours.
+8. **Captions under a faded picture.** Decision 13 fades pictures to about 50–60% opacity. If the whole figure fades, its caption (`text-muted`) drops to 2.0–2.4:1 in light mode and 2.7–3.2:1 in dark, under the 3:1 floor for dimmed text. Fading only the picture and giving the caption `text-dimmed` avoids that; to settle in Designs 3 and 5.
+
+Decided: dimmed text and links keep a 3:1 floor on the published site, with 4.5:1 under `prefers-contrast: more` (user, 2026-12-23; `prompts/PROGRESS.md`).
 
 ## PROPOSAL items present / absent
 
-- **Light and dark modes: present.** The `semantic` collection has Light and Dark modes, and the sheets and prose frames show both, so they are to be built as `[data-theme]` (phase 16 task 1). Gap 6 is open.
+- **Light and dark modes: present.** The `semantic` collection has Light and Dark modes, and the sheets and prose frames show both, so they are to be built as `[data-theme]` (phase 16 task 1). Question 3 is open.

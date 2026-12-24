@@ -4,7 +4,7 @@ Fill in **Figma link** (page or frame URL with `node-id`) when a design is ready
 
 | NN | Design | Slug (export folder) | Iteration | Needed by phase | Figma link | Checked (date, verdict) |
 |---|---|---|---|---|---|---|
-| 01 | Design tokens and base type scale | `01-design-tokens` | 1 | 16 (and every UI phase) | https://www.figma.com/design/XgUw6l3DiweXsojMlqI292/Camilla-Published-site?node-id=0-1 | 2026-12-23, usable with gaps ([report](reports/01-design-tokens.md)) |
+| 01 | Design tokens and base type scale | `01-design-tokens` | 1 | 16 (and every UI phase) | https://www.figma.com/design/XgUw6l3DiweXsojMlqI292/Camilla-Published-site?node-id=0-1 | 2026-12-24, complete; `--ed-*` set checked with 08 ([report](reports/01-design-tokens.md)) |
 | 02 | Blog entry reader: layout, title, subtitle, body, notes list | `02-blog-reader` | 1 | 18 | | |
 | 03 | Annotation number markers and focus/dim mode | `03-annotation-focus` | 1 | 18 | | |
 | 04 | Narrow-screen notes behaviour | `04-narrow-notes` | 1 | 18 | | |
