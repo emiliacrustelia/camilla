@@ -15,7 +15,7 @@ One Rust binary on the author's desktop, loopback only, serves an embedded Vue 3
 | Component | Runs in | Responsibility | Traces |
 |---|---|---|---|
 | **Editor service** | one native process, `127.0.0.1` only | HTTP API + long-poll change feed, session, workspace storage, module registry and wasmtime host (modules and `render-core.wasm`), site build, publish jobs, GitHub (excerpt fetch: iteration 2, DEC-15) | E1, E6, M2, P2, DEC-1, D1 |
-| **Host UI** | browser tab | Vue 3 app shell, entry tree, setup wizard, publish panel, local pre-flight runner (§7.6); mounts module editors | E1, DEC-4, DEC-5, D2, D11 |
+| **Host UI** | browser tab | Vue 3 app shell, entries page (*DEC-34; it was an entry tree*), setup wizard, publish panel, local pre-flight runner (§7.6); mounts module editors | E1, DEC-4, DEC-5, D2, D11 |
 | **Module editors** | host UI realm (a frame shim later) | one custom element per module, using the `editor-api` contract; a generated `<ek-form>` is the default | M1a, DEC-4 |
 | **Preview worker** | dedicated Web Worker | runs `render-core.wasm` plus the module components (JS glue made by jco's transpiler) against a site snapshot | E5, DEC-1, DEC-10 |
 | **Preview frame** | sandboxed iframe with an opaque origin | shows the rendered page with the real site CSS, libraries and KaTeX; media through cached capability URLs (D6) | D3, DEC-7, E5 |
@@ -337,6 +337,10 @@ export_module!(Recipe);
 7. **Policy assertion:** `assert_policy` re-checks the whole body against the policy and fails with **E-POLICY** if sanitizing would change anything (template bugs become errors instead of being patched silently); duplicate IDs are rejected. *Amended by DEC-26 (2026-12-17):* `assert_policy` checks the body's contents as a `<body>` fragment, not the page with its head. It names the first change sanitizing would make, with its line, and also refuses markup whose tree changes when written out and read back. `sanitize` keeps the first of duplicate ids; `assert_policy` refuses them.
 8. **Check plan entry:** per page, the effective checks (ids from 02 §4.3), page-wide waivers `{check, module, reason}` and scoped exemptions `{check, selector, module, reason}`. Exemptions live **only in the plan**; no attribute marks exempt elements (05 B13). Also recorded: `requires-js`.
 
+*Amended by DEC-34 (2026-12-24):*
+- **Sections:** on `core.blog` pages, assembly adds section ids, the contents list and the side contents (spec §3.11). This comes before math is pre-rendered, since a heading can hold a formula, and before step 7, which refuses duplicate ids.
+- **Light and dark:** every page follows the system setting through `prefers-color-scheme`. A small script from `shared/`, loaded in the head before the page paints, applies a choice the reader made with the switch. The choice is kept in `localStorage`, holds only `light` or `dark`, and is written only when the reader uses the switch. Without scripts or storage (as in the preview and pre-flight frames, whose origin is opaque) the page follows the system and the switch isn't shown.
+
 **Math pre-rendering (DEC-17).** Pages with math get their `.math` elements rendered with the pinned KaTeX and the 04 M16 options, and KaTeX's CSS in head; no KaTeX script ships. Open, to settle before phase 18: whether KaTeX runs in a JavaScript engine embedded in `camilla` or in the editor's browser, and where the step sits relative to step 7, since KaTeX's output carries inline `style`, MathML and SVG that the policy must account for (04 M7, M16). The preview frame (§1.1) may keep rendering math in the browser.
 
 **Waivers on combined pages (A5), PROPOSAL:** the page module's waivers apply page-wide. Contributions can't waive; they may carry element-scoped exemptions inside their own slot, reported under the contributing module.
@@ -643,6 +647,7 @@ Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 dra
 | `POST /boot` | swap the one-time token for the session cookie + session header token |
 | `GET /status` · `GET /changes?since=&wait=` | service/auth/repo/job state · long-poll change feed (§6.3) |
 | `GET, PUT /site/config` | site configuration |
+| `GET, PUT /preferences` | *DEC-34:* the editor's own settings on this computer: light/dark choice, Markdown pane open or closed. Kept by the service, because its port changes at every start and the browser would forget them |
 | `GET /entries?q=` · `POST /entries` | list summaries · create `{module, path}` (mints the stable ID) |
 | `GET, PUT /entries/{id}` | source + ETag + diagnostics · autosave to the workspace (`If-Match`) |
 | `POST /entries/{id}/move` · `DELETE /entries/{id}` | change the path (ID kept) · delete; both return 409 with the dependents unless `force` |
@@ -712,6 +717,7 @@ Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 dra
 ### 7.2 Keeping the snapshot current
 
 - **Local edits:** `module-change` → host UI store → worker `apply-delta` → re-render, debounced (~100 ms) and generation-numbered so stale results are dropped. Autosave (`PUT`, `If-Match`) runs independently; the server's echoed delta carries the client's change ID and is ignored.
+- **Markdown pane (*DEC-34*):** a visual edit runs `serialize-entry` and updates the pane; typing in the pane runs `parse-entry` after a pause of about 0.3 s. A source with errors is autosaved as it stands but not loaded into the visual editor (spec RT4), and publishing stays blocked until it is valid.
 - **External changes** (file watcher, uploads, module install or link, git pull) arrive as change-feed deltas; module changes reload code in the worker.
 - **A gap** in `rev`, or `{reset: true}`, reloads the full snapshot.
 
@@ -727,7 +733,7 @@ Namespaces: `workspace/` (the repo working tree, drafts included; the DEC-13 dra
 - `<iframe sandbox="allow-scripts">` loads a bootstrap page from `/p/{cap}/frame.html` with its own CSP. Its origin is opaque, so its scripts can't call the API.
 - The host posts the HTML; the bootstrap writes it into its document, so libraries, KaTeX and `ann-focus.js` run as on the published site. Resource URLs use the capability route; new media show as blob URLs until uploaded.
 - **Media (DEC-14 D6):** bytes load from the local server through immutable, cached capability URLs. Rendering never waits on them; while the server is down, images that aren't cached don't appear (accepted).
-- P6 presets resize the frame width (no DPR emulation). Click-to-edit: the preview profile adds `data-field` paths, the frame posts `focus-field`, and the host checks `event.source`. 04 M4 replaces the `"*"` post with a MessageChannel. *Amended by DEC-32 (2026-12-19):* the frame never navigates: a link to another page of the site opens it in the editor, a link off the site opens in a `noopener` tab, and any other scheme is cancelled. The frame puts the page's `<base>` in before it adopts the page, since Firefox and WebKit fetch an image as it is adopted. Its CSP also allows `style-src-attr 'unsafe-inline'` and `media-src {prefix} blob:` (04 M4).
+- P6 presets resize the frame width (no DPR emulation). *DEC-34 (2026-12-24):* the preview takes the editor's place instead of sitting beside it, and offers three sizes: Phone, Tablet, Laptop (03 Design 14). Click-to-edit: the preview profile adds `data-field` paths, the frame posts `focus-field`, and the host checks `event.source`. 04 M4 replaces the `"*"` post with a MessageChannel. *Amended by DEC-32 (2026-12-19):* the frame never navigates: a link to another page of the site opens it in the editor, a link off the site opens in a `noopener` tab, and any other scheme is cancelled. The frame puts the page's `<base>` in before it adopts the page, since Firefox and WebKit fetch an image as it is adopted. Its CSP also allows `style-src-attr 'unsafe-inline'` and `media-src {prefix} blob:` (04 M4).
 
 ### 7.5 Parity with the server build
 
@@ -1005,3 +1011,10 @@ Applies the phase 15 decisions (DEC-32), accepted by the user.
 - §7.1, §7.3: each worker compiles its own modules; what respawns it.
 - §7.4: links, the page's `<base>` and the frame CSP.
 - §7.5: the glue's decoders; the output profile.
+
+## Revision 2026-12-24 (DEC-34)
+
+- §1.1: an entries page instead of an entry tree.
+- §3.2: section ids, contents and the light/dark script on published pages.
+- §6: `GET, PUT /preferences`.
+- §7.2: the Markdown pane. §7.4: the preview replaces the editor.

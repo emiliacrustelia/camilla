@@ -80,6 +80,8 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 
 ### J5 · Save and publish (P2, P3, DEC-11, D11)
 
+*Amended by DEC-34 (2026-12-24):* the interface says **Publish** where this document says Save. "Save" stays the name of the step in the documents, the code and the `save/*` branches.
+
 1. **Build and pre-flight (local; nothing leaves the machine).** `POST /publish` starts a job: a full build of the publish view (D5, D9), validation (any E- diagnostic blocks), policy checks (§2.6), the location/camera metadata scan (D10).
 2. **EX3 re-check (iteration 2, DEC-15; not built in iteration 1, where entry files still parse and validate the `excerpts` part per the approved spec):**
    - covers excerpts in the entries this Save changes: parallel, rate-limited per host, 10 s budget, with the rest queued for "check sources";
@@ -88,7 +90,7 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 
    The entry keeps `captured-at` (the "as of" label); check status lives in local `state/excerpts/`, so re-checks never change the source (05 B14).
 3. **Local responsive checks (D11, 01 §7.6).** The host UI runs the in-page probes on every page whose output changed, at the seven P6 widths, in the author's browser. Findings stop the Save with **Keep editing** (the job ends `stopped-locally`) or **Push anyway**. **Push anyway** is never one click: it opens a confirmation (what was found, Confirm / Cancel), and only a confirmed push continues to the commit (DEC-15; CI's result stays authoritative).
-4. **Dialog** (03 Design 10): the changed entries; live entries that will go offline because they are now drafts; how many drafts and unused files stay on this machine; metadata warnings with Strip; size warnings; local check results; the confirmed Push anyway choice when local findings exist; and the notice: *"Saving publishes this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard."* (D11, 04 M12c; the private-repo wording drops "public").
+4. **Dialog** (03 Design 10): the changed entries; live entries that will go offline because they are now drafts; how many drafts and unused files stay on this machine; metadata warnings with Strip; size warnings; local check results; the confirmed Push anyway choice when local findings exist; and the notice: *"Publishing sends this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard."* (D11, 04 M12c; the private-repo wording drops "public").
 5. **Progress** (01 §6.3): commit → push → pr → checks (per engine and shard) → merged → deployed → **live**. **PROPOSAL:** "live" means each changed page fetched with `?v=<hash>` returns the built bytes.
 6. **After the merge,** GitHub deletes the branch and local `main` moves to the squash commit.
 
@@ -140,6 +142,7 @@ One list for every doc (05 B11, as decided by D14):
 | local refs `refs/camilla/discarded/<job>` | pre-discard versions of the entries a Discard reverted, on top of the save commit; never pushed | Discard; pruned after 30 days (D13) |
 | `<data>/git/`, outside every namespace | the git directory; its working tree is `workspace/` (DEC-20 D5) | git2 |
 | `state/jobs/<job>.json` | publish journal (§2.5) | each stage |
+| `state/preferences.json` | *DEC-34:* the editor's light/dark choice and whether the Markdown pane is open | when the author changes one |
 | `state/excerpts/` | iteration 2: excerpt `last-checked` and status (B14) | re-check |
 | `state/audit/<ulid>.json` | *DEC-31:* one audit record per event (04 T1.5): module install and delete, logout; publish, setup and permission events with their phases | once, create-only; never changed or deleted |
 | `<data>/run/`, outside every namespace | *DEC-31:* `instance.lock`, the owner-only socket `api.sock`, and boot files `boot-<16 hex>.html` (0600) | `camilla open` and `serve`; boot files deleted when used or expired |
@@ -783,3 +786,8 @@ Applies the phase 14 decisions (DEC-31), accepted by the user.
 - J8: one instance per data folder; the lock is never stale.
 - §2.1: audit records, `run/` and `logs/`.
 - §5.1: the second-OS-user test, and the editor service tests on macOS and Windows.
+
+## Revision 2026-12-24 (DEC-34)
+
+- J5: the interface says Publish; the public notice is reworded to match.
+- §2.1: `state/preferences.json`.

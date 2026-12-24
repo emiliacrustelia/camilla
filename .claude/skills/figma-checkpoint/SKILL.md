@@ -22,7 +22,7 @@ Goal: confirm that each listed design is available and complete enough to build 
    - **Interactions:** prototype flows or notes for the interactions the request marks.
    - **Accessibility notes:** focus order, target sizes, live regions, as requested.
    - **PROPOSAL items** from 03: present (build them) or absent (don't build them).
-   - **Light and dark:** whether the semantic collection has Light and Dark modes, and the frames show both (03 conventions; confirmed 2026-12-24).
+   - **Light and dark:** whether every colour variable has a Light and a Dark value, and the main screen is drawn in dark at each required size (03 conventions; DEC-34).
 4. **Write the report** to `planning/figma/reports/NN-<slug>.md`:
 
    ```markdown

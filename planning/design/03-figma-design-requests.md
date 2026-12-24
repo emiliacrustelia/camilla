@@ -11,7 +11,8 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 - **Tokens**: published site uses `--site-*`, editor and module editors use `--ed-*` (module editor contract). Semantic tokens only; primitives stay inside Figma. Each request lists the tokens it adds beyond Design 1.
 - **Entry states** (used in Designs 8, 10, 11): *unsaved* (typing not yet autosaved), *changed since live*, *in review* (part of an open save), *draft* (never leaves this computer). The word "unpublished" is not used.
 - **Check names**: criteria are shown with number and name, e.g. "4 · horizontal overflow" (02 §4.3).
-- Light and dark modes for every frame (Figma Variables modes -> `[data-theme]`). *Confirmed by the user, 2026-12-24 (`planning/figma/design-decisions/01.md`, decision 2); it was a PROPOSAL.*
+- **Light and dark** (*confirmed 2026-12-24, amended by DEC-34*): every colour is a variable with a Light and a Dark value. Each design draws its main screen in dark at every required size; other states are drawn in dark only where they differ by more than colour.
+- **Choosing the mode** (*DEC-34*): the published site and the editor follow the system setting, and each has a switch: System, Light, Dark. `[data-theme="light"]` or `[data-theme="dark"]` on the root overrides the system setting.
 
 ---
 
@@ -29,12 +30,12 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 ## 2. Blog entry reader: layout, title, subtitle, body, notes list (I1)
 - **Purpose**: the main published view.
 - **Traces to**: B1, AN7, AN9, A5, A7 (header fields shown).
-- **Frames**: entry with side margin (laptop, tablet landscape); entry with notes list after the body (tablets portrait, phones); entry with no annotations; entry with 1 and with 12 notes; very long note; header with tags and series/part line.
-- **Components**: page header (title, subtitle, date, tags, and the `header` slot where contributions such as the feed link appear; see Design 22); article body (paragraph, h2-h4, lists, blockquote, link, table); margin notes column / notes list; note (number, text, toggle, back-link); site footer (with the `footer` slot).
+- **Frames**: entry with side margin (laptop, tablet landscape); entry with notes list after the body (tablets portrait, phones); entry with no annotations; entry with 1 and with 12 notes; very long note; header with tags and series/part line; *(DEC-34)* entry with the contents list under the title; side contents at rest and open, with notes in the right margin; an entry with fewer than two sections (no side contents); the light/dark switch, closed and open.
+- **Components**: page header (title, subtitle, date, tags, and the `header` slot where contributions such as the feed link appear; see Design 22); article body (paragraph, h2-h4, lists, blockquote, link, table, divider); margin notes column / notes list; note (number, text, toggle, back-link); site footer (with the `footer` slot); *(DEC-34)* contents list, under the title, only when the writer added it; side contents at the left edge, on every entry with two or more sections; light/dark switch (System, Light, Dark), which every published page carries, so Designs 16 and 21 reuse it.
 - **States**: note default, hover (no behaviour, AN10), focus, active (focused note), pressed toggle; back-link states.
-- **Interactions**: highlight how the notes column sits level with its text and what happens when notes would overlap vertically (stack, push down, or scroll; you decide, show it).
-- **Responsive**: V7; mark the breakpoint where the margin collapses to a list below the body.
-- **Accessibility**: DOM order is body then notes (single-column order must work); heading hierarchy; tab order is numbers in text order, then notes.
+- **Interactions**: highlight how the notes column sits level with its text and what happens when notes would overlap vertically (stack, push down, or scroll; you decide, show it). *(DEC-34)* Side contents: lines at rest; pointing at it or reaching it with the keyboard shows the section titles; choosing one scrolls to the section; the current section is marked. Show what a tap does on touch screens of 1024px and wider, where nothing can point.
+- **Responsive**: V7; mark the breakpoint where the margin collapses to a list below the body. *(DEC-34)* The side contents shows at 1024px and wider.
+- **Accessibility**: DOM order is body then notes (single-column order must work); heading hierarchy; tab order is numbers in text order, then notes. *(DEC-34)* Both contents are `nav` landmarks with their own names ("Contents", "Sections"), made of plain links. Only marking the current section needs a script. With `prefers-contrast: more` the side contents rests at full strength.
 - **Tokens**: `--site-note-width`, `--site-note-gap`, `--site-note-color-*`, `--site-note-active-*` (marks note without dimming others, AN18).
 
 ## 3. Annotation number markers and focus/dim mode (I1)
@@ -94,14 +95,15 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 
 ## 8. Editor app shell and navigation (I1)
 - **Purpose**: host UI around every module editor.
-- **Traces to**: E1, E5, G6, DEC-5.
-- **Frames**: shell with left navigator, central editor, right panel (notes or properties), preview pane toggle, bottom status bar; collapsed navigator; tablet portrait layout; loading; server-unreachable banner; signed-out; persistent notice "Setup permissions still granted" (links to Design 27).
-- **Components**: top bar (site name, Save button, save status, account menu), navigator panel, tab strip for open entries, resizable splitter, side panel, status bar, toast, dialog, banner, command menu (**PROPOSAL**).
-- **States**: standard; unsaved changes; saving; save in review (checks running); offline/server down; toast success/error.
-- **Interactions**: open entry from navigator; toggle preview; resize panels; keyboard shortcut overlay.
-- **Responsive**: V7 optional; laptop, 1280, 768 required.
-- **Accessibility**: landmarks, skip link, focus order, splitter keyboard operable.
-- **Tokens**: `--ed-color-*` (surface, surface-raised, text, border, accent, danger, warning, success), `--ed-space-*`, `--ed-radius-*`, `--ed-font-*`, `--ed-panel-width-*`, `--ed-z-*`.
+- **Traces to**: E1, E5, G6, DEC-5, DEC-34.
+- **Frames** (*replaced by DEC-34*): writing (light and dark); empty entry; Markdown pane open; Markdown that can't be read; a note in focus, beside the text and in the panel below it, with and without the Markdown pane; selection menu, and its "…"; insert row; contents list under the title; side contents open; top bar faded while typing; "…" menu; account menu; light/dark choice; shortcuts; preview; checking, published, publish failed; undo toast; connection lost; loading; signed out; persistent notice "Setup permissions still granted" (links to Design 27).
+- **Components** (*replaced by DEC-34*): top bar (site name, which links to the entries page of Design 11; Markdown switch; save status; "…" menu; account menu), side contents, banner, toast, dialog, tooltip, light/dark choice. The "…" menu holds Publish, Preview, Properties, Shortcuts and the word count. There is no navigator panel, tab strip, command menu, side panel, splitter, status bar or Save button.
+- **Parts that depend on the module** (*DEC-34*): the Markdown switch, side contents, notes and word count belong to the blog editor (Designs 12 and 13). The shell shows them only for an entry whose module editor offers them; other modules get the same bar without them.
+- **States** (*replaced by DEC-34*): Saving…, Saved, Not saved, Checking…, Live; changes waiting to be published (a dot on "…", also in its accessible name); bar faded; connection lost; loading; signed out; toast success/error.
+- **Interactions** (*replaced by DEC-34*): the site name opens the entries page; ⌘K (Ctrl K) opens the "…" menu, also with text selected, and Esc returns to the cursor or selection; the Markdown switch opens the pane; the bar's contents and the side contents fade while typing and return on mouse movement, a tap, Esc, keyboard focus or a problem; Preview replaces the editor (Design 14); `?` outside a text field opens the shortcuts. The Markdown switch and the light/dark choice are remembered.
+- **Responsive** (*amended by DEC-34*): V7 optional; laptop, 1280, 768 required. The Markdown pane takes 40% of the width from 1400px and half below that; below 1024px it replaces the visual editor. Notes sit beside the text when the visual editor is 850px wide or more; otherwise they get their own panel below it.
+- **Accessibility** (*amended by DEC-34*): landmarks, skip link, focus order; the switch is `role=switch`; targets are 44px below 1024px.
+- **Tokens** (*amended by DEC-34*): `--ed-color-*` (bg, surface, surface-raised, surface-inverse, surface-inverse-hover, on-inverse, on-inverse-active, on-accent, scrim, text, text-muted, text-dimmed, text-dimmed-more, link-dimmed, link-dimmed-more, border, accent, danger, warning, success), `--ed-space-*` with `--ed-space-line`, `--ed-size-*`, `--ed-width-*`, `--ed-opacity-{rest,faded}`, `--ed-radius-*`, `--ed-font-*`, `--ed-text-{control,title}`, `--ed-leading-{heading,h2,h3,code,source}`, `--ed-z-*`, `--ed-bp-*`. `surface` is the Markdown pane's background; the bar and the notes use `bg`. `--ed-panel-width-*` is dropped.
 
 ## 9. Onboarding walkthrough (I1)
 - **Purpose**: first run, from nothing to a working repo and live site.
@@ -114,12 +116,12 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
 - **Accessibility**: live region announcing step status; errors tied to fields; no timeouts hiding information.
 - **Tokens**: `--ed-step-*`, status colours via danger/warning/success roles.
 
-## 10. Save and publish flow, failed checks, Discard and recover (I1)
-- **Purpose**: P3, DEC-13 and DEC-14 D10–D13: from pressing Save to a live page, or to a clear failure.
+## 10. Publish flow, failed checks, Discard and recover (I1)
+- **Purpose**: P3, DEC-13 and DEC-14 D10–D13: from choosing Publish to a live page, or to a clear failure. *DEC-34: the interface says "Publish" where the other documents say "Save" (P2). "Saved" in the interface means autosaved on this computer.*
 - **Traces to**: P3, P5, P6, P7, R7, DEC-11, DEC-12, DEC-13, DEC-14 D9–D13, D15.
 - **Frames**:
-  - **Save button** states.
-  - **Save dialog**: changed entries; **live entries that go offline** because they are now drafts; a count of drafts and unused files that stay on this computer; warnings: **photo location/camera data** (per image: what was found, e.g. GPS position or camera serial, with **Strip** and **Keep**, plus "Strip all"; *DEC-19, spike S12:* **author credit** such as Artist or Copyright listed on its own row with an unticked box, kept unless ticked), large files; (no excerpt results in iteration 1, DEC-15); and the **public notice**: "Saving publishes this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard." (private-repo variant without "public"). No commit-message field: the message is generated.
+  - **Publish** in the "…" menu (Design 8): its states, including "Nothing to publish".
+  - **Publish dialog**: changed entries; **live entries that go offline** because they are now drafts; a count of drafts and unused files that stay on this computer; warnings: **photo location/camera data** (per image: what was found, e.g. GPS position or camera serial, with **Strip** and **Keep**, plus "Strip all"; *DEC-19, spike S12:* **author credit** such as Artist or Copyright listed on its own row with an unticked box, kept unless ticked), large files; (no excerpt results in iteration 1, DEC-15); and the **public notice**: "Publishing sends this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard." (private-repo variant without "public"). No commit-message field: the message is generated.
   - **Local pre-flight**: progress "checking N pages at 7 widths in this browser"; *DEC-19, spike S08:* a **paused** state while the editor's tab is in the background ("Checks paused: keep this tab in front to finish"), resuming when the tab returns; **local results panel** (findings by page × width × criterion, advisory items marked, "only checked in this browser" note) with **Keep editing** (default) and **Push anyway**, which opens a **confirmation step** ("Push anyway?" with what was found, then Confirm / Cancel; DEC-15); all-clear variant that continues automatically.
   - **Progress sheet**: build, local checks, commit, push, pull request, checks **per engine with shard progress** (e.g. "WebKit 3 of 8"), merging, deploying, live.
   - **Success**: link to the live page, time.
@@ -127,54 +129,60 @@ Revised 2026-12-11 in the resolution pass (DEC-14): Designs 9, 10, 11, 12, 13, 1
   - **Discard confirmation**: "N entries return to their live versions; M new entries are removed from this computer. You can restore them for 30 days. The version you pushed stays visible in the closed pull request on GitHub."
   - **Recently discarded** list (date, entries, days left) with preview and **Restore**; restore conflict (entry changed since: mine / theirs / merge); restored toast.
   - **Couldn't complete** (checks never started, timed out, deploy or live step didn't finish) with reason, run link and **Run again**.
-  - Re-save after fix; network failure while saving.
-- **Components**: primary save button with status badge, save dialog sections, metadata warning row with Strip/Keep, public notice block, progress stepper with sub-rows, result grid with page and engine filters, failure card with screenshot or text fallback, local results panel, confirm dialog, discarded-saves list, toast.
+  - Publishing again after a fix; network failure while publishing.
+- **Components**: Publish menu item with its states, publish dialog sections, metadata warning row with Strip/Keep, public notice block, progress stepper with sub-rows, result grid with page and engine filters, failure card with screenshot or text fallback, local results panel, confirm dialog, recently discarded list, toast.
 - **States**: idle; unsaved; changed since live; building; local checks; local findings; pushing; checks running; passed; live; failed; couldn't complete; discarded; restored; error.
-- **Interactions**: prototype the happy path; local findings -> keep editing; local findings -> push anyway -> confirm; CI failure -> keep editing -> resave -> pass; CI failure -> discard -> restore. Cancelling once pushed is not offered (say so in a note).
+- **Interactions**: prototype the happy path; local findings -> keep editing; local findings -> push anyway -> confirm; CI failure -> keep editing -> publish again -> pass; CI failure -> discard -> restore. Cancelling once pushed is not offered (say so in a note).
 - **Responsive**: laptop and tablet.
 - **Accessibility**: progress announced via live region; results not colour-only (icon and text); table semantics for the grid; screenshots have text alternatives (page, viewport, criterion).
 - **Tokens**: `--ed-check-{pass,fail,pending,waived,advisory}-*`, `--ed-notice-public-*`.
 
-## 11. Site and entry navigator, paths and entry headers (I1)
-- **Purpose**: browse `_source/` and edit entry metadata.
+## 11. Entries page, paths and entry headers (I1)
+- **Purpose**: find, start and organize entries in `_source/`, and edit entry metadata. *DEC-34: a page of its own, opened from the site name in the top bar; it was a navigator panel.*
 - **Traces to**: R4, A2, A7, M3, DEC-14 D9.
-- **Frames**: tree with folders and entries (module type icon, entry state: unsaved, changed since live, in review, draft); path editor ("new entry at path/to/entry"), conflict (path exists); move/rename dialog with reference-warning; empty site; search; entry header editor (title, subtitle, date, tags, `series`, `part`, **Draft switch** "Draft: stays on this computer and is never published", free-form key/value rows, null fields shown as empty); Draft switch on a **live** entry with the note "Turning this on takes the page off the site at the next Save".
-- **Components**: tree item with state badge, breadcrumb, path input with validation, new-entry menu (by module), key/value row editor, tag chips input, draft switch, context menu.
-- **States**: standard; selected; drag-over; renaming; empty; loading; error (invalid path).
-- **Interactions**: create, rename, move, delete with warning about incoming references; add custom key; mark as draft.
-- **Responsive**: laptop, tablet landscape and portrait (drawer).
-- **Accessibility**: tree role with arrow-key navigation; drag alternatives; state badges have text.
-- **Tokens**: `--ed-tree-*`, `--ed-chip-*`, `--ed-state-{unsaved,changed,review,draft}`.
+- **Frames** (*amended by DEC-34*): entries page with posts and drafts (module type icon, entry state: unsaved, changed since live, in review, draft), showing how folders appear; the site's home page (the root entry) in the list; new entry with path editor ("new entry at path/to/entry"), conflict (path exists); move/rename dialog with reference-warning; delete with reference-warning; empty site; search, and no results; the way to the site-wide screens (Recently discarded in Design 10, references and site settings in Design 18, modules in Design 19, permissions in Design 27); **Properties**, opened from "…" in an entry: title, subtitle, web address, date, tags, `series`, `part`, **Draft switch** "Draft: stays on this computer and is never published", free-form key/value rows, null fields shown as empty; Draft switch on a **live** entry with the note "Turning this on takes the page off the site the next time you publish".
+- **Components** (*amended by DEC-34*): entry row with state badge, search field, path input with validation, new-entry menu (by module), row menu (move, rename, delete), Properties card, key/value row editor, tag chips input, draft switch.
+- **States**: standard; selected; renaming; empty; loading; no results; error (invalid path).
+- **Interactions**: open, create, rename, move, delete with warning about incoming references; search; add custom key; mark as draft. The top bar's "…" holds only Publish and Shortcuts here.
+- **Responsive**: laptop, tablet landscape and portrait.
+- **Accessibility**: a list or table with headings, or a tree with arrow-key navigation if folders are shown as one; every row action reachable by keyboard; state badges have text.
+- **Tokens**: `--ed-row-*`, `--ed-chip-*`, `--ed-state-{unsaved,changed,review,draft}`.
 
-## 12. Blog editor (Tiptap): canvas, toolbar, math, pictures, code (I1)
+## 12. Blog editor (Tiptap): canvas, menus, Markdown pane, math, pictures, code (I1)
 - **Purpose**: the writing surface.
-- **Traces to**: DEC-6, B1, B2, AN8, AN16, DEC-7, R7, DEC-14 D10.
-- **Frames**: empty entry; entry with title, subtitle, body; toolbar (marks, headings, lists, link, picture, code, math, annotation, citation, transclusion); inline math insert (popover with LaTeX field and live KaTeX preview, error underline); display math edit; picture insert with alt text, **large-file warning** and **location/camera data warning** with Strip/Keep (*DEC-19:* author credit listed separately, kept unless ticked); code block with language; block selection; **atomic-node selection** (formulas, code selected as a unit). The citation, transclusion and excerpt buttons insert constructs defined by **annotation spec draft 3 (approved)**; the excerpt button is iteration 2 (DEC-15), so draw it disabled or omit it.
-- **Components**: toolbar button, toggle button, dropdown, bubble menu on selection, math popover, picture dialog with warning rows, node view chrome (formula, picture, code), slash menu (**PROPOSAL**), drag handle.
-- **States**: toolbar button standard + toggled; disabled when not allowed, with reason tooltip; math valid/error; node selected.
-- **Interactions**: type `$`, edit formula, arrow into and out of a math node; paste.
+- **Traces to**: DEC-6, B1, B2, AN5, AN8, AN16, DEC-7, R7, DEC-14 D10, DEC-34; spec section 4.7 (RT1–RT4).
+- **Frames** (*amended by DEC-34: there is no fixed toolbar*):
+  - empty entry; entry with title, subtitle, body;
+  - **selection menu**: Bold, Italic, Strikethrough, Bulleted list, Numbered list, Link, Add note, Cite, and "…" with Inline code, Formula, Heading, Quote, Clear formatting. It shows only what applies: no lists, Heading, Quote or Cite in the title and subtitle, and no Strikethrough or Cite in notes;
+  - **insert row** on an empty line, from "+" or by typing `/`: Picture, Formula, Code block, Quote, Divider, Transclusion, Contents (until the entry has its list). The excerpt button is iteration 2 (DEC-15) and stays hidden until then;
+  - **Markdown pane**: monospace source with line numbers; note markers as numbered tags and citations as name tags; the front matter folded into one "Properties" line; the block being edited marked on both sides; adding a note or a citation from its selection menu, or by typing `[^` or `[@`; a source that can't be read (the line marked, the message under the pane); an entry that can't be read when it opens (the pane alone, with its diagnostics);
+  - link box; inline math insert (popover with LaTeX field and live KaTeX preview, error underline); display math edit; picture insert with alt text, **large-file warning** and **location/camera data warning** with Strip/Keep (*DEC-19:* author credit listed separately, kept unless ticked); code block with language; block selection; **atomic-node selection** (formulas, code selected as a unit); how a table looks and is edited.
+  - Citation and transclusion insert constructs defined by **annotation spec draft 3 (approved)**.
+- **Components**: selection menu, insert row, round button, tooltip with shortcut, Markdown pane, source tag, link box, math popover, picture dialog with warning rows, node view chrome (formula, picture, code), drag handle.
+- **States**: menu button standard + on; hidden when it doesn't apply; math valid/error; node selected; Markdown in sync / can't be read.
+- **Interactions**: type `$`, edit formula, arrow into and out of a math node; paste; paste a web address over selected words to link them. **Two-way sync** (*DEC-34*): a visual edit updates the Markdown at once; Markdown updates the visual editor after a pause of about 0.3s. While the Markdown can't be read, the visual editor keeps the last version that could and is read-only, so neither side overwrites the other. The Markdown is not reformatted while it has focus. Both sides scroll together.
 - **Responsive**: laptop, tablet.
-- **Accessibility**: toolbar role with roving focus; shortcuts shown in tooltips; errors announced.
-- **Tokens**: `--ed-toolbar-*`, `--ed-editor-{measure,selection,caret}`, `--ed-node-{border,selected}`.
+- **Accessibility**: the selection menu is the toolbar: `role=toolbar` with roving focus, reachable with Alt+F10; the insert row works with arrow keys, Enter and Esc; shortcuts shown in tooltips; errors announced.
+- **Tokens**: `--ed-menu-*`, `--ed-editor-{measure,selection,caret}`, `--ed-node-{border,selected}`, `--ed-source-{tag,line}-*`.
 
-## 13. Annotation authoring and notes panel (I1)
+## 13. Annotation authoring and notes (I1)
 - **Purpose**: create, edit, delete annotations, including crossing spans.
 - **Traces to**: AN1-AN5, AN7, AN12-AN17; spec sections 4.5 and 4.7.
-- **Frames**: select text -> "Add note" bubble; new note in panel being typed; note editor (rich text); span highlighted in text with number at end; **crossing spans** (two highlight colours/patterns; overlapping region); nested spans; span over picture/formula; **selection that starts or ends inside a formula or code**: show how the span **snaps outward** to cover the whole formula or code (spec 4.5), with a brief hint; edit span ends (drag handles) and re-attach; delete with confirm and undo toast; notes panel: ordered list by number, long list, empty ("No notes yet"); focus preview mirroring reader dim mode (same logic); numbering preview (out of order allowed); **raw-source view** for an entry that fails validation (diagnostics list beside the source; this is the only place an orphan note can appear, spec RT4).
-- **Components**: bubble button, notes panel, note card (number, text editor, status, delete), span highlight (single, crossing, nested), span end handles, snap hint, number marker (editor version), validation message, undo toast, raw-source view.
-- **States**: note card default, hover, focus, selected/active (span highlighted in text), editing, invalid, disabled; marker default/hover/focused/active-focus.
-- **Interactions**: click marker <-> note cards cross-highlight; arrow-key movement of span ends; drag reordering is not offered (numbering is computed).
-- **Responsive**: laptop; panel becomes drawer below 1024.
-- **Accessibility**: keyboard path to create and resize spans without a mouse; status announcements.
+- **Frames**: select text -> "Add note" in the selection menu; new note being typed, beside the text and in the panel below it; note editor (rich text); span highlighted in text with number at end; **crossing spans** (two highlight colours/patterns; overlapping region); nested spans; span over picture/formula; **selection that starts or ends inside a formula or code**: show how the span **snaps outward** to cover the whole formula or code (spec 4.5), with a brief hint; edit span ends (drag handles) and re-attach; delete with confirm and undo toast; notes beside the text, level with their phrases; notes in their own panel below the text, up to 40% of the height, ordered by number, long list; editing a note dims the rest of the entry (same logic as the reader, but about 2:1, DEC-34); numbering preview (out of order allowed); an entry that fails validation opens in the **Markdown pane** alone, with its diagnostics (Design 12; this is the only place an orphan note can appear, spec RT4).
+- **Components**: notes column, notes panel below the text, note (number, text editor, status, delete), span highlight (single, crossing, nested), span end handles, snap hint, number marker (editor version), validation message, undo toast.
+- **States**: note default, hover, focus, selected/active (span highlighted in text), editing, invalid, disabled; marker default/hover/focused/active-focus.
+- **Interactions**: click marker <-> note cross-highlight; notes stay closed until a marker is clicked or a note is added, and close with Esc, Enter or a click in the text; Alt+Enter opens the note at the cursor; focusing a note scrolls its phrase into view; arrow-key movement of span ends; drag reordering is not offered (numbering is computed).
+- **Responsive**: laptop, tablet; notes sit beside the text where the visual editor is 850px wide or more, and otherwise in their own panel below it (*DEC-34*).
+- **Accessibility**: keyboard path to create and resize spans without a mouse; status announcements. Text dimmed while a note is edited is about 2:1, a deliberate exception to WCAG 1.4.3: the writer starts it and clears it with Esc or a click, and it is at least 4.5:1 under `prefers-contrast: more` (*DEC-34*).
 - **Tokens**: `--ed-ann-{span-1..4,overlap,handle,marker}` (several distinguishable span treatments).
 
-## 14. Preview pane and diagnostics (I1)
+## 14. Preview and diagnostics (I1)
 - **Purpose**: live render and error reporting.
 - **Traces to**: E5, DEC-1, DEC-10, DEC-14 D6, P4.
-- **Frames**: side-by-side preview; viewport switcher (the V7 sizes) with device frame; preview loading; stale preview; render error (module failed, or over its time budget); diagnostics list (errors, warnings, info) with jump-to-source; inline squiggle examples; empty ("No problems"); validation errors from annotation rules and broken references; **server unreachable**: the preview still renders, but pictures not yet cached show as placeholders with a short note.
-- **Components**: preview frame, viewport selector, reload, diagnostics list item (severity, code, message, location link), inline marker, badge counts, collapsible bottom panel, media placeholder.
+- **Frames**: preview in place of the editor, with "Back to editing" (*DEC-34; it was side by side*); size switcher Phone, Tablet, Laptop, with the width in px behind each and what Laptop does in a narrower window; preview loading; stale preview; render error (module failed, or over its time budget); diagnostics list (errors, warnings, info) with jump-to-source, and where the writer opens it from, since the shell has no side or bottom panel; inline squiggle examples; empty ("No problems"); validation errors from annotation rules and broken references; **server unreachable**: the preview still renders, but pictures not yet cached show as placeholders with a short note.
+- **Components**: preview frame, viewport selector, reload, diagnostics list item (severity, code, message, location link), inline marker, badge counts, media placeholder.
 - **States**: loading, ready, error, server-unreachable (media placeholders); list item hover/focus/selected.
-- **Interactions**: click item scrolls editor to location; switching viewport; open preview in new tab.
+- **Interactions**: click item returns to the editor at the location; switching size; Esc returns to the editor; open preview in new tab.
 - **Responsive**: laptop, tablet.
 - **Accessibility**: severity by icon + text; live region for count.
 - **Tokens**: `--ed-severity-{error,warning,info}-*`, `--ed-preview-frame-*`.
@@ -379,3 +387,15 @@ Applies DEC-14 and the 03-related items of 05 Part B.
 - Design 1, accessibility: dimmed text in annotation focus mode keeps at least 3:1, a deliberate exception to WCAG 1.4.3, and at least 4.5:1 under `prefers-contrast: more`. The focus ring's 3:1 now cites 1.4.11: in the final WCAG 2.2, 2.4.11 is "Focus Not Obscured (Minimum)". Links are always underlined.
 - Design 1, tokens: the list names the tokens added while the design was built.
 - Design 3: the same exception for dimmed text; dimming uses Design 1's dimmed colours for text, and opacity plus partial desaturation for pictures and blocks.
+
+## Revision 2026-12-24 (DEC-34)
+
+- Applies the user's Design 8 decisions (`planning/figma/design-decisions/08.md`) and answers of the same day.
+- Conventions: a dark version of the main screen is enough; the mode follows the system, with a switch on the published site and in the editor.
+- Design 2: contents list, side contents and light/dark switch.
+- Design 8: one top bar with a "…" menu; no navigator, tabs, command menu, side panel, splitter, status bar or Save button.
+- Design 10: "Save" becomes "Publish" in the interface, the public notice included.
+- Design 11: an entries page instead of a navigator panel; the header editor opens as Properties.
+- Design 12: selection menu, insert row (no longer a PROPOSAL) and Markdown pane instead of a toolbar.
+- Design 13: notes beside the text or in a panel below it; dimming of about 2:1 in the editor.
+- Design 14: the preview replaces the editor.
