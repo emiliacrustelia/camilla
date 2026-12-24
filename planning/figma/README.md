@@ -41,7 +41,7 @@ Then run `/figma-checkpoint <NN>`.
   - Variable names map one-to-one to CSS custom properties: `site/color/text` → `--site-color-text`, `ed/space/2` → `--ed-space-2`.
   - The published site uses `--site-*`; the editor and module editors use `--ed-*`. Only semantic tokens reach code; primitives stay in Figma.
   - Please leave no raw hex values in components.
-  - Figma modes become `[data-theme="…"]` selectors. Both modes are wanted for every frame (03 conventions), and Claude builds both.
+  - The published site and the editor follow the system setting, and a switch overrides it through `[data-theme="…"]`. Every colour needs a Light and a Dark value, and Claude builds both modes. Drawing the main screen in dark is enough; draw other states in dark only where they differ by more than colour (03 conventions, DEC-34).
 - **Components:** variants for state (`State=default|hover|focus|active|disabled`), plus the extra states each request lists. Boolean properties for optional parts. Auto layout, so that spacing reads as tokens.
 - **Prototypes:** for the interactions marked in 03 (Designs 3, 4, 6, 9, 10, 13, 27), one flow per interaction, named on the page.
 - **Annotations:** add short Figma notes for behaviour that isn't visible.

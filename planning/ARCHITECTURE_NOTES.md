@@ -431,6 +431,15 @@ These are candidate architectures the user has floated for quick feedback. They 
   - **Floor:** 3:1 (ISO/ANSI minimum for normal vision). Readers with `prefers-contrast: more` get at least 4.5:1.
   - **Pictures** dim by opacity plus partial desaturation (not covered by 1.4.3).
   - **Amends:** 03 Design 1 (accessibility, tokens) and Design 3 (accessibility, tokens), and annotation spec §3.8. The annotation syntax, the reference checker and its cases are unchanged.
+- **DEC-34 (2026-12-24): Design 8 decisions: a Medium-style editor, Publish, contents and light/dark. Decided by the user** (`figma/design-decisions/08.md`, and answers of 2026-12-24).
+  - **Writing UI:** contextual selection and "+" menus instead of a fixed toolbar, and an optional Markdown pane kept in two-way sync through `parse-entry` / `serialize-entry` (RT1–RT4). Amends AN5.
+  - **Shell:** one top bar with a "…" menu. No navigator, tabs, command menu, side panel, status bar or Save button. Entries have a page of their own (Design 11). The preview replaces the editor (Design 14).
+  - **Publish:** the interface's word for Save (amends P2). Publishing is never automatic, because it makes the text public.
+  - **Contents:** a list under the title, only when the writer adds it (`[blog]` `contents = true`), and side contents at the left edge, always, in the editor and on the published page, for entries with two or more sections, at 1024px and wider. Every section heading gets an `id` (spec §3.11).
+  - **Light and dark:** both the published site and the editor follow the system setting, and both have a switch. A dark version of each design's main screen is enough, since every colour is a variable.
+  - **Dimming in the editor:** about 2:1 while a note is edited, and at least 4.5:1 with `prefers-contrast: more`. DEC-33's 3:1 floor holds on the published site.
+  - **Markdown pane:** a tinted surface.
+  - **Amends:** REQUIREMENTS P2 and AN5; 03 conventions and Designs 2, 8, 10, 11, 12, 13 and 14; annotation spec A5, §3.8, §3.11 (new), §4.7 and §7.6; 01 §1.1, §3.2, §6 and §7; 02 J5 and §2.1; 04 M7.
 
 **Design package (2026-12-11):** `design/00-overview.md` indexes 01–06. Decisions D1–D18 were accepted (DEC-14); resolution pass in progress.
 

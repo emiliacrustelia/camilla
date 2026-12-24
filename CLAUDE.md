@@ -9,7 +9,7 @@ Camilla is a personal-website framework. One Rust binary, `camilla`, runs on the
 Authority, highest first. If two sources disagree, the higher one wins, and you raise a CONFLICT (below):
 
 1. `planning/REQUIREMENTS.md`: requirement IDs (G, P, R, E, S, M, W, TR, EX, D, B, AN, A, SEC, X).
-2. `planning/ARCHITECTURE_NOTES.md`: decisions DEC-1 to DEC-33. These are binding, and a later DEC amends an earlier one (DEC-14 holds D1–D18; DEC-15 holds the follow-up confirmations; DEC-16 to DEC-19 hold the spike results of phases 01 to 04; DEC-20 holds the phase 05 doc-review decisions, cited as DEC-20 D1 to D10; DEC-21 holds the phase 06 decisions; DEC-22 holds the phase 07 decisions; DEC-23 holds the phase 08 decisions; DEC-24 holds the phase 08 follow-up on the entry source cap; DEC-25 holds the phase 12 decisions; DEC-26 to DEC-28 hold the phase 09 to 11 decisions, folded after DEC-25; DEC-29 renames the binary and its names from `site-editor` to `camilla`; DEC-30 to DEC-32 hold the phase 13 to 15 decisions; DEC-33 holds Design 1's 3:1 floor for dimmed text).
+2. `planning/ARCHITECTURE_NOTES.md`: decisions DEC-1 to DEC-34. These are binding, and a later DEC amends an earlier one (DEC-14 holds D1–D18; DEC-15 holds the follow-up confirmations; DEC-16 to DEC-19 hold the spike results of phases 01 to 04; DEC-20 holds the phase 05 doc-review decisions, cited as DEC-20 D1 to D10; DEC-21 holds the phase 06 decisions; DEC-22 holds the phase 07 decisions; DEC-23 holds the phase 08 decisions; DEC-24 holds the phase 08 follow-up on the entry source cap; DEC-25 holds the phase 12 decisions; DEC-26 to DEC-28 hold the phase 09 to 11 decisions, folded after DEC-25; DEC-29 renames the binary and its names from `site-editor` to `camilla`; DEC-30 to DEC-32 hold the phase 13 to 15 decisions; DEC-33 holds Design 1's 3:1 floor for dimmed text; DEC-34 holds the Design 8 decisions).
 3. `planning/design/annotation-syntax.md`: the annotation spec, draft 3, approved (DEC-15). Its oracle is `planning/design/annotation_ref/`.
 4. `planning/design/01`–`04`: the design. A PROPOSAL in them is part of the design unless a DEC overrides it.
 5. `planning/design/05-simplifications.md` and `06-fact-check.md`: rationale and corrections.
@@ -45,7 +45,7 @@ Don't load the big docs at session start. Read the sections that a phase prompt 
 - Every UI's structure, layout, states and look come from the **Figma designs**: through the Figma MCP server (`.mcp.json`, server `figma`) using the links in `planning/figma/LINKS.md`, or from exports in `planning/figma/<NN>-<slug>/`. 03 gives each design's number.
 - Styling uses design tokens only: `var(--site-*)` on the published site, `var(--ed-*)` in the editor. No raw colours, font sizes, spacing, radii, shadows or durations in code.
 - If a needed design or state is missing, that's a 🎨 checkpoint: stop and ask. Before the design arrives you may build non-visual parts (state, API clients, tests), but no markup or styling beyond what 03 and the spec define.
-- A PROPOSAL element in 03 (command menu, slash menu, copy button, colour picker) is built only if it appears in the Figma file.
+- A PROPOSAL element in 03 (copy button, colour picker) is built only if it appears in the Figma file.
 
 ## Security rules
 
