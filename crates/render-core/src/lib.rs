@@ -27,6 +27,7 @@ pub mod envelope;
 pub mod excerpt;
 mod index;
 pub mod json;
+pub mod links;
 pub mod markdown;
 pub mod math;
 mod publish;
@@ -500,13 +501,30 @@ impl RenderCore {
     /// `content.markdown` (01 §4.1; [`editor::markdown_html`]): Markdown in a
     /// profile, as HTML; citations are markers in the site's style, their
     /// keys items of `refs` (plan D1).
+    ///
+    /// With a snapshot loaded, a link to one of the author's own entries
+    /// leads from the caller's instance's page, or from the root page
+    /// without one, and a link to no page is reported (spec §7.9).
     pub fn markdown(
-        &self,
+        &mut self,
         src: &str,
         profile: Profile,
         refs: Option<&str>,
     ) -> Result<String, Vec<Diagnostic>> {
-        editor::markdown_html(src, profile, refs, self.citation_style())
+        let style = self.citation_style();
+        let Some(index) = self.index.as_ref() else {
+            return editor::markdown_html(src, profile, refs, style);
+        };
+        let page = self
+            .calls
+            .caller()
+            .and_then(|c| index.by_id_any(c.instance.as_deref()?));
+        let links = links::PageLinks::new(index, page);
+        let out = editor::markdown_html_in(src, profile, refs, style, Some(&links));
+        for d in links.take_notes() {
+            self.calls.note(d);
+        }
+        out
     }
 
     /// `content.annotated` (01 §4.1; spec §3, §7.3): an annotated entry's
@@ -630,7 +648,8 @@ impl RenderCore {
         if doc.anchors.is_empty() {
             return Ok(None);
         }
-        transclude::fragments_json(&doc, self.citation_style())
+        let links = links::PageLinks::of_copy(index, entry);
+        transclude::fragments_json(&doc, self.citation_style(), &links)
     }
 
     /// `build.assemble-page` (01 §3.2, §4.1; phase 12 decision A): the

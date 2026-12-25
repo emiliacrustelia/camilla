@@ -32,16 +32,19 @@ use crate::annotate::segments::{Leaf, Segment, is_text, leaf_of, path_of};
 use crate::annotate::{Doc, PartDoc, ex_dest, tx_dest};
 use crate::cite::{self, Markup};
 use crate::envelope::PartName;
+use crate::links::Links;
 use crate::markdown::{AtomKind, BlockKind, Markdown, NodeKind};
 use crate::sanitize;
 
 /// Anchor `id` of `doc` in the fragment profile (spec §7.1), or `None` when
 /// `doc` has no such anchor. `doc` must have no errors: citations are
-/// formatted with its references.
-pub fn fragment_html(
+/// formatted with its references. `links` resolves the links to the author's
+/// own entries as `doc`'s page does (spec §7.9).
+pub(crate) fn fragment_html(
     doc: &Doc,
     id: &str,
     style: CitationStyle,
+    links: Option<&dyn Links>,
 ) -> Result<Option<String>, Vec<Diagnostic>> {
     let Some(x) = doc.anchors.get(id) else {
         return Ok(None);
@@ -70,7 +73,7 @@ pub fn fragment_html(
     } else {
         None
     };
-    let html = write(doc, part, &segs, cites.as_ref());
+    let html = write(doc, part, &segs, cites.as_ref(), links);
     if !has_html {
         return Ok(Some(html));
     }
@@ -116,7 +119,13 @@ fn segments(part: &PartDoc, range: Range<usize>) -> Vec<Segment> {
     segs
 }
 
-fn write(doc: &Doc, part: &PartDoc, segs: &[Segment], cites: Option<&Markup>) -> String {
+fn write(
+    doc: &Doc,
+    part: &PartDoc,
+    segs: &[Segment],
+    cites: Option<&Markup>,
+    links: Option<&dyn Links>,
+) -> String {
     let md = &part.md;
     let clean = part.clean();
     let derived: BTreeMap<usize, BlockKind> = md.blocks.iter().map(|b| (b.atom, b.kind)).collect();
@@ -136,6 +145,7 @@ fn write(doc: &Doc, part: &PartDoc, segs: &[Segment], cites: Option<&Markup>) ->
         annotated: false,
         cites,
         media: None,
+        links,
     };
     let mut out = String::new();
     let mut k = 0;
@@ -244,7 +254,7 @@ mod tests {
     fn frag(src: &str, id: &str, style: CitationStyle) -> String {
         let doc = analyse(src);
         assert!(!doc.has_errors(), "{:?}", doc.diagnostics);
-        fragment_html(&doc, id, style)
+        fragment_html(&doc, id, style, None)
             .expect("formats")
             .expect("has the anchor")
     }
@@ -265,7 +275,7 @@ mod tests {
         );
         let doc = analyse(&src);
         assert_eq!(
-            fragment_html(&doc, "nope", CitationStyle::Chicago),
+            fragment_html(&doc, "nope", CitationStyle::Chicago, None),
             Ok(None)
         );
     }

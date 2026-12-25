@@ -88,7 +88,7 @@ fn written_at_cap(doc: &Doc, cap: usize) -> (usize, usize) {
     let mut out = Lines::new(&mut html);
     write_header(&views, &mut out);
     write_body(&views, &mut out);
-    write_notes(doc, &budget, &mut out);
+    write_notes(doc, &budget, None, &mut out);
     budget.done(html.len());
     assert!(budget.check().is_err(), "over the cap");
     (html.len(), whole)

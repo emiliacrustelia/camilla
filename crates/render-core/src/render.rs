@@ -23,6 +23,7 @@ use crate::cite::{self, Markup};
 use crate::editor::HeadMeta;
 use crate::envelope::PartName;
 use crate::excerpt::Captures;
+use crate::links::{Link, Links};
 use crate::markdown::{self, Align, AtomKind, BlockKind, Markdown, NodeKind};
 use crate::unicode::{is_py_space, py_strip};
 
@@ -213,6 +214,10 @@ pub(crate) trait Embeds {
     fn image_size(&self, _src: &str) -> Option<(u32, u32)> {
         None
     }
+    /// The page's links to the author's own entries (spec §7.9).
+    fn links(&self) -> Option<&dyn Links> {
+        None
+    }
 }
 
 /// The opening tag of the article.
@@ -301,7 +306,8 @@ fn render_capped(
     budget.done(a.header.len());
     write_body(&views, &mut Lines::new(&mut a.body));
     budget.done(a.body.len());
-    write_notes(doc, &budget, &mut Lines::new(&mut a.notes));
+    let links = site.and_then(Embeds::links);
+    write_notes(doc, &budget, links, &mut Lines::new(&mut a.notes));
     budget.done(a.notes.len());
     write_cites(
         markup.as_ref(),
@@ -345,7 +351,7 @@ fn render_html_capped(
     out.line().push_str(ARTICLE_OPEN);
     write_header(&views, &mut out);
     write_body(&views, &mut out);
-    write_notes(doc, &budget, &mut out);
+    write_notes(doc, &budget, site.and_then(Embeds::links), &mut out);
     if let Some(m) = &markup {
         for l in m.list.iter().chain(&m.bibliography) {
             if budget.passed(out.len()) {
@@ -380,6 +386,7 @@ fn views<'a>(
         .map(|p| {
             let mut v = View::new(p, doc, annotated, budget);
             v.media = site;
+            v.links = site.and_then(Embeds::links);
             // Citations and excerpts are only in the body (E-EMBED-PART).
             if p.name == PartName::Body {
                 v.cites = cites;
@@ -417,7 +424,7 @@ fn write_body(views: &[View<'_>], out: &mut Lines<'_>) {
 }
 
 /// `<aside class="ann-notes">`; nothing without annotations.
-fn write_notes(doc: &Doc, budget: &Budget, out: &mut Lines<'_>) {
+fn write_notes(doc: &Doc, budget: &Budget, links: Option<&dyn Links>, out: &mut Lines<'_>) {
     if doc.ann.is_empty() {
         return;
     }
@@ -431,7 +438,7 @@ fn write_notes(doc: &Doc, budget: &Budget, out: &mut Lines<'_>) {
         let n = doc.numbers.get(&id).copied().unwrap_or_default();
         let note = doc
             .note(&id)
-            .map(|x| note_html(&x.md, &x.content, None, &BTreeMap::new()))
+            .map(|x| note_html(&x.md, &x.content, None, &BTreeMap::new(), links))
             .unwrap_or_default();
         let _ = write!(
             out.line(),
@@ -464,11 +471,12 @@ fn write_notes(doc: &Doc, budget: &Budget, out: &mut Lines<'_>) {
 
 /// A note's rich text (spec §1.5, §3.2): inline elements, no segments.
 /// `content.markdown` passes its citations' markup and groups.
-pub fn note_html(
+pub(crate) fn note_html(
     md: &Markdown,
     text: &str,
     cites: Option<&Markup>,
     groups: &BTreeMap<usize, usize>,
+    links: Option<&dyn Links>,
 ) -> String {
     let mut segs: Vec<Segment> = Vec::new();
     let mut i = 0;
@@ -498,6 +506,7 @@ pub fn note_html(
         annotated: false,
         cites,
         media: None,
+        links,
     };
     let mut out = String::new();
     r.run(&mut out, 0..segs.len());
@@ -508,12 +517,19 @@ pub fn note_html(
 /// `content.markdown`), with its citations' markup. In the fragment profile
 /// (`tx_ref`) a transclusion is `p.tx-ref`, as in an anchor's fragment
 /// (spec §7.1).
-pub fn plain_html(part: &PartDoc, inline: bool, cites: Option<&Markup>, tx_ref: bool) -> String {
+pub(crate) fn plain_html(
+    part: &PartDoc,
+    inline: bool,
+    cites: Option<&Markup>,
+    tx_ref: bool,
+    links: Option<&dyn Links>,
+) -> String {
     let doc_numbers = BTreeMap::new();
     let unlimited = Budget::unlimited();
     let mut v = View::bare(part, &doc_numbers, &unlimited);
     v.cites = cites;
     v.tx_ref = tx_ref;
+    v.links = links;
     let mut out = String::new();
     if inline {
         v.inline_all(&mut out);
@@ -560,6 +576,8 @@ struct View<'a> {
     site: Option<&'a dyn Embeds>,
     /// The loaded site, which sizes pictures (every part; R7).
     media: Option<&'a dyn Embeds>,
+    /// The page's links to the author's own entries (every part; spec §7.9).
+    links: Option<&'a dyn Links>,
 }
 
 impl<'a> View<'a> {
@@ -631,6 +649,7 @@ impl<'a> View<'a> {
             tx_ref: false,
             site: None,
             media: None,
+            links: None,
         }
     }
 
@@ -651,6 +670,7 @@ impl<'a> View<'a> {
             annotated: self.annotated,
             cites: self.cites,
             media: self.media,
+            links: self.links,
         }
     }
 
@@ -1080,6 +1100,8 @@ struct Inline<'a> {
     cites: Option<&'a Markup>,
     /// The loaded site, which sizes pictures (R7).
     media: Option<&'a dyn Embeds>,
+    /// The page's links to the author's own entries (spec §7.9).
+    links: Option<&'a dyn Links>,
 }
 
 impl Inline<'_> {
@@ -1138,18 +1160,33 @@ impl Inline<'_> {
         }
     }
 
+    /// The `href` of a link to `dest`, or `None` when it leads to no page
+    /// on the site (spec §7.9); as written without a loaded site.
+    fn href<'d>(&self, dest: &'d str) -> Option<std::borrow::Cow<'d, str>> {
+        match self.links.map(|l| l.resolve(dest)) {
+            None | Some(Link::AsWritten) => Some(dest.into()),
+            Some(Link::To(url)) => Some(url.into()),
+            Some(Link::Gone) => None,
+        }
+    }
+
     fn open_tag(&self, n: usize) -> String {
         match self.md.nodes.get(n).map(|x| &x.kind) {
             Some(NodeKind::Strong) => "<strong>".to_owned(),
             Some(NodeKind::Emphasis) => "<em>".to_owned(),
             Some(NodeKind::Strikethrough) => "<del>".to_owned(),
             Some(NodeKind::Link(link)) => {
+                let Some(href) = self.href(&link.dest) else {
+                    // The words stay without a link, and the element keeps
+                    // its place (spec §7.9). Its title told of the target.
+                    return "<a>".to_owned();
+                };
                 let title = if link.title.is_empty() {
                     String::new()
                 } else {
                     format!(" title=\"{}\"", esc(&link.title))
                 };
-                format!("<a href=\"{}\"{title}>", esc(&link.dest))
+                format!("<a href=\"{}\"{title}>", esc(&href))
             }
             _ => String::new(),
         }
@@ -1235,7 +1272,10 @@ impl Inline<'_> {
                 } else {
                     format!("mailto:{url}")
                 };
-                format!("<a href=\"{}\">{}</a>", esc(&href), esc(url))
+                match self.href(&href) {
+                    Some(href) => format!("<a href=\"{}\">{}</a>", esc(&href), esc(url)),
+                    None => format!("<a>{}</a>", esc(url)),
+                }
             }
             // Raw HTML passes through (01 §3.2 steps 1 and 7 check it).
             AtomKind::InlineHtml => self.md.unprefixed(self.clean, i, slice).into_owned(),
@@ -1403,7 +1443,7 @@ pub fn page_meta(doc: &Doc) -> HeadMeta {
 }
 
 mod fragment;
-pub use fragment::fragment_html;
+pub(crate) use fragment::fragment_html;
 
 #[cfg(test)]
 mod tests;
