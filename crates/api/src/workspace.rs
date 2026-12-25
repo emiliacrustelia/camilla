@@ -599,6 +599,14 @@ impl Workspace {
                 let text = obj.as_ref().and_then(|o| std::str::from_utf8(&o.body).ok());
                 match (text, obj.as_ref()) {
                     (Some(text), Some(o)) => {
+                        // The text the view has already: only the version is
+                        // news (a load doesn't know it).
+                        if let Some(e) = next.entries.get_mut(path)
+                            && e.source == text
+                        {
+                            e.etag.clone_from(&o.meta.etag);
+                            continue;
+                        }
                         let p = self.parse(text.to_owned()).await?;
                         let state = entry_state(text.to_owned(), o.meta.etag.clone(), p);
                         diagnostics.push(json!({
@@ -641,6 +649,7 @@ impl Workspace {
             ops.push(next.files_op());
         }
         if ops.is_empty() {
+            *view = next;
             return Ok(());
         }
         let delta = serde_json::to_vec(&json!({ "version": 1, "ops": ops }))

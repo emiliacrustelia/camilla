@@ -12,7 +12,10 @@
 //! - **Order:** copy the media, write the entry, delete the old entry if it
 //!   is still the version read, delete the old media. A step that fails
 //!   before the old entry is gone undoes the ones before it, so there is
-//!   always one whole entry. An old file that changed meanwhile stays.
+//!   always one whole entry. An error doesn't show that nothing happened, so
+//!   the old entry is looked for before anything is undone: when it is gone,
+//!   the copy is the entry, and when the store can't say, both stay. An old
+//!   file that changed meanwhile stays.
 //!
 //! Every read and write is the store's, by [`Key`], which refuses links and
 //! names that differ only in case (04 M8).
@@ -23,7 +26,7 @@ use std::fmt;
 use bytes::Bytes;
 use model::header_edit::{self, HeaderEditError};
 use model::media_ref::{address_of, is_markdown, resolve};
-use model::{EntryId, EntryLocation, EntryPath, Header, excerpt_files, fold, in_drafts_folder};
+use model::{EntryId, EntryLocation, EntryPath, excerpt_files, fold, in_drafts_folder};
 use serde_json::Value;
 use store::{ETag, Key, Precondition, Store};
 
@@ -96,13 +99,28 @@ impl From<HeaderEditError> for MoveError {
     }
 }
 
-/// A move that failed, and the files it couldn't take back.
+/// A move that failed, and the copies that are still there.
 #[derive(Debug)]
 pub struct Failed {
     /// Why it failed.
     pub why: MoveError,
-    /// Copies that are still there although the move was undone.
+    /// Copies that couldn't be taken back or, with `unsure`, weren't.
     pub left: Vec<Key>,
+    /// The store couldn't say whether the original is gone, so the copy is
+    /// kept: it may be the only one (04 M8).
+    pub unsure: bool,
+}
+
+impl Failed {
+    /// A failure after which the original is still there; `left` couldn't
+    /// be taken back.
+    pub fn undone(why: MoveError, left: Vec<Key>) -> Self {
+        Self {
+            why,
+            left,
+            unsure: false,
+        }
+    }
 }
 
 impl fmt::Display for Failed {
@@ -119,16 +137,38 @@ impl std::error::Error for Failed {
 
 impl From<MoveError> for Failed {
     fn from(why: MoveError) -> Self {
-        Self {
-            why,
-            left: Vec::new(),
-        }
+        Self::undone(why, Vec::new())
+    }
+}
+
+/// A file that wasn't deleted, as far as the store can say.
+#[derive(Debug)]
+pub struct NotDeleted {
+    /// The store's error.
+    pub why: store::Error,
+    /// The store can't say whether the file is still there.
+    pub unsure: bool,
+}
+
+/// Deletes a file. An error of the store doesn't show that nothing happened:
+/// it may come after the file is gone, for example when the folder can't be
+/// synced. So the file is looked for, and one that is gone, by this step or
+/// by someone else, counts as deleted (04 M8).
+pub async fn delete(store: &dyn Store, key: &Key, pre: Precondition) -> Result<(), NotDeleted> {
+    let Err(why) = store.delete(key, pre).await else {
+        return Ok(());
+    };
+    match store.head(key).await {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) => Err(NotDeleted { why, unsure: false }),
+        Err(_) => Err(NotDeleted { why, unsure: true }),
     }
 }
 
 /// The addresses of the files an entry shows, from its model
-/// (docs/dev/entry-model.md): its pictures in every part, its header's
-/// `image`, and the files of its stored excerpts, as they are written.
+/// (docs/dev/entry-model.md): its pictures in every part, the texts of its
+/// header that can name a file (`image`, and those a module may ask for),
+/// and the files of its stored excerpts, as they are written.
 pub fn references(model: &Value) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     pictures(model, &mut |src| {
@@ -136,10 +176,8 @@ pub fn references(model: &Value) -> BTreeSet<String> {
         None
     });
     let text = |key: &str| model.get(key).and_then(Value::as_str);
-    if let Some((Header { image: Some(i), .. }, _)) =
-        text("front_matter").and_then(|fm| Header::parse(fm).ok())
-    {
-        out.insert(i);
+    if let Some(names) = text("front_matter").and_then(|fm| header_edit::file_names(fm).ok()) {
+        out.extend(names);
     }
     if let Some(files) = text("excerpts").and_then(|x| excerpt_files::read(x).ok()) {
         out.extend(files);
@@ -206,18 +244,9 @@ fn within<'f>(folder: &str, file: &'f str) -> Option<&'f str> {
 }
 
 impl Shows<'_> {
-    /// Its addresses for `file`, a repository path: those that name it,
-    /// ignoring case as some file systems do. For an entry with errors, the
-    /// file's own address when the text has it.
-    fn addresses(&self, file: &str) -> Vec<String> {
-        let key = fold(file);
-        if let Some(refs) = self.references {
-            return refs
-                .iter()
-                .filter(|r| resolve(self.file, r).is_some_and(|f| fold(&f) == key))
-                .cloned()
-                .collect();
-        }
+    /// The address of `file`, a repository path, when the entry has errors
+    /// and its text has that address.
+    fn guessed(&self, file: &str) -> Vec<String> {
         within(folder(self.file), file)
             .map(|f| (f, address_of(f)))
             .filter(|(f, a)| self.source.contains(f) || self.source.contains(a.as_str()))
@@ -390,6 +419,9 @@ pub struct Site<'a> {
     pub others: &'a [Shows<'a>],
     /// The site's default image (`_source/…`).
     pub default_image: Option<&'a str>,
+    /// Something that may use any of the files can't be read: the config, or
+    /// an entry. Then every original stays.
+    pub unsure: bool,
 }
 
 /// Plans the move of `entry` to `to`. Reads only sizes and versions.
@@ -424,13 +456,26 @@ pub async fn plan(
         .map(|f| fold(&f))
         .collect();
     let from_draft = in_drafts_folder(entry.file);
+    // The entry's own addresses, by the file each names.
+    let mut own: BTreeMap<String, Vec<&String>> = BTreeMap::new();
+    for r in entry.references.into_iter().flatten() {
+        if let Some(f) = resolve(entry.file, r) {
+            own.entry(fold(&f)).or_default().push(r);
+        }
+    }
     let mut names = Names::read(store, &to_folder).await?;
     let mut given = BTreeSet::new();
     for file in site.files {
         let Some(name) = within(from_folder, file) else {
             continue;
         };
-        let addresses = entry.addresses(file);
+        let addresses = match entry.references {
+            Some(_) => own
+                .get(&fold(file))
+                .map(|a| a.iter().map(|a| (*a).clone()).collect())
+                .unwrap_or_default(),
+            None => entry.guessed(file),
+        };
         if !to.takes(name) || (addresses.is_empty() && !from_draft) || is_other_media(file) {
             continue;
         }
@@ -479,7 +524,8 @@ pub async fn plan(
             to: key,
             etag,
             there,
-            keep: (entry.references.is_none() && !from_draft)
+            keep: site.unsure
+                || (entry.references.is_none() && !from_draft)
                 || site.default_image.is_some_and(|d| fold(d) == fold(file))
                 || used.contains(&fold(file))
                 || site.others.iter().any(|o| o.may_show(file)),
@@ -511,11 +557,15 @@ impl Plan {
             *model = new;
         }
         let text = |m: &Value, key: &str| m.get(key).and_then(Value::as_str).map(str::to_owned);
-        if let Some(fm) = text(model, "front_matter")
-            && let Some(image) = Header::parse(&fm).ok().and_then(|(h, _)| h.image)
-            && let Some(new) = new_address(&image)
-        {
-            model["front_matter"] = header_edit::set_image(&fm, &new)?.into();
+        // The header holds addresses, as the pictures do; the excerpts plain
+        // names.
+        let names: BTreeMap<String, String> = self
+            .renamed
+            .keys()
+            .filter_map(|old| Some((old.clone(), new_address(old)?)))
+            .collect();
+        if let Some(fm) = text(model, "front_matter") {
+            model["front_matter"] = header_edit::rename_files(&fm, &names)?.into();
         }
         if let Some(excerpts) = text(model, "excerpts") {
             model["excerpts"] = excerpt_files::rename(&excerpts, &self.renamed)?.into();
@@ -564,12 +614,49 @@ fn changed(key: &Key) -> MoveError {
     MoveError::Changed(k.strip_prefix("workspace/").unwrap_or(k).to_owned())
 }
 
-/// Copies one file and says what was written.
-async fn copy_one(store: &dyn Store, m: &Medium) -> Result<Option<(Key, ETag)>, MoveError> {
+/// Writes a new file and adds it to `written`, also when the store reports
+/// an error after the file is there: the caller takes back what it finds in
+/// the list.
+async fn write_new(
+    store: &dyn Store,
+    key: &Key,
+    body: Bytes,
+    written: &mut Vec<(Key, ETag)>,
+) -> store::Result<ETag> {
+    let e = match store
+        .put(key, body.clone(), Precondition::IfNoneMatch)
+        .await
+    {
+        Ok(etag) => {
+            written.push((key.clone(), etag.clone()));
+            return Ok(etag);
+        }
+        Err(e) => e,
+    };
+    let not_ours = matches!(
+        e,
+        store::Error::PreconditionFailed { .. } | store::Error::CaseCollision { .. }
+    );
+    if !not_ours
+        && let Ok(Some(now)) = store.get(key).await
+        && now.body == body
+        && let Some(etag) = now.meta.etag
+    {
+        written.push((key.clone(), etag));
+    }
+    Err(e)
+}
+
+/// Copies one file and adds it to `written`.
+async fn copy_one(
+    store: &dyn Store,
+    m: &Medium,
+    written: &mut Vec<(Key, ETag)>,
+) -> Result<(), MoveError> {
     if m.there {
         let now = store.head(&m.to).await?.and_then(|m| m.etag);
         return if now.as_ref() == Some(&m.etag) {
-            Ok(None)
+            Ok(())
         } else {
             Err(changed(&m.to))
         };
@@ -578,11 +665,8 @@ async fn copy_one(store: &dyn Store, m: &Medium) -> Result<Option<(Key, ETag)>, 
     if object.meta.etag.as_ref() != Some(&m.etag) {
         return Err(changed(&m.from));
     }
-    match store
-        .put(&m.to, object.body, Precondition::IfNoneMatch)
-        .await
-    {
-        Ok(etag) => Ok(Some((m.to.clone(), etag))),
+    match write_new(store, &m.to, object.body, written).await {
+        Ok(_) => Ok(()),
         Err(store::Error::PreconditionFailed { .. }) => Err(changed(&m.to)),
         Err(e) => Err(e.into()),
     }
@@ -593,8 +677,7 @@ async fn copy_one(store: &dyn Store, m: &Medium) -> Result<Option<(Key, ETag)>, 
 async fn take_back(store: &dyn Store, written: Vec<(Key, ETag)>) -> Vec<Key> {
     let mut left = Vec::new();
     for (key, etag) in written.into_iter().rev() {
-        if store
-            .delete(&key, Precondition::IfMatch(etag))
+        if delete(store, &key, Precondition::IfMatch(etag))
             .await
             .is_err()
         {
@@ -614,22 +697,15 @@ pub async fn copy(
     let mut written = Vec::new();
     let mut why = None;
     for m in &media {
-        match copy_one(store, m).await {
-            Ok(w) => written.extend(w),
-            Err(e) => {
-                why = Some(e);
-                break;
-            }
+        if let Err(e) = copy_one(store, m, &mut written).await {
+            why = Some(e);
+            break;
         }
     }
     let why = match why {
         Some(why) => why,
-        None => match store
-            .put(&entry.to, entry.text.clone(), Precondition::IfNoneMatch)
-            .await
-        {
+        None => match write_new(store, &entry.to, entry.text.clone(), &mut written).await {
             Ok(etag) => {
-                written.push((entry.to.clone(), etag.clone()));
                 return Ok(Copied {
                     entry,
                     media,
@@ -643,31 +719,32 @@ pub async fn copy(
             Err(e) => e.into(),
         },
     };
-    Err(Failed {
-        why,
-        left: take_back(store, written).await,
-    })
+    Err(Failed::undone(why, take_back(store, written).await))
 }
 
 impl Copied {
     /// Deletes the original: the entry's file, if it is still the version
-    /// read (else the copy is taken back), then each file nothing else uses.
+    /// read, then each file nothing else uses. The copy is taken back only
+    /// when the original is certainly there: once it is gone, by this step
+    /// or by someone else, the copy is the entry (04 M8).
     pub async fn finish(self, store: &dyn Store) -> Result<Moved, Failed> {
+        let from = &self.entry.from;
         let old = Precondition::IfMatch(self.entry.etag.clone());
-        if let Err(e) = store.delete(&self.entry.from, old).await {
-            let why = match e {
-                store::Error::PreconditionFailed { .. } => changed(&self.entry.from),
+        if let Err(NotDeleted { why, unsure }) = delete(store, from, old).await {
+            let why = match why {
+                store::Error::PreconditionFailed { .. } => changed(from),
                 e => e.into(),
             };
-            return Err(Failed {
-                why,
-                left: self.undo(store).await,
+            return Err(if unsure {
+                self.unsure(why)
+            } else {
+                Failed::undone(why, self.undo(store).await)
             });
         }
         let mut left = Vec::new();
         for m in self.media.into_iter().filter(|m| !m.keep) {
             let old = Precondition::IfMatch(m.etag);
-            if store.delete(&m.from, old).await.is_err() {
+            if delete(store, &m.from, old).await.is_err() {
                 left.push(m.from);
             }
         }
@@ -681,6 +758,16 @@ impl Copied {
     /// entry file's version.
     pub fn keep(self) -> ETag {
         self.etag
+    }
+
+    /// The failure of a step after which the original may be gone: the copy
+    /// stays.
+    pub fn unsure(self, why: MoveError) -> Failed {
+        Failed {
+            why,
+            left: self.written.into_iter().map(|(k, _)| k).collect(),
+            unsure: true,
+        }
     }
 
     /// Takes the copy back. Returns what is still there.

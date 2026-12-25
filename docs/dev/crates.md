@@ -74,12 +74,12 @@ Feature doc: `docs/features/entries-and-drafts.md`.
 |---|---|
 | `model::EntryLocation` | An entry file's place: `_source/<path>.md`, or `_source/_drafts/<id>/entry.md`. Its key is the path or `_drafts/<id>`; only the first is an address. `in_drafts_folder` compares without case. |
 | `model::Header::site_fields` | The typed `aliases` and `moved_post`, with `E-HEADER-TYPE`. They aren't well-known fields, so the reference checker's list stays as it is. |
-| `model::header_edit` | Sets or removes one header key in place and reads the result back. |
+| `model::header_edit` | Sets or removes one header key in place, finds the files a header can name (`image` and the modules' own keys) and gives them new names; reads the result back. |
 | `model::media_ref` | What a picture's address names. render-core and the engine's moves share it. |
 | `model::excerpt_files` | The files of stored excerpts' `copy` items, and renaming them in place. |
 | `render-core` `links` | `entry:` links and hand-written addresses (spec §7.9). |
 | `render-core` `address` | Which entry has a claim to an address, for `editor.suggest-address`, `editor.check-address` and `editor.inbound`. |
-| `engine::relocate` | Plans and runs the move of an entry with its files over a `Store`: copy, write the entry, delete the old entry with `If-Match`, delete the old files. It can move an entry to an address, to its draft folder and to the kept deleted entries, and back. The first publish (phase 24) uses the same code. |
+| `engine::relocate` | Plans and runs the move of an entry with its files over a `Store`: copy, write the entry, delete the old entry with `If-Match`, delete the old files. It can move an entry to an address, to its draft folder and to the kept deleted entries, and back. After a store error it looks for the old entry before it undoes anything: the copy stays when the old entry is gone, or when the store can't say. The first publish (phase 24) uses the same code. |
 | `api` `live` | The addresses that are on the site now. Empty until phase 24 fills it, so no address is added to `aliases`. |
 | `api` `deleted` | `state/deleted/<id>/<time>/` with `files/` and `record.json`. The record is written when the copy is complete; a folder without one is a leftover and is removed. Older than 30 days is removed at the service's start and when the list is read. |
 
@@ -90,7 +90,7 @@ The API (01 §6.1). `path` is an entry's address, null for a draft in its folder
 | `GET /entries?q=` | `[{id, path, file, module, group, mark, remembered, errors, title?, draft?}]`. `group` is `draft`, `post` or `page` (the home page). `mark` is null until phase 24. |
 | `POST /entries {module}` | 201 `{id, path: null, file, etag, source}`. A `path` is 400. |
 | `POST /entries/adopt {path or file, module}` | 200 `{id, path, file, etag, source}` |
-| `POST /entries/{id}/move {path, over?}` | 200 `{id, path, file, etag}`. 409 `address` with `{state, entry}`, `state` being `in-use`, `forwards` or `remembered`; the last two go ahead when `over` is that entry's ID. 409 `draft` for a draft. |
+| `POST /entries/{id}/move {path, over?}` | 200 `{id, path, file, etag}`. 409 `address` with `{state, entry}`, `state` being `in-use`, `forwards` or `remembered`; the last two go ahead when `over` is that entry's ID. A draft made by hand at the address then goes to its own folder; it is the entry named, unless the address also forwards to a post. 409 `draft` for a draft. |
 | `POST /entries/{id}/unpublish {force?}` | 200 `{id, path: null, file, etag, remembered}`. 409 `dependents` with `{inbound: [{path, id, title, kind, anchor}]}` unless `force`. |
 | `DELETE /entries/{id}?force=` | 200 `{id, path, deleted-at, days-left}`. 409 `dependents` as above; `If-Match` is checked when sent. |
 | `GET /deleted` | `[{id, title, module, deleted-at, days-left}]`, the latest first; `deleted-at` is in milliseconds since 1970. |
@@ -98,7 +98,8 @@ The API (01 §6.1). `path` is an entry's address, null for a draft in its folder
 
 - Move, Unpublish and Delete answer 400 `home` for the home page. Other refusals: 409 `exists` (a file or entry is in the way), 409 `changed` (try again), 409 `media` (a file is too large or has no free name), 409 `id` (the ID can't be a folder's name, such as `con`), 400 `invalid-entry` (errors in the entry stop a change to its text).
 - Each takes a `change` ID, which the change feed's `snapshot.delta` carries as `origin`. The client can't work out which files moved, so it applies these events instead of skipping them as its own.
-- Moves run one at a time, and no other write to an entry's folder runs during one (`Workspace::relocate`, `Workspace::stay`).
+- Moves run one at a time, and no other write to an entry's folder runs during one (`Workspace::relocate`, `Workspace::stay`). Each runs to its end, also when the client goes away.
+- Before a move the service reads the entries near the moving one again, so a picture one of them started to show a moment ago stays. While one of them or the config can't be read, every file is copied and none is moved.
 
 ## WIT and render-core.wasm
 

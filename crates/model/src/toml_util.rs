@@ -3,7 +3,9 @@
 //! writer for keys and values (no `unwrap` inside, unlike `toml::Value`'s
 //! `Display`).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::Range;
 
 use toml::Value;
 
@@ -29,6 +31,27 @@ fn line_column(src: &str, offset: usize) -> (usize, usize) {
     let line = before.matches('\n').count() + 1;
     let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
     (line, column)
+}
+
+/// `src` with the strings at these spans replaced by their new names, where
+/// they have one. Every other byte stays.
+pub(crate) fn rename_strings(
+    src: &str,
+    mut found: Vec<(Range<usize>, String)>,
+    names: &BTreeMap<String, String>,
+) -> String {
+    found.sort_by_key(|(span, _)| span.start);
+    let mut out = String::with_capacity(src.len());
+    let mut done = 0;
+    for (span, old) in found {
+        if let Some(new) = names.get(&old) {
+            out.push_str(src.get(done..span.start).unwrap_or_default());
+            push_basic_string(&mut out, new);
+            done = span.end;
+        }
+    }
+    out.push_str(src.get(done..).unwrap_or_default());
+    out
 }
 
 /// Appends `key = value\n`.

@@ -85,6 +85,7 @@ None.
 - Old addresses don't forward yet, and Unpublish and Delete don't remember the address: only an address that was on your site is kept, and the editor can't tell what is on it before phase 24. An `aliases` list you write yourself is respected.
 - Undo for 8 seconds, and Unpublish and Delete taking a post off your site at once, also come with phase 24.
 - An entry without an `id` in its header can't be moved, unpublished or deleted by the editor until you give it one.
+- While `config.toml` or another entry in the same folder can't be read, pictures are copied, not moved, since any of them could be in use.
 - An entry with errors can be moved, but its pictures are copied, not moved, since the editor can't be sure which ones it uses. If one would need another name, the move is refused until you fix the entry.
 - A file of 100 MiB or more stops a move, since it couldn't be published. Take it out of the folder first.
 - If a picture can't be deleted from the old folder after a move, it stays there. Nothing uses it.
@@ -98,7 +99,7 @@ R4, R6, A7, TR6, DEC-14 D9, DEC-20 D3, DEC-31, DEC-35; D13; spec §7.6, §7.9; 0
 - A draft never leaves your computer. Its folder and `draft = true` are checked separately, and the finished list of files to publish is checked once more: if a file of the drafts' folder were on it, nothing would be published (`E-DRAFT-CARRY`; 04 M12(a), T6.9).
 - Deleted entries are kept outside the site's files, in `state/deleted/` in the data folder, so no build or publish can see them (04 T6.9).
 - A build says the same about a link to a draft as about a link to an entry that doesn't exist, since its report can be public (04 T4.7).
-- A move writes only inside the data folder. It doesn't follow links, and it treats two names that differ only in case as the same (04 M8). If a step fails before the old file is gone, the steps before it are undone.
+- A move writes only inside the data folder. It doesn't follow links, and it treats two names that differ only in case as the same (04 M8). If a step fails before the old file is gone, the steps before it are undone; if it isn't clear whether the old file is gone, both stay. Closing the browser doesn't stop a move half way.
 
 ## Changelog
 

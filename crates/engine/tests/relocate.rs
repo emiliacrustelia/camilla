@@ -2,11 +2,11 @@
 //! Moving an entry with its media (R6, DEC-35, 01 §5.1; 04 M8).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use engine::relocate::{
-    EntryFile, Failed, MoveError, Moved, Place, Plan, Shows, Site, plan, references, run,
+    EntryFile, Failed, MoveError, Moved, Place, Plan, Shows, Site, copy, plan, references, run,
 };
 use futures::stream::BoxStream;
 use model::{EntryId, EntryPath};
@@ -20,23 +20,35 @@ struct Fixture {
     /// Entry file → its model; `None` for an entry with errors.
     entries: BTreeMap<String, Option<Value>>,
     default_image: Option<String>,
+    unsure: bool,
 }
 
-/// A `LocalFs` whose writes and deletes fail from the `fail_at`-th on, only
-/// that one (0: none).
+/// A `LocalFs` whose `fail_at`-th write or delete fails (0: none): before it
+/// does anything, or with `after` when it is done, as when the folder can't
+/// be synced. With `blind` nothing can be looked up from then on.
 struct Failing {
     inner: LocalFs,
     calls: AtomicUsize,
     fail_at: AtomicUsize,
+    after: AtomicBool,
+    blind: AtomicBool,
 }
 
 impl Failing {
-    fn step(&self, key: &Key) -> store::Result<()> {
+    async fn step<T>(
+        &self,
+        key: &Key,
+        step: impl Future<Output = store::Result<T>>,
+    ) -> store::Result<T> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
-        if n == self.fail_at.load(Ordering::SeqCst) {
-            return Err(store::Error::Symlink { key: key.clone() });
+        let fails = n == self.fail_at.load(Ordering::SeqCst);
+        if !fails || self.after.load(Ordering::SeqCst) {
+            let done = step.await;
+            if !fails {
+                return done;
+            }
         }
-        Ok(())
+        Err(store::Error::Symlink { key: key.clone() })
     }
 }
 
@@ -46,15 +58,17 @@ impl Store for Failing {
         self.inner.get(key).await
     }
     async fn head(&self, key: &Key) -> store::Result<Option<Meta>> {
+        let n = self.calls.load(Ordering::SeqCst);
+        if self.blind.load(Ordering::SeqCst) && n >= self.fail_at.load(Ordering::SeqCst) {
+            return Err(store::Error::Symlink { key: key.clone() });
+        }
         self.inner.head(key).await
     }
     async fn put(&self, key: &Key, body: Bytes, pre: Precondition) -> store::Result<ETag> {
-        self.step(key)?;
-        self.inner.put(key, body, pre).await
+        self.step(key, self.inner.put(key, body, pre)).await
     }
     async fn delete(&self, key: &Key, pre: Precondition) -> store::Result<()> {
-        self.step(key)?;
-        self.inner.delete(key, pre).await
+        self.step(key, self.inner.delete(key, pre)).await
     }
     async fn list(&self, prefix: &Key) -> store::Result<Vec<Meta>> {
         self.inner.list(prefix).await
@@ -75,6 +89,10 @@ fn shows(pictures: &[&str]) -> Value {
         .map(|src| json!({"type": "picture", "src": src, "alt": "", "ann": []}))
         .collect();
     json!({"front_matter": "id = \"e\"", "title": [], "body": body, "excerpts": null})
+}
+
+fn names(files: &BTreeMap<String, String>) -> Vec<&str> {
+    files.keys().map(String::as_str).collect()
 }
 
 fn post(path: &str) -> Place {
@@ -109,12 +127,15 @@ impl Fixture {
                 inner,
                 calls: AtomicUsize::new(0),
                 fail_at: AtomicUsize::new(0),
+                after: AtomicBool::new(false),
+                blind: AtomicBool::new(false),
             },
             entries: entries
                 .iter()
                 .map(|(f, m)| (format!("_source/{f}"), m.clone()))
                 .collect(),
             default_image: None,
+            unsure: false,
         }
     }
 
@@ -179,6 +200,7 @@ impl Fixture {
                 files: &files,
                 others: &others,
                 default_image: self.default_image.as_deref(),
+                unsure: self.unsure,
             },
         )
         .await
@@ -538,6 +560,7 @@ async fn d13_back_from_the_kept_entries() {
             files: &names.iter().map(String::as_str).collect(),
             others: &[],
             default_image: None,
+            unsure: false,
         },
     )
     .await
@@ -628,6 +651,128 @@ async fn r6_failed_move_leaves_everything() {
             assert_eq!(after.len(), 4, "{step}");
         }
     }
+}
+
+/// 04 M8: a step that is done although the store reports an error, as when
+/// the folder can't be synced. Once the original is gone, the copy is the
+/// entry and nothing is undone; before that, nothing is left behind.
+#[tokio::test]
+async fn m8_a_step_that_worked_and_reported_an_error() {
+    let entries = [("blog/a.md", Some(shows(&["f.png", "g.png"])))];
+    let files = [("blog/f.png", "1"), ("blog/g.png", "2")];
+    for step in 1..=6 {
+        let f = Fixture::new(&entries, &files).await;
+        let before = f.files().await;
+        f.store.fail_at.store(step, Ordering::SeqCst);
+        f.store.after.store(true, Ordering::SeqCst);
+        let r = f.go("blog/a.md", &post("x/a")).await;
+        let after = f.files().await;
+        if step <= 3 {
+            let e = r.unwrap_err();
+            assert!(!e.unsure && e.left.is_empty(), "{step}: {e:?}");
+            assert_eq!(after, before, "{step}");
+        } else {
+            assert_eq!(r.unwrap().1.left, [], "{step}");
+            assert_eq!(
+                after.keys().collect::<Vec<_>>(),
+                ["x/a.md", "x/f.png", "x/g.png"],
+                "{step}"
+            );
+        }
+    }
+}
+
+/// 04 M8: when the store can't say whether the original is gone, the copy
+/// stays: it may be the only one.
+#[tokio::test]
+async fn m8_an_unknown_end_keeps_the_copy() {
+    for applied in [false, true] {
+        let entries = [("blog/a.md", Some(shows(&["f.png"])))];
+        let f = Fixture::new(&entries, &[("blog/f.png", "1")]).await;
+        f.store.fail_at.store(3, Ordering::SeqCst); // the old entry's deletion
+        f.store.after.store(applied, Ordering::SeqCst);
+        f.store.blind.store(true, Ordering::SeqCst);
+        let e = f.go("blog/a.md", &post("x/a")).await.unwrap_err();
+        assert!(e.unsure);
+        assert_eq!(e.left, [key("x/f.png"), key("x/a.md")]);
+        let after = f.files().await;
+        assert_eq!(after["x/a.md"], "moved");
+        assert_eq!(after["x/f.png"], "1");
+        assert_eq!(after["blog/f.png"], "1");
+        assert_eq!(after.contains_key("blog/a.md"), !applied);
+    }
+}
+
+/// 04 M8: an original someone else deletes during the move doesn't take the
+/// copy with it.
+#[tokio::test]
+async fn m8_an_original_that_went_away_leaves_the_copy() {
+    let f = Fixture::new(&[("blog/a.md", Some(shows(&[])))], &[]).await;
+    let from = key("blog/a.md");
+    let entry = EntryFile {
+        etag: f.store.head(&from).await.unwrap().unwrap().etag.unwrap(),
+        from: from.clone(),
+        to: key("x/a.md"),
+        text: Bytes::from_static(b"moved"),
+    };
+    let copied = copy(&f.store, entry, vec![]).await.unwrap();
+    f.store
+        .inner
+        .delete(&from, Precondition::None)
+        .await
+        .unwrap();
+    copied.finish(&f.store).await.unwrap();
+    assert_eq!(names(&f.files().await), ["x/a.md"]);
+}
+
+/// 04 M8: while the config or another entry can't be read, any file may be
+/// in use, so each is copied.
+#[tokio::test]
+async fn m8_unsure_site_keeps_every_original() {
+    let entries = [("blog/a.md", Some(shows(&["f.png"])))];
+    let mut f = Fixture::new(&entries, &[("blog/f.png", "1")]).await;
+    f.unsure = true;
+    f.go("blog/a.md", &post("x/a")).await.unwrap();
+    assert_eq!(names(&f.files().await), ["blog/f.png", "x/a.md", "x/f.png"]);
+}
+
+/// R6, spec §7.6: a module can ask for a file its entry's header names, so
+/// such a file goes along, gets its new name in the header, and stays for
+/// another entry that names it.
+#[tokio::test]
+async fn r6_files_named_by_module_keys() {
+    let named = |file: &str| {
+        json!({"front_matter": format!("id = \"e\"\n[hero]\nbackground = \"{file}\""),
+               "title": [], "body": [], "excerpts": null})
+    };
+    let entries = [
+        ("blog/a.md", Some(named("f.png"))),
+        ("blog/b.md", Some(named("both.png"))),
+        ("blog/c.md", Some(shows(&["both.png"]))),
+    ];
+    let files = [
+        ("blog/f.png", "1"),
+        ("blog/both.png", "2"),
+        ("x/f.png", "3"),
+    ];
+    let f = Fixture::new(&entries, &files).await;
+    let (plan, _) = f.go("blog/a.md", &post("x/a")).await.unwrap();
+    let mut model = named("f.png");
+    plan.rewrite(&mut model).unwrap();
+    assert_eq!(model, named("f-2.png"));
+    f.go("blog/c.md", &post("x/c")).await.unwrap();
+    assert_eq!(
+        names(&f.files().await),
+        [
+            "blog/b.md",
+            "blog/both.png",
+            "x/a.md",
+            "x/both.png",
+            "x/c.md",
+            "x/f-2.png",
+            "x/f.png"
+        ]
+    );
 }
 
 /// 04 M8: no write goes over a newer version, an entry or a file that
