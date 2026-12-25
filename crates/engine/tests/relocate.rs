@@ -173,6 +173,7 @@ impl Fixture {
         plan(
             &self.store,
             entry(&from),
+            None,
             to,
             Site {
                 files: &files,
@@ -498,6 +499,68 @@ async fn dec35_to_a_draft_folder_and_to_the_kept_entries() {
             ("state/deleted/e/files/entry.md", "moved"),
             ("state/deleted/e/files/img/x.png", "2"),
             ("state/deleted/e/files/n.md", "1"),
+        ])
+    );
+}
+
+/// D13, DEC-35: an entry comes back from the kept ones with all its files.
+/// A file that is in the draft's folder now stays, and the entry's own gets
+/// a number.
+#[tokio::test]
+async fn d13_back_from_the_kept_entries() {
+    let f = Fixture::new(&[], &[("_drafts/e/fig.png", "newer")]).await;
+    let folder = Key::parse("state/deleted/e/1/files").unwrap();
+    for (name, text) in [("entry.md", "text"), ("fig.png", "1"), ("img/x.png", "2")] {
+        let key = Key::parse(&format!("{}/{name}", folder.as_str())).unwrap();
+        f.store
+            .inner
+            .put(
+                &key,
+                Bytes::from_static(text.as_bytes()),
+                Precondition::None,
+            )
+            .await
+            .unwrap();
+    }
+    let refs = references(&shows(&["fig.png", "img/x.png"]));
+    let names = ["fig.png", "img/x.png"].map(|n| format!("_source/_drafts/e/{n}"));
+    let to = draft("e");
+    let plan = plan(
+        &f.store,
+        Shows {
+            file: "_source/_drafts/e/entry.md",
+            source: "text",
+            references: Some(&refs),
+        },
+        Some(&folder),
+        &to,
+        Site {
+            files: &names.iter().map(String::as_str).collect(),
+            others: &[],
+            default_image: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        plan.renamed,
+        BTreeMap::from([("fig.png".to_owned(), "fig-2.png".to_owned())])
+    );
+    let from = Key::parse("state/deleted/e/1/files/entry.md").unwrap();
+    let entry = EntryFile {
+        etag: f.store.head(&from).await.unwrap().unwrap().etag.unwrap(),
+        from,
+        to: to.entry().unwrap(),
+        text: Bytes::from_static(b"moved"),
+    };
+    run(&f.store, entry, plan.media).await.unwrap();
+    assert_eq!(
+        f.files().await,
+        want(&[
+            ("_drafts/e/entry.md", "moved"),
+            ("_drafts/e/fig-2.png", "1"),
+            ("_drafts/e/fig.png", "newer"),
+            ("_drafts/e/img/x.png", "2"),
         ])
     );
 }

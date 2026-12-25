@@ -6,6 +6,7 @@ pub mod assets;
 pub mod cap;
 pub mod entries;
 pub mod modules;
+pub mod places;
 pub mod preview;
 mod service;
 
@@ -25,6 +26,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     let api = Router::new()
         .merge(service::routes())
         .merge(entries::routes())
+        .merge(places::routes())
         .merge(assets::routes())
         .merge(modules::routes())
         .merge(preview::routes())

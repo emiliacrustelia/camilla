@@ -15,11 +15,13 @@ pub mod dev_pages;
 // compile. CI's preview-e2e job builds it in debug.
 #[cfg(all(feature = "dev-pages", not(debug_assertions)))]
 compile_error!("the `dev-pages` feature is test-only: build it without --release");
+pub mod deleted;
 pub mod doctor;
 pub mod error;
 pub mod guard;
 pub mod ids;
 pub mod instance;
+pub mod live;
 pub mod platform;
 pub mod redact;
 pub mod routes;

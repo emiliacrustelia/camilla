@@ -227,12 +227,11 @@ impl Shows<'_> {
             .collect()
     }
 
-    /// Whether it may show `file`. The text of an entry with errors can
-    /// spell the name in ways only render-core reads, so one word of it is
-    /// enough.
+    /// Whether it has errors and may show `file`. Its text can spell the
+    /// name in ways only render-core reads, so one word of it is enough.
     fn may_show(&self, file: &str) -> bool {
         if self.references.is_some() {
-            return !self.addresses(file).is_empty();
+            return false;
         }
         let near = within(folder(self.file), file)
             .is_some_and(|f| resolve(self.file, &address_of(f)).is_some());
@@ -394,19 +393,36 @@ pub struct Site<'a> {
 }
 
 /// Plans the move of `entry` to `to`. Reads only sizes and versions.
+///
+/// An entry that comes back from the kept ones is in `kept`, the folder of
+/// its [`Place::Kept`]; `entry` and `site` then name its files as those of
+/// a draft, `_source/_drafts/<id>/…`.
 pub async fn plan(
     store: &dyn Store,
     entry: Shows<'_>,
+    kept: Option<&Key>,
     to: &Place,
     site: Site<'_>,
 ) -> Result<Plan, MoveError> {
     let from_folder = folder(entry.file);
+    let from_store = match kept {
+        Some(k) => k.as_str().to_owned(),
+        None => format!("workspace/{from_folder}"),
+    };
     let target = to.entry()?;
     let to_folder = folder(target.as_str()).to_owned();
     let mut plan = Plan::default();
-    if to_folder == format!("workspace/{from_folder}") {
+    if to_folder == from_store {
         return Ok(plan);
     }
+    // What the other entries show, once for all files (04 M9).
+    let used: BTreeSet<String> = site
+        .others
+        .iter()
+        .filter_map(|o| Some((o.file, o.references?)))
+        .flat_map(|(file, refs)| refs.iter().filter_map(move |r| resolve(file, r)))
+        .map(|f| fold(&f))
+        .collect();
     let from_draft = in_drafts_folder(entry.file);
     let mut names = Names::read(store, &to_folder).await?;
     let mut given = BTreeSet::new();
@@ -418,7 +434,7 @@ pub async fn plan(
         if !to.takes(name) || (addresses.is_empty() && !from_draft) || is_other_media(file) {
             continue;
         }
-        let from = Key::parse(&format!("workspace/{file}")).map_err(store::Error::from)?;
+        let from = Key::parse(&format!("{from_store}/{name}")).map_err(store::Error::from)?;
         // Gone since the site was read: nothing to move.
         let Some(meta) = store.head(&from).await? else {
             continue;
@@ -465,6 +481,7 @@ pub async fn plan(
             there,
             keep: (entry.references.is_none() && !from_draft)
                 || site.default_image.is_some_and(|d| fold(d) == fold(file))
+                || used.contains(&fold(file))
                 || site.others.iter().any(|o| o.may_show(file)),
         });
     }
@@ -658,6 +675,12 @@ impl Copied {
             etag: self.etag,
             left,
         })
+    }
+
+    /// Leaves both: the caller removes the original itself. Returns the new
+    /// entry file's version.
+    pub fn keep(self) -> ETag {
+        self.etag
     }
 
     /// Takes the copy back. Returns what is still there.
