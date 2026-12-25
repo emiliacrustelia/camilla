@@ -1,0 +1,113 @@
+{
+  "about": "01 §3.5 (DEC-35): from the title as written: lowercase, markup, accents and apostrophes dropped, other characters as `-`, and a number for an address that is in use, forwards or is remembered. A draft is offered the address it remembers. None for a title without a letter or digit, and for the home page.",
+  "snapshot": "transclusion-site",
+  "calls": [
+    {
+      "call": "snapshot.apply-delta",
+      "args": [
+        {
+          "json": {
+            "version": 1,
+            "ops": [
+              {
+                "op": "put-entry",
+                "path": "_source/blog/maps.md",
+                "source": "+++\nid = \"m\"\nmodule = \"t.echo@0\"\naliases = [\"blog/no-maps\"]\n+++\n::: title\nA week *without* maps\n:::\n::: body\nText.\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/_drafts/r/entry.md",
+                "source": "+++\nid = \"r\"\nmodule = \"t.echo@0\"\naliases = [\"blog/before\", \"blog/was-r\"]\n+++\n::: title\nRemembering\n:::\n::: body\nText.\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/_drafts/n/entry.md",
+                "source": "+++\nid = \"n\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\nText.\n:::\n"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "*On* Café’s margins, part 1/2",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "src",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "Index",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "地図のない一週間",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "Something else",
+        "r"
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "?!",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "Start",
+        "home"
+      ]
+    },
+    {
+      "call": "snapshot.apply-delta",
+      "args": [
+        {
+          "json": {
+            "version": 1,
+            "ops": [
+              {
+                "op": "put-entry",
+                "path": "_source/start.md",
+                "source": "+++\nid = \"s\"\nmodule = \"t.echo@0\"\naliases = [\"start-2\", \"blog/was-r\"]\n+++\n::: title\nT\n:::\n::: body\nText.\n:::\n"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "Start",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "Something else",
+        "r"
+      ]
+    }
+  ]
+}

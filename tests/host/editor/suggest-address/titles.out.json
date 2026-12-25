@@ -1,0 +1,50 @@
+[
+  {
+    "call": "snapshot.apply-delta",
+    "result": {
+      "ok": null
+    }
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": "on-cafes-margins-part-1-2"
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": "src"
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": "index-2"
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": "地図のない一週間"
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": "blog/was-r"
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": null
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": null
+  },
+  {
+    "call": "snapshot.apply-delta",
+    "result": {
+      "ok": null
+    }
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": "start-3"
+  },
+  {
+    "call": "editor.suggest-address",
+    "result": "something-else"
+  }
+]

@@ -1,4 +1,5 @@
-//! Addresses (01 §5.1; R4, DEC-35): who has a claim to one.
+//! Addresses (01 §5.1; R4, DEC-35): who has a claim to one, and which one
+//! to offer (`editor.check-address`, `editor.suggest-address`; 01 §3.5).
 //!
 //! An address is an entry's logical path (`blog/on-margins`). A post uses
 //! the one it is at and forwards from its former ones (`aliases`). A draft
@@ -6,9 +7,9 @@
 //! `draft = true`. When several entries have a claim to one address, the
 //! strongest [`Claim`] counts, and of two alike the newer entry's, by ID.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use model::fold;
+use model::{EntryPath, fold};
 
 use crate::index::{IndexedEntry, SiteIndex};
 
@@ -78,6 +79,151 @@ pub(crate) fn leading_to<'s>(index: &'s SiteIndex, e: &'s IndexedEntry) -> Vec<&
         }
     }
     own.into_values().map(|(_, path)| path).collect()
+}
+
+/// What an address someone wants is to them (WIT `editor.address-state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddressState {
+    /// No other entry has a claim to it.
+    Free,
+    /// Another post is there: it can't be taken.
+    InUse,
+    /// It forwards to another post, which had it before. Taking it ends
+    /// the forward.
+    Forwards,
+    /// Another draft remembers it, and will need a new one.
+    Remembered,
+    /// It can't be an address.
+    Refused,
+}
+
+/// The entry that has an address (WIT `editor.address-holder`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddressHolder {
+    /// Its logical path (`blog/on-margins`), or `_drafts/<id>` for a draft
+    /// without an address.
+    pub path: String,
+    /// Its ID, if its header has one.
+    pub id: Option<String>,
+    /// Its title as plain text.
+    pub title: String,
+}
+
+/// What [`crate::RenderCore::check_address`] returns (WIT
+/// `editor.address-check`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AddressCheck {
+    /// What the address is.
+    pub state: AddressState,
+    /// The entry concerned, when it is in use, forwards or is remembered.
+    pub holder: Option<AddressHolder>,
+    /// Why it is refused.
+    pub reason: Option<String>,
+}
+
+impl AddressCheck {
+    fn free() -> Self {
+        Self {
+            state: AddressState::Free,
+            holder: None,
+            reason: None,
+        }
+    }
+
+    fn refused(reason: String) -> Self {
+        Self {
+            state: AddressState::Refused,
+            holder: None,
+            reason: Some(reason),
+        }
+    }
+}
+
+/// `editor.check-address` (01 §3.5, §5.1; R4, DEC-35): what `path` is to
+/// entry `id`, whose own claims don't count. The strongest claim answers,
+/// and of two alike the newer entry's, by ID. What a draft had before the
+/// address it remembers is free. The home page has no other address, and no
+/// entry can become the home page by an address.
+pub(crate) fn check(index: Option<&SiteIndex>, path: &str, id: &str) -> AddressCheck {
+    if path.is_empty() {
+        return AddressCheck::refused(
+            "an address can't be empty: that is the home page".to_owned(),
+        );
+    }
+    let key = match EntryPath::parse(path) {
+        Ok(p) => p.folded(),
+        Err(e) => return AddressCheck::refused(e.to_string()),
+    };
+    let Some(index) = index else {
+        return AddressCheck::free();
+    };
+    let own = index.by_id_any(id);
+    if own.is_some_and(|e| e.path.is_root()) {
+        return AddressCheck::refused("the home page can't get another address".to_owned());
+    }
+    index
+        .entries
+        .values()
+        .filter(|e| index.visible(e) && own.is_none_or(|own| own.file != e.file))
+        .filter_map(|e| {
+            let claim = claims(e)
+                .filter(|(c, p)| *c > Claim::Left && fold(p) == key)
+                .map(|(c, _)| c)
+                .max()?;
+            Some((claim, e))
+        })
+        .max_by(|(a, x), (b, y)| rank(*a, x).cmp(&rank(*b, y)))
+        .map_or_else(AddressCheck::free, |(claim, e)| AddressCheck {
+            state: match claim {
+                Claim::Uses => AddressState::InUse,
+                Claim::Forwards => AddressState::Forwards,
+                Claim::Remembers | Claim::Left => AddressState::Remembered,
+            },
+            holder: Some(AddressHolder {
+                path: e.path.as_str().to_owned(),
+                id: e.id().map(str::to_owned),
+                title: e.title.clone(),
+            }),
+            reason: None,
+        })
+}
+
+/// `editor.suggest-address` (01 §3.5; R4, DEC-35): the address entry `id`
+/// remembers, unless a post has taken it (of two drafts that remember one,
+/// the first to publish gets it); otherwise one from `title`, plain text,
+/// that no other entry uses, forwards from or remembers. `None` for a title
+/// without a letter or digit, and for the home page.
+pub(crate) fn suggest(index: Option<&SiteIndex>, title: &str, id: &str) -> Option<String> {
+    let Some(index) = index else {
+        return EntryPath::from_title(title, |_| false).map(String::from);
+    };
+    let own = index.by_id_any(id);
+    if own.is_some_and(|e| e.path.is_root()) {
+        return None;
+    }
+    if let Some(remembered) = own.and_then(remembered) {
+        let state = check(Some(index), remembered, id).state;
+        if matches!(state, AddressState::Free | AddressState::Remembered) {
+            return Some(remembered.to_owned());
+        }
+    }
+    let taken: BTreeSet<String> = index
+        .entries
+        .values()
+        .filter(|e| index.visible(e) && own.is_none_or(|own| own.file != e.file))
+        .flat_map(claims)
+        .filter(|(c, _)| *c > Claim::Left)
+        .map(|(_, p)| fold(p))
+        .collect();
+    EntryPath::from_title(title, |p| taken.contains(&p.folded())).map(String::from)
+}
+
+/// The address a draft remembers (01 §5.1): its file's path when it is at
+/// one, or its last alias.
+pub(crate) fn remembered(e: &IndexedEntry) -> Option<&str> {
+    claims(e)
+        .find(|(c, _)| *c == Claim::Remembers)
+        .map(|(_, p)| p)
 }
 
 #[cfg(test)]

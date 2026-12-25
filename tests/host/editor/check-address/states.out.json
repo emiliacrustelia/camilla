@@ -1,0 +1,108 @@
+[
+  {
+    "call": "snapshot.apply-delta",
+    "result": {
+      "ok": null
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": null,
+      "state": "free"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": {
+        "id": "m",
+        "path": "blog/maps",
+        "title": "A week without maps"
+      },
+      "reason": null,
+      "state": "in-use"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": {
+        "id": "m",
+        "path": "blog/maps",
+        "title": "A week without maps"
+      },
+      "reason": null,
+      "state": "forwards"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": {
+        "id": "r",
+        "path": "_drafts/r",
+        "title": "Remembering"
+      },
+      "reason": null,
+      "state": "remembered"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": null,
+      "state": "free"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": null,
+      "state": "free"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": null,
+      "state": "free"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": "the entry path segment \"Blog\" has an uppercase letter",
+      "state": "refused"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": "entry paths can't start with '_' (reserved for system files)",
+      "state": "refused"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": "an address can't be empty: that is the home page",
+      "state": "refused"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": "the home page can't get another address",
+      "state": "refused"
+    }
+  }
+]

@@ -26,7 +26,10 @@ use exports::site::module::build::{
     PublishFiles as WitPublishFiles, SharedFile as WitSharedFile,
 };
 use exports::site::module::content::{AnnotatedEntry as WitAnnotatedEntry, Profile as WitProfile};
-use exports::site::module::editor::{InboundKind as WitInboundKind, InboundRef as WitInboundRef};
+use exports::site::module::editor::{
+    AddressCheck as WitAddressCheck, AddressHolder as WitAddressHolder,
+    AddressState as WitAddressState, InboundKind as WitInboundKind, InboundRef as WitInboundRef,
+};
 use exports::site::module::site::EntrySummary as WitEntrySummary;
 use exports::site::module::snapshot::Caller as WitCaller;
 use exports::site::module::types::{
@@ -37,8 +40,9 @@ use render_core::assemble::{Assembled, Resource};
 use render_core::assets::{Asset, MediaCopy};
 use render_core::build::{BuildEntry, Instance};
 use render_core::{
-    AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Inbound, InboundKind,
-    Output, Page, Profile, PublishFiles, Query, RenderCore, Severity,
+    AddressCheck, AddressState, AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary,
+    HeadMeta, Inbound, InboundKind, Output, Page, Profile, PublishFiles, Query, RenderCore,
+    Severity,
 };
 
 thread_local! {
@@ -315,6 +319,26 @@ pub fn inbound_to_wit(i: Inbound) -> WitInboundRef {
     }
 }
 
+/// render-core's [`AddressCheck`] as the WIT `editor.address-check` (01
+/// §3.5, DEC-35).
+pub fn address_check_to_wit(c: AddressCheck) -> WitAddressCheck {
+    WitAddressCheck {
+        state: match c.state {
+            AddressState::Free => WitAddressState::Free,
+            AddressState::InUse => WitAddressState::InUse,
+            AddressState::Forwards => WitAddressState::Forwards,
+            AddressState::Remembered => WitAddressState::Remembered,
+            AddressState::Refused => WitAddressState::Refused,
+        },
+        holder: c.holder.map(|h| WitAddressHolder {
+            path: h.path,
+            id: h.id,
+            title: h.title,
+        }),
+        reason: c.reason,
+    }
+}
+
 // --- The component -------------------------------------------------------------
 
 /// The component: one implementation of every exported interface.
@@ -444,9 +468,12 @@ mod diagnostics_impl {
 }
 
 mod editor_impl {
-    use super::exports::site::module::editor::{Guest, InboundRef};
+    use super::exports::site::module::editor::{AddressCheck, Guest, InboundRef};
     use super::exports::site::module::types::{Diagnostic, EntryId, Json, Output};
-    use super::{Component, diagnostics_to_wit, inbound_to_wit, output_to_wit, with_core};
+    use super::{
+        Component, address_check_to_wit, diagnostics_to_wit, inbound_to_wit, output_to_wit,
+        with_core,
+    };
 
     impl Guest for Component {
         fn parse_entry(source: String) -> Result<Json, Vec<Diagnostic>> {
@@ -475,6 +502,16 @@ mod editor_impl {
                 .into_iter()
                 .map(inbound_to_wit)
                 .collect()
+        }
+
+        /// 01 §3.5, DEC-35: the address to offer in the publish window.
+        fn suggest_address(title: String, id: EntryId) -> Option<String> {
+            with_core(|core| core.suggest_address(&title, &id))
+        }
+
+        /// 01 §3.5, §5.1, DEC-35: what an address is to an entry.
+        fn check_address(path: String, id: EntryId) -> AddressCheck {
+            address_check_to_wit(with_core(|core| core.check_address(&path, &id)))
         }
     }
 }

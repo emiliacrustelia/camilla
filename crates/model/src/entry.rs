@@ -343,11 +343,16 @@ impl fmt::Display for EntryLocation {
     }
 }
 
+/// Whether `ch` is a letter an entry path can hold: any script's, not
+/// uppercase (D3).
+pub(crate) fn is_address_letter(ch: char) -> bool {
+    ch.is_alphabetic() && ch.to_lowercase().eq([ch])
+}
+
 fn check_segment_chars(segment: &str) -> Result<(), EntryPathError> {
     for (i, ch) in segment.chars().enumerate() {
-        let lower_letter = ch.is_alphabetic() && ch.to_lowercase().eq([ch]);
         let mark = i > 0 && is_combining_mark(ch);
-        if ch == '-' || ch == '_' || ch.is_ascii_digit() || lower_letter || mark {
+        if ch == '-' || ch == '_' || ch.is_ascii_digit() || is_address_letter(ch) || mark {
             continue;
         }
         if ch.is_alphabetic() {
