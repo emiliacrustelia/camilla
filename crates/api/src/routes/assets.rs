@@ -37,7 +37,7 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use engine::media::{MediaInfo, REFUSE_BYTES};
 use model::diagnostic::Origin;
-use model::{Diagnostic, SafePath, fold};
+use model::{Diagnostic, EntryId, SafePath, fold};
 use module_host::rc::from_wit_list;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -118,6 +118,22 @@ async fn twin(ws: &Workspace, path: &str) -> Option<String> {
         .chain(view.entries.keys())
         .find(|p| fold(p) == folded)
         .cloned()
+}
+
+/// The path of a new file `name` beside entry `id`, in the folder of a
+/// draft without an address too (R6, L5, DEC-35); 409 `exists` when the
+/// folder has one.
+async fn free_name(ws: &Workspace, id: &EntryId, name: &str) -> ApiResult<String> {
+    let (file, _) = find(ws, id).await?;
+    let path = format!("{}/{name}", folder(&file));
+    match twin(ws, &path).await {
+        None => Ok(path),
+        Some(other) => Err(ApiError::conflict(
+            "exists",
+            "this folder already has a file with this name",
+        )
+        .with("path", json!(other))),
+    }
 }
 
 fn metadata(i: &MediaInfo) -> Value {
@@ -210,14 +226,10 @@ async fn upload(
         return Err(too_large());
     }
     let ws = &st.workspace;
-    let (file, _) = find(ws, &id).await?;
-    let path = format!("{}/{}", folder(&file), q.name);
-    if let Some(other) = twin(ws, &path).await {
-        return Err(
-            ApiError::conflict("exists", "this folder already has a file with this name")
-                .with("path", json!(other)),
-        );
-    }
+    // A name that is taken now is refused before the file is read. The
+    // folder is looked up again for the write, as the entry can move while
+    // a large file arrives (DEC-35).
+    free_name(ws, &id, &q.name).await?;
     let bytes = match Bytes::from_request(req, &()).await {
         Ok(b) => b,
         Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => return Err(too_large()),
@@ -236,6 +248,8 @@ async fn upload(
     } else {
         bytes
     };
+    let _stay = ws.stay().await;
+    let path = free_name(ws, &id, &q.name).await?;
     let mut diagnostics = Vec::new();
     let size = stored.len() as u64;
     diagnostics.extend(engine::media::size_diagnostics(
@@ -301,6 +315,7 @@ async fn strip(
     let change = change_id(b.change)?;
     media_name(&name)?;
     let ws = &st.workspace;
+    let _stay = ws.stay().await;
     let (file, _) = find(ws, &id).await?;
     let path = format!("{}/{name}", folder(&file));
     let k = key(&path)?;

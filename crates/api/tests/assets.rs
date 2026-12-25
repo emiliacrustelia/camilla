@@ -65,6 +65,52 @@ fn kinds(findings: &Value) -> Vec<&str> {
         .collect()
 }
 
+/// DEC-35, R6: a file added to a draft without a path lands in the draft's
+/// own folder, and the draft's preview can load it (01 §6.2).
+#[tokio::test]
+async fn dec35_upload_lands_beside_the_draft() {
+    let svc = svc(&[]).await;
+    let s = svc.session().await;
+    let res = svc
+        .send(s.json(
+            Method::POST,
+            "/api/v1/entries",
+            &serde_json::json!({ "module": "t.page@1" }),
+        ))
+        .await;
+    let draft = json(res).await;
+    let id = draft["id"].as_str().unwrap();
+    let png = b"\x89PNG\r\n\x1a\nfake".to_vec();
+    let res = svc.send(upload(&s, id, "name=fig.png", png.clone())).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+    let b = json(res).await;
+    let path = format!("_source/_drafts/{id}/fig.png");
+    assert_eq!(b["path"], path);
+    assert_eq!(on_disk(&svc, &path), Some(png.clone()));
+    let twin = svc.send(upload(&s, id, "name=Fig.png", png.clone())).await;
+    assert_eq!(twin.status(), StatusCode::CONFLICT, "04 M8");
+    // Another draft's file with the name is no clash.
+    let res = svc.send(upload(&s, "top", "name=fig.png", png)).await;
+    assert_eq!(res.status(), StatusCode::CREATED);
+
+    let bundle = json(svc.send(s.get("/api/v1/preview/bundle")).await).await;
+    let url = format!(
+        "{}media/{}",
+        bundle["prefix"].as_str().unwrap(),
+        b["etag"].as_str().unwrap()
+    );
+    let res = svc
+        .send(
+            common::req(Method::GET, &url)
+                .header("sec-fetch-site", "cross-site")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::OK, "{url}");
+    assert_eq!(res.headers()["content-type"], "image/png");
+}
+
 /// 04 M6, T8.3: an SVG is stored as the `svg` profile writes it, with no
 /// script, event handler or `javascript:` link; one it can't read is 400
 /// with `E-SVG`.

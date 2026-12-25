@@ -26,7 +26,7 @@
 //! Logs name paths and ids only, never entry text or diagnostic messages
 //! (security-editor-service.md; diagnostics quote entry text).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
@@ -42,7 +42,7 @@ use module_host::rc::{RenderCoreHost, from_wit_list};
 use module_host::registry::Registry;
 use serde_json::{Value, json};
 use store::{Change, ETag, Key, LocalFs, Namespace, Store};
-use tokio::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard};
+use tokio::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::changes::ChangeLog;
 use crate::error::{ApiError, ApiResult};
@@ -66,6 +66,9 @@ pub struct EntryState {
     /// render-core's diagnostics for the entry (parse errors, or the
     /// warnings of a valid entry), as JSON.
     pub diagnostics: Value,
+    /// The files it shows, as it names them (R6, DEC-35:
+    /// [`engine::relocate::references`]); `None` when it has errors.
+    pub media: Option<Arc<BTreeSet<String>>>,
 }
 
 /// The server's copy of the Editor snapshot (01 §6.2).
@@ -248,6 +251,8 @@ pub struct Workspace {
     core: Arc<std::sync::Mutex<RenderCoreHost>>,
     registry: RwLock<Registry>,
     view: Mutex<View>,
+    /// Held to write a file of an entry (shared) or to move entries (alone).
+    places: RwLock<()>,
     changes: Arc<ChangeLog>,
 }
 
@@ -296,6 +301,7 @@ impl Workspace {
             core: Arc::new(std::sync::Mutex::new(rc)),
             registry: RwLock::new(registry),
             view: Mutex::new(View::default()),
+            places: RwLock::new(()),
             changes,
         });
         ws.reload().await;
@@ -320,6 +326,18 @@ impl Workspace {
     /// The installed modules.
     pub async fn registry(&self) -> RwLockReadGuard<'_, Registry> {
         self.registry.read().await
+    }
+
+    /// Keeps every entry where it is until the guard is dropped, so a write
+    /// that looked an entry up lands beside it. Taken before the lookup.
+    pub async fn stay(&self) -> RwLockReadGuard<'_, ()> {
+        self.places.read().await
+    }
+
+    /// Moves of entries happen one at a time, with no write in between
+    /// (DEC-35, 04 M8). Taken before the lookup.
+    pub async fn relocate(&self) -> RwLockWriteGuard<'_, ()> {
+        self.places.write().await
     }
 
     /// The view, locked. Hold it only briefly: the watcher and every write
@@ -786,7 +804,9 @@ fn front_matter(source: &str) -> Option<&str> {
 }
 
 fn entry_state(source: String, etag: Option<ETag>, p: Parsed) -> EntryState {
+    let media = p.model.as_ref().map(engine::relocate::references);
     EntryState {
+        media: media.map(Arc::new),
         source,
         etag,
         id: p.id,

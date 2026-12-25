@@ -2,8 +2,10 @@
 //! decisions B and G; L6, L11; DEC-24; 04 M8).
 //!
 //! - **Lookup:** an entry is found by id through the workspace's view.
-//!   Paths in requests and responses are logical entry paths (`blog/a`,
-//!   `` for the root: D3), never `_source/…` files.
+//!   A `path` is an entry's address (`blog/a`, `` for the home page: D3).
+//!   A draft in `_source/_drafts/` has none, so its `path` is null
+//!   (DEC-35). `file` is the entry's `_source/…` file.
+//! - **Drafts (DEC-35, 01 §5.1):** a new entry is a draft without a path.
 //! - **One writer of the format:** a new or adopted entry's text comes
 //!   from render-core's `editor.serialize-entry`. `PUT` stores the
 //!   client's text as it is (the editor serialized it).
@@ -34,7 +36,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use bytes::Bytes;
-use model::{EntryId, EntryPath, ModuleRef, SafePath, fold};
+use model::{
+    EntryId, EntryLocation, EntryPath, Header, ModuleRef, SafePath, fold, in_drafts_folder,
+};
 use module_host::rc::Trapped;
 use module_host::rc::bindings::exports::site::module::editor::InboundKind;
 use module_host::rc::bindings::exports::site::module::snapshot::Caller;
@@ -213,12 +217,41 @@ async fn replace(
     }
 }
 
-/// The logical path of an entry file (`blog/a` for `_source/blog/a.md`).
+/// Where an entry file is; `None` for a file that is no entry.
+pub(crate) fn location(file: &str) -> Option<EntryLocation> {
+    let file = SafePath::parse(file).ok()?;
+    EntryLocation::from_source_file(&file).ok()
+}
+
+/// The logical key of an entry file: its address (`blog/a` for
+/// `_source/blog/a.md`), or `_drafts/<id>`, as render-core names it.
 fn logical(file: &str) -> String {
-    SafePath::parse(file)
-        .ok()
-        .and_then(|p| EntryPath::from_source_file(&p).ok())
-        .map_or_else(|| file.to_owned(), |p| p.as_str().to_owned())
+    location(file).map_or_else(|| file.to_owned(), |l| l.as_str().to_owned())
+}
+
+/// The entry's address in a response: null for a draft without one
+/// (DEC-35).
+pub(crate) fn address(file: &str) -> Value {
+    json!(
+        location(file)
+            .and_then(|l| l.path())
+            .map(|p| p.as_str().to_owned())
+    )
+}
+
+/// Whether the entry is a draft (DEC-35, 01 §5.1): by its folder, or by
+/// `draft = true`.
+pub(crate) fn is_draft(file: &str, header: Option<&Header>) -> bool {
+    in_drafts_folder(file) || header.and_then(|h| h.draft) == Some(true)
+}
+
+/// The address a draft remembers (01 §5.1): the path of a file made by hand
+/// with `draft = true`, or the last of its former addresses.
+fn remembered(file: &str, header: Option<&Header>) -> Option<EntryPath> {
+    location(file).and_then(|l| l.path()).or_else(|| {
+        let mut fields = header?.site_fields().0;
+        fields.aliases.pop()
+    })
 }
 
 /// The entry whose path folds like `path`'s (D3, 04 M8), if any.
@@ -247,9 +280,14 @@ struct ListQuery {
     q: Option<String>,
 }
 
-/// `GET /entries?q=` (01 §6.1): `[{id, path, module, title?, draft?,
-/// errors}]` in path order; `q` filters on path and title, ignoring case.
-/// An older file without an `id` is listed with `id: null` (L11).
+/// `GET /entries?q=` (01 §6.1): `[{id, path, file, module, group, mark,
+/// remembered, title?, draft?, errors}]` in file order; `q` filters on path
+/// and title, ignoring case. An older file without an `id` is listed with
+/// `id: null` (L11).
+///
+/// `group` is `draft`, `post`, or `page` for the home page (DEC-35, 01
+/// §5.1). `mark` is null until phase 24, which knows what is live.
+/// `remembered` is the address a draft is offered again.
 async fn list(
     State(st): State<Arc<AppState>>,
     q: Result<Query<ListQuery>, QueryRejection>,
@@ -259,10 +297,10 @@ async fn list(
     let view = st.workspace.view().await;
     let mut out = Vec::new();
     for (file, e) in &view.entries {
-        let path = logical(file);
+        let path = address(file);
         let title = e.id.as_ref().and_then(|id| titles.get(id));
         if let Some(q) = &q {
-            let hit = path.to_lowercase().contains(q)
+            let hit = path.as_str().is_some_and(|p| p.to_lowercase().contains(q))
                 || title.is_some_and(|t| t.to_lowercase().contains(q));
             if !hit {
                 continue;
@@ -271,16 +309,32 @@ async fn list(
         let errors = e.diagnostics.as_array().map_or(0, |ds| {
             ds.iter().filter(|d| d["severity"] == "error").count()
         });
+        let header = Workspace::header(&e.source);
+        let draft = is_draft(file, header.as_ref());
+        let group = match (draft, path.as_str()) {
+            (true, _) => "draft",
+            (false, Some("")) => "page",
+            (false, _) => "post",
+        };
+        let remembered = if draft {
+            remembered(file, header.as_ref())
+        } else {
+            None
+        };
         let mut item = json!({
             "id": e.id,
             "path": path,
+            "file": file,
             "module": e.module,
+            "group": group,
+            "mark": null,
+            "remembered": remembered,
             "errors": errors,
         });
         if let Some(t) = title {
             item["title"] = json!(t);
         }
-        if Workspace::header(&e.source).and_then(|h| h.draft) == Some(true) {
+        if draft {
             item["draft"] = json!(true);
         }
         out.push(item);
@@ -318,15 +372,15 @@ async fn titles(ws: &Workspace) -> ApiResult<BTreeMap<String, String>> {
 #[serde(deny_unknown_fields)]
 struct CreateBody {
     module: String,
-    path: String,
     change: Option<String>,
 }
 
-/// `POST /entries {module, path}` (01 §6.1, 02 J3): mints the id, has
-/// render-core write a minimal entry (front matter with `id` and
-/// `module`, empty title and body), and creates `_source/<path>.md`.
-/// 201 `{id, path, etag, source}`; 409 `exists` when an entry has this
-/// path, apart from case.
+/// `POST /entries {module}` (01 §6.1, 02 J3, DEC-35): mints the id, has
+/// render-core write a minimal entry (front matter with `id`, `module` and
+/// `draft = true`, empty title and body), and creates
+/// `_source/_drafts/<id>/entry.md`. 201 `{id, path: null, file, etag,
+/// source}`. A draft gets its address when it is published, so a `path` in
+/// the request is refused with 400 like any other unknown field.
 async fn create(
     State(st): State<Arc<AppState>>,
     body: Result<Json<CreateBody>, JsonRejection>,
@@ -335,15 +389,10 @@ async fn create(
     let change = change_id(b.change)?;
     let module =
         ModuleRef::parse(&b.module).map_err(|e| ApiError::bad_request("module", e.to_string()))?;
-    let path =
-        EntryPath::parse(&b.path).map_err(|e| ApiError::bad_request("path", e.to_string()))?;
     let ws = &st.workspace;
-    if let Some(other) = twin(ws, &path).await {
-        return Err(exists(&other));
-    }
     let id = crate::ids::mint().map_err(|e| ApiError::internal(&e))?;
     let model = json!({
-        "front_matter": format!("id = \"{}\"\nmodule = \"{module}\"", id.as_str()),
+        "front_matter": format!("id = \"{id}\"\nmodule = \"{module}\"\ndraft = true"),
         "title": [],
         "subtitle": [],
         "body": [],
@@ -355,8 +404,9 @@ async fn create(
         let codes: Vec<&str> = ds.iter().map(|d| d.code.as_str()).collect();
         ApiError::internal(&format!("serialize-entry refused a new entry: {codes:?}"))
     })?;
-    let file = path.source_file().as_str().to_owned();
-    let etag = match ws
+    let file = EntryLocation::draft(&id).source_file().as_str().to_owned();
+    let _stay = ws.stay().await;
+    let etag = ws
         .store()
         .put(
             &key(&file)?,
@@ -364,20 +414,20 @@ async fn create(
             Precondition::IfNoneMatch,
         )
         .await
-    {
-        Ok(etag) => etag,
-        Err(store::Error::PreconditionFailed { .. } | store::Error::CaseCollision { .. }) => {
-            return Err(exists(path.as_str()));
-        }
-        Err(e) => return Err(store_error(e)),
-    };
+        .map_err(store_error)?;
     ws.refresh(std::slice::from_ref(&file), change.as_deref())
         .await?;
-    tracing::info!(id = %id, path = %file, "entry created");
+    tracing::info!(id = %id, path = %file, "draft created");
     Ok(with_etag(
         StatusCode::CREATED,
         &etag,
-        json!({ "id": id.as_str(), "path": path.as_str(), "etag": etag.as_str(), "source": source }),
+        json!({
+            "id": id.as_str(),
+            "path": null,
+            "file": file,
+            "etag": etag.as_str(),
+            "source": source,
+        }),
     ))
 }
 
@@ -390,14 +440,16 @@ fn exists(path: &str) -> ApiError {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AdoptBody {
-    path: String,
+    path: Option<String>,
+    file: Option<String>,
     module: String,
     change: Option<String>,
 }
 
-/// `POST /entries/adopt {path, module}` (L11, plan G): gives an older file
-/// without an `id` a new id, and the `module` the author chose (the API
-/// never guesses it). render-core writes the text. 409 `has-id` when it
+/// `POST /entries/adopt {path | file, module}` (L11, plan G): gives an
+/// older file without an `id` a new id, and the `module` the author chose
+/// (the API never guesses it). `file` names an entry's file as `GET
+/// /entries` does, for one in a draft's folder, which has no path (DEC-35). render-core writes the text. 409 `has-id` when it
 /// already has one; 409 `module` when its header names another module; 400
 /// `invalid-entry` with its diagnostics when render-core can't read it.
 async fn adopt(
@@ -408,10 +460,17 @@ async fn adopt(
     let change = change_id(b.change)?;
     let module =
         ModuleRef::parse(&b.module).map_err(|e| ApiError::bad_request("module", e.to_string()))?;
-    let path =
-        EntryPath::parse(&b.path).map_err(|e| ApiError::bad_request("path", e.to_string()))?;
-    let file = path.source_file().as_str().to_owned();
+    let bad = |e: &dyn std::fmt::Display| ApiError::bad_request("path", e.to_string());
+    let at = match (&b.path, &b.file) {
+        (Some(path), None) => EntryPath::parse(path).map_err(|e| bad(&e))?.into(),
+        (None, Some(file)) => {
+            location(file).ok_or_else(|| bad(&"this isn't an entry's file (_source/….md)"))?
+        }
+        _ => return Err(bad(&"name the entry by its path or by its file")),
+    };
+    let file = at.source_file().as_str().to_owned();
     let ws = &st.workspace;
+    let _stay = ws.stay().await;
     let k = key(&file)?;
     let missing = || ApiError::not_found("there is no entry at this path");
     let obj = ws
@@ -481,13 +540,20 @@ async fn adopt(
     Ok(with_etag(
         StatusCode::OK,
         &etag,
-        json!({ "id": id.as_str(), "path": path.as_str(), "etag": etag.as_str(), "source": source }),
+        json!({
+            "id": id.as_str(),
+            "path": address(&file),
+            "file": file,
+            "etag": etag.as_str(),
+            "source": source,
+        }),
     ))
 }
 
 // --- GET, PUT /entries/{id} ----------------------------------------------------
 
-/// `GET /entries/{id}` (01 §6.1): `{id, path, source, etag, diagnostics}`
+/// `GET /entries/{id}` (01 §6.1): `{id, path, file, source, etag,
+/// diagnostics}`
 /// and the `ETag` header. The text and ETag are the store's, read together;
 /// the diagnostics are the view's, or a fresh parse when an outside edit
 /// hasn't reached the view yet.
@@ -517,7 +583,8 @@ async fn read(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiRes
         &etag,
         json!({
             "id": id.as_str(),
-            "path": logical(&file),
+            "path": address(&file),
+            "file": file,
             "source": source,
             "etag": etag.as_str(),
             "diagnostics": diagnostics,
@@ -559,6 +626,7 @@ async fn write(
         ));
     }
     let ws = &st.workspace;
+    let _stay = ws.stay().await;
     let (file, _) = find(ws, &id).await?;
     let etag = replace(ws, &key(&file)?, &tags, Bytes::from(b.source))
         .await?
@@ -577,7 +645,8 @@ async fn write(
         &etag,
         json!({
             "id": id.as_str(),
-            "path": logical(&file),
+            "path": address(&file),
+            "file": file,
             "etag": etag.as_str(),
             "diagnostics": diagnostics,
         }),
@@ -970,6 +1039,9 @@ mod tests {
     fn logical_paths_and_folders() {
         assert_eq!(logical("_source/blog/a.md"), "blog/a");
         assert_eq!(logical("_source/index.md"), "");
+        assert_eq!(logical("_source/_drafts/a1/entry.md"), "_drafts/a1");
+        assert_eq!(address("_source/index.md"), "");
+        assert_eq!(address("_source/_drafts/a1/entry.md"), Value::Null);
         assert_eq!(folder("_source/blog/a.md"), "_source/blog");
         assert_eq!(folder("_source/a.md"), "_source");
     }

@@ -93,7 +93,7 @@ async function main(): Promise<void> {
   const [bundle, snap, list] = await Promise.all([
     api("/preview/bundle") as Promise<Bundle>,
     loadSnapshot(),
-    api("/entries") as Promise<{ id: string | null; path: string }[]>,
+    api("/entries") as Promise<{ id: string | null; path: string | null; file: string }[]>,
   ]);
   dev.prefix = bundle.prefix;
   let sources = new Map((snap.snapshot.entries ?? []).map((e) => [e.path, e.source]));
@@ -136,15 +136,15 @@ async function main(): Promise<void> {
     },
   });
 
-  const file = (path: string): string => `_source/${path}.md`;
   for (const e of list) {
     if (e.id === null) {
       continue;
     }
     const o = document.createElement("option");
     o.value = e.id;
-    o.textContent = e.path;
-    o.dataset["file"] = file(e.path);
+    // A draft has no path (DEC-35).
+    o.textContent = e.path ?? e.file;
+    o.dataset["file"] = e.file;
     select.append(o);
   }
   const current = (): { id: string; file: string } | null => {
