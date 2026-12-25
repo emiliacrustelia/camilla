@@ -790,3 +790,181 @@ proptest! {
         prop_assert_eq!(back.to_toml_string(), text);
     }
 }
+
+fn site_fields(src: &str) -> (model::SiteFields, Vec<Diagnostic>) {
+    let (h, diags) = Header::parse(src).unwrap();
+    assert!(
+        diags.is_empty(),
+        "the annotation layer reads both as free keys"
+    );
+    h.site_fields()
+}
+
+/// DEC-35, spec §7.6: `aliases` and `moved_post` as the site layer reads
+/// them.
+#[test]
+fn dec35_aliases_and_moved_post_read() {
+    let (f, diags) =
+        site_fields("aliases = [\"posts/old\", \"older\", \"posts/old\"]\nmoved_post = \"e-1\"\n");
+    assert!(diags.is_empty(), "{diags:?}");
+    let aliases: Vec<&str> = f.aliases.iter().map(model::EntryPath::as_str).collect();
+    assert_eq!(aliases, ["posts/old", "older"]);
+    assert_eq!(f.moved_post.unwrap().as_str(), "e-1");
+    let (f, diags) = site_fields("id = \"a\"\n");
+    assert_eq!((f, diags), (model::SiteFields::default(), Vec::new()));
+}
+
+/// DEC-35, spec §7.6, 04 M8: a wrong type, or an alias that isn't an entry
+/// path, is one E-HEADER-TYPE for the field, and never reaches the result.
+#[test]
+fn dec35_aliases_are_entry_paths() {
+    for (src, field) in [
+        ("aliases = \"posts/old\"", "aliases"),
+        ("aliases = 1", "aliases"),
+        ("aliases = [1]", "aliases"),
+        ("aliases = [\"../x\"]", "aliases"),
+        ("aliases = [\"/x\"]", "aliases"),
+        ("aliases = [\"_drafts/a\"]", "aliases"),
+        ("aliases = [\"_site/config\"]", "aliases"),
+        ("aliases = [\"Posts/Old\"]", "aliases"),
+        ("aliases = [\"shared\", \"index\"]", "aliases"),
+        ("aliases = [\"\"]", "aliases"),
+        ("[aliases]\na = 1", "aliases"),
+        ("moved_post = 1", "moved_post"),
+        ("moved_post = \"Not an ID\"", "moved_post"),
+        ("[moved_post]\na = 1", "moved_post"),
+    ] {
+        let (f, diags) = site_fields(src);
+        assert_eq!(f, model::SiteFields::default(), "{src}");
+        assert_eq!(diags.len(), 1, "{src}: {diags:?}");
+        assert_eq!(diags[0].code, "E-HEADER-TYPE", "{src}");
+        assert_eq!(diags[0].field.as_deref(), Some(field), "{src}");
+    }
+    let (f, diags) = site_fields("aliases = [\"ok\", \"../x\", 3]");
+    assert_eq!(f.aliases.len(), 1);
+    assert_eq!(diags.len(), 1);
+}
+
+/// DEC-35: `[aliases]` is a type error, not an undeclared namespace too.
+#[test]
+fn dec35_aliases_table_isnt_a_namespace() {
+    let (h, _) = Header::parse("[aliases]\na = 1\n[other]\nb = 1\n").unwrap();
+    let diags = check_module_keys(&h, &HeaderDecls::new());
+    let fields: Vec<_> = diags.iter().map(|d| d.field.as_deref()).collect();
+    assert_eq!(fields, [Some("other")]);
+}
+
+mod edit {
+    use model::EntryPath;
+    use model::header_edit::{HeaderEditError, set_aliases, set_draft, set_image};
+    use proptest::prelude::*;
+
+    fn paths(list: &[&str]) -> Vec<EntryPath> {
+        list.iter().map(|p| EntryPath::parse(p).unwrap()).collect()
+    }
+
+    /// DEC-35, D7: a move, Unpublish and Restore change one key and leave
+    /// the author's comments, order and spacing alone.
+    #[test]
+    fn dec35_header_edit_keeps_other_bytes() {
+        let src =
+            "# mine\nid  =  \"a\" # the id\ntags = [\n  \"x\", # one\n]\n\n[blog]\nk = 1 # k\n";
+        let with = set_draft(src, true).unwrap();
+        assert_eq!(
+            with,
+            src.replace("]\n\n[blog]", "]\ndraft = true\n\n[blog]")
+        );
+        assert_eq!(set_draft(&with, true).unwrap(), with);
+        assert_eq!(set_draft(&with, false).unwrap(), src);
+        assert_eq!(set_draft(src, false).unwrap(), src);
+
+        let a = set_aliases(src, &paths(&["posts/old"])).unwrap();
+        assert!(a.contains("\naliases = [\"posts/old\"]\n\n[blog]"), "{a}");
+        let b = set_aliases(&a, &paths(&["posts/old", "new"])).unwrap();
+        assert!(b.contains("aliases = [\"posts/old\", \"new\"]\n"), "{b}");
+        assert_eq!(set_aliases(&b, &[]).unwrap(), src);
+    }
+
+    /// The forms a hand-written header can have.
+    #[test]
+    fn dec35_header_edit_forms() {
+        // No key before the first table, none at all, and no final line end.
+        assert_eq!(
+            set_draft("[blog]\nk = 1\n", true).unwrap(),
+            "draft = true\n[blog]\nk = 1\n"
+        );
+        assert_eq!(set_draft("", true).unwrap(), "draft = true\n");
+        assert_eq!(
+            set_draft("id = \"a\"", true).unwrap(),
+            "id = \"a\"\ndraft = true"
+        );
+        // CRLF, a quoted key, a trailing comment, a value over lines.
+        assert_eq!(
+            set_draft("id = \"a\"\r\n[x]\r\n", true).unwrap(),
+            "id = \"a\"\r\ndraft = true\r\n[x]\r\n"
+        );
+        assert_eq!(
+            set_draft("\"draft\" = false # no\nid = \"a\"\n", true).unwrap(),
+            "\"draft\" = true # no\nid = \"a\"\n"
+        );
+        assert_eq!(
+            set_aliases(
+                "aliases = [\n \"a\", # c\n \"b\",\n] # end\nid = \"a\"\n",
+                &[]
+            )
+            .unwrap(),
+            "id = \"a\"\n"
+        );
+        assert_eq!(
+            set_image("image = 'a b.png'\n", "a \"2\".png").unwrap(),
+            "image = \"a \\\"2\\\".png\"\n"
+        );
+        // `draft` in a table isn't the top-level key.
+        assert_eq!(
+            set_draft("[x]\ndraft = false\n", true).unwrap(),
+            "draft = true\n[x]\ndraft = false\n"
+        );
+    }
+
+    #[test]
+    fn dec35_header_edit_refuses_what_it_cant_keep() {
+        assert!(matches!(
+            set_draft("id = ", true),
+            Err(HeaderEditError::Toml(_))
+        ));
+        for table in [
+            "[aliases]\na = 1\n",
+            "aliases.a = 1\n",
+            "aliases = { a = 1 }\n",
+        ] {
+            assert!(
+                matches!(set_aliases(table, &[]), Err(HeaderEditError::Table(_))),
+                "{table}"
+            );
+        }
+    }
+
+    proptest! {
+        /// Whatever the header, an edit changes the one key only, and
+        /// undoing it gives the same text back.
+        #[test]
+        fn dec35_header_edit_round_trips(h in super::header(), aliases in prop::collection::vec("[a-z]{1,8}", 1..4)) {
+            let mut h = h;
+            for k in ["aliases", "moved_post"] {
+                h.free.remove(k);
+                h.namespaces.remove(k);
+            }
+            h.draft = None;
+            let src = h.to_toml_string();
+            let drafted = set_draft(&src, true).unwrap();
+            let list: Vec<EntryPath> = aliases.iter().filter_map(|a| EntryPath::parse(a).ok()).collect();
+            let both = set_aliases(&drafted, &list).unwrap();
+            let (back, diags) = model::Header::parse(&both).unwrap();
+            prop_assert!(diags.is_empty());
+            prop_assert_eq!(back.draft, Some(true));
+            let fields = back.site_fields().0;
+            prop_assert_eq!(fields.aliases.is_empty(), list.is_empty());
+            prop_assert_eq!(set_draft(&set_aliases(&both, &[]).unwrap(), false).unwrap(), src);
+        }
+    }
+}

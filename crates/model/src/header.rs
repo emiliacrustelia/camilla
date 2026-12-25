@@ -5,15 +5,15 @@
 //! this view is for reading, and [`Header::to_toml_string`] is for new
 //! entries and tests, not for rewriting an author's file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use toml::value::{Date, Datetime, Offset, Time};
 use toml::{Table, Value};
 
 use crate::diagnostic::{Diagnostic, Origin};
-use crate::entry::EntryId;
-use crate::fields::{WELL_KNOWN_FIELDS, is_well_known};
+use crate::entry::{EntryId, EntryPath};
+use crate::fields::{WELL_KNOWN_FIELDS, is_site_field, is_well_known};
 use crate::toml_util::{describe_error, push_key, push_key_value};
 
 /// Invalid front-matter TOML (spec §1.3).
@@ -303,6 +303,91 @@ impl Header {
     }
 }
 
+/// The header fields that the site layer checks (DEC-35, spec §7.6; 01
+/// §5.1), read by [`Header::site_fields`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SiteFields {
+    /// `aliases`: the addresses the entry had while it was live, oldest
+    /// first, each once.
+    pub aliases: Vec<EntryPath>,
+    /// `moved_post`: the entry that moved away from this entry's address.
+    pub moved_post: Option<EntryId>,
+}
+
+impl Header {
+    /// `aliases` and `moved_post`, with one `E-HEADER-TYPE` for each
+    /// field that is wrong (DEC-35, spec §7.6; 04 M8: an address is parsed as an
+    /// entry path before anything is written there). The home page's
+    /// address (the empty path) is refused: no entry leaves it. A wrong
+    /// value is left out of the result.
+    pub fn site_fields(&self) -> (SiteFields, Vec<Diagnostic>) {
+        let mut out = SiteFields::default();
+        let mut diags = Vec::new();
+        let mut wrong = |field: &str, message: String| {
+            diags.push(
+                Diagnostic::error(E_HEADER_TYPE, message)
+                    .with_field(field)
+                    .with_origin(Origin::RenderCore),
+            );
+        };
+        let table = |name: &str| self.namespaces.contains_key(name).then_some("a table");
+        match self.free.get("aliases") {
+            Some(Value::Array(list)) => {
+                // One report for the field, as for the well-known ones, and
+                // a set for the duplicates: a header can hold many (04 M9).
+                let mut seen = BTreeSet::new();
+                let mut first_wrong = None;
+                for value in list {
+                    let parsed = match value.as_str() {
+                        None => Err(format!(
+                            "header field 'aliases' must be an array of strings, but it holds {}",
+                            describe_value(value)
+                        )),
+                        Some("") => Err("header field 'aliases' holds an empty address".to_owned()),
+                        Some(s) => EntryPath::parse(s).map_err(|e| {
+                            format!(
+                                "header field 'aliases' holds {s:?}, which isn't an address: {e}"
+                            )
+                        }),
+                    };
+                    match parsed {
+                        Ok(p) if seen.insert(p.clone()) => out.aliases.push(p),
+                        Ok(_) => {}
+                        Err(message) => first_wrong = first_wrong.or(Some(message)),
+                    }
+                }
+                if let Some(message) = first_wrong {
+                    wrong("aliases", message);
+                }
+            }
+            other => {
+                if let Some(found) = other.map(describe_value).or(table("aliases")) {
+                    wrong(
+                        "aliases",
+                        format!("header field 'aliases' must be an array of strings, not {found}"),
+                    );
+                }
+            }
+        }
+        let moved = self.free.get("moved_post");
+        out.moved_post = moved
+            .and_then(Value::as_str)
+            .and_then(|s| EntryId::parse(s).ok());
+        if out.moved_post.is_none()
+            && let Some(found) = moved.map(describe_value).or(table("moved_post"))
+        {
+            wrong(
+                "moved_post",
+                format!(
+                    "header field 'moved_post' must be {}, not {found}",
+                    expected_type("id")
+                ),
+            );
+        }
+        (out, diags)
+    }
+}
+
 fn set<T>(slot: &mut Option<T>, value: Option<T>) -> bool {
     *slot = value;
     slot.is_some()
@@ -458,7 +543,8 @@ pub fn check_module_keys(header: &Header, decls: &HeaderDecls) -> Vec<Diagnostic
         }
     }
     for ns in header.namespaces.keys() {
-        if !decls.contains_key(ns) {
+        // `[aliases]` is `Header::site_fields`' type error, not a namespace.
+        if !decls.contains_key(ns) && !is_site_field(ns) {
             diags.push(diag(
                 Diagnostic::warning(
                     W_HEADER_NAMESPACE,
