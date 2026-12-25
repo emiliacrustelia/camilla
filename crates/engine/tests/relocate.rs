@@ -745,6 +745,8 @@ async fn r6_files_named_by_module_keys() {
         json!({"front_matter": format!("id = \"e\"\n[hero]\nbackground = \"{file}\""),
                "title": [], "body": [], "excerpts": null})
     };
+    // A text that only equals the name of another kind of file means nothing.
+    assert_eq!(references(&named("todo.txt")), BTreeSet::new());
     let entries = [
         ("blog/a.md", Some(named("f.png"))),
         ("blog/b.md", Some(named("both.png"))),

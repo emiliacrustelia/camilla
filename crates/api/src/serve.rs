@@ -40,6 +40,8 @@ use crate::{bind, platform, routes};
 const EXPIRY_TICK: Duration = Duration::from_secs(5);
 /// How long requests in flight may run on after Ctrl-C or SIGTERM.
 const GRACE: Duration = Duration::from_secs(2);
+/// How long a move of an entry may run on after that.
+const FINISH: Duration = Duration::from_secs(5);
 
 /// What went wrong starting or running the service.
 #[derive(Debug, thiserror::Error)]
@@ -274,6 +276,11 @@ pub async fn run(
             tokio::time::sleep(GRACE).await;
         } => Ok(()),
     };
+    // A move goes on when its client is gone.
+    let still = ws.wind_down(FINISH).await;
+    if still.is_none() {
+        tracing::warn!("an entry was still being moved when the service stopped");
+    }
     watcher.abort();
     expiry.abort();
     local.abort();

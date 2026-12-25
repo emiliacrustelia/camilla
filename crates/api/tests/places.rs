@@ -1024,6 +1024,58 @@ async fn m8_a_fresh_outside_edit_keeps_its_picture() {
     }
 }
 
+/// 04 M8: the store reads nothing through a link, so what a linked entry or
+/// config uses isn't known, and every picture stays. A linked picture hides
+/// nothing.
+#[cfg(unix)]
+#[tokio::test]
+async fn m8_a_refused_entry_or_config_keeps_the_pictures() {
+    for (link, stays) in [
+        ("blog/b.md", true),
+        ("blog/more", true),
+        ("_site/config.toml", true),
+        ("other/b.md", false),
+        ("blog/b.png", false),
+    ] {
+        let svc = svc(&[
+            ("_source/blog/a.md", &entry("a", "", "![x](fig.png)")),
+            ("_source/blog/fig.png", "fig"),
+        ])
+        .await;
+        let s = svc.session().await;
+        let link_at = svc.data().join("workspace/_source").join(link);
+        std::fs::create_dir_all(link_at.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink("/dev/null", link_at).unwrap();
+        let (status, b) = delete(&svc, &s, "a", "").await;
+        assert_eq!(status, StatusCode::OK, "{link}: {b}");
+        let fig = svc.data().join("workspace/_source/blog/fig.png");
+        assert_eq!(fig.exists(), stays, "{link}");
+    }
+}
+
+/// 04 M8: the service doesn't stop in the middle of a move, and none starts
+/// once it is stopping.
+#[tokio::test]
+async fn m8_stopping_waits_for_a_move() {
+    let svc = svc(&[("_source/a.md", &entry("a", "", "A."))]).await;
+    let s = svc.session().await;
+    let ws = &svc.state.workspace;
+    let view = ws.view().await;
+    let body = json!({ "path": "x/a" });
+    let wait = Duration::from_millis(300);
+    let gone = tokio::time::timeout(wait, post(&svc, &s, "/entries/a/move", &body)).await;
+    assert!(gone.is_err());
+    assert!(ws.wind_down(wait).await.is_none(), "the move is running");
+    drop(view);
+    let still = ws.wind_down(Duration::from_secs(20)).await.unwrap();
+    assert_eq!(names(&source(&svc)), ["x/a.md"]);
+    let body = json!({ "path": "y/a" });
+    let late = tokio::time::timeout(wait, post(&svc, &s, "/entries/a/move", &body)).await;
+    assert!(late.is_err());
+    assert_eq!(names(&source(&svc)), ["x/a.md"]);
+    drop(still);
+}
+
 /// 04 M8: a client that goes away doesn't stop a step half way.
 #[tokio::test]
 async fn m8_a_dropped_request_is_finished() {
@@ -1080,6 +1132,7 @@ async fn m8_a_draft_gives_way_only_when_named_and_needed() {
     let (status, e) = post(&svc, &s, "/entries/a/move", &json!({ "path": "x/h" })).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(e["error"]["entry"]["id"], "h", "{e}");
+    assert_eq!(e["error"].get("gives-way"), None);
     let body = json!({ "path": "x/h", "over": "z" });
     let (status, _) = post(&svc, &s, "/entries/a/move", &body).await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -1091,6 +1144,31 @@ async fn m8_a_draft_gives_way_only_when_named_and_needed() {
         "{e}"
     );
     assert_eq!(source(&svc), before);
+}
+
+/// 04 M8, 01 §5.1: at an address that forwards to a post, the author is told
+/// about the draft that is there too.
+#[tokio::test]
+async fn m8_a_draft_at_a_forwarding_address_is_named() {
+    let svc = svc(&[
+        ("_source/a.md", &entry("a", "", "A.")),
+        ("_source/p.md", &entry("p", "aliases = [\"x\"]\n", "P.")),
+        ("_source/x.md", &entry("h", "draft = true\n", "H.")),
+    ])
+    .await;
+    let s = svc.session().await;
+    let (status, e) = post(&svc, &s, "/entries/a/move", &json!({ "path": "x" })).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(e["error"]["state"], "forwards");
+    assert_eq!(e["error"]["entry"]["id"], "p");
+    assert_eq!(
+        e["error"]["gives-way"],
+        json!({ "id": "h", "path": "x", "title": "The h" })
+    );
+    let body = json!({ "path": "x", "over": "p" });
+    let (status, b) = post(&svc, &s, "/entries/a/move", &body).await;
+    assert_eq!(status, StatusCode::OK, "{b}");
+    assert_eq!(names(&source(&svc)), ["_drafts/h/entry.md", "p.md", "x.md"]);
 }
 
 /// 04 M8, D13: an original that can't be removed stays the entry, and a
