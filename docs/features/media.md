@@ -9,6 +9,7 @@ Pictures, videos, sound and PDFs sit next to the entry that uses them in `_sourc
 ## How to use it
 
 1. Put the file in the same folder as the entry that uses it, or in a subfolder of that folder. For an entry at the top of `_source/`, the file sits directly in `_source/`.
+   A draft's pictures sit in the draft's own folder, `_source/_drafts/<id>/`. When an entry moves, is unpublished or is deleted, the files it shows go with it, and nothing is written over ([entries, addresses and drafts](entries-and-drafts.md)).
 2. Refer to it from the entry with a path relative to the entry, for example `![A figure](fig.png)` or `![A photo](img/photo.jpg)`.
 3. Build the site. The editor's Save will do this for you in a later phase. Until then, build from the command line with modules installed in a data folder:
 
@@ -63,12 +64,12 @@ An entry at `_source/blog/on-margins.md` that uses `fig.png` and `img/photo.jpg`
 
 ## Requirement IDs
 
-R6, R7, DEC-14 D9, D10, DEC-15, DEC-19 (photo details), DEC-25; 02 §2.2, §2.6, §3.4; 04 M8, M12(a).
+R6, R7, DEC-14 D9, D10, DEC-15, DEC-19 (photo details), DEC-25, DEC-35; 02 §2.2, §2.6, §3.4; 04 M8, M12(a).
 
 ## Security notes
 
 - A picture's location, owner and camera details are published with it, in `site/` and in the public `_source/`, unless you remove them. Read `W-MEDIA-METADATA` before you save (DEC-14 D10).
-- Media that only drafts use, and files no entry uses, stay on your computer (04 M12(a)).
+- Media that only drafts use, everything in the drafts' folder, and files no entry uses stay on your computer (04 M12(a)).
 - The build copies only files in the entry's own folder and module files of the entry's modules. A linked file, a path above the entry's folder, or a page file such as `.html` fails the build (04 M8).
 - SVG files pass the SVG cleaning profile before they're published (04 M6).
 
@@ -77,3 +78,4 @@ R6, R7, DEC-14 D9, D10, DEC-15, DEC-19 (photo details), DEC-25; 02 §2.2, §2.6,
 | Date | Version | Change | PR |
 |---|---|---|---|
 | 2026-12-17 | Unreleased | First available from the command line: copies, picture sizes, lazy loading, size and photo-detail warnings, default image (phase 13). | pending |
+| 2026-12-25 | Unreleased | An entry's files move with it, and a draft keeps them in its own folder (DEC-35). | — |

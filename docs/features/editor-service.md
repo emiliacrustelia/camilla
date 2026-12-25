@@ -8,7 +8,7 @@ Status: in progress · Since: Unreleased · Designs: none (the editor UI arrives
 
 What the editor will do through it, as built now:
 
-- **Entries:** list and search them, create one (it gets a new ID), open, save, move and delete. A save needs the version you opened, so two windows can't overwrite each other. An entry from before IDs existed can be given an ID and a module. Moving an entry keeps its ID; moving or deleting one that other entries embed, or that leaves its pictures or sub-entries behind, asks you to confirm first.
+- **Entries:** list and search them, create a draft (it gets a new ID), open, save, move, unpublish, delete, and restore what you deleted in the last 30 days. A save needs the version you opened, so two windows can't overwrite each other. An entry from before IDs existed can be given an ID and a module. See [entries, addresses and drafts](entries-and-drafts.md).
 - **Pictures and other media:** add a file next to an entry. Files of 100 MiB or more are refused, large ones warned about, SVG files cleaned, and photos checked for location, owner, author credit and camera details, which you can then strip.
 - **Site configuration:** open and save `_source/_site/config.toml`, once it exists (the setup wizard creates it in a later version).
 - **Modules:** list, install a `.sitemod` package, and remove a version your site doesn't use.
@@ -76,7 +76,6 @@ The service picks a free port on `127.0.0.1` each time it starts. There is no se
 - Saving to GitHub, the setup wizard, sign-in with GitHub, discarded saves and reference import answer "not built yet" (phases 20, 23 and 24). Captures and excerpts come in 0.2.
 - `POST /modules/link` (a module folder in development) answers "not built yet" until phase 26.
 - Stripping photo details from a file doesn't yet tell other open editor windows; they see it after a reload.
-- Moving an entry doesn't move its pictures or sub-entries with it; the editor lists what stays behind.
 - The data folder must be on a local disk. On a network or shared file system, the single-instance lock and change watching may not work; `camilla doctor` warns about it.
 - The data folder, and its `run` and `logs` folders, can't be links. On Windows that includes junctions and cloud-sync placeholders such as a OneDrive folder. On Windows the data folder must also be on an NTFS drive, since FAT and exFAT keep no permissions; camilla refuses to start there and says why.
 - On Windows, if other accounts could write to the data folder before camilla first made it private, use a new, empty folder instead: one of them could change something inside while camilla checks it. Later starts check only the items directly inside the data folder, so a folder you move deeper into it keeps its own permissions.
@@ -88,7 +87,7 @@ The service picks a free port on `127.0.0.1` each time it starts. There is no se
 
 ## Requirement IDs
 
-E1, E5, E6, R6, R7, requirement M2 (module install and removal), TR6, DEC-2, DEC-10, DEC-14 D3, D6, D9 and D10, DEC-19, DEC-22, DEC-24, DEC-29; 01 §1.1, §6.1–§6.4, §7.1–§7.4; 02 J3, J8; research `localhost-security.md` A–C.
+E1, E5, E6, R6, R7, requirement M2 (module install and removal), TR6, DEC-2, DEC-10, DEC-14 D3, D6, D9 and D10, DEC-19, DEC-22, DEC-24, DEC-29, DEC-35; 01 §1.1, §6.1–§6.4, §7.1–§7.4; 02 J3, J8; research `localhost-security.md` A–C.
 
 ## Security notes
 
@@ -108,3 +107,4 @@ E1, E5, E6, R6, R7, requirement M2 (module install and removal), TR6, DEC-2, DEC
 | Date | Version | Change | PR |
 |---|---|---|---|
 | 2026-12-18 | Unreleased | First in progress: `camilla open`, `serve` and `doctor`, the session and ingress lockdown, the change feed, entries, media uploads, site configuration, modules, preview data and the preview capability route. | — |
+| 2026-12-25 | Unreleased | New entries are drafts without an address. Moves take the pictures along; Unpublish, the list of deleted entries and Restore (DEC-35). | — |
