@@ -61,5 +61,6 @@ Sources: 01 §1.2, §2.1–§2.6, §3.5, §3.6, §4.1–§4.4; DEC-1, DEC-9, DEC
 ## WIT changes
 
 - The package is `site:module@0.x` (01 §4.1). Additive changes bump the minor version, and the host supports the current and the previous minor through adapters.
+- Exception (DEC-35, approved 2026-12-25): a change to `editor`, `snapshot` or `build` only, additive or not, keeps the version. Only `render-core.wasm` exports them, no module may import them, and it ships in the same binary as its host. A type they share with a module's interfaces isn't covered.
 - Every WIT function has a host fixture in `tests/host/<interface>/<function>/`. A meta-test fails on any function without one (DEC-10).
 - WIT changes also need: an update to 01's interface list noted in the PR (PROPOSAL if not already designed), and a `security-reviewer` pass.
