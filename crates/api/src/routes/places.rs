@@ -38,6 +38,7 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use engine::relocate::{self, EntryFile, Failed, Medium, MoveError, Place, Plan, Shows, Site};
 use model::header_edit::{self, HeaderEditError};
+use model::media_ref::is_markdown;
 use model::{EntryId, EntryLocation, EntryPath, Header, SiteConfig, fold};
 use module_host::rc::bindings::exports::site::module::editor::{
     AddressCheck, AddressHolder, AddressState, InboundKind,
@@ -244,32 +245,73 @@ fn related(a: &str, b: &str) -> bool {
     a == b || within(a, b) || within(b, a)
 }
 
+/// Whether a name the store refuses (a link, a name that differs only in
+/// case) could hide a user of this folder's files: the config, an entry, or
+/// a folder of entries. Pictures and hidden files hide none.
+fn may_hide(refused: &str, own: &str) -> bool {
+    let (folder, name) = refused.rsplit_once('/').unwrap_or(("", refused));
+    if engine::CONFIG_PATH == refused || engine::CONFIG_PATH.starts_with(&format!("{refused}/")) {
+        return true;
+    }
+    if is_markdown(name) {
+        return related(folder, own);
+    }
+    !name.starts_with('.') && engine::media::mime(name).is_none() && related(refused, own)
+}
+
 /// Brings the view up to date with the config and the entries that could
 /// show a file of this entry's folder, so that a file one of them started
 /// to use a moment ago stays (04 M8). Returns whether one of them can't be
 /// read. The watcher tells of outside edits only after a while.
+///
+/// The files are read without the view's lock, and only those that differ
+/// are applied to it (04 M9).
 async fn catch_up(ws: &Workspace, entry: &Leaving) -> ApiResult<bool> {
     let folder = |file: &str| file.rsplit_once('/').map_or("", |(f, _)| f).to_owned();
     let own = folder(&entry.file);
-    let read: Vec<String> = ws
+    let repo = |k: &str| k.strip_prefix("workspace/").map(str::to_owned);
+    let found = ws
         .store()
-        .list(&key("_source")?)
+        .scan(&key("_source")?)
         .await
-        .map_err(store_error)?
-        .into_iter()
-        .filter_map(|m| m.key.as_str().strip_prefix("workspace/").map(str::to_owned))
-        .filter(|f| {
-            f == engine::CONFIG_PATH || engine::is_entry_file(f) && related(&folder(f), &own)
-        })
-        .collect();
-    ws.refresh(&read, None).await?;
+        .map_err(store_error)?;
+    let hidden = found
+        .refused
+        .iter()
+        .filter_map(|r| repo(&r.path))
+        .any(|p| may_hide(&p, &own));
+    let mut entries = Vec::new();
+    let mut fresh = Vec::new();
+    for meta in found.items {
+        let Some(file) = repo(meta.key.as_str()) else {
+            continue;
+        };
+        let is_entry = engine::is_entry_file(&file);
+        if file != engine::CONFIG_PATH && !(is_entry && related(&folder(&file), &own)) {
+            continue;
+        }
+        let text = ws.store().get(&meta.key).await.map_err(store_error)?;
+        let view = ws.view().await;
+        let known = if is_entry {
+            view.entries.get(&file).map(|e| &e.source)
+        } else {
+            view.config.as_ref()
+        };
+        if known.map(String::as_bytes) != text.as_ref().map(|o| &o.body[..]) {
+            fresh.push(file.clone());
+        }
+        if is_entry {
+            entries.push(file);
+        }
+    }
+    if !fresh.is_empty() {
+        ws.refresh(&fresh, None).await?;
+    }
     let view = ws.view().await;
     if view.entries.get(&entry.file).map(|e| &e.source) != Some(&entry.source) {
         return Err(changed("the entry changed meanwhile; try again"));
     }
-    Ok(read
-        .iter()
-        .any(|f| engine::is_entry_file(f) && !view.entries.contains_key(f)))
+    Ok(hidden || entries.iter().any(|f| !view.entries.contains_key(f)))
 }
 
 /// The files an entry shows, or its text when it has errors.
@@ -491,7 +533,9 @@ struct MoveBody {
 /// The address is checked again here (`editor.check-address`): 400 `path`
 /// when it can't be one; 409 `address` with `{state, entry}` when a post is
 /// there, or when it forwards to a post or a draft remembers it and `over`
-/// doesn't name that entry. Nothing is refused for its dependents. 409
+/// doesn't name that entry; `gives-way` is a draft that is at an address
+/// that forwards, and would move to its own folder. Nothing is refused for
+/// its dependents. 409
 /// `draft` for a draft, which gets its address when it is published.
 async fn move_entry(
     State(st): State<Arc<AppState>>,
@@ -572,12 +616,26 @@ async fn check_address(
         AddressState::Forwards => ("forwards", "this address forwards to another post"),
         AddressState::Remembered => ("remembered", "another draft had this address"),
     };
+    // A post that forwards from the address comes first; a draft made by
+    // hand can be there as well, and it would have to move away.
+    let there = entry_at(ws, to).await.and_then(|(_, id)| id);
+    let gives_way = match there {
+        Some(there) if holder.as_ref().and_then(|h| h.id.as_ref()) != Some(&there) => {
+            let title = titles(ws).await?.remove(&there);
+            Some(json!({ "id": there, "path": to.as_str(), "title": title }))
+        }
+        _ => None,
+    };
     let entry = holder.map(|AddressHolder { path, id, title }| {
         json!({ "id": id, "path": public(&path), "title": title })
     });
-    Err(ApiError::conflict("address", message)
+    let e = ApiError::conflict("address", message)
         .with("state", json!(state))
-        .with("entry", json!(entry)))
+        .with("entry", json!(entry));
+    Err(match gives_way {
+        Some(draft) => e.with("gives-way", draft),
+        None => e,
+    })
 }
 
 /// The file and id of the entry at an address, if there is one.

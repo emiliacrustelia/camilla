@@ -343,6 +343,13 @@ impl Workspace {
         self.places.write().await
     }
 
+    /// Waits for a move that is running, at most `limit`, and lets none start
+    /// while the guard is held: a service that stops half way through one
+    /// would leave two entries with one id (04 M8). `None` past the limit.
+    pub async fn wind_down(&self, limit: Duration) -> Option<RwLockWriteGuard<'_, ()>> {
+        tokio::time::timeout(limit, self.relocate()).await.ok()
+    }
+
     /// The view, locked. Hold it only briefly: the watcher and every write
     /// wait for it.
     pub async fn view(&self) -> MutexGuard<'_, View> {
@@ -599,14 +606,6 @@ impl Workspace {
                 let text = obj.as_ref().and_then(|o| std::str::from_utf8(&o.body).ok());
                 match (text, obj.as_ref()) {
                     (Some(text), Some(o)) => {
-                        // The text the view has already: only the version is
-                        // news (a load doesn't know it).
-                        if let Some(e) = next.entries.get_mut(path)
-                            && e.source == text
-                        {
-                            e.etag.clone_from(&o.meta.etag);
-                            continue;
-                        }
                         let p = self.parse(text.to_owned()).await?;
                         let state = entry_state(text.to_owned(), o.meta.etag.clone(), p);
                         diagnostics.push(json!({
@@ -649,7 +648,6 @@ impl Workspace {
             ops.push(next.files_op());
         }
         if ops.is_empty() {
-            *view = next;
             return Ok(());
         }
         let delta = serde_json::to_vec(&json!({ "version": 1, "ops": ops }))

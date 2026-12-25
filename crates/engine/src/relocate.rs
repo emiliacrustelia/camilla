@@ -25,12 +25,12 @@ use std::fmt;
 
 use bytes::Bytes;
 use model::header_edit::{self, HeaderEditError};
-use model::media_ref::{address_of, is_markdown, resolve};
+use model::media_ref::{address_of, is_markdown, percent_decode, resolve};
 use model::{EntryId, EntryLocation, EntryPath, excerpt_files, fold, in_drafts_folder};
 use serde_json::Value;
 use store::{ETag, Key, Precondition, Store};
 
-use crate::media::REFUSE_BYTES;
+use crate::media::{REFUSE_BYTES, mime};
 use crate::workspace::SOURCE_DIR;
 
 /// How many numbers a clashing file tries before the move is refused.
@@ -167,7 +167,7 @@ pub async fn delete(store: &dyn Store, key: &Key, pre: Precondition) -> Result<(
 
 /// The addresses of the files an entry shows, from its model
 /// (docs/dev/entry-model.md): its pictures in every part, the texts of its
-/// header that can name a file (`image`, and those a module may ask for),
+/// header that can name a media file (`image`, and what a module may ask for),
 /// and the files of its stored excerpts, as they are written.
 pub fn references(model: &Value) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -177,7 +177,13 @@ pub fn references(model: &Value) -> BTreeSet<String> {
     });
     let text = |key: &str| model.get(key).and_then(Value::as_str);
     if let Some(names) = text("front_matter").and_then(|fm| header_edit::file_names(fm).ok()) {
-        out.extend(names);
+        // Any text may equal a file's name; only media can be meant (R6).
+        let path = |n: &str| n.split(['#', '?']).next().and_then(percent_decode);
+        out.extend(
+            names
+                .into_iter()
+                .filter(|n| path(n).is_some_and(|p| mime(&p).is_some())),
+        );
     }
     if let Some(files) = text("excerpts").and_then(|x| excerpt_files::read(x).ok()) {
         out.extend(files);
