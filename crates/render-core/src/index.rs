@@ -37,8 +37,8 @@ use model::effective::{EffectiveManifest, MAX_CHAIN_LEN, fold};
 use model::header::{E_ENV, E_HEADER_TYPE};
 use model::validate;
 use model::{
-    Diagnostic, EntryLocation, Header, LockRow, Manifest, ModuleId, ModuleRef, ModulesLock, Origin,
-    SafePath, SiteConfig, SiteFields,
+    Diagnostic, EntryId, EntryLocation, Header, LockRow, Manifest, ModuleId, ModuleRef,
+    ModulesLock, Origin, SafePath, SiteConfig,
 };
 use serde_json::Value;
 
@@ -202,9 +202,12 @@ pub(crate) struct IndexedEntry {
     pub path: EntryLocation,
     /// The header, when the envelope and the TOML are valid.
     pub header: Option<Header>,
-    /// The header's `aliases` and `moved_post`, as far as they are valid
-    /// (DEC-35, spec §7.6).
-    pub site_fields: SiteFields,
+    /// The header's `aliases`, as far as they are valid: the addresses the
+    /// entry had while it was live, oldest first (DEC-35, spec §7.6).
+    pub aliases: Aliases,
+    /// The header's `moved_post`: the entry that moved away from this
+    /// entry's address (DEC-35, spec §7.6).
+    pub moved_post: Option<EntryId>,
     /// The header as JSON (for `site.header` and `where_eq`).
     pub header_json: Option<Value>,
     /// The title part as plain text.
@@ -281,6 +284,28 @@ impl TxRefs {
     /// `(entry ID, anchor)` of each reference, in document order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0.lines().filter_map(|l| l.split_once('#'))
+    }
+}
+
+/// An entry's former addresses, oldest first, kept as one string of lines:
+/// a header can list many, and a string for each would cost several times
+/// their bytes (04 M9, as for [`TxRefs`]). No address holds a line break.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Aliases(String);
+
+impl Aliases {
+    fn of(paths: &[model::EntryPath]) -> Self {
+        let mut out = String::new();
+        for p in paths {
+            out.push_str(p.as_str());
+            out.push('\n');
+        }
+        Self(out)
+    }
+
+    /// The addresses, oldest first.
+    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = &str> {
+        self.0.lines()
     }
 }
 
@@ -375,7 +400,8 @@ impl IndexedEntry {
             path,
             header_json: header.as_ref().map(header_json),
             header,
-            site_fields,
+            aliases: Aliases::of(&site_fields.aliases),
+            moved_post: site_fields.moved_post,
             title,
             subtitle,
             media,

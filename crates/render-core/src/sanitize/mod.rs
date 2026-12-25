@@ -632,22 +632,25 @@ pub(crate) fn sanitize_copy(input: &str) -> Result<String, Box<Diagnostic>> {
     Ok(walked.out)
 }
 
-/// A transclusion copy's pictures, made right for the embedding page
-/// (phase 13 decision E; spec §7.1 as amended; 04 M12(a)). A copy's
+/// A transclusion copy's pictures and links, made right for the embedding
+/// page (phase 13 decision E; spec §7.1 as amended, §7.9; 04 M12(a)). A copy's
 /// relative picture `src` is relative to the source page; on the
 /// embedding page it becomes `base` (the source page from the embedding
 /// page, as `data-tx-src` gives it) followed by the `src`, so it names the
 /// file the source page publishes, never one in the embedding entry's
 /// folder. A picture with neither `width` nor `height` gets the size
 /// `size` gives for its original `src` (R7). URLs, absolute paths and
-/// fragment-only `src` stay as they are. `fragments.json` keeps the copy
+/// fragment-only `src` stay as they are. A link's relative `href` gets the
+/// same `base` when `page` says that it leads to a page of the site (spec
+/// §7.9); phase 28 settles the other links in copies. `fragments.json` keeps the copy
 /// as the source page has it. `copy` is render-core's own copy markup,
 /// which meets the `module` profile; `E-BUDGET` if the result would pass
 /// the byte cap.
-pub(crate) fn rebase_copy_pictures(
+pub(crate) fn rebase_copy(
     copy: &str,
     base: &str,
     size: &dyn Fn(&str) -> Option<(u32, u32)>,
+    page: &dyn Fn(&str) -> bool,
 ) -> Result<String, Box<Diagnostic>> {
     let profile = Profile::Module {
         custom_elements: &[],
@@ -659,7 +662,18 @@ pub(crate) fn rebase_copy_pictures(
         else {
             continue;
         };
-        if name.ns != ns!(html) || &*name.local != "img" {
+        if name.ns != ns!(html) {
+            continue;
+        }
+        if &*name.local == "a" {
+            if let Some(href) = media::attr(attrs, "href").map(str::to_owned)
+                && page(&href)
+            {
+                media::set(attrs, "href", &format!("{base}{href}"));
+            }
+            continue;
+        }
+        if &*name.local != "img" {
             continue;
         }
         let Some(src) = media::attr(attrs, "src").map(str::to_owned) else {

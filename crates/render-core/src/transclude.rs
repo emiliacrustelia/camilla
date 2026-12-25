@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 use crate::annotate::{self, Doc};
 use crate::envelope::PartName;
 use crate::index::{IndexedEntry, SiteIndex};
+use crate::links::{Links, PageLinks};
 use crate::render::{self, Embeds, esc};
 use crate::sanitize;
 use crate::snapshot::IndexProfile;
@@ -169,7 +170,8 @@ pub(crate) struct Resolved {
 
 /// The site as transclusions see it during one call: the index, the
 /// citation style, the embedding page, the call's cache, and the
-/// `W-TX-MISSING` diagnostics of body embeds.
+/// `W-TX-MISSING` diagnostics of body embeds; and the page's links (spec
+/// §7.9).
 #[derive(Debug)]
 pub(crate) struct Site<'a> {
     index: &'a SiteIndex,
@@ -180,6 +182,7 @@ pub(crate) struct Site<'a> {
     file: Option<String>,
     cache: &'a RefCell<Cache>,
     notes: RefCell<Vec<Diagnostic>>,
+    links: PageLinks<'a>,
 }
 
 impl<'a> Site<'a> {
@@ -201,25 +204,33 @@ impl<'a> Site<'a> {
             file: entry.map(|e| e.file.clone()),
             cache,
             notes: RefCell::new(Vec::new()),
+            links: PageLinks::new(index, entry),
         }
     }
 
-    /// The `W-TX-MISSING` diagnostics of the body embeds written so far.
+    /// The `W-TX-MISSING` diagnostics of the body embeds written so far,
+    /// then the `W-LINK-MISSING` ones of the page's links.
     pub(crate) fn take_notes(&self) -> Vec<Diagnostic> {
-        self.notes.take()
+        let mut notes = self.notes.take();
+        notes.extend(self.links.take_notes());
+        notes
     }
 
     /// Resolves `tx:entry#anchor` (spec §7.2). The copy's pictures point
-    /// at the source page's files ([`sanitize::rebase_copy_pictures`];
-    /// phase 13 decision E); `data-tx-hash` stays the hash of the copy as
+    /// at the source page's files, and its links to other pages lead where
+    /// they do there ([`sanitize::rebase_copy`]; phase 13 decision E, spec
+    /// §7.9); `data-tx-hash` stays the hash of the copy as
     /// `fragments.json` holds it, before that rewrite (TR5).
     pub(crate) fn resolve(&self, entry: &str, anchor: &str) -> Resolved {
         let found = self.copy(entry, anchor).and_then(|c| {
             let src = relative_url(&self.page, &c.path);
-            let children = if c.html.contains("<img") {
+            let source = self.index.by_id_any(entry);
+            let children = if c.html.contains("<img") || c.html.contains("<a ") {
                 let size = |s: &str| crate::assets::media_size(self.index, &c.file, s);
-                sanitize::rebase_copy_pictures(&c.html, &src, &size)
-                    .map_err(|_| (Why::Copy, self.index.by_id_any(entry)))?
+                let links = source.map(|e| self.links.copy_of(e));
+                let page = |href: &str| links.as_ref().is_some_and(|l| l.leads_to_page(href));
+                sanitize::rebase_copy(&c.html, &src, &size, &page)
+                    .map_err(|_| (Why::Copy, source))?
             } else {
                 c.html.to_string()
             };
@@ -326,7 +337,8 @@ impl<'a> Site<'a> {
         }
         // A per-anchor failure (a citation or sanitizer limit) leaves the
         // source's other anchors alone.
-        let html = match render::fragment_html(&doc, anchor, self.style) {
+        let links = self.links.copy_of(e);
+        let html = match render::fragment_html(&doc, anchor, self.style, Some(&links)) {
             Ok(Some(html)) => html,
             Ok(None) => return Err((Why::Anchor, Some(e))),
             Err(_) => {
@@ -425,17 +437,23 @@ impl Embeds for Site<'_> {
     fn image_size(&self, src: &str) -> Option<(u32, u32)> {
         crate::assets::media_size(self.index, self.file.as_deref()?, src)
     }
+
+    fn links(&self) -> Option<&dyn Links> {
+        Some(&self.links)
+    }
 }
 
 /// `fragments.json` for an analysed entry (spec §7.2; TR5): each anchor's
 /// `{hash, html}`, keys in order, or `None` for an entry without anchors.
-/// `doc` must have no errors. Anchors may overlap, so the file is capped
+/// `doc` must have no errors; `links` are its page's (spec §7.9). Anchors
+/// may overlap, so the file is capped
 /// like `main` and each aux file (01 §4.3; 04 M9): past
 /// [`annotate::MAX_MAIN_BYTES`], counted as the fragments are made, it is
 /// `E-BUDGET`.
 pub(crate) fn fragments_json(
     doc: &Doc,
     style: CitationStyle,
+    links: &PageLinks<'_>,
 ) -> Result<Option<String>, Vec<Diagnostic>> {
     if doc.anchors.is_empty() {
         return Ok(None);
@@ -456,7 +474,7 @@ pub(crate) fn fragments_json(
             d.message = format!("anchor '{id}': {}", d.message);
             d
         };
-        let html = render::fragment_html(doc, id, style)
+        let html = render::fragment_html(doc, id, style, Some(links))
             .map_err(|ds| ds.into_iter().map(at).collect::<Vec<_>>())?
             .unwrap_or_default();
         bytes = bytes.saturating_add(html.len());

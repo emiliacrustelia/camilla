@@ -14,6 +14,7 @@ use crate::diag::{byte_range, rc_error};
 use crate::entry::{self, E_MODEL, Model};
 use crate::envelope::PartName;
 use crate::excerpt;
+use crate::links::Links;
 use crate::markdown::{self, AtomKind, Markdown};
 use crate::{Profile, Query, render, write};
 
@@ -295,6 +296,18 @@ pub fn markdown_html(
     refs: Option<&str>,
     style: CitationStyle,
 ) -> Result<String, Vec<Diagnostic>> {
+    markdown_html_in(src, profile, refs, style, None)
+}
+
+/// [`markdown_html`], with the links to the author's own entries as
+/// `links` resolves them (spec §7.9).
+pub(crate) fn markdown_html_in(
+    src: &str,
+    profile: Profile,
+    refs: Option<&str>,
+    style: CitationStyle,
+    links: Option<&dyn Links>,
+) -> Result<String, Vec<Diagnostic>> {
     if let Some(d) = too_big(src.len()).or_else(|| tables_too_big(src, profile)) {
         return Err(vec![d]);
     }
@@ -332,10 +345,10 @@ pub fn markdown_html(
     };
     let m = markup.as_ref();
     Ok(match profile {
-        Profile::Note => render::note_html(&part.md, src, m, &part.cite_groups),
-        Profile::Inline => render::plain_html(&part, true, m, false),
-        Profile::Block => render::plain_html(&part, false, m, false),
-        Profile::Fragment => render::plain_html(&part, false, m, true),
+        Profile::Note => render::note_html(&part.md, src, m, &part.cite_groups, links),
+        Profile::Inline => render::plain_html(&part, true, m, false, links),
+        Profile::Block => render::plain_html(&part, false, m, false, links),
+        Profile::Fragment => render::plain_html(&part, false, m, true, links),
     })
 }
 
