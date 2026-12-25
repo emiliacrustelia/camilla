@@ -7,6 +7,7 @@ use axum::body::Bytes;
 
 use crate::changes::ChangeLog;
 use crate::code::PreviewCode;
+use crate::live::Live;
 use crate::session::Sessions;
 use crate::workspace::Workspace;
 
@@ -25,6 +26,8 @@ pub struct AppState {
     pub changes: Arc<ChangeLog>,
     /// The workspace service.
     pub workspace: Arc<Workspace>,
+    /// The addresses that are on the site now (DEC-35).
+    pub live: Live,
     /// `<data>/run`: the lock, the socket and boot files.
     pub run_dir: PathBuf,
     /// The `render-core.wasm` the binary embeds: served to the preview
@@ -77,6 +80,7 @@ impl AppState {
             sessions: Sessions::new(),
             changes: Arc::clone(workspace.changes()),
             workspace,
+            live: Live::default(),
             run_dir,
             render_core,
             code: PreviewCode::default(),

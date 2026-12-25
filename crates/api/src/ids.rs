@@ -3,6 +3,15 @@
 
 use model::entry::EntryId;
 
+/// The clock, in milliseconds since 1970; 0 when it is set before that.
+pub fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| u64::try_from(d.as_millis()).ok())
+        .unwrap_or_default()
+}
+
 /// A new ULID from the clock and 80 random bits.
 pub fn mint() -> std::io::Result<EntryId> {
     let ms = std::time::SystemTime::now()

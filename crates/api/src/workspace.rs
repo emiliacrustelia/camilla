@@ -216,13 +216,15 @@ impl View {
         })
     }
 
-    /// The path of the entry with this id: the first in path order when
-    /// two share it (render-core reports the duplicate).
+    /// The path of the entry with this id. When two share it (render-core
+    /// reports the duplicate), the first in path order, one at an address
+    /// before a draft in its folder (DEC-35), as in render-core's index.
     pub fn path_of(&self, id: &str) -> Option<&str> {
         self.entries
             .iter()
-            .find(|(_, e)| e.id.as_deref() == Some(id))
+            .filter(|(_, e)| e.id.as_deref() == Some(id))
             .map(|(p, _)| p.as_str())
+            .min_by_key(|p| model::in_drafts_folder(p))
     }
 
     fn files_op(&self) -> Value {
@@ -304,6 +306,7 @@ impl Workspace {
             places: RwLock::new(()),
             changes,
         });
+        crate::deleted::prune(&ws.store, crate::ids::unix_ms()).await;
         ws.reload().await;
         Ok(ws)
     }
@@ -788,7 +791,7 @@ fn refused(source: &str, ds: &[Diagnostic]) -> Parsed {
 
 /// The TOML between the opening `+++` line and the next `+++` line (spec
 /// §1.1 envelope), without its final line feed. `None` without both lines.
-fn front_matter(source: &str) -> Option<&str> {
+pub fn front_matter(source: &str) -> Option<&str> {
     let s = source.strip_prefix('\u{feff}').unwrap_or(source);
     let rest = s
         .strip_prefix("+++\n")
@@ -801,6 +804,22 @@ fn front_matter(source: &str) -> Option<&str> {
         at += line.len();
     }
     None
+}
+
+/// `source` with other front matter: every byte outside it stays. `None`
+/// when it has none.
+pub fn with_front_matter(source: &str, new: &str) -> Option<String> {
+    let old = front_matter(source)?;
+    // `old` is a part of `source`, so this is where it starts.
+    let at = old.as_ptr().addr() - source.as_ptr().addr();
+    let (before, after) = (source.get(..at)?, source.get(at + old.len()..)?);
+    // Front matter without a line had no line feed of its own.
+    let feed = if old.is_empty() && !new.is_empty() {
+        "\n"
+    } else {
+        ""
+    };
+    Some(format!("{before}{new}{feed}{after}"))
 }
 
 fn entry_state(source: String, etag: Option<ETag>, p: Parsed) -> EntryState {
@@ -838,6 +857,22 @@ mod tests {
         assert_eq!(front_matter("+++\n+++\n"), Some(""));
         assert_eq!(front_matter("id = 1\n+++\n"), None);
         assert_eq!(front_matter("+++\nid = 1\n"), None);
+    }
+
+    /// DEC-35: another header leaves every other byte.
+    #[test]
+    fn dec35_front_matter_is_replaced_in_place() {
+        for (source, want) in [
+            ("+++\nid = 1\n+++\nx\n", "+++\nnew\n+++\nx\n"),
+            (
+                "\u{feff}+++\r\nid = 1\r\n+++\r\nx",
+                "\u{feff}+++\r\nnew\r\n+++\r\nx",
+            ),
+            ("+++\n+++\nx", "+++\nnew\n+++\nx"),
+        ] {
+            assert_eq!(with_front_matter(source, "new").as_deref(), Some(want));
+        }
+        assert_eq!(with_front_matter("no header", "new"), None);
     }
 
     /// Plan G: an entry render-core refuses keeps its id when its header

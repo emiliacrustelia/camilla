@@ -14,18 +14,14 @@
 //!   store re-checks it atomically (`Precondition::IfMatch`). New files are
 //!   written with `IfNoneMatch`, and the store refuses case-fold twins
 //!   (04 M8), so a collision is 409 even in a race.
-//! - **Dependents (L6):** `move` and `delete` answer 409 `dependents`
-//!   unless `force`: the entries that embed this one (`editor.inbound`),
-//!   and for `move` also the media that would no longer resolve from the
-//!   new folder and the entries left behind under its folder. Media and
-//!   child entries don't move with it in this phase.
+//! - **Moving, unpublishing and deleting** are in [`super::places`].
 //! - **Feed:** every write calls [`Workspace::refresh`] with the client's
 //!   change id (`change`) as `origin` (01 §7.2).
 //!
 //! Logs carry ids, paths and codes, never entry text or diagnostic
 //! messages (security-editor-service.md).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
@@ -36,12 +32,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use bytes::Bytes;
-use model::{
-    EntryId, EntryLocation, EntryPath, Header, ModuleRef, SafePath, fold, in_drafts_folder,
-};
+use model::{EntryId, EntryLocation, EntryPath, Header, ModuleRef, SafePath, in_drafts_folder};
 use module_host::rc::Trapped;
-use module_host::rc::bindings::exports::site::module::editor::InboundKind;
-use module_host::rc::bindings::exports::site::module::snapshot::Caller;
 use module_host::rc::bindings::exports::site::module::types::Query as SiteQuery;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -64,8 +56,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/entries", get(list).post(create))
         .route("/entries/adopt", post(adopt))
-        .route("/entries/{id}", get(read).put(write).delete(remove))
-        .route("/entries/{id}/move", post(move_entry))
+        .route("/entries/{id}", get(read).put(write))
         .route("/site/config", get(config).put(put_config))
         .layer(DefaultBodyLimit::max(JSON_BODY_LIMIT))
 }
@@ -156,14 +147,14 @@ pub(crate) fn quoted(etag: &ETag) -> String {
 }
 
 /// 412 with the current version, if there is one.
-fn stale(current: Option<&ETag>) -> ApiError {
+pub(crate) fn stale(current: Option<&ETag>) -> ApiError {
     ApiError::precondition_failed("this was changed since you read it; reload it and try again")
         .with("etag", json!(current.map(ETag::as_str)))
 }
 
 /// The versions `If-Match` names (quotes and `W/` dropped). Absent, empty
 /// or `*` is 428: a write names the version it replaces.
-fn if_match(headers: &HeaderMap) -> ApiResult<Vec<String>> {
+pub(crate) fn if_match(headers: &HeaderMap) -> ApiResult<Vec<String>> {
     let tags: Vec<String> = headers
         .get_all(IF_MATCH)
         .iter()
@@ -185,7 +176,7 @@ fn if_match(headers: &HeaderMap) -> ApiResult<Vec<String>> {
 }
 
 /// The current ETag of a stored object, `None` when there is none.
-async fn current(ws: &Workspace, key: &Key) -> ApiResult<Option<ETag>> {
+pub(crate) async fn current(ws: &Workspace, key: &Key) -> ApiResult<Option<ETag>> {
     Ok(ws
         .store()
         .head(key)
@@ -225,7 +216,7 @@ pub(crate) fn location(file: &str) -> Option<EntryLocation> {
 
 /// The logical key of an entry file: its address (`blog/a` for
 /// `_source/blog/a.md`), or `_drafts/<id>`, as render-core names it.
-fn logical(file: &str) -> String {
+pub(crate) fn logical(file: &str) -> String {
     location(file).map_or_else(|| file.to_owned(), |l| l.as_str().to_owned())
 }
 
@@ -247,28 +238,18 @@ pub(crate) fn is_draft(file: &str, header: Option<&Header>) -> bool {
 
 /// The address a draft remembers (01 §5.1): the path of a file made by hand
 /// with `draft = true`, or the last of its former addresses.
-fn remembered(file: &str, header: Option<&Header>) -> Option<EntryPath> {
+pub(crate) fn remembered(file: &str, header: Option<&Header>) -> Option<EntryPath> {
     location(file).and_then(|l| l.path()).or_else(|| {
         let mut fields = header?.site_fields().0;
         fields.aliases.pop()
     })
 }
 
-/// The entry whose path folds like `path`'s (D3, 04 M8), if any.
-async fn twin(ws: &Workspace, path: &EntryPath) -> Option<String> {
-    let folded = path.folded();
-    let view = ws.view().await;
-    view.entries
-        .keys()
-        .map(|f| logical(f))
-        .find(|p| fold(p) == folded)
-}
-
-fn with_etag(status: StatusCode, etag: &ETag, body: Value) -> Response {
+pub(crate) fn with_etag(status: StatusCode, etag: &ETag, body: Value) -> Response {
     (status, [(ETAG, quoted(etag))], Json(body)).into_response()
 }
 
-fn trapped(t: &Trapped) -> ApiError {
+pub(crate) fn trapped(t: &Trapped) -> ApiError {
     ApiError::internal(&format!("render-core trapped: {}", t.diagnostic.code))
 }
 
@@ -344,7 +325,7 @@ async fn list(
 
 /// Every entry's title as plain text, by id: render-core's `site.find`
 /// with an empty query (one call for the whole list).
-async fn titles(ws: &Workspace) -> ApiResult<BTreeMap<String, String>> {
+pub(crate) async fn titles(ws: &Workspace) -> ApiResult<BTreeMap<String, String>> {
     let query = SiteQuery {
         modules: Vec::new(),
         path_prefix: None,
@@ -429,10 +410,6 @@ async fn create(
             "source": source,
         }),
     ))
-}
-
-fn exists(path: &str) -> ApiError {
-    ApiError::conflict("exists", "an entry with this path already exists").with("path", json!(path))
 }
 
 // --- POST /entries/adopt -------------------------------------------------------
@@ -653,282 +630,6 @@ async fn write(
     ))
 }
 
-// --- POST /entries/{id}/move ---------------------------------------------------
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MoveBody {
-    path: String,
-    #[serde(default)]
-    force: bool,
-    change: Option<String>,
-}
-
-/// `POST /entries/{id}/move {path, force?}` (01 §6.1, L6, plan G): moves
-/// the `.md` file only, byte for byte, so the id is kept. Without `force`,
-/// 409 `dependents` with `{inbound, media, children}` when any is
-/// non-empty. 409 `exists` when an entry has the new path.
-async fn move_entry(
-    State(st): State<Arc<AppState>>,
-    Path(id): Path<String>,
-    body: Result<Json<MoveBody>, JsonRejection>,
-) -> ApiResult<Response> {
-    let id = entry_id(&id)?;
-    let b = json_body(body)?;
-    let change = change_id(b.change)?;
-    let to = EntryPath::parse(&b.path).map_err(|e| ApiError::bad_request("path", e.to_string()))?;
-    let ws = &st.workspace;
-    let (from_file, state) = find(ws, &id).await?;
-    let from = logical(&from_file);
-    let to_file = to.source_file().as_str().to_owned();
-    if fold(&from) == to.folded() {
-        return Err(ApiError::bad_request(
-            "path",
-            "the entry is already at this path",
-        ));
-    }
-    if let Some(other) = twin(ws, &to).await {
-        return Err(exists(&other));
-    }
-    if !b.force {
-        let inbound = inbound(ws, &id, &from).await?;
-        let media = if folder(&from_file) == folder(&to_file) {
-            Vec::new()
-        } else {
-            media_in_use(ws, &id, &state).await?
-        };
-        let children = children(ws, &from).await;
-        if !(inbound.is_empty() && media.is_empty() && children.is_empty()) {
-            return Err(dependents(
-                "other entries, media or entries under it depend on where this entry is",
-                json!({ "inbound": inbound, "media": media, "children": children }),
-            ));
-        }
-    }
-    let (from_key, to_key) = (key(&from_file)?, key(&to_file)?);
-    let obj = ws
-        .store()
-        .get(&from_key)
-        .await
-        .map_err(store_error)?
-        .ok_or_else(no_entry)?;
-    let old = obj
-        .meta
-        .etag
-        .ok_or_else(|| ApiError::internal(&"the store gave no ETag"))?;
-    let new = match ws
-        .store()
-        .put(&to_key, obj.body, Precondition::IfNoneMatch)
-        .await
-    {
-        Ok(etag) => etag,
-        Err(store::Error::PreconditionFailed { .. } | store::Error::CaseCollision { .. }) => {
-            return Err(exists(to.as_str()));
-        }
-        Err(e) => return Err(store_error(e)),
-    };
-    // The store has no rename: the old file goes only if it is still the
-    // version copied, else the copy is taken back.
-    if let Err(e) = ws
-        .store()
-        .delete(&from_key, Precondition::IfMatch(old))
-        .await
-    {
-        if let Err(undo) = ws.store().delete(&to_key, Precondition::IfMatch(new)).await {
-            tracing::error!(path = %to_file, error = %undo, "a moved copy couldn't be taken back");
-        }
-        return Err(match e {
-            store::Error::PreconditionFailed { .. } => {
-                stale(current(ws, &from_key).await?.as_ref())
-            }
-            e => store_error(e),
-        });
-    }
-    ws.refresh(&[from_file.clone(), to_file.clone()], change.as_deref())
-        .await?;
-    tracing::info!(id = %id, from = %from_file, to = %to_file, "entry moved");
-    Ok(with_etag(
-        StatusCode::OK,
-        &new,
-        json!({ "id": id.as_str(), "path": to.as_str(), "etag": new.as_str() }),
-    ))
-}
-
-fn dependents(message: &str, dependents: Value) -> ApiError {
-    ApiError::conflict("dependents", message).with("dependents", dependents)
-}
-
-/// The entries that link to entry `id` or embed it, other than itself
-/// (`own` is its logical path): `[{path, id, kind, anchor}]` from
-/// render-core's `editor.inbound` (plan B; TR6, DEC-35), `kind` being
-/// `link` or `embed` and `anchor` the anchor an embed names. A trap fails the request rather than
-/// letting a move or delete through unchecked.
-async fn inbound(ws: &Workspace, id: &EntryId, own: &str) -> ApiResult<Vec<Value>> {
-    let id = id.as_str().to_owned();
-    let refs = ws
-        .call(move |c| c.call(|rc, s| rc.site_module_editor().call_inbound(s, &id, None)))
-        .await?
-        .map_err(|t| trapped(&t))?;
-    Ok(refs
-        .into_iter()
-        .filter(|r| r.path != own)
-        .map(|r| {
-            let kind = match r.kind {
-                InboundKind::Link => "link",
-                InboundKind::Embed => "embed",
-            };
-            json!({ "path": r.path, "id": r.id, "kind": kind, "anchor": r.anchor })
-        })
-        .collect())
-}
-
-/// The media this entry uses (relative image destinations in its model,
-/// and its header `image`) that resolve now, as render-core's
-/// `assets.resolve` resolves them for it: `[{src}]`. Called when the
-/// entry's folder changes, so none of them would resolve to the same file
-/// from the new one (they stay where they are: L6).
-async fn media_in_use(ws: &Workspace, id: &EntryId, state: &EntryState) -> ApiResult<Vec<Value>> {
-    let mut refs = BTreeSet::new();
-    if let Some(image) = Workspace::header(&state.source).and_then(|h| h.image) {
-        refs.insert(image);
-    }
-    if let Some(model) = ws.parse(state.source.clone()).await?.model {
-        images(&model, &mut refs);
-    }
-    if refs.is_empty() {
-        return Ok(Vec::new());
-    }
-    let caller = Caller {
-        module_id: state
-            .module
-            .as_deref()
-            .and_then(|m| ModuleRef::parse(m).ok())
-            .map(|m| m.id.as_str().to_owned())
-            .unwrap_or_default(),
-        instance: Some(id.as_str().to_owned()),
-    };
-    let refs: Vec<String> = refs.into_iter().collect();
-    let resolved = ws
-        .call(move |c| -> Result<Vec<String>, Trapped> {
-            c.call(|rc, s| rc.site_module_snapshot().call_enter_call(s, &caller))?;
-            let mut out = Vec::new();
-            for r in &refs {
-                match c.call(|rc, s| rc.site_module_assets().call_resolve(s, r)) {
-                    Ok(Ok(_)) => out.push(r.clone()),
-                    Ok(Err(_)) => {}
-                    // The host rebuilt render-core: no call is open now.
-                    Err(t) => return Err(t),
-                }
-            }
-            c.call(|rc, s| rc.site_module_snapshot().call_exit_call(s))?;
-            Ok(out)
-        })
-        .await?
-        .map_err(|t| trapped(&t))?;
-    Ok(resolved
-        .into_iter()
-        .map(|src| json!({ "src": src }))
-        .collect())
-}
-
-/// Every image destination in a model JSON (docs/dev/entry-model.md:
-/// `image` and `picture` items, at any depth: title, subtitle, body,
-/// notes).
-fn images(v: &Value, out: &mut BTreeSet<String>) {
-    match v {
-        Value::Object(o) => {
-            if matches!(
-                o.get("type").and_then(Value::as_str),
-                Some("image" | "picture")
-            ) && let Some(src) = o.get("src").and_then(Value::as_str)
-            {
-                out.insert(src.to_owned());
-            }
-            o.values().for_each(|x| images(x, out));
-        }
-        Value::Array(a) => a.iter().for_each(|x| images(x, out)),
-        _ => {}
-    }
-}
-
-/// The entries under entry `own`'s folder (`own/…`; every other entry for
-/// the root), which a move leaves behind: `[{id, path}]`.
-async fn children(ws: &Workspace, own: &str) -> Vec<Value> {
-    let prefix = format!("{own}/");
-    let view = ws.view().await;
-    view.entries
-        .iter()
-        .map(|(f, e)| (logical(f), e))
-        .filter(|(p, _)| {
-            if own.is_empty() {
-                !p.is_empty()
-            } else {
-                p.starts_with(&prefix)
-            }
-        })
-        .map(|(p, e)| json!({ "id": e.id, "path": p }))
-        .collect()
-}
-
-// --- DELETE /entries/{id} ------------------------------------------------------
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeleteQuery {
-    #[serde(default)]
-    force: bool,
-    change: Option<String>,
-}
-
-/// `DELETE /entries/{id}?force=&change=` (01 §6.1): 409 `dependents` with
-/// `{inbound}` unless `force`. Its media stay. An `If-Match` header, when
-/// sent, must name the current version (412 otherwise), so a client never
-/// deletes a version it hasn't seen (security review nit).
-async fn remove(
-    State(st): State<Arc<AppState>>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    q: Result<Query<DeleteQuery>, QueryRejection>,
-) -> ApiResult<Json<Value>> {
-    let id = entry_id(&id)?;
-    let q = query(q)?;
-    let change = change_id(q.change)?;
-    let ws = &st.workspace;
-    let (file, _) = find(ws, &id).await?;
-    let path = logical(&file);
-    if !q.force {
-        let inbound = inbound(ws, &id, &path).await?;
-        if !inbound.is_empty() {
-            return Err(dependents(
-                "other entries link to this entry or embed it",
-                json!({ "inbound": inbound }),
-            ));
-        }
-    }
-    let k = key(&file)?;
-    let pre = if headers.contains_key(IF_MATCH) {
-        let tags = if_match(&headers)?;
-        let now = current(ws, &k).await?;
-        match now {
-            Some(now) if tags.iter().any(|t| t == now.as_str()) => Precondition::IfMatch(now),
-            other => return Err(stale(other.as_ref())),
-        }
-    } else {
-        Precondition::None
-    };
-    match ws.store().delete(&k, pre).await {
-        Ok(()) => {}
-        Err(store::Error::PreconditionFailed { .. }) => {
-            return Err(stale(current(ws, &k).await?.as_ref()));
-        }
-        Err(e) => return Err(store_error(e)),
-    }
-    ws.refresh(std::slice::from_ref(&file), change.as_deref())
-        .await?;
-    tracing::info!(id = %id, path = %file, "entry deleted");
-    Ok(Json(json!({ "id": id.as_str(), "path": path })))
-}
-
 // --- GET, PUT /site/config -----------------------------------------------------
 
 /// `GET /site/config` (01 §6.1): `{source, etag}` and the `ETag` header;
@@ -1004,26 +705,6 @@ mod tests {
         assert_eq!(
             if_match(&h).ok(),
             Some(vec!["a".into(), "b".into(), "c".into()])
-        );
-    }
-
-    #[test]
-    fn g_images_are_found_at_any_depth() {
-        let model = json!({
-            "title": [{"type": "image", "src": "t.png", "alt": ""}],
-            "body": [
-                {"type": "picture", "src": "p.png", "alt": ""},
-                {"type": "bullet_list", "items": [[{"type": "paragraph", "content": [
-                    {"text": "x"}, {"type": "image", "src": "img/l.png", "alt": ""}]}]]},
-                {"type": "paragraph", "content": [{"text": "image", "link": {"href": "a.png"}}]}
-            ],
-            "notes": {"n": [{"type": "image", "src": "n.png", "alt": ""}]}
-        });
-        let mut out = BTreeSet::new();
-        images(&model, &mut out);
-        assert_eq!(
-            out.into_iter().collect::<Vec<_>>(),
-            ["img/l.png", "n.png", "p.png", "t.png"]
         );
     }
 
