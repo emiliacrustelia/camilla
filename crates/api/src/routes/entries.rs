@@ -36,6 +36,7 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use model::{EntryId, EntryPath, ModuleRef, SafePath, fold};
 use module_host::rc::Trapped;
+use module_host::rc::bindings::exports::site::module::editor::InboundKind;
 use module_host::rc::bindings::exports::site::module::snapshot::Caller;
 use module_host::rc::bindings::exports::site::module::types::Query as SiteQuery;
 use serde::Deserialize;
@@ -688,9 +689,10 @@ fn dependents(message: &str, dependents: Value) -> ApiError {
     ApiError::conflict("dependents", message).with("dependents", dependents)
 }
 
-/// The entries that embed entry `id`, other than itself (`own` is its
-/// logical path): `[{path, id, anchor}]` from render-core's
-/// `editor.inbound` (plan B; TR6). A trap fails the request rather than
+/// The entries that link to entry `id` or embed it, other than itself
+/// (`own` is its logical path): `[{path, id, kind, anchor}]` from
+/// render-core's `editor.inbound` (plan B; TR6, DEC-35), `kind` being
+/// `link` or `embed` and `anchor` the anchor an embed names. A trap fails the request rather than
 /// letting a move or delete through unchecked.
 async fn inbound(ws: &Workspace, id: &EntryId, own: &str) -> ApiResult<Vec<Value>> {
     let id = id.as_str().to_owned();
@@ -701,7 +703,13 @@ async fn inbound(ws: &Workspace, id: &EntryId, own: &str) -> ApiResult<Vec<Value
     Ok(refs
         .into_iter()
         .filter(|r| r.path != own)
-        .map(|r| json!({ "path": r.path, "id": r.id, "anchor": r.anchor }))
+        .map(|r| {
+            let kind = match r.kind {
+                InboundKind::Link => "link",
+                InboundKind::Embed => "embed",
+            };
+            json!({ "path": r.path, "id": r.id, "kind": kind, "anchor": r.anchor })
+        })
         .collect())
 }
 
@@ -823,7 +831,7 @@ async fn remove(
         let inbound = inbound(ws, &id, &path).await?;
         if !inbound.is_empty() {
             return Err(dependents(
-                "other entries embed this entry",
+                "other entries link to this entry or embed it",
                 json!({ "inbound": inbound }),
             ));
         }

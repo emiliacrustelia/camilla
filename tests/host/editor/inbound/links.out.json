@@ -1,0 +1,59 @@
+[
+  {
+    "call": "snapshot.apply-delta",
+    "result": {
+      "ok": null
+    }
+  },
+  {
+    "call": "editor.inbound",
+    "result": [
+      {
+        "anchor": "x",
+        "id": "page",
+        "kind": "embed",
+        "path": "blog/page"
+      },
+      {
+        "anchor": null,
+        "id": "dl",
+        "kind": "link",
+        "path": "_drafts/dl"
+      },
+      {
+        "anchor": null,
+        "id": "former",
+        "kind": "link",
+        "path": "blog/former"
+      },
+      {
+        "anchor": null,
+        "id": "full",
+        "kind": "link",
+        "path": "full"
+      }
+    ]
+  },
+  {
+    "call": "editor.inbound",
+    "result": [
+      {
+        "anchor": "x",
+        "id": "page",
+        "kind": "embed",
+        "path": "blog/page"
+      }
+    ]
+  },
+  {
+    "call": "editor.inbound",
+    "result": [
+      {
+        "anchor": null,
+        "id": "other",
+        "kind": "link",
+        "path": "blog/other"
+      }
+    ]
+  }
+]

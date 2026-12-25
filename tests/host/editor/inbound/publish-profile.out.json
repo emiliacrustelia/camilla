@@ -11,6 +11,7 @@
       {
         "anchor": "x",
         "id": "page",
+        "kind": "embed",
         "path": "blog/page"
       }
     ]

@@ -1,10 +1,10 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 //! Same-site transclusion (TR1–TR6; spec §7.1, §7.2; 01 §3.3, §5.1): the
 //! SiteIndex's anchors and inbound references, `transclusion.embed`, body
 //! embeds and `fragments.json`.
 
 use render_core::transclude::W_TX_MISSING;
-use render_core::{Caller, Inbound, Origin, RenderCore};
+use render_core::{Caller, InboundKind, Origin, RenderCore};
 use serde_json::json;
 
 fn entry(front: &str, body: &str) -> String {
@@ -60,10 +60,18 @@ fn core(profile: &str, entries: &[(&str, String)]) -> RenderCore {
     rc
 }
 
+/// `path|id|anchor` of each embed, `path|id|link` of each link.
 fn inbound(rc: &RenderCore, id: &str, anchor: Option<&str>) -> Vec<String> {
     rc.inbound(id, anchor)
         .into_iter()
-        .map(|Inbound { path, id, anchor }| format!("{path}|{}|{anchor}", id.unwrap_or_default()))
+        .map(|i| {
+            let how = match (i.kind, i.anchor) {
+                (InboundKind::Embed, Some(a)) => a,
+                (InboundKind::Link, None) => "link".to_owned(),
+                other => panic!("{other:?}"),
+            };
+            format!("{}|{}|{how}", i.path, i.id.unwrap_or_default())
+        })
         .collect()
 }
 
@@ -98,6 +106,166 @@ fn tr6_inbound_references() {
     rc.apply_delta(&delta).unwrap();
     assert_eq!(inbound(&rc, "src", None), ["notes/c|c|x"]);
     assert!(RenderCore::new().inbound("src", None).is_empty());
+}
+
+/// A site whose base URL is `https://example.org/`, with a target post
+/// `t` that moved from `blog/old` and `blog/older`, and `rest`.
+fn linking(profile: &str, target: (&str, &str), rest: &[(&str, String)]) -> RenderCore {
+    let mut entries = vec![json!({"path": target.0, "source": entry(target.1, "Text.")})];
+    entries.extend(rest.iter().map(|(p, s)| json!({"path": p, "source": s})));
+    let mut rc = RenderCore::new();
+    rc.load(
+        &serde_json::to_vec(&json!({
+            "version": 1, "profile": profile, "entries": entries, "files": [],
+            "config": "url = \"https://example.org/\"\ntitle = \"T\"\nlang = \"en\"\n\
+                       citation-style = \"apa\"\n",
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    rc
+}
+
+/// Entry `id` with one link to `dest`.
+fn link(id: &str, dest: &str) -> String {
+    entry(&format!("id = \"{id}\"\n"), &format!("See [x]({dest})."))
+}
+
+const TARGET: (&str, &str) = (
+    "_source/blog/t.md",
+    "id = \"t\"\naliases = [\"blog/older\", \"blog/old\"]\n",
+);
+
+/// TR6, DEC-35 (01 §3.3): `inbound` lists `entry:` links in every part, each
+/// entry once, also to an entry that doesn't exist; an entry's links to
+/// itself, and what only looks like the ID, are left out. With an anchor
+/// only embeds count.
+#[test]
+fn tr6_inbound_lists_entry_links() {
+    let parts = |id: &str, title: &str, subtitle: &str, note: &str| {
+        format!(
+            "+++\nid = \"{id}\"\n+++\n::: title\n{title}\n:::\n::: subtitle\n{subtitle}\n:::\n\
+             ::: body\nA []{{ann-start=n}}b[]{{ann-end=n}}\n:::\n::: notes\n[^n]: {note}\n:::\n"
+        )
+    };
+    let own = entry(
+        "id = \"self\"\n",
+        "[me](entry:self) [t](entry:t) [t](entry:t#a) <entry:t>",
+    );
+    let rc = linking(
+        "editor",
+        TARGET,
+        &[
+            ("_source/a1.md", link("a1", "entry:t")),
+            ("_source/a2.md", link("a2", "entry:t#sec")),
+            ("_source/a3.md", parts("a3", "T [x](entry:t)", "S", "N")),
+            ("_source/a4.md", parts("a4", "T", "S [x](entry:t)", "N")),
+            ("_source/a5.md", parts("a5", "T", "S", "N [x](entry:t)")),
+            ("_source/self.md", own),
+            ("_source/z1.md", link("z1", "entry:tt")),
+            ("_source/z2.md", link("z2", "https://example.org/entry:t")),
+        ],
+    );
+    assert_eq!(
+        inbound(&rc, "t", None),
+        [
+            "a1|a1|link",
+            "a2|a2|link",
+            "a3|a3|link",
+            "a4|a4|link",
+            "a5|a5|link",
+            "self|self|link"
+        ]
+    );
+    assert_eq!(inbound(&rc, "tt", None), ["z1|z1|link"]);
+    assert!(inbound(&rc, "self", None).is_empty());
+    assert!(inbound(&rc, "t", Some("sec")).is_empty());
+}
+
+/// TR6, DEC-35: addresses on this site that lead to the entry count, page-
+/// relative, rooted or full, the current one and the former ones; an address
+/// that another post has taken over leads there.
+#[test]
+fn tr6_inbound_lists_current_and_former_addresses() {
+    let leads = [
+        "../blog/t/",
+        "../blog/t/index.html#x",
+        "../blog/old/",
+        "../blog/older",
+        "/blog/t/",
+        "https://example.org/blog/t/",
+        "https://EXAMPLE.org/blog/old/?q=1",
+    ];
+    for dest in leads {
+        let rc = linking("editor", TARGET, &[("_source/a.md", link("a", dest))]);
+        assert_eq!(inbound(&rc, "t", None), ["a|a|link"], "{dest}");
+    }
+    for dest in [
+        "../blog/other/",
+        "https://example.com/blog/t/",
+        "https://example.org/blog/t.pdf",
+        "mailto:blog@example.org",
+        "#t",
+    ] {
+        let rc = linking("editor", TARGET, &[("_source/a.md", link("a", dest))]);
+        assert!(inbound(&rc, "t", None).is_empty(), "{dest}");
+    }
+    let taken = [
+        ("_source/a.md", link("a", "../blog/old/")),
+        ("_source/b.md", link("b", "../blog/older/")),
+        ("_source/blog/old.md", entry("id = \"new\"\n", "Text.")),
+        (
+            "_source/c.md",
+            entry("id = \"u\"\naliases = [\"blog/older\"]\n", "Text."),
+        ),
+    ];
+    let rc = linking("editor", TARGET, &taken);
+    assert_eq!(inbound(&rc, "new", None), ["a|a|link"]);
+    // Two posts forward from it: the newer one, by ID, gets it.
+    assert_eq!(inbound(&rc, "u", None), ["b|b|link"]);
+    assert!(inbound(&rc, "t", None).is_empty());
+}
+
+/// DEC-35: drafts are listed, in the drafts' folder too, and links to a
+/// draft are; a publish snapshot leaves drafts out (T4.7).
+#[test]
+fn tr6_inbound_includes_drafts() {
+    let rest = [
+        ("_source/_drafts/d1/entry.md", link("d1", "entry:t")),
+        (
+            "_source/d2.md",
+            entry("id = \"d2\"\ndraft = true\n", "[x](../blog/t/)"),
+        ),
+        ("_source/p.md", link("p", "entry:d1")),
+    ];
+    let rc = linking("editor", TARGET, &rest);
+    assert_eq!(
+        inbound(&rc, "t", None),
+        ["_drafts/d1|d1|link", "d2|d2|link"]
+    );
+    assert_eq!(inbound(&rc, "d1", None), ["p|p|link"]);
+    assert!(inbound(&linking("publish", TARGET, &rest), "t", None).is_empty());
+    // A link to the address a draft remembers leads to it once it is
+    // published again.
+    let draft = (
+        "_source/_drafts/t/entry.md",
+        "id = \"t\"\naliases = [\"blog/t\"]\n",
+    );
+    let rc = linking(
+        "editor",
+        draft,
+        &[("_source/a.md", link("a", "../blog/t/"))],
+    );
+    assert_eq!(inbound(&rc, "t", None), ["a|a|link"]);
+}
+
+/// DEC-35: an entry that links and embeds is listed for each, embeds first.
+#[test]
+fn tr6_inbound_kind_link_or_embed() {
+    let both = entry("id = \"a\"\n", "[x](entry:t)\n\n![](tx:t#k)\n\n![](tx:t#j)");
+    let rc = linking("editor", TARGET, &[("_source/a.md", both)]);
+    assert_eq!(inbound(&rc, "t", None), ["a|a|j", "a|a|k", "a|a|link"]);
+    assert_eq!(inbound(&rc, "t", Some("k")), ["a|a|k"]);
 }
 
 fn caller(instance: &str) -> Caller {
