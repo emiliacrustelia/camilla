@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `state/deleted/<id>/<time>/files/entry.md` | the entry, with its files beside it as in a draft's folder |
 //! | `state/deleted/<id>/<time>/record.json` | its title and module; written when the copy is complete |
-//! | `state/deleted/<id>/<time>/overdue.json` | when [`prune`] first found its 30 days over |
+//! | `state/deleted/<id>/<time>/overdue.json` | on how many days [`prune`] found its 30 days over |
 //!
 //! `<time>` is when it was deleted, in milliseconds since 1970, so an entry
 //! deleted twice is kept twice. The `state/` namespace is never part of a
@@ -21,8 +21,10 @@
 //!
 //! **A wrong clock:** nothing here can tell 30 days from a clock that is set
 //! 30 days ahead. So an entry whose time is up is only hidden at first, and
-//! [`prune`] removes it when it is still overdue [`WAIT_DAYS`] later. Once
-//! the clock is right again, the entry is listed as before (04 M8).
+//! [`prune`] removes it after it was overdue on [`WAIT_DAYS`] more days. A
+//! jump of the clock counts as one day. Once a clock that was ahead is right
+//! again, the entry is listed as before (04 M8). A clock that was wrong when
+//! the entry was deleted isn't noticed: its 30 days start at that time.
 //!
 //! Logs name ids and paths, never titles.
 
@@ -39,7 +41,8 @@ const OVERDUE: &str = "overdue.json";
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// How many days a deleted entry is kept (D13).
 pub const DAYS: u64 = 30;
-/// How many days more its files stay, hidden, in case the clock is wrong.
+/// On how many days more it must be found overdue before its files go, in
+/// case the clock is wrong.
 pub const WAIT_DAYS: u64 = 7;
 
 /// What the record says about a deleted entry.
@@ -51,10 +54,13 @@ pub struct Record {
     pub module: Option<String>,
 }
 
-/// The time, in milliseconds since 1970, an entry was first found overdue.
+/// The note on an overdue entry.
 #[derive(Debug, Serialize, Deserialize)]
 struct Overdue {
-    since: u64,
+    /// When it was last counted, in milliseconds since 1970.
+    last: u64,
+    /// The days counted since it was first found overdue.
+    days: u64,
 }
 
 /// One deleted entry's folder.
@@ -118,9 +124,9 @@ impl Kept {
         (left > 0).then(|| left.div_ceil(DAY_MS))
     }
 
-    /// Whether [`prune`] may remove this complete copy: its time was up
-    /// [`WAIT_DAYS`] ago already. Notes the time it is first found overdue,
-    /// and forgets it when the clock turns out to have been ahead.
+    /// Whether [`prune`] may remove this complete copy: it was overdue on
+    /// [`WAIT_DAYS`] days after the first time. Counts them in a note, and
+    /// deletes the note when the clock turns out to have been ahead.
     async fn is_over(&self, store: &dyn Store, now: u64, noted: bool) -> store::Result<bool> {
         let note = self.key(OVERDUE)?;
         if self.days_left(now).is_some() {
@@ -129,17 +135,29 @@ impl Kept {
             }
             return Ok(false);
         }
-        let since = match store.get(&note).await? {
+        let old = match store.get(&note).await? {
             Some(o) => serde_json::from_slice::<Overdue>(&o.body).ok(),
             None => None,
         };
-        // A time still to come was noted by a clock that was ahead.
-        if let Some(Overdue { since }) = since.filter(|o| o.since <= now) {
-            return Ok(now - since >= WAIT_DAYS * DAY_MS);
+        let new = match old {
+            None => {
+                tracing::info!(id = %self.id, at = self.at, "a deleted entry's time is up");
+                Overdue { last: now, days: 0 }
+            }
+            // The clock was further ahead then.
+            Some(o) if o.last > now => Overdue { last: now, ..o },
+            Some(o) if now - o.last < DAY_MS => return Ok(false),
+            // However far the clock went, it counts as one day.
+            Some(o) => Overdue {
+                last: now,
+                days: o.days.saturating_add(1),
+            },
+        };
+        if new.days >= WAIT_DAYS {
+            return Ok(true);
         }
-        let body = serde_json::to_vec(&Overdue { since: now }).unwrap_or_default();
+        let body = serde_json::to_vec(&new).unwrap_or_default();
         store.put(&note, body.into(), Precondition::None).await?;
-        tracing::info!(id = %self.id, at = self.at, "a deleted entry's time is up");
         Ok(false)
     }
 }
@@ -197,7 +215,7 @@ pub async fn find(store: &dyn Store, id: &EntryId) -> store::Result<Option<Kept>
         .find(|k| k.id == *id))
 }
 
-/// Removes the entries whose 30 days were up [`WAIT_DAYS`] ago, and what a
+/// Removes the entries that were overdue on [`WAIT_DAYS`] days, and what a
 /// step that didn't finish left behind. A failure is logged and tried again
 /// the next time; it doesn't stop the others.
 pub async fn prune(store: &dyn Store, now: u64) {
@@ -285,13 +303,13 @@ mod tests {
     const HIDDEN: [&str; 3] = ["files/entry.md", OVERDUE, RECORD];
 
     /// 04 M8, D13: a clock that is ahead for a while removes nothing, however
-    /// often the entries are looked at.
+    /// often the entries are looked at, and however often it jumps on.
     #[tokio::test]
     async fn m8_a_clock_ahead_removes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let store = store::LocalFs::open(dir.path()).unwrap();
         let kept = deleted(&store, "a", 100).await;
-        for ahead in [140, 140, 146] {
+        for ahead in [140, 140, 146, 200, 5000, 140, 150] {
             prune(&store, ahead * DAY_MS).await;
             assert_eq!(names(&store).await, HIDDEN, "day {ahead}");
         }
@@ -312,9 +330,11 @@ mod tests {
         deleted(&store, "a", 100).await;
         prune(&store, 130 * DAY_MS - 1).await;
         assert_eq!(names(&store).await, KEPT);
-        prune(&store, 130 * DAY_MS).await;
-        prune(&store, 137 * DAY_MS - 1).await;
-        assert_eq!(names(&store).await, HIDDEN);
+        for day in 130..137 {
+            prune(&store, day * DAY_MS).await;
+            prune(&store, (day + 1) * DAY_MS - 1).await;
+            assert_eq!(names(&store).await, HIDDEN, "day {day}");
+        }
         prune(&store, 137 * DAY_MS).await;
         assert!(names(&store).await.is_empty());
     }
@@ -326,7 +346,8 @@ mod tests {
     async fn m8_a_useless_note_is_written_again() {
         for note in [
             serde_json::to_vec(&Overdue {
-                since: 9000 * DAY_MS,
+                last: 9000 * DAY_MS,
+                days: 0,
             })
             .unwrap(),
             b"not json".to_vec(),
@@ -339,8 +360,9 @@ mod tests {
                 .put(&key, note.into(), Precondition::None)
                 .await
                 .unwrap();
-            prune(&store, 200 * DAY_MS).await;
-            prune(&store, 206 * DAY_MS).await;
+            for day in 200..207 {
+                prune(&store, day * DAY_MS).await;
+            }
             assert_eq!(names(&store).await, HIDDEN);
             prune(&store, 207 * DAY_MS).await;
             assert!(names(&store).await.is_empty());
@@ -361,7 +383,7 @@ mod tests {
             .await
             .unwrap();
         deleted(&store, "b", 100).await;
-        for day in [130, 137] {
+        for day in 130..=137 {
             prune(&store, day * DAY_MS).await;
         }
         assert_eq!(
