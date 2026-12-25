@@ -440,6 +440,20 @@ These are candidate architectures the user has floated for quick feedback. They 
   - **Dimming in the editor:** about 2:1 while a note is edited, and at least 4.5:1 with `prefers-contrast: more`. DEC-33's 3:1 floor holds on the published site.
   - **Markdown pane:** a tinted surface.
   - **Amends:** REQUIREMENTS P2 and AN5; 03 conventions and Designs 2, 8, 10, 11, 12, 13 and 14; annotation spec A5, §3.8, §3.11 (new), §4.7 and §7.6; 01 §1.1, §3.2, §6 and §7; 02 J5 and §2.1; 04 M7.
+- **DEC-35 (2026-12-25): Design 11 decisions: entries page, addresses, publishing one entry, Unpublish and Delete. Decided by the user** (`figma/design-decisions/11.md`, 2026-12-24); the points left to Claude Code are marked (CC).
+  - **Entries page:** Drafts, Posts, Pages; labels instead of folders; search like Gmail's, in the browser. Labels are the header's `tags`.
+  - **Labels (CC):** no separate list. The collection is worked out from the entries' `tags`, so it can't disagree with them, and a label used only on drafts stays on this computer (D9). Renaming a label, later, rewrites `tags` in every entry that has it; the posts among them then wait as changed posts for the next publish.
+  - **Drafts have no address.** A draft is `_source/_drafts/<id>/entry.md` with its media beside it (CC). The address is chosen in the publish window; the entry and its media move there. Either `draft = true` or that folder makes an entry a draft.
+  - **Former addresses (CC):** the header field `aliases` lists the addresses an entry had while it was live. The build writes a forward page at each one that no live entry uses. A live entry always wins over a forward.
+  - **Remembered address (CC):** an unpublished post keeps its last address as the last of its `aliases`, in the draft, so it stays on this computer. Publishing again fills it in if it is still free. If two drafts remember one address, the first to publish gets it. A deleted entry keeps its `aliases` too.
+  - **Moved-post strip (CC):** the header field `moved_post` of the entry that took over an address names the entry that moved. The strip shows while that entry is live and still lists the address.
+  - **Links between the author's own entries (CC):** stored as `[text](entry:ID)`, so they follow the entry. While the target isn't on the site, readers see the words without a link. A dead link would fail the check of internal links (02 §2.6, §3.3) and block the Unpublish itself.
+  - **Publishing one entry:** a publish names its entries. All others are built from their live versions. "Publish changes" on the entries page names every changed post.
+  - **Unpublish and Delete** ask first, then offer Undo for 8 seconds. The publish starts when Undo ends. Deleted entries are kept on this computer for 30 days (`state/deleted/`), and are restored as drafts.
+  - **Discard** puts an entry that was never live back in Drafts instead of removing it.
+  - **Public notice:** stays complete: "This version goes to your public GitHub repository right away, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard."
+  - **Dates:** a day later than today is refused in the editor; no scheduled publishing in this version.
+  - **Amends:** REQUIREMENTS R3, R4, R6 and A7; DEC-14 D9, D13 and D16 (forward pages aren't checked for responsiveness); DEC-15 (a live entry marked as draft); DEC-20 D3 (`_drafts/`); DEC-31 (what a move carries, dependents, delete); DEC-34 (Shortcuts window); 01 §3.1 to §3.3, §3.5, §5.1, §6.1 and §6.3; 02 J3, J5, J6 and §2 and §3; 03 Designs 2, 8, 10, 11 and 12; annotation spec §7.6 and §7.9 (new); 04 T6.9, M7, M8 and M12.
 
 **Design package (2026-12-11):** `design/00-overview.md` indexes 01–06. Decisions D1–D18 were accepted (DEC-14); resolution pass in progress.
 
