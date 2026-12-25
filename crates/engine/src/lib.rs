@@ -7,10 +7,12 @@
 //!   host: every published entry, its page, host outputs and copies.
 //! - [`media`]: which files may be published next to a page, their type,
 //!   size and dimensions, and the size limits (R6, R7, DEC-15; plan-13 C).
+//! - [`relocate`]: moving an entry with its media (DEC-35).
 //! - [`tree`]: the output tree and its git blob and tree ids (02 §3.4).
 
 pub mod codes;
 pub mod media;
+pub mod relocate;
 mod site;
 mod snapshot;
 mod strip;
