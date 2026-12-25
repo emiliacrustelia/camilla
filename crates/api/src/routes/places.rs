@@ -290,14 +290,19 @@ async fn catch_up(ws: &Workspace, entry: &Leaving) -> ApiResult<bool> {
         if file != engine::CONFIG_PATH && !(is_entry && related(&folder(&file), &own)) {
             continue;
         }
-        let text = ws.store().get(&meta.key).await.map_err(store_error)?;
+        // `refresh` takes a file this large out of the view, unread.
+        let text = if meta.size < engine::media::REFUSE_BYTES {
+            ws.store().get(&meta.key).await.map_err(store_error)?
+        } else {
+            None
+        };
         let view = ws.view().await;
         let known = if is_entry {
             view.entries.get(&file).map(|e| &e.source)
         } else {
             view.config.as_ref()
         };
-        if known.map(String::as_bytes) != text.as_ref().map(|o| &o.body[..]) {
+        if text.is_none() || known.map(String::as_bytes) != text.as_ref().map(|o| &o.body[..]) {
             fresh.push(file.clone());
         }
         if is_entry {

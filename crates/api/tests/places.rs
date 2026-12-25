@@ -1053,6 +1053,25 @@ async fn m8_a_refused_entry_or_config_keeps_the_pictures() {
     }
 }
 
+/// 04 M9, M8: an entry file too large to read isn't read, and as nobody
+/// knows what it shows, the pictures stay.
+#[tokio::test]
+async fn m9_a_huge_entry_file_keeps_the_pictures() {
+    let svc = svc(&[
+        ("_source/blog/a.md", &entry("a", "", "![x](fig.png)")),
+        ("_source/blog/fig.png", "fig"),
+    ])
+    .await;
+    let s = svc.session().await;
+    let blog = svc.data().join("workspace/_source/blog");
+    let huge = std::fs::File::create(blog.join("dump.md")).unwrap();
+    huge.set_len(engine::media::REFUSE_BYTES).unwrap();
+    let (status, b) = delete(&svc, &s, "a", "").await;
+    assert_eq!(status, StatusCode::OK, "{b}");
+    assert!(blog.join("fig.png").exists());
+    assert!(!blog.join("a.md").exists());
+}
+
 /// 04 M8: the service doesn't stop in the middle of a move, and none starts
 /// once it is stopping.
 #[tokio::test]
