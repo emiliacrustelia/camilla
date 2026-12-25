@@ -17,7 +17,7 @@ Fill in **Figma link** (page or frame URL with `node-id`) when a design is ready
 | 11 | Site and entry navigator, paths and entry headers | `11-navigator` | 1 | 16 | https://www.figma.com/design/nhz8lp4KCGGFjJkJUMMDBu/Camilla-Editor?node-id=48-6271 | 2026-12-24: usable with gaps |
 | 12 | Blog editor (Tiptap): canvas, toolbar, math, pictures, code | `12-blog-editor` | 1 | 19 | | |
 | 13 | Annotation authoring and notes panel | `13-annotation-authoring` | 1 | 19 | | |
-| 14 | Preview pane and diagnostics | `14-preview-diagnostics` | 1 | 16 | | |
+| 14 | Preview pane and diagnostics | `14-preview-diagnostics` | 1 | 16 | https://www.figma.com/design/nhz8lp4KCGGFjJkJUMMDBu/Camilla-Editor?node-id=99-6275 | |
 | 15 | Module editor widget kit and shared theming | `15-widget-kit` | 1 | 17 | | |
 | 16 | Default SPA (published): hero, layout, footer | `16-spa-published` | 1 | 21 | | |
 | 17 | Default SPA WYSIWYG editor | `17-spa-editor` | 1 | 21 | | |
