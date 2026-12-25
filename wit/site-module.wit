@@ -2,8 +2,9 @@
 // (01 §4.1, §3.5; DEC-1, DEC-8, DEC-10, DEC-14 D1; DEC-20 D2).
 //
 // Changes: additive changes bump the minor version, and the host supports
-// the current and the previous minor through adapters (01 §2.3). Every
-// change also needs an update to 01 §4.1 and a security review
+// the current and the previous minor through adapters (01 §2.3); a change
+// to `editor`, `snapshot` or `build` only keeps the version. Every change
+// also needs an update to 01 §4.1 and a security review
 // (.claude/rules/module-host-wasm.md).
 package site:module@0.1.0;
 
