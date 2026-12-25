@@ -81,7 +81,7 @@ Feature doc: `docs/features/entries-and-drafts.md`.
 | `render-core` `address` | Which entry has a claim to an address, for `editor.suggest-address`, `editor.check-address` and `editor.inbound`. |
 | `engine::relocate` | Plans and runs the move of an entry with its files over a `Store`: copy, write the entry, delete the old entry with `If-Match`, delete the old files. It can move an entry to an address, to its draft folder and to the kept deleted entries, and back. After a store error it looks for the old entry before it undoes anything: the copy stays when the old entry is gone, or when the store can't say. The first publish (phase 24) uses the same code. |
 | `api` `live` | The addresses that are on the site now. Empty until phase 24 fills it, so no address is added to `aliases`. |
-| `api` `deleted` | `state/deleted/<id>/<time>/` with `files/` and `record.json`. The record is written when the copy is complete; a folder without one is a leftover and is removed. Older than 30 days is removed at the service's start and when the list is read. |
+| `api` `deleted` | `state/deleted/<id>/<time>/` with `files/` and `record.json`. The record is written when the copy is complete; a folder without one is a leftover and is removed. An entry older than 30 days isn't listed or restored. `prune`, at the service's start and when the list is read, writes `overdue.json` when it first finds one, and removes the folder when it is still overdue 7 days later. When the clock was ahead and is right again, the note goes and the entry is listed as before (04 M8). |
 
 The API (01 §6.1). `path` is an entry's address, null for a draft in its folder; `file` is its `_source/…` file.
 

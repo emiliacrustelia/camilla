@@ -828,17 +828,76 @@ async fn d13_restore_when_the_id_exists_is_409() {
     }
 }
 
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
 /// Moves a kept entry's folder `days` back in time.
-fn age(svc: &Svc, id: &str, days: u64) {
+fn age(svc: &Svc, id: &str, days: i64) {
     let (folder, _) = kept(svc, id);
     let (parent, at) = folder.rsplit_once('/').unwrap();
-    let at: u64 = at.parse().unwrap();
-    let old = format!("{parent}/{}", at - days * 24 * 60 * 60 * 1000);
+    let at: i64 = at.parse().unwrap();
+    let old = format!("{parent}/{}", at - days * DAY_MS);
     std::fs::rename(svc.data().join(&folder), svc.data().join(old)).unwrap();
 }
 
-/// D13, 02 §2.1: after 30 days a deleted entry is gone, when the list is
-/// read and when the service starts.
+/// Moves the time a kept entry was found overdue a week back.
+fn a_week_passes(svc: &Svc, id: &str) {
+    let note = svc.data().join(kept(svc, id).0).join("overdue.json");
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&note).unwrap()).unwrap();
+    v["since"] = json!(v["since"].as_i64().unwrap() - 7 * DAY_MS);
+    std::fs::write(note, v.to_string()).unwrap();
+}
+
+/// 04 M8, D13: an entry that seemed overdue because the clock was ahead is
+/// listed again once the clock is right, and comes back whole.
+#[tokio::test]
+async fn m8_a_wrong_clock_loses_no_deleted_entry() {
+    let svc = svc(&[
+        ("_source/a.md", &entry("a", "", "![x](fig.png)")),
+        ("_source/fig.png", "fig"),
+    ])
+    .await;
+    let s = svc.session().await;
+    assert_eq!(delete(&svc, &s, "a", "").await.0, StatusCode::OK);
+    let before = kept(&svc, "a");
+    // To the editor, a clock 40 days ahead and a deletion 40 days ago look
+    // the same.
+    age(&svc, "a", 40);
+    for _ in 0..2 {
+        assert_eq!(get(&svc, &s, "/deleted").await.1, json!([]));
+    }
+    age(&svc, "a", -40);
+    let (_, list) = get(&svc, &s, "/deleted").await;
+    assert_eq!(
+        (&list[0]["id"], &list[0]["days-left"]),
+        (&json!("a"), &json!(30))
+    );
+    assert_eq!(kept(&svc, "a"), before);
+    let (status, _) = post(&svc, &s, "/deleted/a/restore", &json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        names(&source(&svc)),
+        ["_drafts/a/entry.md", "_drafts/a/fig.png"]
+    );
+    assert!(files(&svc, "state/deleted").is_empty());
+}
+
+/// 04 M8: restored before the list was read again, it leaves nothing behind.
+#[tokio::test]
+async fn m8_a_restore_takes_the_note_along() {
+    let svc = svc(&[("_source/a.md", &entry("a", "", "A."))]).await;
+    let s = svc.session().await;
+    assert_eq!(delete(&svc, &s, "a", "").await.0, StatusCode::OK);
+    age(&svc, "a", 40);
+    assert_eq!(get(&svc, &s, "/deleted").await.1, json!([]));
+    age(&svc, "a", -40);
+    let (status, _) = post(&svc, &s, "/deleted/a/restore", &json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(files(&svc, "state/deleted").is_empty());
+}
+
+/// D13, 02 §2.1: after 30 days a deleted entry is off the list, and a week
+/// later its files are gone, when the list is read and when the service
+/// starts.
 #[tokio::test]
 async fn d13_pruned_after_30_days() {
     let svc = svc(&[
@@ -864,9 +923,14 @@ async fn d13_pruned_after_30_days() {
         (&list[0]["id"], &list[0]["days-left"]),
         (&json!("b"), &json!(2))
     );
+    assert_eq!(files(&svc, "state/deleted/a").len(), 4, "hidden");
+    a_week_passes(&svc, "a");
+    assert_eq!(get(&svc, &s, "/deleted").await.1, list);
     assert!(files(&svc, "state/deleted/a").is_empty(), "its files too");
 
     age(&svc, "b", 2);
+    assert_eq!(get(&svc, &s, "/deleted").await.1, json!([]));
+    a_week_passes(&svc, "b");
     let engine = module_host::HostEngine::new().unwrap();
     let pool = module_host::pool::CallPool::with_workers(1).unwrap();
     api::workspace::Workspace::open(

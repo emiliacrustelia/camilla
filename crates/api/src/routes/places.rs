@@ -832,7 +832,8 @@ async fn remove(
 
 /// `GET /deleted` (01 §6.1, D13): `[{id, title, module, deleted-at,
 /// days-left}]`, the latest deletion first; `deleted-at` is in milliseconds
-/// since 1970. What is older than 30 days is removed first.
+/// since 1970. What is older than 30 days isn't listed, and is removed a
+/// week later ([`deleted::prune`]).
 async fn list_deleted(State(st): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
     to_the_end(async move {
         let ws = &st.workspace;
