@@ -580,7 +580,7 @@ Iteration 2 adds the rules for composite members and `organize` (§10).
 | Reference | CSL-JSON item | the entry's `references` part (§5.2) | B1, B4 |
 | Excerpt capture (**iteration 2**; iteration 1 only parses and validates the part; *DEC-27: and renders stored captures, spec §7.5*) | ID, source URL, selectors (text quote + prefix/suffix, text position, structural range), document metadata (title, canonical, DOI/citation tags), sanitized HTML copy, per-item media choices, `captured-at` | `excerpts` part; copied media next to the entry. Check status (`last-checked`, `status`) lives in local `state/excerpts/`, so re-checks never change the source (05 B14) | EX2–EX6 |
 | Discarded save | job ID, PR number, pre-discard versions of the entries the save covered, discarded-at | local git ref `refs/camilla/discarded/<job>`; never pushed; pruned after 30 days | DEC-13, D13 |
-| Deleted entry (*DEC-35*) | the entry's file (its `aliases` keep its address), the media only it used, deleted-at | `state/deleted/<id>/`; never in git; pruned after 30 days | D13, DEC-35 |
+| Deleted entry (*DEC-35*) | the entry's file (its `aliases` keep its address), the media only it used, deleted-at | `state/deleted/<id>/`; never in git; hidden after 30 days; removed once the editor has found it overdue on 7 more days | D13, DEC-35 |
 
 - *Amended by DEC-20 D10 (2026-12-13), with the phase 05 PR's proposals:* the config's `url` is the site's full base URL: lowercase `https://`, without user info, IPv6 literals or markup characters. Setup writes it, and it changes when a custom domain goes live. `title` and `citation-style` are required; setup writes the defaults (phase 21). `default-image` is a raster image (`.jpg`, `.jpeg`, `.png`, `.webp`, `.gif`, `.avif`) under `_source/` and counts as a use, so it is committed. `lang` is a BCP 47 tag.
 
@@ -1043,4 +1043,5 @@ Applies the phase 15 decisions (DEC-32), accepted by the user.
 - §3.3: `inbound` lists ordinary links too.
 - §3.5: `suggest-address`, `check-address` and `build.forwards`.
 - §5.1: drafts without a path, media that move with their entry, former and remembered addresses, deleted entries, labels, dates, the two groups.
+- §5.1, after the security review: when a deleted entry is hidden, and when it is removed.
 - §6.1, §6.3: publishing named entries, Unpublish, Undo, deleted entries, the 409 `address`, the `waiting` state.
