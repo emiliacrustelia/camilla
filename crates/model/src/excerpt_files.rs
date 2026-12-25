@@ -9,7 +9,7 @@ use toml::de::{DeTable, DeValue};
 use toml::{Table, Value};
 
 use crate::header_edit::HeaderEditError;
-use crate::toml_util::{describe_error, push_value};
+use crate::toml_util::{describe_error, rename_strings};
 
 /// Each `copy` item's `file`: its span and text.
 fn items(excerpts: &str) -> Result<Vec<(Range<usize>, String)>, HeaderEditError> {
@@ -52,18 +52,7 @@ pub fn read(excerpts: &str) -> Result<Vec<String>, HeaderEditError> {
 /// Gives the files in `names` their new names and leaves every other byte.
 /// The result is read back: if anything else would change, it is refused.
 pub fn rename(excerpts: &str, names: &BTreeMap<String, String>) -> Result<String, HeaderEditError> {
-    let mut out = excerpts.to_owned();
-    let mut found = items(excerpts)?;
-    // From the end, so the spans before stay right.
-    found.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
-    for (span, file) in found {
-        let Some(new) = names.get(&file) else {
-            continue;
-        };
-        let mut text = String::new();
-        push_value(&mut text, &Value::String(new.clone()));
-        out.replace_range(span, &text);
-    }
+    let out = rename_strings(excerpts, items(excerpts)?, names);
     let table = |s: &str| {
         toml::from_str::<Table>(s).map_err(|e| HeaderEditError::Toml(describe_error(s, &e)))
     };

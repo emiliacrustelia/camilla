@@ -113,11 +113,30 @@ fn changed(message: impl Into<String>) -> ApiError {
     ApiError::conflict("changed", message)
 }
 
-/// A move that was refused or failed, as an API error. Copies that couldn't
-/// be taken back are logged: they are extra files, and nothing is lost.
+/// Runs a step to its end, also when the client goes away: axum drops the
+/// handler then, and a move that stops half way would leave two entries
+/// with one id (04 M8). The step owns its [`Workspace::relocate`] guard, so
+/// nothing else moves before its last write is done.
+async fn to_the_end<T, F>(step: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: Future<Output = ApiResult<T>> + Send + 'static,
+{
+    match tokio::spawn(step).await {
+        Ok(done) => done,
+        Err(e) => Err(ApiError::internal(&e)),
+    }
+}
+
+/// A move that was refused or failed, as an API error. Copies that are
+/// still there are logged: they are extra files, and nothing is lost.
 fn failed(e: Failed) -> ApiError {
     for key in &e.left {
-        tracing::error!(path = %key, "a copied file couldn't be taken back");
+        if e.unsure {
+            tracing::error!(path = %key, "a copied file is kept: the original may be gone");
+        } else {
+            tracing::error!(path = %key, "a copied file couldn't be taken back");
+        }
     }
     move_error(e.why)
 }
@@ -218,7 +237,79 @@ async fn new_text(ws: &Workspace, source: &str, front: &str, plan: &Plan) -> Api
     Ok(Bytes::from(text))
 }
 
+/// Whether an entry in folder `a` could show a file below folder `b`: one of
+/// the folders is in the other (R6: an entry shows files from its own).
+fn related(a: &str, b: &str) -> bool {
+    let within = |x: &str, y: &str| x.strip_prefix(y).is_some_and(|r| r.starts_with('/'));
+    a == b || within(a, b) || within(b, a)
+}
+
+/// Brings the view up to date with the config and the entries that could
+/// show a file of this entry's folder, so that a file one of them started
+/// to use a moment ago stays (04 M8). Returns whether one of them can't be
+/// read. The watcher tells of outside edits only after a while.
+async fn catch_up(ws: &Workspace, entry: &Leaving) -> ApiResult<bool> {
+    let folder = |file: &str| file.rsplit_once('/').map_or("", |(f, _)| f).to_owned();
+    let own = folder(&entry.file);
+    let read: Vec<String> = ws
+        .store()
+        .list(&key("_source")?)
+        .await
+        .map_err(store_error)?
+        .into_iter()
+        .filter_map(|m| m.key.as_str().strip_prefix("workspace/").map(str::to_owned))
+        .filter(|f| {
+            f == engine::CONFIG_PATH || engine::is_entry_file(f) && related(&folder(f), &own)
+        })
+        .collect();
+    ws.refresh(&read, None).await?;
+    let view = ws.view().await;
+    if view.entries.get(&entry.file).map(|e| &e.source) != Some(&entry.source) {
+        return Err(changed("the entry changed meanwhile; try again"));
+    }
+    Ok(read
+        .iter()
+        .any(|f| engine::is_entry_file(f) && !view.entries.contains_key(f)))
+}
+
+/// The files an entry shows, or its text when it has errors.
+type Uses = Result<Arc<BTreeSet<String>>, String>;
+
+/// What the view knows of the rest of the site, taken out of it: a plan
+/// reads whole files, and the view is locked only briefly (04 M9).
+struct Rest {
+    files: Vec<String>,
+    /// Every other entry's file, and what it uses.
+    entries: Vec<(String, Uses)>,
+    /// The site's default image (`_source/…`).
+    default_image: Option<String>,
+    /// The config is there and can't be read.
+    broken_config: bool,
+}
+
+impl Rest {
+    async fn read(ws: &Workspace, file: &str) -> Self {
+        let view = ws.view().await;
+        let config = view.config.as_deref().map(SiteConfig::parse);
+        Self {
+            files: view.files.keys().cloned().collect(),
+            entries: view
+                .entries
+                .iter()
+                .filter(|(f, _)| *f != file)
+                .map(|(f, e)| (f.clone(), e.media.clone().ok_or_else(|| e.source.clone())))
+                .collect(),
+            broken_config: matches!(config, Some(Err(_))),
+            default_image: config
+                .and_then(Result::ok)
+                .and_then(|c| c.default_image)
+                .map(|p| format!("_source/{p}")),
+        }
+    }
+}
+
 /// Plans where an entry of the workspace goes, and writes its new text.
+/// Changes nothing.
 async fn prepare(
     ws: &Workspace,
     entry: &Leaving,
@@ -226,42 +317,35 @@ async fn prepare(
     aliases: Option<Vec<EntryPath>>,
     draft: bool,
 ) -> ApiResult<(EntryFile, Vec<Medium>)> {
-    let plan = {
-        let view = ws.view().await;
-        let files: BTreeSet<&str> = view.files.keys().map(String::as_str).collect();
-        let others: Vec<Shows<'_>> = view
-            .entries
-            .iter()
-            .filter(|(f, _)| **f != entry.file)
-            .map(|(file, e)| Shows {
-                file,
-                source: &e.source,
-                references: e.media.as_deref(),
-            })
-            .collect();
-        let default_image = view
-            .config
-            .as_deref()
-            .and_then(|c| SiteConfig::parse(c).ok())
-            .and_then(|c| c.default_image);
-        relocate::plan(
-            ws.store(),
-            Shows {
-                file: &entry.file,
-                source: &entry.source,
-                references: entry.media.as_deref(),
-            },
-            None,
-            to,
-            Site {
-                files: &files,
-                others: &others,
-                default_image: default_image.as_ref().map(|p| p.as_str()),
-            },
-        )
-        .await
-        .map_err(move_error)?
-    };
+    let unreadable = catch_up(ws, entry).await?;
+    let rest = Rest::read(ws, &entry.file).await;
+    let others: Vec<Shows<'_>> = rest
+        .entries
+        .iter()
+        .map(|(file, shows)| Shows {
+            file,
+            source: shows.as_ref().err().map_or("", String::as_str),
+            references: shows.as_deref().ok(),
+        })
+        .collect();
+    let plan = relocate::plan(
+        ws.store(),
+        Shows {
+            file: &entry.file,
+            source: &entry.source,
+            references: entry.media.as_deref(),
+        },
+        None,
+        to,
+        Site {
+            files: &rest.files.iter().map(String::as_str).collect(),
+            others: &others,
+            default_image: rest.default_image.as_deref(),
+            unsure: unreadable || rest.broken_config,
+        },
+    )
+    .await
+    .map_err(move_error)?;
     let old = front_matter(&entry.source).ok_or_else(no_entry)?;
     let front = front(old, aliases.as_deref(), draft).map_err(|e| edit_error(&e))?;
     let file = EntryFile {
@@ -418,33 +502,40 @@ async fn move_entry(
     let b = json_body(body)?;
     let change = change_id(b.change)?;
     let to = EntryPath::parse(&b.path).map_err(|e| ApiError::bad_request("path", e.to_string()))?;
-    let ws = &st.workspace;
-    let _alone = ws.relocate().await;
-    let entry = leaving(ws, &id).await?;
-    let from = not_home(&entry.file)?;
-    if is_draft(&entry.file, Some(&entry.header)) {
-        return Err(draft_conflict(
-            "a draft gets its address when it is published",
-        ));
-    }
-    if from.as_ref().is_some_and(|f| f.folded() == to.folded()) {
-        return Err(ApiError::bad_request(
-            "path",
-            "the entry is already at this address",
-        ));
-    }
-    check_address(ws, &id, &to, b.over.as_deref()).await?;
-    give_way(&st, &to, change.as_deref()).await?;
-    let live = st.live.address(&id);
-    let aliases = aliases(&entry.header, from.as_ref(), Some(&to), live.as_ref())?;
-    let place = Place::Address(to.clone());
-    let (file, etag) = carry(ws, &entry, &place, aliases, false, change.as_deref()).await?;
-    tracing::info!(id = %id, from = %entry.file, to = %file, "entry moved");
-    Ok(with_etag(
-        StatusCode::OK,
-        &etag,
-        json!({ "id": id.as_str(), "path": to.as_str(), "file": file, "etag": etag.as_str() }),
-    ))
+    to_the_end(async move {
+        let ws = &st.workspace;
+        let _alone = ws.relocate().await;
+        let entry = leaving(ws, &id).await?;
+        let from = not_home(&entry.file)?;
+        if is_draft(&entry.file, Some(&entry.header)) {
+            return Err(draft_conflict(
+                "a draft gets its address when it is published",
+            ));
+        }
+        if from.as_ref().is_some_and(|f| f.folded() == to.folded()) {
+            return Err(ApiError::bad_request(
+                "path",
+                "the entry is already at this address",
+            ));
+        }
+        check_address(ws, &id, &to, b.over.as_deref()).await?;
+        let live = st.live.address(&id);
+        let aliases = aliases(&entry.header, from.as_ref(), Some(&to), live.as_ref())?;
+        let place = Place::Address(to.clone());
+        if let Some((file, draft)) = entry_at(ws, &to).await {
+            // The draft there moves only when the post can.
+            prepare(ws, &entry, &place, aliases.clone(), false).await?;
+            give_way(&st, &file, draft.as_deref(), change.as_deref()).await?;
+        }
+        let (file, etag) = carry(ws, &entry, &place, aliases, false, change.as_deref()).await?;
+        tracing::info!(id = %id, from = %entry.file, to = %file, "entry moved");
+        Ok(with_etag(
+            StatusCode::OK,
+            &etag,
+            json!({ "id": id.as_str(), "path": to.as_str(), "file": file, "etag": etag.as_str() }),
+        ))
+    })
+    .await
 }
 
 /// Refuses an address the author can't have, or wasn't told about (01
@@ -489,22 +580,26 @@ async fn check_address(
         .with("entry", json!(entry)))
 }
 
+/// The file and id of the entry at an address, if there is one.
+async fn entry_at(ws: &Workspace, at: &EntryPath) -> Option<(String, Option<String>)> {
+    let view = ws.view().await;
+    let folded = at.folded();
+    view.entries
+        .iter()
+        .find(|(f, _)| fold(&logical(f)) == folded)
+        .map(|(f, e)| (f.clone(), e.id.clone()))
+}
+
 /// A draft made by hand is at the address the author takes over (01 §5.1):
 /// it moves to its own folder, with the files it shows.
-async fn give_way(st: &AppState, to: &EntryPath, change: Option<&str>) -> ApiResult<()> {
+async fn give_way(
+    st: &AppState,
+    file: &str,
+    id: Option<&str>,
+    change: Option<&str>,
+) -> ApiResult<()> {
     let ws = &st.workspace;
-    let there = {
-        let view = ws.view().await;
-        let folded = to.folded();
-        view.entries
-            .iter()
-            .find(|(f, _)| fold(&logical(f)) == folded)
-            .map(|(f, e)| (f.clone(), e.id.clone()))
-    };
-    let Some((file, id)) = there else {
-        return Ok(());
-    };
-    let id = id.and_then(|id| EntryId::parse(&id).ok()).ok_or_else(|| {
+    let id = id.and_then(|id| EntryId::parse(id).ok()).ok_or_else(|| {
         ApiError::conflict(
             "exists",
             "the draft at this address has no id, so it can't move to the drafts",
@@ -515,7 +610,7 @@ async fn give_way(st: &AppState, to: &EntryPath, change: Option<&str>) -> ApiRes
         return Err(changed("the entry at this address changed; try again"));
     }
     let live = st.live.address(&id);
-    let from = location(&file).and_then(|l| l.path());
+    let from = location(file).and_then(|l| l.path());
     let aliases = aliases(&draft.header, from.as_ref(), None, live.as_ref())?;
     let place = Place::Draft(id.clone());
     let (new, _) = carry(ws, &draft, &place, aliases, true, change).await?;
@@ -546,20 +641,23 @@ async fn unpublish(
     let id = entry_id(&id)?;
     let b = json_body(body)?;
     let change = change_id(b.change)?;
-    let ws = &st.workspace;
-    let _alone = ws.relocate().await;
-    let entry = leaving(ws, &id).await?;
-    let from = not_home(&entry.file)?;
-    if is_draft(&entry.file, Some(&entry.header)) {
-        return Err(draft_conflict("this entry is a draft already"));
-    }
-    check_dependents(ws, &id, &entry.file, b.force).await?;
-    let live = st.live.address(&id);
-    let aliases = aliases(&entry.header, from.as_ref(), None, live.as_ref())?;
-    let place = Place::Draft(id.clone());
-    let (file, etag) = carry(ws, &entry, &place, aliases, true, change.as_deref()).await?;
-    tracing::info!(id = %id, from = %entry.file, to = %file, "entry unpublished");
-    Ok(draft_response(ws, &id, &file, &etag).await)
+    to_the_end(async move {
+        let ws = &st.workspace;
+        let _alone = ws.relocate().await;
+        let entry = leaving(ws, &id).await?;
+        let from = not_home(&entry.file)?;
+        if is_draft(&entry.file, Some(&entry.header)) {
+            return Err(draft_conflict("this entry is a draft already"));
+        }
+        check_dependents(ws, &id, &entry.file, b.force).await?;
+        let live = st.live.address(&id);
+        let aliases = aliases(&entry.header, from.as_ref(), None, live.as_ref())?;
+        let place = Place::Draft(id.clone());
+        let (file, etag) = carry(ws, &entry, &place, aliases, true, change.as_deref()).await?;
+        tracing::info!(id = %id, from = %entry.file, to = %file, "entry unpublished");
+        Ok(draft_response(ws, &id, &file, &etag).await)
+    })
+    .await
 }
 
 /// An entry that is a draft in its folder now.
@@ -608,60 +706,63 @@ async fn remove(
     let id = entry_id(&id)?;
     let q = query(q)?;
     let change = change_id(q.change)?;
-    let ws = &st.workspace;
-    let _alone = ws.relocate().await;
-    let entry = leaving(ws, &id).await?;
-    let from = not_home(&entry.file)?;
-    if headers.contains_key(IF_MATCH)
-        && !if_match(&headers)?.iter().any(|t| t == entry.etag.as_str())
-    {
-        return Err(stale(Some(&entry.etag)));
-    }
-    check_dependents(ws, &id, &entry.file, q.force).await?;
-
-    let kept = Kept {
-        id: id.clone(),
-        at: crate::ids::unix_ms(),
-    };
-    let record = Record {
-        title: titles(ws).await?.remove(id.as_str()),
-        module: entry.header.module.clone(),
-    };
-    let live = st.live.address(&id);
-    let aliases = aliases(&entry.header, from.as_ref(), None, live.as_ref())?;
-    let folder = kept.files().map_err(|e| move_error(e.into()))?;
-    let (file, media) = prepare(ws, &entry, &Place::Kept(folder), aliases, false).await?;
-    let paths = touched(&file, &media);
-
-    // The copy, its record, then the original (see `crate::deleted`).
-    let store = ws.store();
-    let copied = relocate::copy(store, file, media).await.map_err(failed)?;
-    if let Err(e) = kept.write_record(store, &record).await {
-        let left = copied.undo(store).await;
-        return Err(failed(Failed {
-            why: e.into(),
-            left,
-        }));
-    }
-    let moved = match copied.finish(store).await {
-        Ok(moved) => moved,
-        Err(e) => {
-            // The entry is still there, so it isn't a deleted one.
-            if let Err(undo) = kept.delete_record(store).await {
-                tracing::error!(id = %id, error = %undo, "a record couldn't be taken back");
-            }
-            return Err(failed(e));
+    to_the_end(async move {
+        let ws = &st.workspace;
+        let _alone = ws.relocate().await;
+        let entry = leaving(ws, &id).await?;
+        let from = not_home(&entry.file)?;
+        if headers.contains_key(IF_MATCH)
+            && !if_match(&headers)?.iter().any(|t| t == entry.etag.as_str())
+        {
+            return Err(stale(Some(&entry.etag)));
         }
-    };
-    left_behind(&moved.left);
-    ws.refresh(&paths, change.as_deref()).await?;
-    tracing::info!(id = %id, path = %entry.file, "entry deleted");
-    Ok(Json(json!({
-        "id": id.as_str(),
-        "path": address(&entry.file),
-        "deleted-at": kept.at,
-        "days-left": deleted::DAYS,
-    })))
+        check_dependents(ws, &id, &entry.file, q.force).await?;
+
+        let kept = Kept {
+            id: id.clone(),
+            at: crate::ids::unix_ms(),
+        };
+        let record = Record {
+            title: titles(ws).await?.remove(id.as_str()),
+            module: entry.header.module.clone(),
+        };
+        let live = st.live.address(&id);
+        let aliases = aliases(&entry.header, from.as_ref(), None, live.as_ref())?;
+        let folder = kept.files().map_err(|e| move_error(e.into()))?;
+        let (file, media) = prepare(ws, &entry, &Place::Kept(folder), aliases, false).await?;
+        let paths = touched(&file, &media);
+
+        // The copy, its record, then the original (see `crate::deleted`).
+        let store = ws.store();
+        let copied = relocate::copy(store, file, media).await.map_err(failed)?;
+        let done = match kept.write_record(store, &record).await {
+            Ok(()) => copied.finish(store).await,
+            Err(e) => Err(Failed::undone(e.into(), copied.undo(store).await)),
+        };
+        let moved = match done {
+            Ok(moved) => moved,
+            Err(e) => {
+                // The entry is still there, so it isn't a deleted one. When the
+                // store can't say, the copy stays, and the record with it.
+                if !e.unsure
+                    && let Err(undo) = kept.delete_record(store).await
+                {
+                    tracing::error!(id = %id, error = %undo.why, "a record couldn't be taken back");
+                }
+                return Err(failed(e));
+            }
+        };
+        left_behind(&moved.left);
+        ws.refresh(&paths, change.as_deref()).await?;
+        tracing::info!(id = %id, path = %entry.file, "entry deleted");
+        Ok(Json(json!({
+            "id": id.as_str(),
+            "path": address(&entry.file),
+            "deleted-at": kept.at,
+            "days-left": deleted::DAYS,
+        })))
+    })
+    .await
 }
 
 // --- GET /deleted, POST /deleted/{id}/restore ------------------------------------
@@ -670,24 +771,27 @@ async fn remove(
 /// days-left}]`, the latest deletion first; `deleted-at` is in milliseconds
 /// since 1970. What is older than 30 days is removed first.
 async fn list_deleted(State(st): State<Arc<AppState>>) -> ApiResult<Json<Value>> {
-    let ws = &st.workspace;
-    let _alone = ws.relocate().await;
-    let now = crate::ids::unix_ms();
-    deleted::prune(ws.store(), now).await;
-    let list = deleted::list(ws.store()).await.map_err(store_error)?;
-    Ok(Json(
-        list.into_iter()
-            .filter_map(|(kept, record)| {
-                Some(json!({
-                    "days-left": kept.days_left(now)?,
-                    "id": kept.id.as_str(),
-                    "title": record.title,
-                    "module": record.module,
-                    "deleted-at": kept.at,
-                }))
-            })
-            .collect(),
-    ))
+    to_the_end(async move {
+        let ws = &st.workspace;
+        let _alone = ws.relocate().await;
+        let now = crate::ids::unix_ms();
+        deleted::prune(ws.store(), now).await;
+        let list = deleted::list(ws.store()).await.map_err(store_error)?;
+        Ok(Json(
+            list.into_iter()
+                .filter_map(|(kept, record)| {
+                    Some(json!({
+                        "days-left": kept.days_left(now)?,
+                        "id": kept.id.as_str(),
+                        "title": record.title,
+                        "module": record.module,
+                        "deleted-at": kept.at,
+                    }))
+                })
+                .collect(),
+        ))
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -708,94 +812,100 @@ async fn restore(
     let missing = || ApiError::not_found("no deleted entry with this id is kept");
     let id = EntryId::parse(&id).map_err(|_| missing())?;
     let change = change_id(json_body(body)?.change)?;
-    let ws = &st.workspace;
-    let store = ws.store();
-    let _alone = ws.relocate().await;
-    let kept = deleted::find(store, &id)
-        .await
-        .map_err(store_error)?
-        .filter(|k| k.days_left(crate::ids::unix_ms()).is_some())
-        .ok_or_else(missing)?;
-    if let Some(file) = ws.view().await.path_of(id.as_str()) {
-        return Err(
-            ApiError::conflict("exists", "the site has an entry with this id")
-                .with("path", address(file)),
-        );
-    }
-    let folder = kept.files().map_err(store_error)?;
-    let from = Place::Kept(folder.clone()).entry().map_err(store_error)?;
-    let object = store
-        .get(&from)
-        .await
-        .map_err(store_error)?
-        .ok_or_else(missing)?;
-    let etag = object
-        .meta
-        .etag
-        .ok_or_else(|| ApiError::internal(&"the store gave no ETag"))?;
-    let source = String::from_utf8(object.body.to_vec()).map_err(|e| ApiError::internal(&e))?;
-    let references = ws
-        .parse(source.clone())
-        .await?
-        .model
-        .map(|m| relocate::references(&m));
+    to_the_end(async move {
+        let ws = &st.workspace;
+        let store = ws.store();
+        let _alone = ws.relocate().await;
+        let kept = deleted::find(store, &id)
+            .await
+            .map_err(store_error)?
+            .filter(|k| k.days_left(crate::ids::unix_ms()).is_some())
+            .ok_or_else(missing)?;
+        if let Some(file) = ws.view().await.path_of(id.as_str()) {
+            return Err(
+                ApiError::conflict("exists", "the site has an entry with this id")
+                    .with("path", address(file)),
+            );
+        }
+        let folder = kept.files().map_err(store_error)?;
+        let from = Place::Kept(folder.clone()).entry().map_err(store_error)?;
+        let object = store
+            .get(&from)
+            .await
+            .map_err(store_error)?
+            .ok_or_else(missing)?;
+        let etag = object
+            .meta
+            .etag
+            .ok_or_else(|| ApiError::internal(&"the store gave no ETag"))?;
+        let source = String::from_utf8(object.body.to_vec()).map_err(|e| ApiError::internal(&e))?;
+        let references = ws
+            .parse(source.clone())
+            .await?
+            .model
+            .map(|m| relocate::references(&m));
 
-    // Its files, named as those of the draft it becomes.
-    let at = EntryLocation::draft(&id);
-    let prefix = format!("{}/", folder.as_str());
-    let files: Vec<String> = store
-        .list(&folder)
+        // Its files, named as those of the draft it becomes.
+        let at = EntryLocation::draft(&id);
+        let prefix = format!("{}/", folder.as_str());
+        let files: Vec<String> = store
+            .list(&folder)
+            .await
+            .map_err(store_error)?
+            .iter()
+            .filter(|m| m.key != from)
+            .filter_map(|m| m.key.as_str().strip_prefix(&prefix))
+            .map(|name| format!("{}/{name}", at.media_folder()))
+            .collect();
+        let to = Place::Draft(id.clone());
+        let plan = relocate::plan(
+            store,
+            Shows {
+                file: at.source_file().as_str(),
+                source: &source,
+                references: references.as_ref(),
+            },
+            Some(&folder),
+            &to,
+            Site {
+                files: &files.iter().map(String::as_str).collect(),
+                others: &[],
+                default_image: None,
+                unsure: false,
+            },
+        )
         .await
-        .map_err(store_error)?
-        .iter()
-        .filter(|m| m.key != from)
-        .filter_map(|m| m.key.as_str().strip_prefix(&prefix))
-        .map(|name| format!("{}/{name}", at.media_folder()))
-        .collect();
-    let to = Place::Draft(id.clone());
-    let plan = relocate::plan(
-        store,
-        Shows {
-            file: at.source_file().as_str(),
-            source: &source,
-            references: references.as_ref(),
-        },
-        Some(&folder),
-        &to,
-        Site {
-            files: &files.iter().map(String::as_str).collect(),
-            others: &[],
-            default_image: None,
-        },
-    )
+        .map_err(move_error)?;
+        let front = front_matter(&source)
+            .ok_or_else(missing)
+            .and_then(|f| front(f, None, true).map_err(|e| edit_error(&e)))?;
+        let file = EntryFile {
+            text: new_text(ws, &source, &front, &plan).await?,
+            to: to.entry().map_err(|e| move_error(e.into()))?,
+            from,
+            etag,
+        };
+        let paths = touched(&file, &plan.media);
+
+        // The copy, then the record, then the kept files.
+        let copied = relocate::copy(store, file, plan.media)
+            .await
+            .map_err(failed)?;
+        if let Err(e) = kept.delete_record(store).await {
+            // Without its record the kept copy counts as a leftover, so the
+            // restored one goes only when the record is certainly there.
+            return Err(failed(if e.unsure {
+                copied.unsure(e.why.into())
+            } else {
+                Failed::undone(e.why.into(), copied.undo(store).await)
+            }));
+        }
+        let new = copied.keep();
+        kept.delete_files(store).await;
+        ws.refresh(&paths, change.as_deref()).await?;
+        let file = at.source_file().as_str().to_owned();
+        tracing::info!(id = %id, path = %file, "entry restored");
+        Ok(draft_response(ws, &id, &file, &new).await)
+    })
     .await
-    .map_err(move_error)?;
-    let front = front_matter(&source)
-        .ok_or_else(missing)
-        .and_then(|f| front(f, None, true).map_err(|e| edit_error(&e)))?;
-    let file = EntryFile {
-        text: new_text(ws, &source, &front, &plan).await?,
-        to: to.entry().map_err(|e| move_error(e.into()))?,
-        from,
-        etag,
-    };
-    let paths = touched(&file, &plan.media);
-
-    // The copy, then the record, then the kept files.
-    let copied = relocate::copy(store, file, plan.media)
-        .await
-        .map_err(failed)?;
-    if let Err(e) = kept.delete_record(store).await {
-        let left = copied.undo(store).await;
-        return Err(failed(Failed {
-            why: e.into(),
-            left,
-        }));
-    }
-    let new = copied.keep();
-    kept.delete_files(store).await;
-    ws.refresh(&paths, change.as_deref()).await?;
-    let file = at.source_file().as_str().to_owned();
-    tracing::info!(id = %id, path = %file, "entry restored");
-    Ok(draft_response(ws, &id, &file, &new).await)
 }

@@ -856,7 +856,9 @@ fn dec35_aliases_table_isnt_a_namespace() {
 
 mod edit {
     use model::EntryPath;
-    use model::header_edit::{HeaderEditError, set_aliases, set_draft, set_image};
+    use std::collections::BTreeMap;
+
+    use model::header_edit::{HeaderEditError, file_names, rename_files, set_aliases, set_draft};
     use proptest::prelude::*;
 
     fn paths(list: &[&str]) -> Vec<EntryPath> {
@@ -915,15 +917,31 @@ mod edit {
             .unwrap(),
             "id = \"a\"\n"
         );
-        assert_eq!(
-            set_image("image = 'a b.png'\n", "a \"2\".png").unwrap(),
-            "image = \"a \\\"2\\\".png\"\n"
-        );
         // `draft` in a table isn't the top-level key.
         assert_eq!(
             set_draft("[x]\ndraft = false\n", true).unwrap(),
             "draft = true\n[x]\ndraft = false\n"
         );
+    }
+
+    /// R6, DEC-35: files are named by `image` and by a module's own keys, at
+    /// any depth; a file with a new name changes there and nowhere else.
+    #[test]
+    fn r6_header_files_are_found_and_renamed() {
+        let src = "id = \"a.png\"\naliases = [\"a.png\"]\nimage = 'a.png' # cover\n\
+                   cover = \"b.png\"\n[hero]\nn = nan\n\
+                   slides = [{ src = \"a.png\", alt = \"a.png b\" }, [\"c.png\"]]\n";
+        assert_eq!(
+            file_names(src).unwrap(),
+            ["b.png", "a.png b", "a.png", "c.png", "a.png"]
+        );
+        let names = BTreeMap::from([("a.png".to_owned(), "a \"2\".png".to_owned())]);
+        let want = src
+            .replace("'a.png' # cover", "\"a \\\"2\\\".png\" # cover")
+            .replace("src = \"a.png\"", "src = \"a \\\"2\\\".png\"");
+        assert_eq!(rename_files(src, &names).unwrap(), want);
+        assert_eq!(rename_files(src, &BTreeMap::new()).unwrap(), src);
+        assert!(file_names("id = ").is_err());
     }
 
     #[test]

@@ -13,7 +13,8 @@
 //! the entry. A restore copies the files back, deletes the record, then the
 //! files. So a folder without a record is always a leftover of a step that
 //! didn't finish, and the entry is still in the workspace: it isn't listed,
-//! and [`prune`] removes it. Callers hold
+//! and [`prune`] removes it. For that the record is taken away only when the
+//! entry is certainly there. Callers hold
 //! [`Workspace::relocate`](crate::workspace::Workspace::relocate), or have
 //! the data folder to themselves at the service's start.
 //!
@@ -21,6 +22,7 @@
 
 use std::collections::BTreeMap;
 
+use engine::relocate::{self, NotDeleted};
 use model::EntryId;
 use serde::{Deserialize, Serialize};
 use store::{ETag, Key, Precondition, Store};
@@ -70,8 +72,11 @@ impl Kept {
     }
 
     /// Takes the mark away, before the files go.
-    pub async fn delete_record(&self, store: &dyn Store) -> store::Result<()> {
-        store.delete(&self.key(RECORD)?, Precondition::None).await
+    pub async fn delete_record(&self, store: &dyn Store) -> Result<(), NotDeleted> {
+        let key = self
+            .key(RECORD)
+            .map_err(|why| NotDeleted { why, unsure: false })?;
+        relocate::delete(store, &key, Precondition::None).await
     }
 
     /// Deletes everything that is left after [`Kept::delete_record`]. A
@@ -106,7 +111,9 @@ async fn folders(store: &dyn Store) -> store::Result<BTreeMap<(EntryId, u64), Ve
         let (Some(id), Some(at), Some(_)) = (parts.next(), parts.next(), parts.next()) else {
             continue;
         };
-        if let (Ok(id), Ok(at)) = (EntryId::parse(id), at.parse()) {
+        // Only as `Kept` writes it: `007` is no folder of the editor's.
+        let time = at.parse::<u64>().ok().filter(|t| t.to_string() == at);
+        if let (Ok(id), Some(at)) = (EntryId::parse(id), time) {
             out.entry((id, at)).or_default().push(meta.key);
         }
     }

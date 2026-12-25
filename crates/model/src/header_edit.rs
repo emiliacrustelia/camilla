@@ -1,19 +1,21 @@
-//! Changes one top-level key of an entry's front matter and leaves every
-//! other byte as it is (D7: the raw front matter is the source of truth;
-//! DEC-35, 01 §5.1).
+//! Changes one top-level key of an entry's front matter, or the names of the
+//! files it uses, and leaves every other byte as it is (D7: the raw front
+//! matter is the source of truth; DEC-35, 01 §5.1).
 //!
-//! A move, Unpublish and Restore change `draft`, `aliases` and `image` in a
-//! file the author may have written by hand, so comments, key order and
-//! spacing stay. The result is read back before it is returned: if anything
-//! but the one key would change, the edit is refused.
+//! A move, Unpublish and Restore change `draft`, `aliases` and the names of
+//! files that moved in a header the author may have written by hand, so
+//! comments, key order and spacing stay. The result is read back before it
+//! is returned: if anything else would change, the edit is refused.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use toml::de::{DeTable, DeValue};
 use toml::{Table, Value};
 
 use crate::entry::EntryPath;
-use crate::toml_util::{describe_error, push_key_value, push_value};
+use crate::fields::{is_site_field, is_well_known};
+use crate::toml_util::{describe_error, push_key_value, push_value, rename_strings};
 
 /// Why front matter can't be edited in place.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -44,13 +46,81 @@ pub fn set_aliases(front_matter: &str, aliases: &[EntryPath]) -> Result<String, 
     set_key(front_matter, "aliases", value.as_ref())
 }
 
-/// Sets `image`, for a picture that got another name (DEC-35, 01 §5.1).
-pub fn set_image(front_matter: &str, image: &str) -> Result<String, HeaderEditError> {
-    set_key(
-        front_matter,
-        "image",
-        Some(&Value::String(image.to_owned())),
-    )
+/// Whether the values of a top-level `key` can name a file of the entry:
+/// `image`, and the keys the spec gives no meaning. Those are the modules'
+/// (spec §7.6), and a module asks for a file by its name (`assets.resolve`).
+fn may_name_files(key: &str) -> bool {
+    key == "image" || !(is_well_known(key) || is_site_field(key))
+}
+
+/// Every text in a value, at any depth, with its span.
+fn texts(span: Range<usize>, v: &DeValue<'_>, out: &mut Vec<(Range<usize>, String)>) {
+    match v {
+        DeValue::String(s) => out.push((span, s.to_string())),
+        DeValue::Array(a) => a.iter().for_each(|v| texts(v.span(), v.get_ref(), out)),
+        DeValue::Table(t) => t
+            .iter()
+            .for_each(|(_, v)| texts(v.span(), v.get_ref(), out)),
+        _ => {}
+    }
+}
+
+fn file_texts(front_matter: &str) -> Result<Vec<(Range<usize>, String)>, HeaderEditError> {
+    let doc = DeTable::parse(front_matter)
+        .map_err(|e| HeaderEditError::Toml(describe_error(front_matter, &e)))?;
+    let mut out = Vec::new();
+    for (k, v) in doc.get_ref() {
+        if may_name_files(k.get_ref()) {
+            texts(v.span(), v.get_ref(), &mut out);
+        }
+    }
+    Ok(out)
+}
+
+/// Every text of the header that can name a file: those of `image` and of
+/// the modules' own keys. Most name none; the caller compares them with the
+/// files there are (R6, DEC-35).
+pub fn file_names(front_matter: &str) -> Result<Vec<String>, HeaderEditError> {
+    Ok(file_texts(front_matter)?
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect())
+}
+
+/// Gives the files in `names` their new names, wherever [`file_names`]
+/// finds them (DEC-35, 01 §5.1).
+pub fn rename_files(
+    front_matter: &str,
+    names: &BTreeMap<String, String>,
+) -> Result<String, HeaderEditError> {
+    fn rename(v: &mut Value, names: &BTreeMap<String, String>) {
+        match v {
+            Value::String(s) => {
+                if let Some(new) = names.get(s) {
+                    s.clone_from(new);
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|v| rename(v, names)),
+            Value::Table(t) => t.iter_mut().for_each(|(_, v)| rename(v, names)),
+            _ => {}
+        }
+    }
+    let table = |s: &str| {
+        toml::from_str::<Table>(s).map_err(|e| HeaderEditError::Toml(describe_error(s, &e)))
+    };
+    let out = rename_strings(front_matter, file_texts(front_matter)?, names);
+    let mut wanted = table(front_matter)?;
+    for (k, v) in &mut wanted {
+        if may_name_files(k) {
+            rename(v, names);
+        }
+    }
+    // `Debug`, since NaN never equals itself.
+    if format!("{:?}", table(&out)?) == format!("{wanted:?}") {
+        Ok(out)
+    } else {
+        Err(HeaderEditError::Table("image".to_owned()))
+    }
 }
 
 /// Sets the top-level `key` to `value`, or removes it with `None`. A key

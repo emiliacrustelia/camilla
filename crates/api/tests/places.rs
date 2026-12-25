@@ -961,6 +961,198 @@ async fn dec35_a_duplicate_id_means_the_entry_at_an_address() {
     assert_eq!(names(&source(&svc)), ["_drafts/a/entry.md", "y.md"]);
 }
 
+// --- Nothing is lost (04 M8, the security review of DEC-35) -------------------------
+
+const CONFIG: &str = "url = \"https://example.org/\"\ntitle = \"T\"\nlang = \"en\"\n\
+                      citation-style = \"apa\"\ndefault-image = \"cover.png\"\n";
+
+/// A post at the top that shows the site's default image, and `config`.
+async fn svc_with_cover(config: &str) -> (Svc, Session) {
+    let svc = svc(&[
+        ("_source/_site/config.toml", config),
+        ("_source/a.md", &entry("a", "", "![x](cover.png)")),
+        ("_source/cover.png", "cover"),
+    ])
+    .await;
+    let s = svc.session().await;
+    (svc, s)
+}
+
+/// 04 M8, R6, DEC-20 D10: the site's default image never leaves its place,
+/// and neither does any file while the config can't be read.
+#[tokio::test]
+async fn m8_the_default_image_stays() {
+    let broken = CONFIG.replace("title =", "title");
+    for config in [CONFIG, &broken] {
+        for step in ["move", "unpublish", "delete"] {
+            let (svc, s) = svc_with_cover(config).await;
+            let (status, b) = match step {
+                "move" => post(&svc, &s, "/entries/a/move", &json!({ "path": "x/a" })).await,
+                "unpublish" => post(&svc, &s, "/entries/a/unpublish", &json!({})).await,
+                _ => delete(&svc, &s, "a", "").await,
+            };
+            assert_eq!(status, StatusCode::OK, "{step}: {b}");
+            let now = source(&svc);
+            assert_eq!(now["cover.png"], "cover", "{step}, {config}");
+            assert!(!now.contains_key("a.md"), "{step}");
+        }
+    }
+}
+
+/// 04 M8: an entry that started to show a picture a moment ago, before the
+/// watcher told of it, keeps the picture; so does one that can't be read.
+#[tokio::test]
+async fn m8_a_fresh_outside_edit_keeps_its_picture() {
+    for (file, text) in [
+        ("blog/in/b.md", entry("b", "", "![x](fig.png)").into_bytes()),
+        ("blog/c.md", entry("c", "", "![x](in/fig.png)").into_bytes()),
+        ("blog/in/d.md", b"\xff\xfe".to_vec()),
+    ] {
+        let svc = svc(&[
+            ("_source/blog/in/a.md", &entry("a", "", "![x](fig.png)")),
+            ("_source/blog/in/b.md", &entry("b", "", "B.")),
+            ("_source/blog/in/fig.png", "fig"),
+        ])
+        .await;
+        let s = svc.session().await;
+        std::fs::write(svc.data().join("workspace/_source").join(file), text).unwrap();
+        let (status, b) = delete(&svc, &s, "a", "").await;
+        assert_eq!(status, StatusCode::OK, "{file}: {b}");
+        let fig = svc.data().join("workspace/_source/blog/in/fig.png");
+        assert!(fig.exists(), "{file}");
+        assert_eq!(kept(&svc, "a").1["files/fig.png"], "fig");
+    }
+}
+
+/// 04 M8: a client that goes away doesn't stop a step half way.
+#[tokio::test]
+async fn m8_a_dropped_request_is_finished() {
+    let svc = svc(&[
+        ("_source/a.md", &entry("a", "", "![x](fig.png)")),
+        ("_source/fig.png", "fig"),
+    ])
+    .await;
+    let s = svc.session().await;
+    // The move waits for the view, and its request ends meanwhile.
+    let view = svc.state.workspace.view().await;
+    let body = json!({ "path": "x/a" });
+    let gone = tokio::time::timeout(
+        Duration::from_millis(300),
+        post(&svc, &s, "/entries/a/move", &body),
+    )
+    .await;
+    assert!(gone.is_err(), "the move had to wait");
+    drop(view);
+    // It is done once nothing holds the places any more.
+    let done = async {
+        while names(&source(&svc)) != ["x/a.md", "x/fig.png"] {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), done)
+        .await
+        .expect("the move is finished");
+}
+
+/// 04 M8, 01 §5.1: the author is told about the draft that is at the
+/// address, not about one that remembers it, and the draft stays when the
+/// post can't move there.
+#[tokio::test]
+async fn m8_a_draft_gives_way_only_when_named_and_needed() {
+    let files = [
+        (
+            "_source/_drafts/z/entry.md",
+            entry("z", "aliases = [\"x/h\"]\n", "Z."),
+        ),
+        // An unknown citation: the entry has errors, so its text can't change.
+        (
+            "_source/a.md",
+            entry("a", "", "![x](fig.png) ![](cite:none)"),
+        ),
+        ("_source/fig.png", "a's".to_owned()),
+        ("_source/x/h.md", entry("h", "draft = true\n", "H.")),
+        ("_source/x/fig.png", "x's".to_owned()),
+    ];
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    let svc = svc(&files).await;
+    let s = svc.session().await;
+    let before = source(&svc);
+    let (status, e) = post(&svc, &s, "/entries/a/move", &json!({ "path": "x/h" })).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(e["error"]["entry"]["id"], "h", "{e}");
+    let body = json!({ "path": "x/h", "over": "z" });
+    let (status, _) = post(&svc, &s, "/entries/a/move", &body).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let body = json!({ "path": "x/h", "over": "h" });
+    let (status, e) = post(&svc, &s, "/entries/a/move", &body).await;
+    assert_eq!(
+        (status, &e["error"]["code"]),
+        (StatusCode::BAD_REQUEST, &json!("invalid-entry")),
+        "{e}"
+    );
+    assert_eq!(source(&svc), before);
+}
+
+/// 04 M8, D13: an original that can't be removed stays the entry, and a
+/// record that can't be removed keeps the deleted one.
+#[cfg(unix)]
+#[tokio::test]
+async fn m8_what_cant_be_removed_stays() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |dir: &Path, mode| {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let svc = svc(&[
+        ("_source/blog/a.md", &entry("a", "", "![x](fig.png)")),
+        ("_source/blog/fig.png", "fig"),
+    ])
+    .await;
+    let s = svc.session().await;
+    let before = source(&svc);
+    let blog = svc.data().join("workspace/_source/blog");
+    mode(&blog, 0o500);
+    let deleted = delete(&svc, &s, "a", "").await;
+    let moved = post(&svc, &s, "/entries/a/move", &json!({ "path": "x/a" })).await;
+    mode(&blog, 0o700);
+    assert!(deleted.0.is_server_error(), "{deleted:?}");
+    assert!(moved.0.is_server_error(), "{moved:?}");
+    assert_eq!(source(&svc), before);
+    assert!(
+        files(&svc, "state/deleted").is_empty(),
+        "no record, no copy"
+    );
+
+    let (status, b) = delete(&svc, &s, "a", "").await;
+    assert_eq!(status, StatusCode::OK, "{b}");
+    let all = files(&svc, "state/deleted");
+    let folder = svc
+        .data()
+        .join(format!("state/deleted/a/{}", b["deleted-at"]));
+    mode(&folder, 0o500);
+    let restored = post(&svc, &s, "/deleted/a/restore", &json!({})).await;
+    mode(&folder, 0o700);
+    assert!(restored.0.is_server_error(), "{restored:?}");
+    assert!(source(&svc).is_empty());
+    assert_eq!(files(&svc, "state/deleted"), all);
+    let (status, _) = post(&svc, &s, "/deleted/a/restore", &json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// 04 M8: a folder whose name only reads like a time isn't the editor's.
+#[tokio::test]
+async fn m8_only_the_editors_deleted_folders_are_pruned() {
+    let svc = svc(&[("_source/b.md", &entry("b", "", "B."))]).await;
+    let s = svc.session().await;
+    let mine = ["a/007/x.txt", "a/+7/x.txt", "a/7a/x.txt", "no id/7/x.txt"];
+    for f in mine {
+        let f = svc.data().join("state/deleted").join(f);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, "mine").unwrap();
+    }
+    assert_eq!(get(&svc, &s, "/deleted").await.1, json!([]));
+    assert_eq!(files(&svc, "state/deleted").len(), mine.len());
+}
+
 // --- The routes' guards ------------------------------------------------------------------
 
 /// 04 M1: the new routes need the cookie and the header token; the ones
