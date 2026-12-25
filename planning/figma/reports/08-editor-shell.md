@@ -32,7 +32,7 @@ Read through the Figma connector, read-only: all frames, variables, styles, comp
 | Accessibility notes | yes | landmarks, tab order, roles, live regions, reduced motion, more contrast; some 768 targets are drawn under 44px (question 2) |
 | Tokens | yes | all present, the 13 `--ed-color-md-*` included |
 | Every colour variable has Light and Dark | yes | none missing |
-| No raw colour values | yes | 611 of 4,249 solid paints are unbound, all inside the sample picture, which is content |
+| No raw colour values | yes | 611 of 4,261 solid paints are unbound, all inside the sample picture, which is content |
 
 ## Changes since the first look
 
@@ -40,6 +40,14 @@ Read through the Figma connector, read-only: all frames, variables, styles, comp
 - **Source colours:** a colour per role (`--ed-color-md-*`). Colour only: one font, size, weight and upright style.
 - **Light/dark switch:** `role=switch`, named "Dark mode", between the save status and "…"; a sun when off, a moon when on.
 - **Dark Markdown frames** at all three sizes.
+
+## Changes since the second check
+
+Checked again on 2026-12-24, after the user updated the decisions; still complete.
+
+- The notes sheet has the rule that setting the light/dark switch back clears the choice, and the corrected Contents note. The switch's own component note doesn't mention the rule yet.
+- For Design 11: a `danger` kind of Button, "Recently deleted" in the entries page's "…" menu, and an optional small note in Dialog.
+- `--ed-color-chip-*` are new; they are in [report 11](11-navigator.md).
 
 ## Contrast
 
@@ -89,8 +97,10 @@ None of these blocks Design 8.
 2. **Targets below 1024px.** 03 and the notes ask for 44px. In the 768 frames the top bar and the "…" menu have it; the selection menu's buttons (28×30), the "+" button (34×34), contents items (30px high) and the Close and Sign in buttons (34px high) don't. The notes give the rule, so the build follows them unless the user says otherwise. The selection menu gets visibly larger; redrawing that one frame would show how.
 3. **Pressed state.** No component draws one. Suggested: pressed looks like hover.
 4. **Settled: tokens in 03.** 03 now lists `--ed-color-md-*`, with `md-bg` as the pane's background.
-5. **Notes sheet, Contents:** it still says "To confirm: on the published page they appear only when the entry has the contents list". The user decided otherwise (DEC-34): the side contents is always there, for entries with two or more sections, at 1024px and wider. DEC-34 wins; the note should be corrected.
+5. **Settled: the Contents note.** It now says that the side contents is always on the published page, for entries with two or more sections, at 1024px and wider (DEC-34).
 6. **Wording still open,** none of it for phase 16: the signed-out screen (before phase 23), the notice for a service that runs as administrator (phase 14, decision 6), and publish failures (Design 10).
+7. **Turning off "?".** Shortcuts made of a single key need an off switch (WCAG 2.1.4). The Shortcuts window doesn't have one yet; see report 11, question 2.
+8. **Text box edges in dark mode** are 2.88:1 on `surface-raised`; see report 11, question 4.
 
 ## PROPOSAL items present / absent
 

@@ -14,7 +14,7 @@ Fill in **Figma link** (page or frame URL with `node-id`) when a design is ready
 | 08 | Editor app shell and navigation | `08-editor-shell` | 1 | 16 | https://www.figma.com/design/nhz8lp4KCGGFjJkJUMMDBu/Camilla-Editor?node-id=0-1 | 2026-12-24: complete |
 | 09 | Onboarding walkthrough | `09-onboarding` | 1 | 23 | | |
 | 10 | Save and publish flow, failed checks, Discard and recover | `10-save-publish` | 1 | 25 | | |
-| 11 | Site and entry navigator, paths and entry headers | `11-navigator` | 1 | 16 | | |
+| 11 | Site and entry navigator, paths and entry headers | `11-navigator` | 1 | 16 | https://www.figma.com/design/nhz8lp4KCGGFjJkJUMMDBu/Camilla-Editor?node-id=48-6271 | 2026-12-24: usable with gaps |
 | 12 | Blog editor (Tiptap): canvas, toolbar, math, pictures, code | `12-blog-editor` | 1 | 19 | | |
 | 13 | Annotation authoring and notes panel | `13-annotation-authoring` | 1 | 19 | | |
 | 14 | Preview pane and diagnostics | `14-preview-diagnostics` | 1 | 16 | | |
