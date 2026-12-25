@@ -24,7 +24,8 @@
 //!   [`frame_csp`] and its script `/p/{cap}/frame.js` (01 §7.4; phase 15).
 //!
 //! It never serves sources, entries (`.md`), system files (`_source/_…`,
-//! which holds `_source/_site/`) or API data. The pre-flight build pages
+//! which holds `_source/_site/`; the media in a draft's folder,
+//! `_source/_drafts/<id>/`, are served: DEC-35) or API data. The pre-flight build pages
 //! come in phase 24, with [`frame_csp`] too.
 //!
 //! An unknown or ended capability, a hash that doesn't match, and a path
@@ -48,6 +49,7 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
+use model::EntryId;
 use model::lock::is_sha256_hex;
 use store::{Key, Store};
 
@@ -263,10 +265,16 @@ async fn media(
 /// The MIME type of a workspace file that may be served as media, or
 /// `None`: it must be under `_source/`, outside the reserved `_`-prefixed
 /// system paths (01 §2.2, `_source/_site/` among them), not an entry, and
-/// on the media allowlist (plan-13 C).
+/// on the media allowlist (plan-13 C). The files in a draft's folder,
+/// `_source/_drafts/<id>/`, are shown in the draft's preview (DEC-35).
 fn servable(path: &str) -> Option<&'static str> {
     let rest = path.strip_prefix("_source/")?;
-    if rest.starts_with('_') || engine::is_entry_file(path) {
+    let in_draft = rest
+        .strip_prefix(model::entry::DRAFTS_DIR)
+        .and_then(|r| r.strip_prefix('/'))
+        .and_then(|r| r.split_once('/'))
+        .is_some_and(|(id, file)| EntryId::parse(id).is_ok() && !file.starts_with('_'));
+    if (rest.starts_with('_') && !in_draft) || engine::is_entry_file(path) {
         return None;
     }
     engine::media::mime(path)
@@ -414,11 +422,19 @@ mod tests {
     fn m4_only_media_is_servable() {
         assert_eq!(servable("_source/blog/a.png"), Some("image/png"));
         assert_eq!(servable("_source/A.SVG"), Some("image/svg+xml"));
+        assert_eq!(servable("_source/_drafts/d1/a.png"), Some("image/png"));
+        assert_eq!(servable("_source/_drafts/d1/img/a.png"), Some("image/png"));
         for path in [
             "_source/blog/a.md",
             "_source/_site/logo.png",
             "_source/_site/config.toml",
             "_source/_hidden.png",
+            "_source/_drafts/a.png",
+            "_source/_drafts/d1/entry.md",
+            "_source/_drafts/d1/notes.md",
+            "_source/_drafts/d1/_hidden.png",
+            "_source/_drafts/D1/a.png",
+            "_source/_Drafts/d1/a.png",
             "_source/blog/data.json",
             "_source/blog/x.html",
             "_source/blog/x.js",

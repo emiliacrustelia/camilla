@@ -350,7 +350,7 @@ fn f_open_boot_second_instance_doctor_stop_and_canary() {
         "POST",
         "/api/v1/entries",
         &origin,
-        "{\"module\":\"t.page@0\",\"path\":\"notes/a\",\"change\":\"c-1\"}",
+        "{\"module\":\"t.page@0\",\"change\":\"c-1\"}",
     );
     assert_eq!(created.status, 201, "{}", created.body);
     let since = format!("/api/v1/changes?since={rev}&wait=0");

@@ -56,10 +56,11 @@ fn on_disk(svc: &Svc, path: &str) -> Option<String> {
 
 // --- Create and read -------------------------------------------------------------
 
-/// 01 §6.1, plan G: create mints a ULID, has render-core write the text,
-/// and refuses a path an entry has, apart from case (D3, 04 M8).
+/// DEC-35, 01 §6.1, §5.1: create takes a module only. It mints a ULID and
+/// writes a draft without a path to its own folder, by its folder and by
+/// `draft = true`.
 #[tokio::test]
-async fn g_create_writes_a_minimal_entry_and_refuses_a_twin() {
+async fn dec35_create_makes_a_draft_without_a_path() {
     let svc = svc(&[]).await;
     let s = svc.session().await;
     let rev = svc.state.changes.rev();
@@ -67,7 +68,7 @@ async fn g_create_writes_a_minimal_entry_and_refuses_a_twin() {
         .send(s.json(
             Method::POST,
             "/api/v1/entries",
-            &json!({ "module": MODULE, "path": "blog/new", "change": "c-create" }),
+            &json!({ "module": MODULE, "change": "c-create" }),
         ))
         .await;
     assert_eq!(res.status(), StatusCode::CREATED);
@@ -75,76 +76,71 @@ async fn g_create_writes_a_minimal_entry_and_refuses_a_twin() {
     let b = json(res).await;
     let id = b["id"].as_str().unwrap().to_owned();
     assert_eq!(id.len(), 26, "a ULID");
-    assert_eq!(b["path"], "blog/new");
+    assert_eq!(b["path"], Value::Null);
+    let file = format!("_source/_drafts/{id}/entry.md");
+    assert_eq!(b["file"], file);
     assert_eq!(etag, format!("\"{}\"", b["etag"].as_str().unwrap()));
     let source = b["source"].as_str().unwrap();
-    assert!(source.starts_with("+++\n"), "{source}");
-    assert!(source.contains(&format!("id = \"{id}\"")), "{source}");
     assert!(
-        source.contains(&format!("module = \"{MODULE}\"")),
+        source.starts_with(&format!(
+            "+++\nid = \"{id}\"\nmodule = \"{MODULE}\"\ndraft = true\n+++\n"
+        )),
         "{source}"
     );
-    assert_eq!(
-        on_disk(&svc, "_source/blog/new.md").as_deref(),
-        Some(source)
-    );
+    assert_eq!(on_disk(&svc, &file).as_deref(), Some(source));
     assert_eq!(origins(&svc, &rev).await, [json!("c-create")]);
 
     let res = svc.send(s.get(&format!("/api/v1/entries/{id}"))).await;
     assert_eq!(res.status(), StatusCode::OK);
     let got = json(res).await;
     assert_eq!(got["source"], source);
-    assert_eq!(got["path"], "blog/new");
+    assert_eq!(got["path"], Value::Null);
+    assert_eq!(got["file"], file);
     assert_eq!(got["etag"], b["etag"]);
 
-    for (path, code) in [("blog/new", "exists"), ("Blog/x", "path"), ("_x", "path")] {
-        let res = svc
-            .send(s.json(
-                Method::POST,
-                "/api/v1/entries",
-                &json!({ "module": MODULE, "path": path }),
-            ))
-            .await;
-        let status = res.status();
-        let e = json(res).await;
-        assert_eq!(e["error"]["code"], code, "{path}: {e}");
-        let want = if code == "exists" {
-            StatusCode::CONFLICT
-        } else {
-            StatusCode::BAD_REQUEST
-        };
-        assert_eq!(status, want, "{path}");
-    }
     let res = svc
         .send(s.json(
             Method::POST,
             "/api/v1/entries",
-            &json!({ "module": "not a module", "path": "blog/other" }),
+            &json!({ "module": "not a module" }),
         ))
         .await;
     assert_eq!(res.status(), StatusCode::BAD_REQUEST);
 }
 
-/// 04 M8, D3: a file whose path differs only by case (here a folder no
-/// entry path can name) makes the new entry a case twin: the store
-/// refuses it, and the API answers 409 `exists`.
+/// DEC-35: a draft gets its address when it is published, never here.
 #[tokio::test]
-async fn m8_create_refuses_a_case_folded_twin_on_disk() {
-    let svc = svc(&[("_source/Notes/A.md", entry("e1", "A", "Text."))]).await;
+async fn dec35_create_with_a_path_is_400() {
+    let svc = svc(&[]).await;
     let s = svc.session().await;
     let res = svc
         .send(s.json(
             Method::POST,
             "/api/v1/entries",
-            &json!({ "module": MODULE, "path": "notes/a" }),
+            &json!({ "module": MODULE, "path": "blog/new" }),
+        ))
+        .await;
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let list = json(svc.send(s.get("/api/v1/entries")).await).await;
+    assert_eq!(list, json!([]), "nothing is written");
+    assert!(!svc.data().join("workspace/_source").exists());
+}
+
+/// 04 M8, D3: a folder that differs from the drafts' folder only by case
+/// makes the new draft a case twin: the store refuses it with 409.
+#[tokio::test]
+async fn m8_create_refuses_a_case_folded_twin_on_disk() {
+    let svc = Svc::with_files(&[("_source/_Drafts/x.png", b"x")]).await;
+    let s = svc.session().await;
+    let res = svc
+        .send(s.json(
+            Method::POST,
+            "/api/v1/entries",
+            &json!({ "module": MODULE }),
         ))
         .await;
     assert_eq!(res.status(), StatusCode::CONFLICT);
     assert_eq!(json(res).await["error"]["code"], "exists");
-    assert_eq!(
-        on_disk(&svc, "_source/Notes/A.md"),
-        Some(entry("e1", "A", "Text."))
-    );
 }
 
 /// 01 §6.1: a body that isn't the endpoint's JSON is the API's own 400,
@@ -155,8 +151,8 @@ async fn g_bad_json_is_400() {
     let s = svc.session().await;
     for body in [
         "{",
-        r#"{"module": "t.page@1"}"#,
-        r#"{"module": "t.page@1", "path": "a", "secret": "x"}"#,
+        r#"{"change": "c-1"}"#,
+        r#"{"module": "t.page@1", "secret": "x"}"#,
     ] {
         let req = s
             .api(Method::POST, "/api/v1/entries")
@@ -228,6 +224,69 @@ async fn l11_list_with_q_shows_old_files_without_id() {
     assert_eq!(found("Blog").await, ["blog/b"], "path, any case");
     assert_eq!(found("old").await, ["old"]);
     assert!(found("zzz").await.is_empty());
+}
+
+/// An entry's source with more header lines.
+fn with_header(id: &str, title: &str, header: &str) -> String {
+    entry(id, title, "Text.").replacen("\n+++\n", &format!("\n{header}\n+++\n"), 1)
+}
+
+/// DEC-35, 01 §5.1, §6.1: the list groups entries as drafts, posts and the
+/// home page, by the folder or `draft = true`; a draft shows the address it
+/// remembers. Nothing is marked before phase 24.
+#[tokio::test]
+async fn dec35_list_groups_and_remembered_address() {
+    let aliases = "aliases = [\"blog/older\", \"blog/last\"]";
+    let svc = svc(&[
+        ("_source/_drafts/d1/entry.md", entry("d1", "One", "Text.")),
+        (
+            "_source/_drafts/d2/entry.md",
+            with_header("d2", "Two", aliases),
+        ),
+        (
+            "_source/_drafts/d3/notes.md",
+            entry("d3", "No entry", "Text."),
+        ),
+        (
+            "_source/hand.md",
+            with_header("h1", "Hand", &format!("draft = true\n{aliases}")),
+        ),
+        ("_source/index.md", entry("home", "Home", "Text.")),
+        ("_source/post.md", with_header("p1", "Post", aliases)),
+    ])
+    .await;
+    let s = svc.session().await;
+    let list = json(svc.send(s.get("/api/v1/entries")).await).await;
+    let got: Vec<Value> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            assert_eq!(e["mark"], Value::Null);
+            json!([e["id"], e["group"], e["path"], e["file"], e["remembered"]])
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            json!(["d1", "draft", null, "_source/_drafts/d1/entry.md", null]),
+            json!([
+                "d2",
+                "draft",
+                null,
+                "_source/_drafts/d2/entry.md",
+                "blog/last"
+            ]),
+            json!(["h1", "draft", "hand", "_source/hand.md", "hand"]),
+            json!(["home", "page", "", "_source/index.md", null]),
+            json!(["p1", "post", "post", "_source/post.md", null]),
+        ]
+    );
+    // A draft without a path is found by its title.
+    let two = json(svc.send(s.get("/api/v1/entries?q=two")).await).await;
+    assert_eq!(two[0]["id"], "d2");
+    let none = json(svc.send(s.get("/api/v1/entries?q=_drafts")).await).await;
+    assert_eq!(none, json!([]), "its folder isn't its address");
 }
 
 // --- PUT -------------------------------------------------------------------------
@@ -448,6 +507,53 @@ async fn l11_adopt_adds_id_and_module() {
         ))
         .await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+/// L11, DEC-35: a file without an id in a draft's folder is adopted by its
+/// file, since it has no path; it stays where it is.
+#[tokio::test]
+async fn l11_adopt_a_file_in_a_draft_folder() {
+    let old = "+++\ndate = 2026-12-01\n+++\n::: title\nOld\n:::\n::: body\nText.\n:::\n";
+    let file = "_source/_drafts/mine/entry.md";
+    let svc = svc(&[
+        (file, old.to_owned()),
+        ("_source/_drafts/mine/notes.md", old.to_owned()),
+        ("_source/a.md", old.to_owned()),
+    ])
+    .await;
+    let s = svc.session().await;
+    let adopt = |body: Value| {
+        let mut body = body;
+        body["module"] = json!(MODULE);
+        svc.send(s.json(Method::POST, "/api/v1/entries/adopt", &body))
+    };
+    for bad in [
+        json!({}),
+        json!({ "path": "a", "file": "_source/a.md" }),
+        json!({ "path": "_drafts/mine" }),
+        json!({ "file": "_source/_drafts/mine/notes.md" }),
+        json!({ "file": "_source/_drafts/../a.md" }),
+        json!({ "file": "_source/_site/config.toml" }),
+        json!({ "file": "/etc/passwd" }),
+    ] {
+        let res = adopt(bad.clone()).await;
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let res = adopt(json!({ "file": file })).await;
+    assert_eq!(res.status(), StatusCode::OK);
+    let b = json(res).await;
+    let id = b["id"].as_str().unwrap();
+    assert_eq!(
+        (id.len(), &b["path"], &b["file"]),
+        (26, &Value::Null, &json!(file))
+    );
+    assert_eq!(on_disk(&svc, file).as_deref(), b["source"].as_str());
+    let list = json(svc.send(s.get("/api/v1/entries")).await).await;
+    assert_eq!(list[0]["id"], id);
+    assert_eq!(list[0]["group"], "draft");
+    // A file at an address can be named by its file too.
+    let res = adopt(json!({ "file": "_source/a.md" })).await;
+    assert_eq!(json(res).await["path"], "a");
 }
 
 // --- Move ------------------------------------------------------------------------
