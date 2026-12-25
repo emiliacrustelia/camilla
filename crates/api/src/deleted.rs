@@ -4,6 +4,7 @@
 //! |---|---|
 //! | `state/deleted/<id>/<time>/files/entry.md` | the entry, with its files beside it as in a draft's folder |
 //! | `state/deleted/<id>/<time>/record.json` | its title and module; written when the copy is complete |
+//! | `state/deleted/<id>/<time>/overdue.json` | when [`prune`] first found its 30 days over |
 //!
 //! `<time>` is when it was deleted, in milliseconds since 1970, so an entry
 //! deleted twice is kept twice. The `state/` namespace is never part of a
@@ -18,6 +19,11 @@
 //! [`Workspace::relocate`](crate::workspace::Workspace::relocate), or have
 //! the data folder to themselves at the service's start.
 //!
+//! **A wrong clock:** nothing here can tell 30 days from a clock that is set
+//! 30 days ahead. So an entry whose time is up is only hidden at first, and
+//! [`prune`] removes it when it is still overdue [`WAIT_DAYS`] later. Once
+//! the clock is right again, the entry is listed as before (04 M8).
+//!
 //! Logs name ids and paths, never titles.
 
 use std::collections::BTreeMap;
@@ -29,9 +35,12 @@ use store::{ETag, Key, Precondition, Store};
 
 const ROOT: &str = "state/deleted";
 const RECORD: &str = "record.json";
+const OVERDUE: &str = "overdue.json";
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 /// How many days a deleted entry is kept (D13).
 pub const DAYS: u64 = 30;
+/// How many days more its files stay, hidden, in case the clock is wrong.
+pub const WAIT_DAYS: u64 = 7;
 
 /// What the record says about a deleted entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +49,12 @@ pub struct Record {
     pub title: Option<String>,
     /// Its header's `module`.
     pub module: Option<String>,
+}
+
+/// The time, in milliseconds since 1970, an entry was first found overdue.
+#[derive(Debug, Serialize, Deserialize)]
+struct Overdue {
+    since: u64,
 }
 
 /// One deleted entry's folder.
@@ -83,7 +98,9 @@ impl Kept {
     /// failure is logged: [`prune`] removes the rest.
     pub async fn delete_files(&self, store: &dyn Store) {
         let result = async {
-            for meta in store.list(&self.key("files")?).await? {
+            let Self { id, at } = self;
+            let folder = Key::parse(&format!("{ROOT}/{id}/{at}"))?;
+            for meta in store.list(&folder).await? {
                 store.delete(&meta.key, Precondition::None).await?;
             }
             Ok::<_, store::Error>(())
@@ -99,6 +116,31 @@ impl Kept {
     pub fn days_left(&self, now: u64) -> Option<u64> {
         let left = (DAYS * DAY_MS).saturating_sub(now.saturating_sub(self.at));
         (left > 0).then(|| left.div_ceil(DAY_MS))
+    }
+
+    /// Whether [`prune`] may remove this complete copy: its time was up
+    /// [`WAIT_DAYS`] ago already. Notes the time it is first found overdue,
+    /// and forgets it when the clock turns out to have been ahead.
+    async fn is_over(&self, store: &dyn Store, now: u64, noted: bool) -> store::Result<bool> {
+        let note = self.key(OVERDUE)?;
+        if self.days_left(now).is_some() {
+            if noted {
+                store.delete(&note, Precondition::None).await?;
+            }
+            return Ok(false);
+        }
+        let since = match store.get(&note).await? {
+            Some(o) => serde_json::from_slice::<Overdue>(&o.body).ok(),
+            None => None,
+        };
+        // A time still to come was noted by a clock that was ahead.
+        if let Some(Overdue { since }) = since.filter(|o| o.since <= now) {
+            return Ok(now - since >= WAIT_DAYS * DAY_MS);
+        }
+        let body = serde_json::to_vec(&Overdue { since: now }).unwrap_or_default();
+        store.put(&note, body.into(), Precondition::None).await?;
+        tracing::info!(id = %self.id, at = self.at, "a deleted entry's time is up");
+        Ok(false)
     }
 }
 
@@ -155,30 +197,43 @@ pub async fn find(store: &dyn Store, id: &EntryId) -> store::Result<Option<Kept>
         .find(|k| k.id == *id))
 }
 
-/// Removes what was deleted 30 days ago or more, and what a step that
-/// didn't finish left behind. A failure is logged and tried again the next
-/// time.
+/// Removes the entries whose 30 days were up [`WAIT_DAYS`] ago, and what a
+/// step that didn't finish left behind. A failure is logged and tried again
+/// the next time; it doesn't stop the others.
 pub async fn prune(store: &dyn Store, now: u64) {
-    let result = async {
-        for ((id, at), mut keys) in folders(store).await? {
-            let kept = Kept { id, at };
-            let record = kept.key(RECORD)?;
-            if keys.contains(&record) && kept.days_left(now).is_some() {
-                continue;
-            }
-            // The record first: without it the rest is a leftover.
-            keys.sort_by_key(|k| *k != record);
-            for key in keys {
-                store.delete(&key, Precondition::None).await?;
-            }
-            tracing::info!(id = %kept.id, at = kept.at, "deleted entry removed for good");
+    let folders = match folders(store).await {
+        Ok(f) => f,
+        Err(e) => {
+            tracing::warn!(error = %e, "the deleted entries couldn't be read");
+            return;
         }
-        Ok::<_, store::Error>(())
+    };
+    for ((id, at), keys) in folders {
+        let kept = Kept { id, at };
+        if let Err(e) = prune_one(store, &kept, keys, now).await {
+            tracing::warn!(id = %kept.id, at, error = %e, "a deleted entry couldn't be checked or removed");
+        }
     }
-    .await;
-    if let Err(e) = result {
-        tracing::warn!(error = %e, "old deleted entries couldn't be removed");
+}
+
+async fn prune_one(
+    store: &dyn Store,
+    kept: &Kept,
+    mut keys: Vec<Key>,
+    now: u64,
+) -> store::Result<()> {
+    let record = kept.key(RECORD)?;
+    let noted = keys.contains(&kept.key(OVERDUE)?);
+    if keys.contains(&record) && !kept.is_over(store, now, noted).await? {
+        return Ok(());
     }
+    // The record first: without it the rest is a leftover.
+    keys.sort_by_key(|k| *k != record);
+    for key in keys {
+        store.delete(&key, Precondition::None).await?;
+    }
+    tracing::info!(id = %kept.id, at = kept.at, "deleted entry removed for good");
+    Ok(())
 }
 
 #[cfg(test)]
@@ -201,5 +256,118 @@ mod tests {
         assert_eq!(left(130 * DAY_MS - 1), Some(1));
         assert_eq!(left(130 * DAY_MS), None);
         assert_eq!(left(0), Some(30), "a clock set back");
+    }
+
+    /// A data folder with the entry `id` deleted on `day`.
+    async fn deleted(store: &store::LocalFs, id: &str, day: u64) -> Kept {
+        let kept = Kept {
+            id: EntryId::parse(id).unwrap(),
+            at: day * DAY_MS,
+        };
+        let entry = kept.key("files/entry.md").unwrap();
+        store
+            .put(&entry, "x".into(), Precondition::IfNoneMatch)
+            .await
+            .unwrap();
+        kept.write_record(store, &Record::default()).await.unwrap();
+        kept
+    }
+
+    /// The names in every kept folder.
+    async fn names(store: &store::LocalFs) -> Vec<String> {
+        let all = store.list(&Key::parse(ROOT).unwrap()).await.unwrap();
+        all.iter()
+            .map(|m| m.key.as_str().splitn(5, '/').last().unwrap().to_owned())
+            .collect()
+    }
+
+    const KEPT: [&str; 2] = ["files/entry.md", RECORD];
+    const HIDDEN: [&str; 3] = ["files/entry.md", OVERDUE, RECORD];
+
+    /// 04 M8, D13: a clock that is ahead for a while removes nothing, however
+    /// often the entries are looked at.
+    #[tokio::test]
+    async fn m8_a_clock_ahead_removes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store::LocalFs::open(dir.path()).unwrap();
+        let kept = deleted(&store, "a", 100).await;
+        for ahead in [140, 140, 146] {
+            prune(&store, ahead * DAY_MS).await;
+            assert_eq!(names(&store).await, HIDDEN, "day {ahead}");
+        }
+        // Right again: it is as it was, and the week starts anew.
+        prune(&store, 101 * DAY_MS).await;
+        assert_eq!(names(&store).await, KEPT);
+        assert_eq!(kept.days_left(101 * DAY_MS), Some(29));
+        prune(&store, 150 * DAY_MS).await;
+        assert_eq!(names(&store).await, HIDDEN);
+    }
+
+    /// D13: an entry whose time is really up goes a week after that was
+    /// first noticed, not before.
+    #[tokio::test]
+    async fn d13_overdue_entries_go_a_week_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store::LocalFs::open(dir.path()).unwrap();
+        deleted(&store, "a", 100).await;
+        prune(&store, 130 * DAY_MS - 1).await;
+        assert_eq!(names(&store).await, KEPT);
+        prune(&store, 130 * DAY_MS).await;
+        prune(&store, 137 * DAY_MS - 1).await;
+        assert_eq!(names(&store).await, HIDDEN);
+        prune(&store, 137 * DAY_MS).await;
+        assert!(names(&store).await.is_empty());
+    }
+
+    /// 04 M8: a note from a clock that was far ahead, or one that can't be
+    /// read, is written again. Neither removes the entry now nor keeps it
+    /// for good.
+    #[tokio::test]
+    async fn m8_a_useless_note_is_written_again() {
+        for note in [
+            serde_json::to_vec(&Overdue {
+                since: 9000 * DAY_MS,
+            })
+            .unwrap(),
+            b"not json".to_vec(),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = store::LocalFs::open(dir.path()).unwrap();
+            let kept = deleted(&store, "a", 100).await;
+            let key = kept.key(OVERDUE).unwrap();
+            store
+                .put(&key, note.into(), Precondition::None)
+                .await
+                .unwrap();
+            prune(&store, 200 * DAY_MS).await;
+            prune(&store, 206 * DAY_MS).await;
+            assert_eq!(names(&store).await, HIDDEN);
+            prune(&store, 207 * DAY_MS).await;
+            assert!(names(&store).await.is_empty());
+        }
+    }
+
+    /// 04 M8: an entry that can't be noted as overdue stays, and the others
+    /// are still looked at.
+    #[tokio::test]
+    async fn m8_one_failure_doesnt_stop_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store::LocalFs::open(dir.path()).unwrap();
+        let a = deleted(&store, "a", 100).await;
+        // A folder where the note should be.
+        let blocked = a.key(&format!("{OVERDUE}/x")).unwrap();
+        store
+            .put(&blocked, "x".into(), Precondition::None)
+            .await
+            .unwrap();
+        deleted(&store, "b", 100).await;
+        for day in [130, 137] {
+            prune(&store, day * DAY_MS).await;
+        }
+        assert_eq!(
+            names(&store).await,
+            ["files/entry.md", "overdue.json/x", RECORD],
+            "all of a, nothing of b"
+        );
     }
 }
