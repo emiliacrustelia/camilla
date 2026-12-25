@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 
 use model::{
-    Diagnostic, EntryPath, LockSource, Manifest, ModuleId, ModuleSource, ModulesLock, SafePath,
-    Severity,
+    Diagnostic, EntryId, EntryLocation, EntryPath, LockSource, Manifest, ModuleId, ModuleSource,
+    ModulesLock, SafePath, Severity,
 };
 use module_host::HostEngine;
 use module_host::cache::sha256_hex;
@@ -1192,7 +1192,11 @@ async fn uninstall_is_refused_while_in_use() {
         .put(&glue, b"x".to_vec().into(), Precondition::None)
         .await
         .unwrap();
-    let users = [EntryPath::parse("recipes/soup").unwrap(), EntryPath::root()];
+    let users: [EntryLocation; 3] = [
+        EntryPath::parse("recipes/soup").unwrap().into(),
+        EntryPath::root().into(),
+        EntryLocation::draft(&EntryId::parse("d1").unwrap()),
+    ];
     let diags = refused(
         e.registry
             .uninstall(&e.store, &id("me.recipe"), &v("1.0.0"), &users)
@@ -1200,9 +1204,10 @@ async fn uninstall_is_refused_while_in_use() {
     );
     assert_eq!(codes(&diags), [E_MODULE_IN_USE]);
     assert!(
-        diags[0]
-            .message
-            .contains("2 entries use it (_source/recipes/soup.md, _source/index.md)"),
+        diags[0].message.contains(
+            "3 entries use it (_source/recipes/soup.md, _source/index.md, \
+                 _source/_drafts/d1/entry.md)"
+        ),
         "{diags:#?}"
     );
     assert!(e.registry.get(&id("me.recipe"), &v("1.0.0")).is_some());

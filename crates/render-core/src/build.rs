@@ -76,7 +76,7 @@ pub(crate) fn entries(index: &SiteIndex) -> Result<Vec<BuildEntry>, Vec<Diagnost
             }
             d
         };
-        let blocking: Vec<Diagnostic> = e.blocking_errors().cloned().map(at).collect();
+        let blocking: Vec<Diagnostic> = e.publish_blockers().cloned().map(at).collect();
         if !blocking.is_empty() {
             errors.extend(blocking);
             continue;

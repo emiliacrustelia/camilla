@@ -266,11 +266,52 @@ async fn m12a_drafts_and_draft_only_media_stay_local() {
     assert_eq!(
         b.local_only,
         [
+            "_source/_drafts/01jfz3k2q8m4v7x9b2c5d8e1f9/entry.md",
+            "_source/_drafts/01jfz3k2q8m4v7x9b2c5d8e1f9/hidden.webp",
             "_source/blog/a-draft.md",
             "_source/blog/secret.webp",
             "_source/notes.txt"
         ]
     );
+}
+
+/// DEC-35, D9, 04 M12(a), T6.9: a draft in `_source/_drafts/`, which has no
+/// `draft = true`, stays local with its picture, and nothing published
+/// holds its title, its ID or the address it remembers. A header that
+/// can't be read changes nothing, and the build goes on.
+#[tokio::test]
+async fn m12a_drafts_folder_stays_local() {
+    let dir = copy_of("basic");
+    let draft = "_source/_drafts/01jfz3k2q8m4v7x9b2c5d8e1f9";
+    let want = build_ok(&fixture("basic")).await;
+    for broken in [false, true] {
+        let entry = dir.path().join(draft).join("entry.md");
+        if broken {
+            let text = fs::read_to_string(&entry).unwrap();
+            fs::write(&entry, text.replacen("+++", "+++\ndraft = \"no\"", 1)).unwrap();
+        }
+        let b = build_ok(dir.path()).await;
+        assert!(
+            b.carry.iter().all(|p| !p.contains("_drafts")),
+            "{:?}",
+            b.carry
+        );
+        assert!(b.local_only.contains(&format!("{draft}/entry.md")));
+        assert!(b.local_only.contains(&format!("{draft}/hidden.webp")));
+        for (p, d) in b.tree.files() {
+            let text = String::from_utf8_lossy(d);
+            for gone in [
+                "_drafts",
+                "hidden.webp",
+                "01jfz3k2q8m4v7x9b2c5d8e1f9",
+                "remembered-address",
+                "A draft without an address",
+            ] {
+                assert!(!p.contains(gone) && !text.contains(gone), "{p}: {gone}");
+            }
+        }
+        assert!(b.tree == want.tree, "the draft changed the site");
+    }
 }
 
 /// R6, R7, decision D, DEC-25: the basic fixture's outputs.

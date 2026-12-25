@@ -326,13 +326,16 @@ impl RenderCore {
     /// `build.publish-view` (D9, DEC-15, 04 M12(a), T4.7): the `_source/`
     /// files the save commit may carry and those that stay local. Fails
     /// closed: an entry with an envelope or header error (`E-ENV`,
-    /// `E-HEADER-TYPE`) gives those errors, never a list. `carry` holds the
-    /// published entries' files, every `_source/_site/**` file, the media a
-    /// published entry uses (relative Markdown image destinations in its
-    /// title, subtitle, body and notes, and the header `image`, resolved against the entry's folder and kept inside
-    /// `_source/`; never an entry or `.md` file) and the config's
-    /// `default-image`; `local_only` holds every other listed file and the
-    /// draft entries' files. Module field media join in phase 13.
+    /// `E-HEADER-TYPE`) gives those errors, never a list, unless its file is
+    /// in `_source/_drafts/`, which makes it a draft whatever it holds
+    /// (DEC-35). `carry` holds the published entries' files, every
+    /// `_source/_site/**` file, the media a published entry uses (relative
+    /// Markdown image destinations in its title, subtitle, body and notes,
+    /// and the header `image`, resolved against the entry's folder and kept
+    /// inside `_source/`; never an entry or `.md` file) and the config's
+    /// `default-image`, and never a file of `_source/_drafts/`; `local_only`
+    /// holds every other listed file and the draft entries' files. Module
+    /// field media join in phase 13.
     pub fn publish_view(&self) -> Result<PublishFiles, Vec<Diagnostic>> {
         match self.index.as_ref() {
             Some(index) => publish::publish_view(index),

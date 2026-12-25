@@ -253,7 +253,7 @@ fn og_image<'a>(h: &HeadIn<'a>) -> Option<(String, Option<&'a str>, String)> {
 
 #[cfg(test)]
 mod tests {
-    use model::{EntryPath, SafePath, Severity};
+    use model::{EntryLocation, SafePath, Severity};
 
     use super::*;
 
@@ -276,7 +276,7 @@ mod tests {
 
     /// The entry in `file`, with `front` as its front matter.
     fn entry(file: &str, front: &str) -> IndexedEntry {
-        let path = EntryPath::from_source_file(&SafePath::parse(file).expect("a safe path"))
+        let path = EntryLocation::from_source_file(&SafePath::parse(file).expect("a safe path"))
             .expect("an entry file");
         let source = format!("+++\nid = \"e1\"\n{front}+++\n::: title\nT\n:::\n::: body\nB\n:::\n");
         IndexedEntry::parse(file, path, source)

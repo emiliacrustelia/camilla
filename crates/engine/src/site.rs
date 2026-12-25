@@ -216,6 +216,8 @@ impl<'a> Builder<'a> {
     ) -> Result<(), Vec<Diagnostic>> {
         let id = &e.id;
         let file = SafePath::parse(&e.file).map_err(|err| refuse(format!("{}: {err}", e.file)))?;
+        // An address: a file in `_source/_drafts/` is refused here too, so
+        // a draft without one never gets a page (DEC-35, 04 M12(a)).
         let entry_path = EntryPath::from_source_file(&file)
             .map_err(|err| refuse(format!("{}: {err}", e.file)))?;
         let page = match entry_path.as_str() {
