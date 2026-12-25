@@ -9,14 +9,18 @@
 //! maps from scratch, so the state is exactly what a full load of the
 //! result gives.
 //!
-//! - The entry path comes from the file path
-//!   ([`EntryPath::from_source_file`]); the ID from the header. `id` is
+//! - Where an entry is comes from its file path
+//!   ([`EntryLocation::from_source_file`]): its address, or the folder of a
+//!   draft without one (DEC-35); the ID comes from the header. `id` is
 //!   optional in the model (DEC-20 D7): an entry without one is indexed by
 //!   path only and is never returned by an ID lookup or a query.
 //! - Two entries with one ID: the first by path order keeps it; the other
 //!   gets an `E-ENTRY-ID-DUP` error and is left out of lookups and queries.
-//! - In the `publish` profile, an entry with `draft = true` is absent from
-//!   every lookup, query and header (DEC-14 D9, 04 M12(a), T4.7). So is an
+//!   Entries at an address come before those in `_source/_drafts/`, so a
+//!   copied draft can't take a post's ID and keep it off the site (DEC-35).
+//! - An entry is a draft when it has `draft = true` or its file is in
+//!   `_source/_drafts/` (DEC-35). In the `publish` profile a draft is absent
+//!   from every lookup, query and header (DEC-14 D9, 04 M12(a), T4.7). So is an
 //!   entry whose envelope or header has an error, since its draft status
 //!   can't be trusted (fail closed).
 //! - Each entry's anchors and the `tx:` references in its body (01 §3.3,
@@ -33,8 +37,8 @@ use model::effective::{EffectiveManifest, MAX_CHAIN_LEN, fold};
 use model::header::{E_ENV, E_HEADER_TYPE};
 use model::validate;
 use model::{
-    Diagnostic, EntryPath, Header, LockRow, Manifest, ModuleId, ModuleRef, ModulesLock, Origin,
-    SafePath, SiteConfig,
+    Diagnostic, EntryLocation, Header, LockRow, Manifest, ModuleId, ModuleRef, ModulesLock, Origin,
+    SafePath, SiteConfig, SiteFields,
 };
 use serde_json::Value;
 
@@ -191,12 +195,16 @@ const INDEX_CODES: [&str; 3] = [E_ENV, crate::math::E_MATH_BUDGET, annotate::E_B
 /// One parsed entry.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct IndexedEntry {
-    /// `_source/<path>.md`.
+    /// `_source/<path>.md`, or `_source/_drafts/<id>/entry.md`.
     pub file: String,
-    /// The logical path.
-    pub path: EntryPath,
+    /// Where it is: its logical path, or the folder of a draft without an
+    /// address (DEC-35).
+    pub path: EntryLocation,
     /// The header, when the envelope and the TOML are valid.
     pub header: Option<Header>,
+    /// The header's `aliases` and `moved_post`, as far as they are valid
+    /// (DEC-35, spec §7.6).
+    pub site_fields: SiteFields,
     /// The header as JSON (for `site.header` and `where_eq`).
     pub header_json: Option<Value>,
     /// The title part as plain text.
@@ -282,7 +290,7 @@ impl IndexedEntry {
     /// titles hold no marker text. The envelope is read once, for the
     /// analysis and the index alike, and the source is moved in, not
     /// copied, so a snapshot's sources are held once (04 M9, DEC-24).
-    pub(crate) fn parse(file: &str, path: EntryPath, source: String) -> IndexedEntry {
+    pub(crate) fn parse(file: &str, path: EntryLocation, source: String) -> IndexedEntry {
         let (mut doc, rest) = annotate::analyse_with_rest(&source);
         let mut diagnostics: Vec<Diagnostic> = doc
             .diagnostics
@@ -326,6 +334,10 @@ impl IndexedEntry {
         let anchors = std::mem::take(&mut doc.anchors);
         let tx_refs = doc.part(PartName::Body).map(TxRefs::of).unwrap_or_default();
         let header = doc.header.take().or(rest.header);
+        // The site layer checks these two, not the annotation layer (spec
+        // §7.6).
+        let (site_fields, wrong) = header.as_ref().map(Header::site_fields).unwrap_or_default();
+        diagnostics.extend(wrong);
         // The analysis is dropped before the notes part is parsed again
         // whole, so the two are never in memory together (04 M9, DEC-24).
         drop(doc);
@@ -363,6 +375,7 @@ impl IndexedEntry {
             path,
             header_json: header.as_ref().map(header_json),
             header,
+            site_fields,
             title,
             subtitle,
             media,
@@ -378,9 +391,11 @@ impl IndexedEntry {
         self.header.as_ref()?.id.as_ref().map(|id| id.as_str())
     }
 
-    /// Whether `draft = true`.
+    /// Whether the entry is a draft: its file is in `_source/_drafts/`,
+    /// whatever its header says, or it has `draft = true` (D9, DEC-35;
+    /// 04 M12(a)).
     pub(crate) fn is_draft(&self) -> bool {
-        self.header.as_ref().and_then(|h| h.draft) == Some(true)
+        self.path.in_drafts() || self.header.as_ref().and_then(|h| h.draft) == Some(true)
     }
 
     /// The errors the publish view fails closed on (04 M12(a)): an
@@ -395,6 +410,15 @@ impl IndexedEntry {
                     || d.code == E_HEADER_TYPE
                     || (published && d.code == annotate::E_BUDGET))
         })
+    }
+
+    /// The errors that keep the site from being published: the
+    /// [`IndexedEntry::blocking_errors`] of an entry at an address. One in
+    /// `_source/_drafts/` is a draft even when its header can't be read, so
+    /// it holds up nothing (DEC-35).
+    pub(crate) fn publish_blockers(&self) -> impl Iterator<Item = &Diagnostic> {
+        let at_an_address = !self.path.in_drafts();
+        self.blocking_errors().filter(move |_| at_an_address)
     }
 
     /// The entry as a query result (WIT `site.entry-summary`), its `url`
@@ -524,10 +548,10 @@ fn preview_prefix(
 }
 
 /// Validates an entry file path: a safe path that maps to an entry.
-fn entry_path(file: &str) -> Result<EntryPath, Vec<Diagnostic>> {
+fn entry_path(file: &str) -> Result<EntryLocation, Vec<Diagnostic>> {
     let safe =
         SafePath::parse(file).map_err(|e| snapshot_error(format!("entry path {file:?}: {e}")))?;
-    EntryPath::from_source_file(&safe)
+    EntryLocation::from_source_file(&safe)
         .map_err(|e| snapshot_error(format!("entry path {file:?}: {e}")))
 }
 
@@ -663,7 +687,8 @@ impl SiteIndex {
         }
         // Stage every change, checking it against the state as the earlier
         // ops leave it.
-        let mut entry_ops: BTreeMap<String, Option<(String, EntryPath, String)>> = BTreeMap::new();
+        let mut entry_ops: BTreeMap<String, Option<(String, EntryLocation, String)>> =
+            BTreeMap::new();
         let mut folded: BTreeMap<String, String> = self
             .entries
             .values()
@@ -808,7 +833,10 @@ impl SiteIndex {
                 });
             }
         }
-        for (key, e) in &self.entries {
+        // Entries at an address first: they keep their ID (DEC-35).
+        let (drafts, posts): (Vec<_>, Vec<_>) =
+            self.entries.iter().partition(|(_, e)| e.path.in_drafts());
+        for (key, e) in posts.into_iter().chain(drafts) {
             for d in &e.diagnostics {
                 self.diagnostics.push(FileDiagnostic {
                     file: Some(e.file.clone()),
@@ -983,7 +1011,8 @@ impl SiteIndex {
         }
     }
 
-    /// The index's diagnostics: site files, then entries in path order.
+    /// The index's diagnostics: site files, then entries in path order,
+    /// those in the drafts' folder last.
     pub(crate) fn diagnostics(&self) -> &[FileDiagnostic] {
         &self.diagnostics
     }

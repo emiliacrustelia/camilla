@@ -17,7 +17,7 @@ use bytes::Bytes;
 use model::manifest::ParentRef;
 use model::validate::E_MANIFEST_CORE_RESERVED;
 use model::{
-    Diagnostic, EntryPath, Manifest, ModuleId, ModuleSource, ModulesLock, Severity,
+    Diagnostic, EntryLocation, Manifest, ModuleId, ModuleSource, ModulesLock, Severity,
     ValidationContext, validate_manifest,
 };
 use semver::Version;
@@ -520,7 +520,7 @@ impl Registry {
         store: &dyn Store,
         id: &ModuleId,
         version: &Version,
-        users: &[EntryPath],
+        users: &[EntryLocation],
     ) -> Result<bool, ModuleError> {
         let Some(slot) = self.slot(id, version) else {
             return Ok(false);

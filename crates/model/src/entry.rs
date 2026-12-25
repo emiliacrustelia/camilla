@@ -295,6 +295,11 @@ impl EntryLocation {
         self.0.starts_with('_')
     }
 
+    /// Whether this is the root entry, the home page.
+    pub fn is_root(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// The entry's address, unless it is a draft without one.
     pub fn path(&self) -> Option<EntryPath> {
         (!self.in_drafts()).then(|| EntryPath(self.0.clone()))

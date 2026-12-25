@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use model::{Diagnostic, EntryPath, ModuleId, ModulesLock, SafePath};
+use model::{Diagnostic, EntryLocation, ModuleId, ModulesLock, SafePath};
 use module_host::HostEngine;
 use module_host::cache::load_component;
 use module_host::package::Package;
@@ -166,10 +166,12 @@ pub(crate) fn too_large(path: &str, bytes: u64) -> Diagnostic {
 }
 
 /// Whether a repository path is an entry file: `_source/<path>.md` with a
-/// valid entry path (D3), outside `_source/_site/`.
+/// valid entry path (D3), or a draft without an address,
+/// `_source/_drafts/<id>/entry.md` (DEC-35). Any other file in the drafts'
+/// folder, and everything in `_source/_site/`, isn't one.
 pub fn is_entry_file(path: &str) -> bool {
     !path.starts_with("_source/_site/")
-        && SafePath::parse(path).is_ok_and(|p| EntryPath::from_source_file(&p).is_ok())
+        && SafePath::parse(path).is_ok_and(|p| EntryLocation::from_source_file(&p).is_ok())
 }
 
 /// Reads the workspace's `_source/`, the lock, and every locked package

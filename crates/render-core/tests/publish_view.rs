@@ -363,3 +363,179 @@ fn m12_placed_excerpt_copies_are_carried() {
         ]
     );
 }
+
+/// The drafts' folder in these tests (DEC-35).
+const DRAFT: &str = "_source/_drafts/d1/entry.md";
+
+/// [`fixture`] with a draft in the drafts' folder, its header `front`.
+fn with_folder_draft(front: &str) -> (Vec<(&'static str, String)>, Vec<&'static str>) {
+    let (mut entries, mut files) = fixture();
+    entries.push((DRAFT, entry(front, "![s](folder-secret.png)")));
+    files.extend([
+        "_source/_drafts/d1/folder-secret.png",
+        "_source/_drafts/d1/unused.png",
+        "_source/_drafts/d1/notes.md",
+        "_source/_drafts/loose.png",
+    ]);
+    (entries, files)
+}
+
+/// DEC-35, D9 (04 M12(a), T6.9): a file in `_source/_drafts/` is a draft
+/// without `draft = true`, or with `draft = false`: it isn't carried, and
+/// no query, lookup or build sees it.
+#[test]
+fn m12_drafts_folder_without_draft_key_is_absent() {
+    for front in ["id = \"d1\"\n", "id = \"d1\"\ndraft = false\n"] {
+        let (entries, files) = with_folder_draft(front);
+        let rc = core(&entries, Some(CONFIG), &files);
+        assert!(rc.diagnostics().is_empty(), "{:?}", rc.diagnostics());
+        let view = rc.publish_view().unwrap();
+        assert!(
+            view.carry.iter().all(|f| !f.contains("_drafts")),
+            "{:?}",
+            view.carry
+        );
+        assert!(view.local_only.contains(&DRAFT.to_owned()));
+        assert!(rc.get("d1").is_none());
+        assert!(rc.header("d1").is_none());
+        assert!(
+            rc.find(&render_core::Query::default())
+                .iter()
+                .all(|e| e.id != "d1")
+        );
+    }
+}
+
+/// 04 M12(a), T6.9: a draft's pictures and the addresses it remembers
+/// (`aliases`) are in nothing the publish profile gives out, and no other
+/// file of the drafts' folder is carried.
+#[test]
+fn m12_draft_media_and_aliases_are_absent() {
+    let (entries, files) = with_folder_draft("id = \"d1\"\naliases = [\"blog/secret-address\"]\n");
+    let rc = core(&entries, Some(CONFIG), &files);
+    let view = rc.publish_view().unwrap();
+    for f in files.iter().filter(|f| f.contains("_drafts")) {
+        assert!(view.local_only.contains(&(*f).to_owned()), "{f}");
+    }
+    let published = format!(
+        "{:?}{:?}{:?}{:?}",
+        view.carry,
+        rc.find(&render_core::Query::default()),
+        rc.diagnostics(),
+        rc.config()
+    );
+    for gone in ["_drafts", "folder-secret", "secret-address"] {
+        assert!(!published.contains(gone), "{gone}: {published}");
+    }
+}
+
+/// 04 M12(a), M8: a published entry's picture, header `image` or the
+/// site's default image can't name a file in the drafts' folder.
+#[test]
+fn m12_published_entry_cant_use_draft_media() {
+    let (mut entries, files) = with_folder_draft("id = \"d1\"\n");
+    entries[2].1 = entry(
+        "id = \"home\"\nimage = \"_drafts/d1/folder-secret.png\"\n",
+        "![a](_drafts/d1/folder-secret.png) ![b](_drafts/loose.png)",
+    );
+    entries[0].1 = entry(
+        "id = \"live\"\nimage = \"../_drafts/d1/folder-secret.png\"\n",
+        "![a](../_drafts/d1/folder-secret.png) ![b](%2e%2e/_drafts/loose.png)",
+    );
+    let view = core(&entries, None, &files).publish_view().unwrap();
+    assert!(
+        view.carry.iter().all(|f| !f.contains("_drafts")),
+        "{:?}",
+        view.carry
+    );
+    // A config that names one doesn't parse, so nothing uses it.
+    let config = CONFIG.replace("media/cover.png", "_drafts/d1/folder-secret.png");
+    let rc = core(&entries, Some(&config), &files);
+    assert_eq!(rc.diagnostics()[0].diagnostic.code, "E-SITE-FILE");
+    let view = rc.publish_view().unwrap();
+    assert!(view.carry.iter().all(|f| !f.contains("_drafts")));
+}
+
+/// 04 M12(a), DEC-35: a draft in the folder whose header or envelope can't
+/// be read is still a draft: it stays local and doesn't hold up the site.
+/// The same file at an address fails closed (DEC-21).
+#[test]
+fn m12_broken_draft_doesnt_block_publish() {
+    let broken = [
+        entry("id = \"d1\"\ndraft = \"yes\"\n", "B"),
+        entry("id = \"d1\"\naliases = 3\n", "B"),
+        "+++\nid = \"d1\"\n::: title\nT\n:::\n".to_owned(),
+        "not an entry".to_owned(),
+        String::new(),
+    ];
+    for source in broken {
+        let (mut entries, files) = with_folder_draft("id = \"d1\"\n");
+        entries[3].1 = source.clone();
+        let rc = core(&entries, Some(CONFIG), &files);
+        let view = rc.publish_view().unwrap();
+        assert!(view.carry.iter().all(|f| !f.contains("_drafts")));
+        assert!(view.local_only.contains(&DRAFT.to_owned()));
+        // The author still hears of it.
+        assert!(
+            rc.diagnostics()
+                .iter()
+                .any(|d| d.file.as_deref() == Some(DRAFT)),
+            "{source:?}"
+        );
+        entries[3].0 = "_source/blog/d1.md";
+        let rc = core(&entries, Some(CONFIG), &files);
+        assert!(rc.publish_view().is_err(), "{source:?}");
+    }
+}
+
+/// Spec §7.6 (DEC-35): the site layer checks `aliases`: an array of
+/// addresses. A wrong one is E-HEADER-TYPE, which fails the publish view
+/// closed at an address.
+#[test]
+fn dec35_wrong_aliases_is_e_header_type() {
+    for wrong in [
+        "aliases = \"blog/old\"",
+        "aliases = [1]",
+        "aliases = [\"Blog/Old\"]",
+        "aliases = [\"../old\"]",
+        "aliases = [\"\"]",
+        "aliases = [\"_drafts/x\"]",
+    ] {
+        let front = format!("id = \"home\"\n{wrong}\n");
+        let rc = core(&[("_source/index.md", entry(&front, "Hi."))], None, &[]);
+        let found = rc.diagnostics();
+        assert_eq!(found.len(), 1, "{wrong}: {found:?}");
+        assert_eq!(found[0].diagnostic.code, "E-HEADER-TYPE", "{wrong}");
+        assert_eq!(found[0].diagnostic.field.as_deref(), Some("aliases"));
+        let err = rc.publish_view().unwrap_err();
+        assert_eq!(err[0].code, "E-HEADER-TYPE", "{wrong}");
+    }
+    let ok = entry(
+        "id = \"home\"\naliases = [\"blog/old\", \"about\"]\n",
+        "Hi.",
+    );
+    let rc = core(&[("_source/index.md", ok)], None, &[]);
+    assert!(rc.diagnostics().is_empty(), "{:?}", rc.diagnostics());
+    assert!(rc.publish_view().is_ok());
+}
+
+/// Spec §7.6 (DEC-35): `moved_post` is an entry ID, or E-HEADER-TYPE.
+#[test]
+fn dec35_wrong_moved_post_is_e_header_type() {
+    for wrong in [
+        "moved_post = 3",
+        "moved_post = \"Not An ID\"",
+        "moved_post = [\"a\"]",
+    ] {
+        let front = format!("id = \"home\"\n{wrong}\n");
+        let rc = core(&[("_source/index.md", entry(&front, "Hi."))], None, &[]);
+        let found = rc.diagnostics();
+        assert_eq!(found.len(), 1, "{wrong}: {found:?}");
+        assert_eq!(found[0].diagnostic.code, "E-HEADER-TYPE", "{wrong}");
+        assert_eq!(found[0].diagnostic.field.as_deref(), Some("moved_post"));
+        assert!(rc.publish_view().is_err(), "{wrong}");
+    }
+    let ok = entry("id = \"home\"\nmoved_post = \"live\"\n", "Hi.");
+    let rc = core(&[("_source/index.md", ok)], None, &[]);
+    assert!(rc.diagnostics().is_empty(), "{:?}", rc.diagnostics());
+}

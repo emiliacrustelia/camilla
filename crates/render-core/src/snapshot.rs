@@ -22,7 +22,7 @@
 //!   profile with a `prefix` is refused.
 //! - `entries[].path` and `files[]` are repository paths under `_source/`
 //!   (R4, DEC-15); every one must be a [`model::SafePath`], and an entry path
-//!   must map to an entry ([`model::EntryPath::from_source_file`]).
+//!   must map to an entry ([`model::EntryLocation::from_source_file`]).
 //! - `config` and `lock` are the texts of `_source/_site/config.toml` and
 //!   `modules.lock`, or `null`.
 //! - `files` lists every file under `_source/` the publish view classifies

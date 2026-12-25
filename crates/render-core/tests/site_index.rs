@@ -385,6 +385,66 @@ fn t4_7_draft_holding_a_duplicate_id_exposes_nothing() {
     assert!(rc.find(&by_title).is_empty());
 }
 
+/// DEC-35, 04 M12(a): a draft in the drafts' folder with a post's ID (a
+/// copied file) doesn't take the ID from the post, whatever the paths'
+/// order, so it can't keep the post off the site; the draft gets the
+/// report.
+#[test]
+fn m12_folder_draft_never_takes_a_posts_id() {
+    for profile in ["editor", "publish"] {
+        let mut snap = Snap::fixture(profile);
+        snap.entries.insert(
+            "_source/_drafts/twin/entry.md".to_owned(),
+            entry("id = \"twin\"\n", "Secret title", "Secret."),
+        );
+        snap.entries.insert(
+            "_source/zoo.md".to_owned(),
+            entry("id = \"twin\"\n", "Live title", "Text."),
+        );
+        let rc = snap.core();
+        assert_eq!(rc.get("twin").unwrap().title, "Live title", "{profile}");
+        let dups: Vec<_> = rc
+            .diagnostics()
+            .into_iter()
+            .filter(|d| {
+                d.diagnostic.code == E_ENTRY_ID_DUP && d.diagnostic.message.contains("twin")
+            })
+            .collect();
+        assert_eq!(dups.len(), 1);
+        assert_eq!(
+            dups[0].file.as_deref(),
+            Some("_source/_drafts/twin/entry.md")
+        );
+    }
+}
+
+/// DEC-35, D9: the editor and the preview see a draft in the drafts'
+/// folder like any other entry, under its folder's name.
+#[test]
+fn dec35_editor_sees_folder_drafts() {
+    let mut snap = Snap::fixture("editor");
+    snap.entries.insert(
+        "_source/_drafts/d9/entry.md".to_owned(),
+        entry("id = \"d9\"\nmodule = \"core.blog@1\"\n", "Idea", "Text."),
+    );
+    let rc = snap.core();
+    let got = rc.get("d9").unwrap();
+    assert_eq!(got.path, "_drafts/d9");
+    assert_eq!(got.title, "Idea");
+    // Another file name in the folder, or a deeper one, is no entry.
+    for bad in [
+        "_source/_drafts/d9/other.md",
+        "_source/_drafts/d9/x/entry.md",
+    ] {
+        let mut snap = Snap::fixture("editor");
+        snap.entries
+            .insert(bad.to_owned(), entry("id = \"d9\"\n", "T", "B"));
+        let mut rc = RenderCore::new();
+        let err = rc.load(&snap.json()).unwrap_err();
+        assert_eq!(err[0].code, E_SNAPSHOT, "{bad}");
+    }
+}
+
 /// 04 M9: `find` returns at most 5,000 results, whatever `limit` says.
 #[test]
 fn m9_find_is_capped_at_5000() {
