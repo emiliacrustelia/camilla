@@ -1,5 +1,6 @@
-//! Entry identity and location: [`EntryId`] (A6a, spec §7.6) and
-//! [`EntryPath`] (R4, R6, DEC-15, 01 §5.1).
+//! Entry identity and location: [`EntryId`] (A6a, spec §7.6),
+//! [`EntryPath`] (R4, R6, DEC-15, 01 §5.1) and [`EntryLocation`], which adds
+//! the folders of drafts without an address (DEC-35).
 
 use std::fmt;
 use std::str::FromStr;
@@ -228,6 +229,112 @@ impl EntryPath {
     /// normalization-insensitive, D3).
     pub fn folded(&self) -> String {
         fold(&self.0)
+    }
+}
+
+/// The folder of drafts without an address, below [`SOURCE_DIR`] (DEC-35,
+/// 01 §5.1). No address starts with `_`, so it can't clash with an entry.
+pub const DRAFTS_DIR: &str = "_drafts";
+
+/// A draft's file in its folder (DEC-35).
+const DRAFT_FILE: &str = "entry.md";
+
+/// Whether a repository path is in the folder of drafts, `_source/_drafts/`
+/// (04 M12(a)): nothing there is ever part of a commit. The comparison
+/// ignores case, as some file systems do.
+pub fn in_drafts_folder(file: &str) -> bool {
+    let mut segments = file.split('/');
+    segments.next().is_some_and(|s| fold(s) == SOURCE_DIR)
+        && segments.next().is_some_and(|s| fold(s) == DRAFTS_DIR)
+}
+
+/// Where an entry's source file is (DEC-35, 01 §5.1): at an address,
+/// `_source/<path>.md` ([`EntryPath`]), or in the folder of a draft without
+/// an address, `_source/_drafts/<id>/entry.md`.
+///
+/// [`EntryLocation::as_str`] is the entry's logical key: its path, or
+/// `_drafts/<id>`. Relative URLs in the preview are worked out from it, so
+/// it is no address: [`EntryLocation::path`] is `None` for such a draft.
+/// The folder's name is only a place; the entry's ID is its header's.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EntryLocation(String);
+
+impl EntryLocation {
+    /// The folder of the draft `id`.
+    pub fn draft(id: &EntryId) -> Self {
+        Self(format!("{DRAFTS_DIR}/{id}"))
+    }
+
+    /// Where a source file's entry is, if the file is one (R4, D3, DEC-35).
+    pub fn from_source_file(file: &SafePath) -> Result<Self, EntryPathError> {
+        let folder = file
+            .as_str()
+            .strip_prefix(SOURCE_DIR)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .and_then(|rest| rest.strip_prefix(DRAFTS_DIR))
+            .and_then(|rest| rest.strip_prefix('/'));
+        let Some(folder) = folder else {
+            return EntryPath::from_source_file(file).map(Self::from);
+        };
+        folder
+            .split_once('/')
+            .filter(|(_, name)| *name == DRAFT_FILE)
+            .and_then(|(id, _)| EntryId::parse(id).ok())
+            .map(|id| Self::draft(&id))
+            .ok_or_else(|| EntryPathError::NotEntryFile(file.as_str().to_owned()))
+    }
+
+    /// The logical key: the entry's path, or `_drafts/<id>`.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Whether the file is in the folder of drafts, so the entry is a draft
+    /// whatever its header says (DEC-35, 04 M12(a)).
+    pub fn in_drafts(&self) -> bool {
+        self.0.starts_with('_')
+    }
+
+    /// The entry's address, unless it is a draft without one.
+    pub fn path(&self) -> Option<EntryPath> {
+        (!self.in_drafts()).then(|| EntryPath(self.0.clone()))
+    }
+
+    /// The source file in the site repo.
+    pub fn source_file(&self) -> SafePath {
+        match self.path() {
+            Some(p) => p.source_file(),
+            None => SafePath::from_validated(format!("{SOURCE_DIR}/{}/{DRAFT_FILE}", self.0)),
+        }
+    }
+
+    /// The folder of the source file, where the entry's media are (R6):
+    /// `_source/blog` for `blog/a`, `_source` for a top-level entry.
+    pub fn media_folder(&self) -> String {
+        if self.in_drafts() {
+            return format!("{SOURCE_DIR}/{}", self.0);
+        }
+        match self.0.rsplit_once('/') {
+            Some((folder, _)) => format!("{SOURCE_DIR}/{folder}"),
+            None => SOURCE_DIR.to_owned(),
+        }
+    }
+
+    /// The key two entries must not share (D3).
+    pub fn folded(&self) -> String {
+        fold(&self.0)
+    }
+}
+
+impl From<EntryPath> for EntryLocation {
+    fn from(p: EntryPath) -> Self {
+        Self(p.0)
+    }
+}
+
+impl fmt::Display for EntryLocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
     }
 }
 

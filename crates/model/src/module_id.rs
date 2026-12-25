@@ -6,7 +6,7 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::fields::is_well_known;
+use crate::fields::{is_site_field, is_well_known};
 
 /// Longest id segment, in bytes.
 pub const MAX_MODULE_SEGMENT_BYTES: usize = 32;
@@ -47,7 +47,7 @@ impl ModuleId {
         if !segment_ok(scope) || !segment_ok(name) {
             return Err(ModuleIdError::Syntax(s.to_owned()));
         }
-        if is_well_known(name) {
+        if is_well_known(name) || is_site_field(name) {
             return Err(ModuleIdError::WellKnownName(name.to_owned()));
         }
         Ok(Self(s.to_owned()))
