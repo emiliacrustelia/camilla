@@ -11,7 +11,7 @@ Fill in **Figma link** (page or frame URL with `node-id`) when a design is ready
 | 05 | Display and inline math, pictures and code | `05-math-pictures-code` | 1 | 18 | | |
 | 06 | Citations: APA pop-up, Chicago b-markers, end list, bibliography | `06-citations` | 1 | 18 | | |
 | 07 | Noscript notice | `07-noscript` | 1 | 18 | | |
-| 08 | Editor app shell and navigation | `08-editor-shell` | 1 | 16 | https://www.figma.com/design/nhz8lp4KCGGFjJkJUMMDBu/Camilla-Editor?node-id=0-1 | |
+| 08 | Editor app shell and navigation | `08-editor-shell` | 1 | 16 | https://www.figma.com/design/nhz8lp4KCGGFjJkJUMMDBu/Camilla-Editor?node-id=0-1 | 2026-12-24: complete |
 | 09 | Onboarding walkthrough | `09-onboarding` | 1 | 23 | | |
 | 10 | Save and publish flow, failed checks, Discard and recover | `10-save-publish` | 1 | 25 | | |
 | 11 | Site and entry navigator, paths and entry headers | `11-navigator` | 1 | 16 | | |
