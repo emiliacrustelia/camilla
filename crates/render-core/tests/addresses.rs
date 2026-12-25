@@ -215,6 +215,20 @@ fn dec35_check_two_holders() {
         let rc = core("editor", &all[..n]);
         assert_eq!(check(&rc, "x", "new"), (want.0, by(want.1)), "{n}");
     }
+    // A draft made by hand that is there comes before one that remembers it,
+    // whatever their IDs: whoever takes the address sends it away (04 M8).
+    let here = (post("x"), entry("c", &[], "draft = true\n"));
+    let mut drafts = all[..2].to_vec();
+    drafts.push(here.clone());
+    assert_eq!(
+        check(&core("editor", &drafts), "x", "new"),
+        (Remembered, by("c"))
+    );
+    drafts.push(all[2].clone());
+    assert_eq!(
+        check(&core("editor", &drafts), "x", "new"),
+        (Forwards, by("f1"))
+    );
     // Without d2's own claim, d1's is left.
     let rc = core("editor", &all[..2]);
     assert_eq!(check(&rc, "x", "d2"), (Remembered, by("d1")));

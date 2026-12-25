@@ -129,6 +129,7 @@ pub fn build(
         .into_iter()
         .chain(b.copied.iter().cloned())
         .collect();
+    no_drafts(&carry)?;
     let local_only = view
         .local_only
         .into_iter()
@@ -148,6 +149,19 @@ pub fn build(
         metadata,
         warnings: b.diags,
     })
+}
+
+/// render-core checks its own list (`E-DRAFT-CARRY`); this one has the files
+/// the pages copy as well (04 M12(a), T6.9). The message names no file, as a
+/// build's report can be public (T4.7).
+fn no_drafts(carry: &BTreeSet<String>) -> Result<(), Vec<Diagnostic>> {
+    if carry.iter().any(|f| model::in_drafts_folder(f)) {
+        return Err(vec![Diagnostic::error(
+            "E-DRAFT-CARRY",
+            "a draft's file was about to be published, so nothing is",
+        )]);
+    }
+    Ok(())
 }
 
 /// A page's `build.json` record (02 §3.4).
@@ -845,6 +859,19 @@ mod tests {
         assert!(ok_top("_source/top.png", "about/top.png").is_ok());
         assert!(ok_top("_source/_site/x.png", "about/_site/x.png").is_err());
         assert!(ok_top("_source/other/b.png", "about/other/b.png").is_err());
+    }
+
+    /// 04 M12(a), T6.9: a file of the drafts' folder in the finished list
+    /// stops the build, and the message doesn't name it.
+    #[test]
+    fn m12_carry_with_a_draft_file_is_refused() {
+        let list = |f: &str| BTreeSet::from(["_source/a.md".to_owned(), f.to_owned()]);
+        assert!(no_drafts(&list("_source/a.png")).is_ok());
+        for f in ["_source/_drafts/x/fig.png", "_source/_Drafts/x/entry.md"] {
+            let ds = no_drafts(&list(f)).unwrap_err();
+            assert_eq!(ds[0].code, "E-DRAFT-CARRY");
+            assert!(!ds[0].message.contains('/'), "{}", ds[0].message);
+        }
     }
 
     /// Phase 12 B, phase 13 D: published names carry 12 hex digits of the

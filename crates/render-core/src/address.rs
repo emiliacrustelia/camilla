@@ -4,7 +4,8 @@
 //! An address is an entry's logical path (`blog/on-margins`). A post uses
 //! the one it is at and forwards from its former ones (`aliases`). A draft
 //! remembers one: its last alias, or the path of a file made by hand with
-//! `draft = true`. When several entries have a claim to one address, the
+//! `draft = true`, which is there and so comes before another draft that only
+//! remembers it. When several entries have a claim to one address, the
 //! strongest [`Claim`] counts, and of two alike the newer entry's, by ID.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +22,8 @@ pub(crate) enum Claim {
     /// A draft remembers it: it is offered again when the draft is
     /// published.
     Remembers,
+    /// A draft made by hand is there, and remembers it.
+    Holds,
     /// A former address of a post, which forwards to it.
     Forwards,
     /// A post is there.
@@ -31,7 +34,7 @@ pub(crate) enum Claim {
 pub(crate) fn claims(e: &IndexedEntry) -> impl Iterator<Item = (Claim, &str)> {
     let draft = e.is_draft();
     let here = (!e.path.in_drafts()).then(|| {
-        let claim = if draft { Claim::Remembers } else { Claim::Uses };
+        let claim = if draft { Claim::Holds } else { Claim::Uses };
         (claim, e.path.as_str())
     });
     let mut last = draft && here.is_none();
@@ -177,7 +180,7 @@ pub(crate) fn check(index: Option<&SiteIndex>, path: &str, id: &str) -> AddressC
             state: match claim {
                 Claim::Uses => AddressState::InUse,
                 Claim::Forwards => AddressState::Forwards,
-                Claim::Remembers | Claim::Left => AddressState::Remembered,
+                Claim::Holds | Claim::Remembers | Claim::Left => AddressState::Remembered,
             },
             holder: Some(AddressHolder {
                 path: e.path.as_str().to_owned(),
@@ -222,7 +225,7 @@ pub(crate) fn suggest(index: Option<&SiteIndex>, title: &str, id: &str) -> Optio
 /// one, or its last alias.
 pub(crate) fn remembered(e: &IndexedEntry) -> Option<&str> {
     claims(e)
-        .find(|(c, _)| *c == Claim::Remembers)
+        .find(|(c, _)| matches!(c, Claim::Holds | Claim::Remembers))
         .map(|(_, p)| p)
 }
 
@@ -265,11 +268,7 @@ mod tests {
         );
         assert_eq!(
             got("_source/x.md", &format!("draft = true\n{aliases}")),
-            want(&[
-                (Claim::Remembers, "x"),
-                (Claim::Left, "b"),
-                (Claim::Left, "a")
-            ])
+            want(&[(Claim::Holds, "x"), (Claim::Left, "b"), (Claim::Left, "a")])
         );
         assert!(
             claims(&entry("_source/_drafts/e/entry.md", ""))
