@@ -22,11 +22,12 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use model::{Diagnostic, EntryId, Origin};
+use model::{Diagnostic, EntryId, Origin, SiteUrl};
 
 use crate::assets::site_path;
 use crate::diag::{MAX_REPORTS_PER_CALL, shown_code};
 use crate::index::{IndexedEntry, SiteIndex};
+use crate::markdown::{AtomKind, Markdown, NodeKind};
 use crate::publish::{is_external, percent_decode};
 use crate::snapshot::IndexProfile;
 use crate::transclude::relative_url;
@@ -84,6 +85,124 @@ pub(crate) fn target<'d>(page: Option<&str>, dest: &'d str) -> Target<'d> {
             .map(|folder| folder.trim_end_matches('/').to_owned())
             .unwrap_or(p)
     }))
+}
+
+/// Whether an entry's link to `dest` can lead to one of the site's pages,
+/// so the index keeps it for `inbound` (01 §3.3).
+fn may_lead_to_a_page(page: Option<&str>, dest: &str) -> bool {
+    match target(page, dest) {
+        Target::Entry { id, .. } => EntryId::parse(id).is_ok(),
+        Target::Address(path) => path.is_some(),
+        Target::Other => dest.starts_with('/') || web(dest).is_some(),
+    }
+}
+
+/// The rest of an `http:` or `https:` URL after its `//`.
+fn web(dest: &str) -> Option<&str> {
+    let (scheme, rest) = dest.split_once("://")?;
+    (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")).then_some(rest)
+}
+
+/// The site path a full or rooted address (`https://example.org/blog/a/`,
+/// `/blog/a/`) names on the site at `base`, if it is a page's address
+/// there.
+fn on_this_site(base: &SiteUrl, dest: &str) -> Option<String> {
+    let (host, root) = web(base.as_str())?.split_once('/')?;
+    let rest = match web(dest).or_else(|| dest.strip_prefix("//")) {
+        Some(rest) => {
+            let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            let (authority, rest) = rest.split_at(end);
+            if !authority.eq_ignore_ascii_case(host) {
+                return None;
+            }
+            rest.strip_prefix('/').unwrap_or(rest)
+        }
+        None => dest.strip_prefix('/')?,
+    };
+    // The site can be in a folder of its host (`https://<login>.github.io/
+    // <repo>/`), whose own address may lack the last `/`.
+    let rest = match rest.strip_prefix(root) {
+        Some(rest) => rest,
+        None if Some(rest) == root.strip_suffix('/') => "",
+        None => return None,
+    };
+    match rest {
+        "" => Some(String::new()),
+        rest if rest.starts_with(['?', '#']) => Some(String::new()),
+        rest => match target(Some(""), rest) {
+            Target::Address(path) => path,
+            _ => None,
+        },
+    }
+}
+
+/// The links of one entry that can lead to a page of the site, each once,
+/// in document order, without their fragment or query: as written, one per
+/// line (04 M9, as for the `tx:` references). Which entry each leads to is
+/// worked out when asked, since that depends on the others.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LinkRefs(String);
+
+impl LinkRefs {
+    /// The links in `texts`, each a text and its Markdown, written on the
+    /// page at `page`: `[text](dest)` and `<https://…>`, in every part.
+    /// Links in raw HTML aren't read.
+    pub(crate) fn of<'d>(
+        page: Option<&str>,
+        texts: impl Iterator<Item = (&'d str, &'d Markdown)>,
+    ) -> Self {
+        let mut seen = BTreeSet::new();
+        let mut out = String::new();
+        for (text, md) in texts {
+            let links = md.nodes.iter().filter_map(|n| match &n.kind {
+                NodeKind::Link(link) => Some(link.dest.as_str()),
+                _ => None,
+            });
+            let autolinks = md
+                .atoms
+                .iter()
+                .filter(|a| a.kind == AtomKind::Autolink)
+                .filter_map(|a| text.get(a.start + 1..a.end.checked_sub(1)?));
+            for dest in links.chain(autolinks) {
+                let dest = dest.split(['#', '?']).next().unwrap_or_default();
+                // An entity can put a line break in a destination.
+                if dest.contains(char::is_control)
+                    || !may_lead_to_a_page(page, dest)
+                    || !seen.insert(dest)
+                {
+                    continue;
+                }
+                out.push_str(dest);
+                out.push('\n');
+            }
+        }
+        Self(out)
+    }
+
+    /// The links in `lines`, for tests.
+    #[cfg(test)]
+    pub(crate) fn from_lines(lines: &str) -> Self {
+        Self(lines.to_owned())
+    }
+
+    /// Whether one of them, written on the page at `page` of the site at
+    /// `base`, leads to the entry with ID `id` or to one of `addresses`.
+    pub(crate) fn lead_to(
+        &self,
+        page: Option<&str>,
+        base: Option<&SiteUrl>,
+        id: &str,
+        addresses: &BTreeSet<&str>,
+    ) -> bool {
+        self.0.lines().any(|dest| {
+            let path = match target(page, dest) {
+                Target::Entry { id: to, .. } => return to == id,
+                Target::Address(path) => path,
+                Target::Other => base.and_then(|b| on_this_site(b, dest)),
+            };
+            path.is_some_and(|p| addresses.contains(p.as_str()))
+        })
+    }
 }
 
 /// What a page's link becomes.
@@ -344,5 +463,41 @@ mod tests {
             assert_eq!(address("blog/a", dest), want, "{dest}");
         }
         assert_eq!(target(None, "../b/"), Target::Other);
+    }
+
+    /// TR6, DEC-35: full and rooted addresses are matched against the
+    /// site's own base URL.
+    #[test]
+    fn dec35_addresses_on_this_site() {
+        let at = |base: &str, dest: &str| on_this_site(&SiteUrl::parse(base).unwrap(), dest);
+        let own = "https://example.org/";
+        for (dest, want) in [
+            ("https://example.org/blog/a/", Some("blog/a")),
+            ("HTTP://Example.ORG/blog/a", Some("blog/a")),
+            ("//example.org/blog/a/index.html", Some("blog/a")),
+            ("/blog/a/", Some("blog/a")),
+            ("https://example.org", Some("")),
+            ("https://example.org/", Some("")),
+            ("/", Some("")),
+            ("https://example.org/paper.pdf", None),
+            ("https://example.org.evil.example/blog/a/", None),
+            ("https://www.example.org/blog/a/", None),
+            ("https://example.org:8080/blog/a/", None),
+            ("mailto:a@example.org", None),
+        ] {
+            assert_eq!(at(own, dest).as_deref(), want, "{dest}");
+        }
+        let project = "https://login.github.io/repo/";
+        for (dest, want) in [
+            ("https://login.github.io/repo/blog/a/", Some("blog/a")),
+            ("/repo/blog/a/", Some("blog/a")),
+            ("https://login.github.io/repo", Some("")),
+            ("https://login.github.io/other/blog/a/", None),
+            ("https://login.github.io/repository/", None),
+            ("/blog/a/", None),
+            ("https://login.github.io/", None),
+        ] {
+            assert_eq!(at(project, dest).as_deref(), want, "{dest}");
+        }
     }
 }

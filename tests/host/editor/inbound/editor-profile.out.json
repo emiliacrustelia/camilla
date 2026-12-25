@@ -5,6 +5,7 @@
       {
         "anchor": "x",
         "id": "page",
+        "kind": "embed",
         "path": "blog/page"
       }
     ]
@@ -15,6 +16,7 @@
       {
         "anchor": "x",
         "id": "page",
+        "kind": "embed",
         "path": "blog/page"
       }
     ]
@@ -29,6 +31,7 @@
       {
         "anchor": "w",
         "id": "src",
+        "kind": "embed",
         "path": "blog/src"
       }
     ]
@@ -53,16 +56,19 @@
       {
         "anchor": "x",
         "id": null,
+        "kind": "embed",
         "path": "blog/noid"
       },
       {
         "anchor": "x",
         "id": "page",
+        "kind": "embed",
         "path": "blog/page"
       },
       {
         "anchor": "y",
         "id": "dr",
+        "kind": "embed",
         "path": "drafts/dr"
       }
     ]

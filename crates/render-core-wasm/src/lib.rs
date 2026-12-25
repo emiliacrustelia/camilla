@@ -26,7 +26,7 @@ use exports::site::module::build::{
     PublishFiles as WitPublishFiles, SharedFile as WitSharedFile,
 };
 use exports::site::module::content::{AnnotatedEntry as WitAnnotatedEntry, Profile as WitProfile};
-use exports::site::module::editor::InboundRef as WitInboundRef;
+use exports::site::module::editor::{InboundKind as WitInboundKind, InboundRef as WitInboundRef};
 use exports::site::module::site::EntrySummary as WitEntrySummary;
 use exports::site::module::snapshot::Caller as WitCaller;
 use exports::site::module::types::{
@@ -37,8 +37,8 @@ use render_core::assemble::{Assembled, Resource};
 use render_core::assets::{Asset, MediaCopy};
 use render_core::build::{BuildEntry, Instance};
 use render_core::{
-    AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Inbound, Output, Page,
-    Profile, PublishFiles, Query, RenderCore, Severity,
+    AnnotatedEntry, ByteRange, Caller, Diagnostic, EntrySummary, HeadMeta, Inbound, InboundKind,
+    Output, Page, Profile, PublishFiles, Query, RenderCore, Severity,
 };
 
 thread_local! {
@@ -301,12 +301,16 @@ pub fn media_copy_to_wit(c: MediaCopy) -> WitMediaCopy {
     }
 }
 
-/// render-core's [`Inbound`] as the WIT `editor.inbound-ref` (01 §5.1, TR6;
-/// phase 14 decision B).
+/// render-core's [`Inbound`] as the WIT `editor.inbound-ref` (01 §3.3,
+/// §5.1; TR6, DEC-35).
 pub fn inbound_to_wit(i: Inbound) -> WitInboundRef {
     WitInboundRef {
         path: i.path,
         id: i.id,
+        kind: match i.kind {
+            InboundKind::Link => WitInboundKind::Link,
+            InboundKind::Embed => WitInboundKind::Embed,
+        },
         anchor: i.anchor,
     }
 }
@@ -464,8 +468,8 @@ mod editor_impl {
             with_core(|core| core.sanitize_svg(&svg)).map_err(diagnostics_to_wit)
         }
 
-        /// 01 §5.1, TR6 (phase 14 decision B): the entries that embed `id`,
-        /// for the 409 on `move` and `delete`.
+        /// 01 §3.3, TR6, DEC-35: the entries that link to `id` or embed it,
+        /// for the 409 on `unpublish` and `delete`.
         fn inbound(id: EntryId, anchor: Option<String>) -> Vec<InboundRef> {
             with_core(|core| core.inbound(&id, anchor.as_deref()))
                 .into_iter()
@@ -753,9 +757,8 @@ mod tests {
         assert_eq!(e[0].severity, WitSeverity::Error);
     }
 
-    /// 01 §5.1, TR6 (phase 14 decision B): `editor.inbound` answers as
-    /// render-core does, by anchor and for every anchor, and maps each
-    /// field.
+    /// 01 §3.3, TR6, DEC-35: `editor.inbound` answers as render-core does,
+    /// by anchor and for every anchor and link, and maps each field.
     #[test]
     fn tr6_inbound_delegates_to_render_core() {
         reset_core();
@@ -766,7 +769,7 @@ mod tests {
             {"path":"_source/blog/a.md",
              "source":"+++\nid = \"a\"\n+++\n::: title\nT\n:::\n::: body\n![](tx:src#y)\n\n![](tx:src#x)\n:::\n"},
             {"path":"_source/b.md",
-             "source":"+++\n+++\n::: title\nT\n:::\n::: body\n![](tx:src#x)\n:::\n"}]}"#;
+             "source":"+++\n+++\n::: title\nT\n:::\n::: body\n![](tx:src#x) [l](entry:src)\n:::\n"}]}"#;
         assert_eq!(<Component as snapshot::Guest>::load(snap.to_vec()), Ok(()));
         let mut expected = RenderCore::new();
         expected.load(snap).expect("loads");
@@ -789,14 +792,22 @@ mod tests {
         let all = <Component as editor::Guest>::inbound("src".to_owned(), None);
         let got: Vec<_> = all
             .iter()
-            .map(|r| (r.path.as_str(), r.id.as_deref(), r.anchor.as_str()))
+            .map(|r| {
+                (
+                    r.path.as_str(),
+                    r.id.as_deref(),
+                    r.kind,
+                    r.anchor.as_deref(),
+                )
+            })
             .collect();
         assert_eq!(
             got,
             [
-                ("b", None, "x"),
-                ("blog/a", Some("a"), "x"),
-                ("blog/a", Some("a"), "y")
+                ("b", None, WitInboundKind::Embed, Some("x")),
+                ("blog/a", Some("a"), WitInboundKind::Embed, Some("x")),
+                ("blog/a", Some("a"), WitInboundKind::Embed, Some("y")),
+                ("b", None, WitInboundKind::Link, None),
             ]
         );
     }

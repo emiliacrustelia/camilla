@@ -26,8 +26,9 @@
 //! - Each entry's anchors and the `tx:` references in its body (01 §3.3,
 //!   §5.1; TR6), and the inverse: which entries embed which anchor
 //!   ([`SiteIndex::inbound`]), for the editor's warning before an anchor
-//!   that other pages use is renamed or deleted, and `409` on `move` and
-//!   `delete` (phases 14, 28). The references are kept compactly and the
+//!   that other pages use is renamed or deleted, and `409` on `unpublish`
+//!   and `delete` (phases 14, 28). Its links that can lead to a page of
+//!   the site too, in every part (DEC-35). Both are kept compactly and the
 //!   inverse is found by a scan when asked, so a site of many references
 //!   costs about their bytes in memory (04 M9).
 
@@ -46,10 +47,11 @@ use crate::annotate;
 use crate::diag::{E_ENTRY_ID_DUP, E_SITE_FILE, E_SNAPSHOT, rc_error};
 use crate::envelope::PartName;
 use crate::json::{self, header_json};
+use crate::links::LinkRefs;
 use crate::markdown::{self, AtomKind, Markdown};
 use crate::render;
 use crate::snapshot::{Delta, FileInfo, FileItem, IndexProfile, Op, Snapshot, VERSION};
-use crate::{EntrySummary, Profile};
+use crate::{EntrySummary, InboundKind, Profile};
 
 /// A file's size, media type and pixel dimensions, as the snapshot gives
 /// them (phase 13; 01 §3.4, R7).
@@ -223,6 +225,9 @@ pub(crate) struct IndexedEntry {
     /// The `tx:` references in its body, each once, in document order
     /// (spec §7.2; 01 §3.3, TR6).
     pub tx_refs: TxRefs,
+    /// Its links that can lead to a page of the site, in every part (01
+    /// §3.3, DEC-35).
+    pub links: LinkRefs,
     /// Envelope, header, single-paragraph, formula-budget and source-size
     /// diagnostics. Annotation rules are checked when the entry renders.
     pub diagnostics: Vec<Diagnostic>,
@@ -358,6 +363,13 @@ impl IndexedEntry {
         }
         let anchors = std::mem::take(&mut doc.anchors);
         let tx_refs = doc.part(PartName::Body).map(TxRefs::of).unwrap_or_default();
+        let links = LinkRefs::of(
+            (!path.in_drafts()).then(|| path.as_str()),
+            doc.parts
+                .iter()
+                .map(|p| (p.clean(), &p.md))
+                .chain(doc.notes.iter().map(|n| (n.content.as_str(), &n.md))),
+        );
         let header = doc.header.take().or(rest.header);
         // The site layer checks these two, not the annotation layer (spec
         // §7.6).
@@ -407,6 +419,7 @@ impl IndexedEntry {
             media,
             anchors,
             tx_refs,
+            links,
             diagnostics,
             source,
         }
@@ -1074,30 +1087,51 @@ impl SiteIndex {
         self.entries.get(self.by_id.get(id)?)
     }
 
-    /// The entries in the profile's view whose body embeds entry `id`'s
-    /// `anchor`, or any of its anchors, with the anchor each embeds, in
-    /// anchor then path order (01 §5.1; TR6). An entry is listed whether
-    /// or not `id` exists, so a dangling reference is found too. A scan of
-    /// every entry's references: asked before a rename, move or delete.
+    /// The entries in the profile's view that depend on entry `id` (01
+    /// §3.3, §5.1; TR6, DEC-35), each with how: first those whose body
+    /// embeds `anchor`, or any of its anchors, in anchor then path order;
+    /// then, without an `anchor`, those with a link that leads to it, once
+    /// each, in path order: `entry:ID`, or an address on this site, a
+    /// former one included. An entry's links to itself are left out. An
+    /// entry is listed whether or not `id` exists, so a dangling reference
+    /// is found too. A scan of every entry's references: asked before a
+    /// rename, an unpublish or a delete.
     pub(crate) fn inbound<'s>(
         &'s self,
         id: &'s str,
         anchor: Option<&'s str>,
-    ) -> impl Iterator<Item = (&'s IndexedEntry, &'s str)> + 's {
-        let mut found: Vec<(&IndexedEntry, &str)> = self
-            .entries
-            .values()
-            .filter(|e| self.visible(e))
+    ) -> Vec<(&'s IndexedEntry, InboundKind, Option<&'s str>)> {
+        let visible = || self.entries.values().filter(|e| self.visible(e));
+        let mut found: Vec<_> = visible()
             .flat_map(|e| {
                 e.tx_refs
                     .iter()
                     .filter(move |(i, a)| *i == id && anchor.is_none_or(|x| x == *a))
-                    .map(move |(_, a)| (e, a))
+                    .map(move |(_, a)| (e, InboundKind::Embed, Some(a)))
             })
             .collect();
         // Stable: entries stay in path order within an anchor.
-        found.sort_by(|x, y| x.1.cmp(y.1));
-        found.into_iter()
+        found.sort_by(|x, y| x.2.cmp(&y.2));
+        if anchor.is_some() {
+            return found;
+        }
+        let own = self.by_id_any(id);
+        let addresses: BTreeSet<&str> = own
+            .map(|e| crate::address::leading_to(self, e))
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        let base = self.config.as_ref().map(|c| &c.url);
+        found.extend(
+            visible()
+                .filter(|e| own.is_none_or(|own| own.file != e.file))
+                .filter(|e| {
+                    let page = (!e.path.in_drafts()).then(|| e.path.as_str());
+                    e.links.lead_to(page, base, id, &addresses)
+                })
+                .map(|e| (e, InboundKind::Link, None)),
+        );
+        found
     }
 }
 
@@ -1184,6 +1218,22 @@ mod tests {
         assert_eq!(e.id(), Some("e1"));
         assert_eq!(e.title, "T");
         assert_eq!(e.media, ["body.png", "note.png", "more.png"]);
+    }
+
+    /// 04 M9 (DEC-35): the links an entry keeps for `inbound` are each held
+    /// once, as written, without what can't lead to a page: never more bytes
+    /// than the source has.
+    #[test]
+    fn m9_inbound_links_are_stored_once() {
+        let src = "+++\nid = \"e1\"\n+++\n::: title\nT [a](entry:x)\n:::\n::: body\n\
+                   [b](entry:x) [c](entry:x#s) [d](../b/) [e](../b/#t) [f](paper.pdf)\n\
+                   [g](#here) [h](mailto:a@example.org) <https://example.org/p/>\n\
+                   [i](https://example.org/p/) [j](entry:No) [k](../../../up/) [l](&#10;x)\n:::\n";
+        let (e, _) = index_one(src);
+        assert_eq!(
+            e.links,
+            LinkRefs::from_lines("entry:x\n../b/\nhttps://example.org/p/\n")
+        );
     }
 
     /// 04 M9, M12(a) (DEC-24): with a BOM and CRLF line ends, the notes

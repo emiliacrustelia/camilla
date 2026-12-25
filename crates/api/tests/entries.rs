@@ -478,7 +478,7 @@ async fn l6_move_lists_inbound_embeds_then_force_moves() {
     assert_eq!(
         e["error"]["dependents"],
         json!({
-            "inbound": [{ "path": "blog/page", "id": "page", "anchor": "x" }],
+            "inbound": [{ "path": "blog/page", "id": "page", "kind": "embed", "anchor": "x" }],
             "media": [],
             "children": [],
         })
@@ -603,7 +603,7 @@ async fn g_delete_lists_inbound_embeds_then_force_deletes() {
     assert_eq!(e["error"]["code"], "dependents");
     assert_eq!(
         e["error"]["dependents"],
-        json!({ "inbound": [{ "path": "page", "id": "page", "anchor": "x" }] })
+        json!({ "inbound": [{ "path": "page", "id": "page", "kind": "embed", "anchor": "x" }] })
     );
     assert!(on_disk(&svc, "_source/src.md").is_some());
 

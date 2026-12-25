@@ -14,6 +14,7 @@
 // No unchecked indexing on input outside tests (.claude/rules/rust.md).
 #![cfg_attr(not(test), warn(clippy::indexing_slicing))]
 
+mod address;
 pub mod annotate;
 pub mod assemble;
 pub mod assets;
@@ -129,16 +130,28 @@ pub struct Caller {
     pub instance: Option<String>,
 }
 
-/// An entry whose body embeds an anchor (01 §5.1; TR6): what
-/// [`RenderCore::inbound`] returns.
+/// How an entry depends on another (WIT `editor.inbound-kind`; DEC-35).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InboundKind {
+    /// It has a link that leads to it.
+    Link,
+    /// Its body embeds an anchor of it.
+    Embed,
+}
+
+/// An entry that links to another, or whose body embeds an anchor of it
+/// (01 §3.3, §5.1; TR6, DEC-35): what [`RenderCore::inbound`] returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Inbound {
-    /// The embedding entry's logical path (`blog/on-margins`).
+    /// The dependent entry's logical path (`blog/on-margins`), or
+    /// `_drafts/<id>` for a draft without an address.
     pub path: String,
     /// Its ID, if its header has one.
     pub id: Option<String>,
-    /// The anchor it embeds.
-    pub anchor: String,
+    /// Whether it links or embeds.
+    pub kind: InboundKind,
+    /// The anchor it embeds; none for a link.
+    pub anchor: Option<String>,
 }
 
 /// The `_source/` files a commit may carry and those that stay on this
@@ -303,21 +316,26 @@ impl RenderCore {
             .map_or_else(|| "{}".to_owned(), |c| json::config_json(c).to_string())
     }
 
-    /// The entries whose body embeds entry `id`'s `anchor`, or any of its
-    /// anchors with `None`, in anchor then path order (01 §5.1; TR6):
-    /// before an anchor that other pages use is renamed or deleted the
-    /// editor warns (phase 28), and `move` and `delete` answer `409` with
-    /// them (phase 14). In the publish profile drafts are left out. WIT
-    /// `editor.inbound` (phase 14 decision B).
+    /// The entries that depend on entry `id` (01 §3.3, §5.1; TR6, DEC-35):
+    /// those whose body embeds its `anchor`, or any of its anchors with
+    /// `None`, in anchor then path order; then, with `None`, those with a
+    /// link that leads to it, in path order: an `entry:ID` link, or an
+    /// address on this site, a former one included, in any part. An entry's
+    /// links to itself are left out. Before an anchor that other pages use
+    /// is renamed or deleted the editor warns (phase 28), and `unpublish`
+    /// and `delete` answer `409` with them. In the publish profile drafts
+    /// are left out. WIT `editor.inbound` (phase 14 decision B).
     pub fn inbound(&self, id: &str, anchor: Option<&str>) -> Vec<Inbound> {
         self.index
             .as_ref()
             .map(|i| {
                 i.inbound(id, anchor)
-                    .map(|(e, a)| Inbound {
+                    .into_iter()
+                    .map(|(e, kind, a)| Inbound {
                         path: e.path.as_str().to_owned(),
                         id: e.id().map(str::to_owned),
-                        anchor: a.to_owned(),
+                        kind,
+                        anchor: a.map(str::to_owned),
                     })
                     .collect()
             })

@@ -1,0 +1,68 @@
+{
+  "about": "01 §3.3, TR6, DEC-35: with no anchor, the entries with a link that leads to an entry follow the embeds, once each, in path order: `entry:ID`, a page-relative address, and an address on the site's own URL, a former address included. Drafts are listed, one in the drafts' folder too; an entry's links to itself aren't. With an anchor only embeds count.",
+  "snapshot": "transclusion-site",
+  "calls": [
+    {
+      "call": "snapshot.apply-delta",
+      "args": [
+        {
+          "json": {
+            "version": 1,
+            "ops": [
+              {
+                "op": "put-config",
+                "source": "url = \"https://example.org/\"\ntitle = \"T\"\nlang = \"en\"\ncitation-style = \"apa\"\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/blog/src.md",
+                "source": "+++\nid = \"src\"\naliases = [\"blog/old\"]\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\n[]{anchor-start=x}Here.[]{anchor-end=x} [me](entry:src)\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/_drafts/dl/entry.md",
+                "source": "+++\nid = \"dl\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\n[x](entry:src)\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/blog/former.md",
+                "source": "+++\nid = \"former\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\n[x](../old/) [x](../src/)\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/blog/other.md",
+                "source": "+++\nid = \"other\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\n[x](../page/) [x](https://example.com/blog/src/)\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/full.md",
+                "source": "+++\nid = \"full\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\n<https://example.org/blog/src/>\n:::\n"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "src",
+        null
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "src",
+        "x"
+      ]
+    },
+    {
+      "call": "editor.inbound",
+      "args": [
+        "page",
+        null
+      ]
+    }
+  ]
+}
