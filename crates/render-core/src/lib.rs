@@ -14,7 +14,7 @@
 // No unchecked indexing on input outside tests (.claude/rules/rust.md).
 #![cfg_attr(not(test), warn(clippy::indexing_slicing))]
 
-mod address;
+pub mod address;
 pub mod annotate;
 pub mod assemble;
 pub mod assets;
@@ -43,6 +43,7 @@ pub mod unicode;
 mod unicode_tables;
 pub mod write;
 
+pub use address::{AddressCheck, AddressHolder, AddressState};
 pub use editor::{AnnotatedEntry, HeadMeta, Output, Page};
 pub use index::FileDiagnostic;
 
@@ -713,6 +714,27 @@ impl RenderCore {
     /// of `refs`, CSL-JSON items, in the site's style.
     pub fn bibliography(&self, refs: &str) -> Result<String, Vec<Diagnostic>> {
         editor::bibliography(refs, self.citation_style())
+    }
+
+    /// The address to offer for entry `id` with the title part `title`, as
+    /// written (01 §3.5; R4, DEC-35): the one it remembers, unless a post
+    /// has taken it; otherwise the title's words in lowercase, without
+    /// accents and apostrophes, with a number when another entry uses it,
+    /// forwards from it or remembers it. `None` for a title without a
+    /// letter or digit, and for the home page. The entry needn't be in the
+    /// index. WIT `editor.suggest-address`.
+    pub fn suggest_address(&self, title: &str, id: &str) -> Option<String> {
+        let title = editor::plain_text(title, Profile::Inline);
+        address::suggest(self.index.as_ref(), &title, id)
+    }
+
+    /// What the address `path` is to entry `id` (01 §3.5, §5.1; R4,
+    /// DEC-35): free, in use by another post, forwarding to one, remembered
+    /// by a draft, or refused with a reason; with the entry concerned. The
+    /// entry's own addresses, present and former, are free to it. WIT
+    /// `editor.check-address`.
+    pub fn check_address(&self, path: &str, id: &str) -> AddressCheck {
+        address::check(self.index.as_ref(), path, id)
     }
 
     /// `content.plain-text` (01 §4.1; [`editor::plain_text`]): plain text,

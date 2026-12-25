@@ -1,0 +1,20 @@
+{
+  "about": "DEC-35: with no snapshot loaded, only the address itself is checked.",
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/new",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/index",
+        "n"
+      ]
+    }
+  ]
+}

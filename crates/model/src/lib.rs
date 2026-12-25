@@ -19,6 +19,7 @@ pub mod manifest;
 pub mod module_id;
 pub mod path;
 pub mod site_config;
+mod slug;
 mod toml_util;
 pub mod validate;
 

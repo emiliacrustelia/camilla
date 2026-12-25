@@ -1,0 +1,110 @@
+{
+  "about": "01 §3.5, §5.1 (DEC-35): free; in use by a post; a former address of one; remembered by a draft, whose earlier addresses are free; and refused with a reason. The entry's own addresses are free to it, and the home page keeps its own.",
+  "snapshot": "transclusion-site",
+  "calls": [
+    {
+      "call": "snapshot.apply-delta",
+      "args": [
+        {
+          "json": {
+            "version": 1,
+            "ops": [
+              {
+                "op": "put-entry",
+                "path": "_source/blog/maps.md",
+                "source": "+++\nid = \"m\"\nmodule = \"t.echo@0\"\naliases = [\"blog/no-maps\"]\n+++\n::: title\nA week *without* maps\n:::\n::: body\nText.\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/_drafts/r/entry.md",
+                "source": "+++\nid = \"r\"\nmodule = \"t.echo@0\"\naliases = [\"blog/before\", \"blog/was-r\"]\n+++\n::: title\nRemembering\n:::\n::: body\nText.\n:::\n"
+              },
+              {
+                "op": "put-entry",
+                "path": "_source/_drafts/n/entry.md",
+                "source": "+++\nid = \"n\"\nmodule = \"t.echo@0\"\n+++\n::: title\nT\n:::\n::: body\nText.\n:::\n"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/new",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/maps",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/no-maps",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/was-r",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/before",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/no-maps",
+        "m"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "blog/was-r",
+        "r"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "Blog/Maps",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "_drafts/n",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "",
+        "n"
+      ]
+    },
+    {
+      "call": "editor.check-address",
+      "args": [
+        "start",
+        "home"
+      ]
+    }
+  ]
+}

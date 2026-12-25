@@ -1,0 +1,18 @@
+[
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": null,
+      "state": "free"
+    }
+  },
+  {
+    "call": "editor.check-address",
+    "result": {
+      "holder": null,
+      "reason": "the entry path segment \"index\" is reserved",
+      "state": "refused"
+    }
+  }
+]

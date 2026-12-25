@@ -1,0 +1,13 @@
+{
+  "about": "DEC-35: with no snapshot loaded, no address is taken.",
+  "snapshot": null,
+  "calls": [
+    {
+      "call": "editor.suggest-address",
+      "args": [
+        "On margins",
+        "n"
+      ]
+    }
+  ]
+}

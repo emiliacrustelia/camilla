@@ -121,6 +121,27 @@ interface editor {         // DEC-8, 05 B8: the editor loads and saves through r
   // snapshot. `unpublish` and `delete` answer 409 with them, and the editor
   // warns before an anchor they use is renamed (phase 28).
   inbound: func(id: entry-id, anchor: option<string>) -> list<inbound-ref>; // phase 14, DEC-35
+  // The address to offer for entry `id` with the title part `title`, as
+  // written (01 §3.5, §5.1; R4, DEC-35): the one it remembers, unless a post
+  // has taken it; otherwise the title's words in lowercase, without accents
+  // and apostrophes, with a number when another entry uses it, forwards from
+  // it or remembers it. None for a title without a letter or digit, and for
+  // the home page.
+  suggest-address: func(title: string, id: entry-id) -> option<string>;     // DEC-35
+  // What an address is to an entry (01 §5.1): free; used by another post;
+  // a former address of one; remembered by a draft; or not an address.
+  enum address-state { free, in-use, forwards, remembered, refused }
+  // The entry that has the address: its logical path (`_drafts/<id>` for a
+  // draft without an address), its ID if its header has one, and its title
+  // as plain text.
+  record address-holder { path: string, id: option<entry-id>, title: string }
+  // `holder` is set for `in-use`, `forwards` and `remembered`, `reason` for
+  // `refused`.
+  record address-check { state: address-state, holder: option<address-holder>, reason: option<string> }
+  // What the address `path` is to entry `id`, whose own addresses, present
+  // and former, are free to it. The browser asks while the author types, and
+  // the service asks again before it moves or publishes anything.
+  check-address: func(path: string, id: entry-id) -> address-check;         // DEC-35
 }
 
 interface snapshot {       // DEC-10, 05 S1: the one way to build a SiteIndex
