@@ -62,10 +62,16 @@ test.afterEach(async () => {
   await c.stop();
 });
 
+/** Selects an entry and waits for its own result: the first entry in the
+ *  list renders when the page opens, and that result may land only now. */
 async function choose(page: Page, path: string): Promise<void> {
   const before = (await dev(page)).results.length;
-  await page.locator("#entry").selectOption({ label: path });
-  await page.waitForFunction((n) => (globalThis as unknown as { previewDev: Dev }).previewDev.results.length > n, before);
+  const [id] = await page.locator("#entry").selectOption({ label: path });
+  await page.waitForFunction(
+    (w) =>
+      (globalThis as unknown as { previewDev: Dev }).previewDev.results.slice(w.before).some((r) => r.id === w.id),
+    { before, id },
+  );
 }
 
 /** The frame on screen. */
