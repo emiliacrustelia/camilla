@@ -424,6 +424,8 @@ mod tests {
         assert_eq!(servable("_source/A.SVG"), Some("image/svg+xml"));
         assert_eq!(servable("_source/_drafts/d1/a.png"), Some("image/png"));
         assert_eq!(servable("_source/_drafts/d1/img/a.png"), Some("image/png"));
+        // As below a post's folder, only the first name counts.
+        assert_eq!(servable("_source/_drafts/d1/img/_x.png"), Some("image/png"));
         for path in [
             "_source/blog/a.md",
             "_source/_site/logo.png",

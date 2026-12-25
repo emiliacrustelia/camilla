@@ -839,11 +839,13 @@ fn age(svc: &Svc, id: &str, days: i64) {
     std::fs::rename(svc.data().join(&folder), svc.data().join(old)).unwrap();
 }
 
-/// Moves the time a kept entry was found overdue a week back.
+/// Makes a kept entry's note say that it was overdue on six days, the last
+/// one a day ago.
 fn a_week_passes(svc: &Svc, id: &str) {
     let note = svc.data().join(kept(svc, id).0).join("overdue.json");
     let mut v: Value = serde_json::from_slice(&std::fs::read(&note).unwrap()).unwrap();
-    v["since"] = json!(v["since"].as_i64().unwrap() - 7 * DAY_MS);
+    v["last"] = json!(v["last"].as_i64().unwrap() - DAY_MS);
+    v["days"] = json!(6);
     std::fs::write(note, v.to_string()).unwrap();
 }
 
