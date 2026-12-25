@@ -2359,8 +2359,11 @@ The front matter is a key/value dictionary. Draft 3 fixes the types of the well-
 | `series` | string | One series per entry. Composites that use it are deferred (DEC-14 D4). |
 | `part` | integer or float | position in the series |
 | `description`, `image`, `image_alt`, `lang` | string | page head (§3.9) |
+| `aliases` | array of strings | *DEC-35:* the addresses this entry had while it was live, oldest first (01 §5.1) |
+| `moved_post` | entry ID | *DEC-35:* the entry that moved away from this entry's address, when readers get a link to it (01 §3.2) |
 
 - **Types.** A well-known field with the wrong type is E-HEADER-TYPE (e46).
+  - *DEC-35 (2026-12-25):* the site layer checks `aliases` and `moved_post`, as it does `module`: a wrong type, or an alias that isn't a valid entry path, is E-HEADER-TYPE. At this layer they are free-form keys, so the reference checker is unchanged.
 - **Free-form keys.** Any other top-level non-table key is free-form, of any TOML type. render-core ignores it; it is available to site queries (A2).
 - **`slug`.** Derived from the entry's path (01 §5.1). A stored `slug`, as in draft-2 example 1, is just an ignored free-form key.
 - **Module keys.** A top-level TOML **table** is a module namespace: for example, `[blog]` holds `theme-note = "…"` (v38) and `[minibook]` holds `chapter = "c1s3"`. Its keys and types are declared in that module's manifest, which isn't designed yet, and the site layer validates them, not this spec.
@@ -2393,6 +2396,21 @@ The round-trip guarantees RT1–RT4 (§4.7) cover these constructs. The data par
   - group adjacency ignoring the cover set, ignoring anchors, or letting punctuation through (v40–v42).
 - **Browser.** `browser_check.mjs` adds 16 checks of `cite-popup.js` on worked example 3, in both styles, with mouse, keyboard and touch. They check that hover, click, focus and tap open the pop-up with the right text, that the page never scrolls or navigates, and that moving away, a click or tap elsewhere and Escape close it. Two faults were each caught: no `preventDefault` and no open on focus. Three more checks (DEC-15) confirm that each member of a merged APA group opens its own reference and can be reached by keyboard: 74/74 in total.
 - **Not covered by the checker** (site level, 01): resolving `tx:` targets, W-TX-MISSING, `fragments.json`, `tx-refresh.js`, real CSL text, fetching and re-checking excerpts.
+
+### 7.9 Links to the author's own entries (DEC-35)
+
+A link whose destination is `entry:ID` or `entry:ID#FRAGMENT` goes to another entry of the same site:
+
+```text
+See [a week without maps](entry:01jfz3k2q8m4v7x9b2c5d8e1f9).
+```
+
+- `ID` is the entry's stable `id`, so the link follows the entry when its address changes. `FRAGMENT` is an `id` on that page, such as a section's (§3.11).
+- To the parser it is an ordinary inline link, allowed wherever links are, notes included. No rule in §2 changes. With no site loaded, the destination is written as it stands.
+- With a site loaded, render-core writes the page-relative URL of the entry's page.
+- **When the target isn't on the site** (a draft, a deleted or an unknown entry), the words stay and the link goes: the `<a>` keeps its place without an `href`, so segments and annotations don't change. The build reports W-LINK-MISSING, a warning, which reads alike for a draft and a missing entry in the publish profile (04 T4.7).
+- **Addresses written by hand.** A link in the Markdown pane to an address on this site stays an address. If no page is there, it is treated the same way. A link to a file, such as `paper.pdf`, isn't covered.
+- **In transclusion copies** the link is rebased as pictures are (§7.1); phase 28 settles it with the other links in copies.
 
 ## 8. Open questions
 
@@ -2537,3 +2555,10 @@ After Design 8, decided by the user. The source syntax, the reference checker an
 - §3.11 (new): section ids, the contents list and the side contents.
 - §4.7 RT4: the raw source is the Markdown pane.
 - §7.6: `[blog]` `contents`.
+
+## Revision 2026-12-25 (DEC-35)
+
+After Design 11, decided by the user. The validation rules, the reference checker and its cases are unchanged.
+
+- §7.6: `aliases` and `moved_post`, checked by the site layer.
+- §7.9 (new): links to the author's own entries, `entry:ID`.

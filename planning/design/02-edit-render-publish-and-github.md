@@ -64,13 +64,20 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 
 ### J3 · Creating and editing entries with live preview (E5, DEC-10)
 
-1. **New entry:** choose a module and a path. Paths are lowercase, unique, with no leading `_` (*DEC-20 D3: segments of lowercase letters, digits, `-` and `_`; `index` refused at any depth and `shared` at the top level; unique on the case-folded NFC form; at most 200 bytes; 01 §5.1*). `POST /entries` mints the ULID and writes `_source/<path>.md`. *DEC-31 (2026-12-19): render-core's `serialize-entry` writes the new file. An older file without an `id` is listed without one until the author adopts it and picks its module (`POST /entries/adopt`); the editor never guesses the module.*
+1. **New entry:** choose a module and a path. Paths are lowercase, unique, with no leading `_` (*DEC-20 D3: segments of lowercase letters, digits, `-` and `_`; `index` refused at any depth and `shared` at the top level; unique on the case-folded NFC form; at most 200 bytes; 01 §5.1*). `POST /entries` mints the ULID and writes `_source/<path>.md`. *DEC-31 (2026-12-19): render-core's `serialize-entry` writes the new file. An older file without an `id` is listed without one until the author adopts it and picks its module (`POST /entries/adopt`); the editor never guesses the module.* *DEC-35 (2026-12-25): "New entry" opens a blank draft at once: no path is asked for, and the file is `_source/_drafts/<id>/entry.md` (01 §5.1). The author chooses the path in the publish window, under the same rules.*
 2. **Edit:** each change goes to the worker as `apply-delta` and renders into the frame; the server is not involved (DEC-10).
 3. **Autosave:** a debounced `PUT /entries/{id}` with `If-Match` writes the workspace atomically (§2.1). A 412 (the file changed on disk) asks: mine, theirs, or a text merge against the `main` version.
 4. **Media** go next to the entry (R6). Files over 1 MB get a warning (R7, confirmed in DEC-15); files over 100 MB are refused because GitHub rejects them. *DEC-31 (2026-12-19): 100 MiB or more is refused (413), before the body is read when its size is sent. A name that differs from an existing file's only in case is refused, and an upload never replaces a file. An SVG is stored as `editor.sanitize-svg` cleaned it, and the findings name fields, never values.* **Location and camera metadata (D10):** a photo with GPS/location data, owner name or device serials raises a warning at upload with **Strip location and camera data** (lossless; pixels untouched, 01 §3.4). The warning comes back at pre-flight if the author keeps the data.
-5. **Draft (D9):** `draft = true` keeps the entry on this machine; it is never committed. Media used only by draft entries stay local too. Marking a live entry as draft takes it offline at the next save (DEC-15).
-6. **Move:** the ID is kept, and dependent anchors are warned about (TR6). *DEC-31 (2026-12-19): a move carries only the `.md` file. Unless forced, it is refused with the entries that embed it, the media it uses that wouldn't resolve from the new folder, and the entries left under its old folder. Media and child entries don't move, and the old URL 404s on Pages (phases 17 and 19).*
-7. **Entry states (05 B6):** *unsaved*, *changed since live*, *in review* (in an open save PR), *draft*.
+5. **Draft (D9):** `draft = true` keeps the entry on this machine; it is never committed. Media used only by draft entries stay local too. Marking a live entry as draft takes it offline at the next save (DEC-15). *DEC-35 (2026-12-25): the writer uses **Unpublish** (item 9), which takes the entry offline right away.*
+6. **Move:** the ID is kept, and dependent anchors are warned about (TR6). *DEC-31 (2026-12-19): a move carries only the `.md` file. Unless forced, it is refused with the entries that embed it, the media it uses that wouldn't resolve from the new folder, and the entries left under its old folder. Media and child entries don't move, and the old URL 404s on Pages (phases 17 and 19).* *DEC-35 (2026-12-25), replacing DEC-31: the entry's media move with it, nothing is refused for its dependents, and the old address forwards once the move is published (01 §3.2, §5.1). Until then the site keeps the old address.*
+7. **Entry states (05 B6):** *unsaved*, *changed since live*, *in review* (in an open save PR), *draft*. *DEC-35 (2026-12-25): shown as two groups, drafts and posts, with a mark only for exceptions (01 §5.1).*
+8. **Links to the author's own entries (DEC-35):** the link box stores `entry:ID` (spec §7.9), so the link follows the entry. While its target isn't on the site, readers see plain words. The link comes back with the entry, because every publish builds every page (D5).
+9. **Unpublish and Delete (DEC-35):**
+   - Both ask first and name the entries that link to the entry or show part of it, drafts included.
+   - **Unpublish** moves the entry to the drafts and remembers its address. **Delete** moves the file, and the media only it used, to `state/deleted/<id>/` for 30 days. Restoring gives a draft with the same ID; its address is offered again if it is free.
+   - Undo puts everything back for 8 seconds. For a live post the job waits for that time (01 §6.3); then a publish sends only this change.
+   - If that publish doesn't finish, the post is still on the site. The entries page says so and offers Try again and Put it back (03 Design 10).
+   - The former addresses of the entry stop forwarding. If the entry had taken over another post's old address, that address forwards to the other post again.
 
 ### J4 · Installing a module (M2, P5, SEC5)
 
@@ -82,6 +89,12 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 
 *Amended by DEC-34 (2026-12-24):* the interface says **Publish** where this document says Save. "Save" stays the name of the step in the documents, the code and the `save/*` branches.
 
+*Amended by DEC-35 (2026-12-25):* a publish names its entries.
+- **From the editor** it is the open entry. **Publish changes** on the entries page names every changed post, and the home page and site settings when they changed. **Unpublish** and **Delete** name one entry to remove.
+- **Everything else is built from its live version** (§2.3), so unfinished edits in other posts stay on this computer.
+- **A draft** gets its address in the publish window. The service checks the address again, moves the file and its media, and removes `draft`. If the publish is discarded, the entry goes back to the drafts.
+- **An address that another post is leaving** in the workspace: that post's move goes along, with its live text and none of its other edits.
+
 1. **Build and pre-flight (local; nothing leaves the machine).** `POST /publish` starts a job: a full build of the publish view (D5, D9), validation (any E- diagnostic blocks), policy checks (§2.6), the location/camera metadata scan (D10).
 2. **EX3 re-check (iteration 2, DEC-15; not built in iteration 1, where entry files still parse and validate the `excerpts` part per the approved spec):**
    - covers excerpts in the entries this Save changes: parallel, rate-limited per host, 10 s budget, with the rest queued for "check sources";
@@ -90,7 +103,7 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 
    The entry keeps `captured-at` (the "as of" label); check status lives in local `state/excerpts/`, so re-checks never change the source (05 B14).
 3. **Local responsive checks (D11, 01 §7.6).** The host UI runs the in-page probes on every page whose output changed, at the seven P6 widths, in the author's browser. Findings stop the Save with **Keep editing** (the job ends `stopped-locally`) or **Push anyway**. **Push anyway** is never one click: it opens a confirmation (what was found, Confirm / Cancel), and only a confirmed push continues to the commit (DEC-15; CI's result stays authoritative).
-4. **Dialog** (03 Design 10): the changed entries; live entries that will go offline because they are now drafts; how many drafts and unused files stay on this machine; metadata warnings with Strip; size warnings; local check results; the confirmed Push anyway choice when local findings exist; and the notice: *"Publishing sends this version to your public GitHub repository now, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard."* (D11, 04 M12c; the private-repo wording drops "public").
+4. **Dialog** (03 Designs 10 and 11): the entries this publish names (*DEC-35; it no longer counts drafts and unused files*); metadata warnings with Strip; size warnings; local check results; the confirmed Push anyway choice when local findings exist; and the notice: *"This version goes to your public GitHub repository right away, before the checks finish. If the checks fail, it stays visible in the pull request, even after Discard."* (D11, 04 M12c; the private-repo wording drops "public").
 5. **Progress** (01 §6.3): commit → push → pr → checks (per engine and shard) → merged → deployed → **live**. **PROPOSAL:** "live" means each changed page fetched with `?v=<hash>` returns the built bytes.
 6. **After the merge,** GitHub deletes the branch and local `main` moves to the squash commit.
 
@@ -99,8 +112,8 @@ After setup, the editor opens the root entry in the `core.spa` WYSIWYG editor (h
 1. **Panel:** failing findings by page × engine × viewport × criterion, each marked waivable or not, with screenshots downloaded through Actions: read (D15, §4.5) and the run link. Without screenshots (artifact expired, download failed) the panel shows the text report. The live site is untouched.
 2. **Keep editing:** the PR stays open with auto-merge on. Each finding links to its entry (through `.site/build.json`) and its P6 preview preset.
 3. **Save again:** pre-flight runs again, then a fresh commit on `origin/main` is force-pushed with lease to the same branch (D12). The concurrency group cancels the stale run, auto-merge is re-enabled with the new `expectedHeadOid`, and it completes once the checks pass.
-4. **Discard (DEC-13, D13):** closes the PR and deletes the branch. The entries the save covered **revert to their live versions**; entries that were new in the save are removed from the workspace. The pre-discard versions are kept in the local ref `refs/camilla/discarded/<job>` for **30 days**. The confirmation says that the pushed version stays reachable through the closed PR (RR2, 05 B18).
-5. **Recover (D13):** *Recently discarded* lists the discards of the last 30 days. Restore writes their entries back into the workspace as *changed since live*; an entry changed since the discard asks mine, theirs or merge. Restoring publishes nothing.
+4. **Discard (DEC-13, D13):** closes the PR and deletes the branch. The entries the save covered **revert to their live versions**; entries that were new in the save are removed from the workspace (*DEC-35: they go back to the drafts instead*). The pre-discard versions are kept in the local ref `refs/camilla/discarded/<job>` for **30 days**. The confirmation says that the pushed version stays reachable through the closed PR (RR2, 05 B18).
+5. **Recover (D13):** *Recently discarded* lists the discards of the last 30 days. Restore writes their entries back into the workspace as *changed since live*; an entry changed since the discard asks mine, theirs or merge. Restoring publishes nothing. *DEC-35 (2026-12-25): the list is called "Recently deleted" and also holds deleted entries (J3.9).*
 6. **Couldn't complete** is a separate state, not a failure (§2.5 timeouts). **Run again** creates a fresh commit with the same tree and force-pushes it; this is the one exception to "an unchanged tree makes no commit" (05 B35). It needs only Contents: write.
 
 ### J7 · Permissions: step-down and re-request (R5, DEC-2, D14, D15)
@@ -142,7 +155,8 @@ One list for every doc (05 B11, as decided by D14):
 | local refs `refs/camilla/discarded/<job>` | pre-discard versions of the entries a Discard reverted, on top of the save commit; never pushed | Discard; pruned after 30 days (D13) |
 | `<data>/git/`, outside every namespace | the git directory; its working tree is `workspace/` (DEC-20 D5) | git2 |
 | `state/jobs/<job>.json` | publish journal (§2.5) | each stage |
-| `state/preferences.json` | *DEC-34:* the editor's light/dark choice and whether the Markdown pane is open | when the author changes one |
+| `state/preferences.json` | *DEC-34:* the editor's light/dark choice, whether the Markdown pane is open, and (*DEC-35*) whether single-key shortcuts are on | when the author changes one |
+| `state/deleted/<id>/` | *DEC-35:* a deleted entry, the media only it used, and the time | Delete; pruned after 30 days |
 | `state/excerpts/` | iteration 2: excerpt `last-checked` and status (B14) | re-check |
 | `state/audit/<ulid>.json` | *DEC-31:* one audit record per event (04 T1.5): module install and delete, logout; publish, setup and permission events with their phases | once, create-only; never changed or deleted |
 | `<data>/run/`, outside every namespace | *DEC-31:* `instance.lock`, the owner-only socket `api.sock`, and boot files `boot-<16 hex>.html` (0600) | `camilla open` and `serve`; boot files deleted when used or expired |
@@ -167,6 +181,8 @@ sequenceDiagram
 
 `engine::build(&Store, Profile::Publish)` (01 §8) serializes the publish snapshot (drafts absent, D9), loads it into a fresh `render-core.wasm` instance, renders **every** instance in the publish view, assembles each page, writes the host outputs (`index.json`, `fragments.json`) and executes the copy plan. `site/` is always the exact output map, so moved or deleted entries leave no orphans, and a module that fails to render fails the build (no stale page can reach the site). Estimated 2–4 s for 200 entries, to be measured; media are reused git blobs. *Amended by DEC-30 (2026-12-19):* built in `engine` (01 §8). Entries render in file order, one after another on one module host; parallelize only after measuring (D5). The host writes a page's aux files and `index.json` only after its assembly succeeded. Any error fails the build, and nothing is written. An `.svg` is published as the `svg` profile writes it, so it is a new blob. `camilla build <workspace> --out <dir>` runs the same build on a plain folder, with the modules in the data folder. `<dir>` must be empty or marked by `.camilla-build`, must not overlap the workspace or the data folder, and is replaced in whole by two renames.
 
+*Amended by DEC-35 (2026-12-25):* the build reads a composed source: the live `_source/` with this publish's entries on top (§2.3), through the same `Store` interface. It also writes the forward pages (01 §3.2). They count as output like any page, so one that is no longer needed disappears with the next publish.
+
 **Later: incremental builds** (only once a Save's build is measured above about 10 s). Start from a **dirty set** (entries whose blob differs from the base commit, plus media, config and the lock), re-render everything reachable through reverse edges recorded during rendering, and stop at any re-render whose value didn't change (early cutoff). Edges: page → own entry; page → (entry, anchor) for transclusion copies; page → query result summaries; page → asset bytes; page → contributing instance's manifest; instance → locked module chain; in iteration 2, composite → member `main`. A full build would still run after any version change, a `config.toml` change, or on request, and framework CI would assert incremental == full, byte for byte.
 
 ### 2.3 Commit composition (R3, R4, R6, D9, D12)
@@ -181,6 +197,14 @@ sequenceDiagram
 | anything else | `origin/main` (the user's own files) |
 
 A tree equal to `origin/main`'s produces no commit ("nothing to publish"), except for **Run again** (J6.6, 05 B35). The message is `Save: <n> entries (<paths>)` with trailers `Camilla:`, `Render-Core:`, `Source-Tree:` and `Job:`. The author is the user's noreply identity, and GitHub signs the squash merge. *Amended by DEC-30 (2026-12-19):* `_source/**` also carries every `_source/` file a page's copy plan published, such as media a module resolved through `assets.resolve` (01 §3.4).
+
+*Amended by DEC-35 (2026-12-25):* `_source/**` is composed for each publish, in this order:
+1. `origin/main`'s `_source/`: what is live.
+2. The entries of a publish that is still being checked, as they were sent (§2.5).
+3. This publish's entries from the workspace, with the media they use; a removed entry's file and the media only it used are left out.
+4. For an address another post is leaving: that post's live text at its new path, with the new `aliases`.
+
+`config.toml` comes from the workspace only with "Publish changes", or when nothing is live yet. `modules.lock` always comes from the workspace, because the editor renders with the modules installed there. The publish view then runs on the composed source, so its rules on drafts still decide what is carried.
 
 **git2 for all git work (DEC-14 technical choice, 05 S13, B1):** fetch, objects, tree building and push, with an in-process credential callback so the token is never in a URL or argv. gitoxide can't push yet (06 #39); revisit when it can. The Git Data API is no substitute, because content creation is limited to about 80 requests per minute. The push names exactly one ref (`refs/heads/save/…`); `refs/camilla/*` are never pushed. *Amended by DEC-18 (2026-12-12), spike S06: git2 is built with its `https` and `vendored-openssl` features, so release binaries link OpenSSL statically (with `https` alone, macOS builds link Homebrew's `libssl` dynamically). The lease is enforced in git2's `push_negotiation` callback, which compares the remote tip with the expected one before any data is sent.*
 
@@ -240,6 +264,8 @@ sequenceDiagram
 - during checks or after a failure: becomes the next fresh commit on the same branch; the old job ends `superseded`;
 - between merge and deploy: waits, then starts a new branch from the new `main`.
 
+*Amended by DEC-35 (2026-12-25):* the next commit on the same branch carries the entries of the publish being checked, as they were sent, and the new ones, so neither is lost. After a failure, the failed entries are left out unless they are published again: a post keeps its edits as *changed since live*, and an entry that was never live goes back to the drafts. A failing post therefore never holds up an Unpublish.
+
 | Step | Idempotency guard | On failure |
 |---|---|---|
 | commit | commit id journaled before the push; reused on resume | recompose on a fresh `origin/main` |
@@ -272,7 +298,7 @@ Each ends as `couldnt-complete {reason}` with the run link where there is one. R
 | Check | Local pre-flight (before the push) | Actions (authoritative) |
 |---|---|---|
 | render-core and module diagnostics, annotation spec, sanitizer policy (E-POLICY), duplicate IDs | yes, blocks | no (needs the modules) |
-| links and assets resolve; check plan valid (every waiver has a reason; no waiver of non-waivable checks) | yes, blocks | re-checked (§3.3, §4.4) |
+| links and assets resolve; check plan valid (every waiver has a reason; no waiver of non-waivable checks) | yes, blocks (*DEC-35:* a link to an entry that isn't on the site is a warning, because the page shows plain words, spec §7.9) | re-checked (§3.3, §4.4) |
 | drafts left out of the SiteIndex and the commit (D9) | by construction (publish view) | — |
 | location/camera metadata in images (D10) | warning with a lossless strip (field-level, all four formats; DEC-19, S12) | — |
 | secret patterns (`ghu_`, `ghr_`, `github_pat_`, private keys) | yes, blocks (localhost-security C.3) | GitHub push protection |
@@ -321,6 +347,7 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
 | app private key, webhook secret | discarded at registration (DEC-3) |
 | draft entries, media only drafts use, unreferenced files under `_source/` | the local workspace (D9) |
 | discarded saves | local refs, 30 days (D13) |
+| deleted entries | local `state/deleted/`, 30 days (DEC-35) |
 | job journal, excerpt check status (iteration 2) | local `state/` (§2.1) |
 | module packages, `.cwasm`, browser transpiles | per-user `modules/` and `cache/`; the repo has only the lock (D8) |
 | preview snapshot, session | memory only |
@@ -337,6 +364,8 @@ Media that R6 copies from `_source/` into `site/` are **the same git blobs**, so
    - scripts only from hashed `shared/` files and the runtime; no `on*` or `javascript:`;
    - internal URLs resolve (page-relative); no subresources from other origins;
    - file types, sizes and dotfiles as in §2.6.
+
+*Amended by DEC-35 (2026-12-25):* forward pages aren't in the check plan. `build.json` lists them under `forwards`, and `verify.mjs` checks that each is in that list, has no script, and points with a page-relative URL to a page of the site. The harness doesn't open them, since they leave at once (amends D16). The framework's CI checks the template at the seven P6 sizes.
 
 **No CI rebuild check in iteration 1 (DEC-14 D18).** Hash verification is all CI does. Later option: when every locked module is built-in, CI could download the pinned `camilla` release, verify its attestation (§5.3), run `build --verify` and diff against `site/`, relying on byte-determinism (01 §3.6). The gap it would close is 04 RR4.
 
@@ -356,7 +385,7 @@ The lock pins each module's exact version and package sha256, parents included. 
 
 *Amended by DEC-20 D9 (2026-12-13):* built-in rows keep `sha256` too, the embedded package's hash, as 01 §2.2 has it. A Save is refused while any entry uses a dev-linked module, which has no lock row.
 
-*Amended by DEC-30 (2026-12-19):* built with this shape. `source_tree` is the git tree id of the carried `_source/` files and `site_tree` that of `site/`, both computed with `sha1` (git2 comes with phase 24); `render_core` is the editor's version. `.site/check-plan.json` is `{"schema": 1, "pages": […]}`. Neither file holds diagnostics. Framework CI's `determinism` job builds the site fixtures on three OSes (01 §3.6).
+*Amended by DEC-30 (2026-12-19):* built with this shape. `source_tree` is the git tree id of the carried `_source/` files and `site_tree` that of `site/`, both computed with `sha1` (git2 comes with phase 24); `render_core` is the editor's version. `.site/check-plan.json` is `{"schema": 1, "pages": […]}`. Neither file holds diagnostics. Framework CI's `determinism` job builds the site fixtures on three OSes (01 §3.6). *Amended by DEC-35 (2026-12-25):* `build.json` also has `"forwards": {"posts/year-end-pictures/": "posts/2025-year-end-pictures/"}`.
 
 ---
 
@@ -791,3 +820,11 @@ Applies the phase 14 decisions (DEC-31), accepted by the user.
 
 - J5: the interface says Publish; the public notice is reworded to match.
 - §2.1: `state/preferences.json`.
+
+## Revision 2026-12-25 (DEC-35)
+
+- J3: new entries without a path; what a move carries; links to the author's own entries; Unpublish and Delete.
+- J5: a publish names its entries; the dialog and the public notice.
+- J6: Discard returns new entries to the drafts; "Recently deleted".
+- §2.1, §3.2: deleted entries. §2.2, §2.3: the composed source and forward pages. §2.5: a second publish during checks, and after a failure. §2.6: links to entries that aren't on the site.
+- §3.3, §3.4: how CI treats forward pages.
