@@ -156,7 +156,7 @@ One list for every doc (05 B11, as decided by D14):
 | `<data>/git/`, outside every namespace | the git directory; its working tree is `workspace/` (DEC-20 D5) | git2 |
 | `state/jobs/<job>.json` | publish journal (§2.5) | each stage |
 | `state/preferences.json` | *DEC-34:* the editor's light/dark choice, whether the Markdown pane is open, and (*DEC-35*) whether single-key shortcuts are on | when the author changes one |
-| `state/deleted/<id>/` | *DEC-35:* a deleted entry, the media only it used, and the time | Delete; pruned after 30 days |
+| `state/deleted/<id>/` | *DEC-35:* a deleted entry, the media only it used, and the time | Delete; hidden after 30 days; removed once the editor has found it overdue on 7 more days |
 | `state/excerpts/` | iteration 2: excerpt `last-checked` and status (B14) | re-check |
 | `state/audit/<ulid>.json` | *DEC-31:* one audit record per event (04 T1.5): module install and delete, logout; publish, setup and permission events with their phases | once, create-only; never changed or deleted |
 | `<data>/run/`, outside every namespace | *DEC-31:* `instance.lock`, the owner-only socket `api.sock`, and boot files `boot-<16 hex>.html` (0600) | `camilla open` and `serve`; boot files deleted when used or expired |
@@ -828,3 +828,4 @@ Applies the phase 14 decisions (DEC-31), accepted by the user.
 - J6: Discard returns new entries to the drafts; "Recently deleted".
 - §2.1, §3.2: deleted entries. §2.2, §2.3: the composed source and forward pages. §2.5: a second publish during checks, and after a failure. §2.6: links to entries that aren't on the site.
 - §3.3, §3.4: how CI treats forward pages.
+- §2.1, after the security review: when a deleted entry is hidden, and when it is removed.
