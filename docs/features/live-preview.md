@@ -62,7 +62,7 @@ E5, DEC-1, DEC-10, DEC-14 D1 and D6, DEC-25 (amended by phase 15 decision C: the
 
 ## Security notes
 
-- The preview shows drafts. It stays on your computer: nothing is published until you save.
+- The preview shows drafts and the pictures in their folders. It stays on your computer: nothing is published until you save.
 - Each page renders in a frame sandboxed with scripts allowed but no same-origin access, under a private path for your session, with a content security policy of its own. The frame can't call the editor's API, read the editor's storage or open windows. It talks to the editor through one message channel, which the editor checks. Links in the page ask the editor to navigate; only `http` and `https` links to other sites open, in a new tab that has no access to the editor (04 M4).
 - A frame that navigates away from the preview is dropped, and the page loads again in a new frame (04 M4, T3.1).
 - The editor's own pages let only the preview worker compile WebAssembly (04 M3).
@@ -74,3 +74,4 @@ E5, DEC-1, DEC-10, DEC-14 D1 and D6, DEC-25 (amended by phase 15 decision C: the
 | Date | Version | Change | PR |
 |---|---|---|---|
 | 2026-12-18 | Unreleased | In progress: the preview worker, its budgets and restarts, the sandboxed frame, the change feed, and a test-only dev page. | — |
+| 2026-12-25 | Unreleased | Drafts in their own folder are shown with their pictures (DEC-35). | — |

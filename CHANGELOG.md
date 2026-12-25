@@ -25,6 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `camilla open` starts the local editor service on `127.0.0.1` and opens it in your browser; `--no-browser` prints a one-time sign-in file instead. A second `camilla open` reuses the running service. `camilla serve` runs it without a browser, and Ctrl-C or `SIGTERM` stops it. The editor UI is a placeholder until a later version (E1, E5, DEC-2, DEC-29).
 - `camilla doctor` checks the data folder, the running service, listening on `127.0.0.1` and process hardening, and warns when the data folder is on a network or shared file system (E1; phase 14 decision N).
 - The editor service's interface for the coming editor: entries (list, create, open, save with a version check, give an older entry an ID, move, delete with a warning about entries that embed it), media uploads with size, SVG and photo-detail checks and stripping, site configuration, module install and removal, the live preview's data and a change feed of edits made inside or outside the editor (01 §6.1–§6.3; R6, R7, TR6, requirement M2, DEC-14 D10, DEC-19).
+- Drafts have a folder of their own, `_source/_drafts/<id>/`, with their pictures and without an address, and nothing in it ever leaves your computer (R4, DEC-35).
+- Links to your own entries by ID, `entry:<id>` and `entry:<id>#<heading or anchor>`. They follow the entry when it moves. While it isn't on your site, readers see the words without a link and the build warns (`W-LINK-MISSING`; R4, DEC-35, spec §7.9).
+- The editor service offers an address made from a post's title, and says whether an address is free, in use, forwards to a post or is remembered by a draft (R4, DEC-35).
+- The editor service can take a post back to the drafts, and it keeps deleted entries with their pictures for 30 days, so they can be restored as drafts (D13, DEC-35).
+- Header fields `aliases`, the addresses an entry had, and `moved_post`. A wrong value is `E-HEADER-TYPE` (A7, DEC-35, spec §7.6).
 
 - In-browser preview using the same render-core.wasm as the site build (E5, DEC-10, DEC-14 D1).
 - Installing a module checks that its renderer can run in the browser preview (`E-MODULE-TRANSPILE`; 01 §2.2).
@@ -39,6 +44,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Internal: a cap on the changes kept between snapshot loads, 256 deltas or 32 MiB, after which a change is refused with E-SNAPSHOT (DEC-22).
 - Internal: every top-level module call runs on the host's call pool, and a full pool refuses at once; at install the refusal is `E-HOST-BUSY` (DEC-22, 04 M9).
 - Internal: a render-core property test and fuzz target (04 T4.6).
+- Moving an entry takes its pictures along, and entries that embed it no longer stop the move. A picture another entry shows is copied, and no file is written over (R6, DEC-35).
+- The editor service creates every new entry as a draft without an address, and lists entries as drafts, posts and the home page (R4, DEC-35).
+- An address written by hand that leads to no page on your site shows as words without a link, with a warning. A full web address keeps its link (DEC-35, spec §7.9).
+- A draft with errors in the drafts' folder no longer stops a build (04 M12(a), DEC-35).
+- Internal: `editor.inbound` also lists the entries that link to an entry, and says which are links and which are embeds; render-core exports `editor.suggest-address` and `editor.check-address` (TR6, R4, DEC-35).
 - `camilla build --out` on a mount point now says to give a folder inside it (phase 14 decision N).
 - Internal: xtask, the build script and the tests all read `CARGO_TARGET_DIR` the same way, from one shared rule in `xtask/src/target_dir.rs`, and the wasm path scan covers a target folder outside the workspace (phase 14 decision N).
 - Internal: render-core exports `editor.inbound`, the entries that embed an entry (TR6, DEC-10).
@@ -75,6 +85,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A build copies only media from the entry's own folder and files of the entry's modules, of the media types listed in the docs, after its own re-check of render-core's copy plan. Linked files, paths outside the folder and other file types fail the build (04 M8).
 - Uploaded SVG files pass the `svg` sanitizer profile before they're published, and again when the editor stores an upload (04 M6, T8.3).
 - Draft entries, the media only drafts use and files no entry uses stay out of `site/` and the saved `_source/` (04 M12(a), D9).
+- The finished list of files to publish is checked once more for files of the drafts' folder; if there were one, nothing would be published (`E-DRAFT-CARRY`; 04 M12(a), T6.9, DEC-35).
+- Moving an entry never follows links and never writes over a file, also when names differ only in case (04 M8, DEC-35).
 - The editor service accepts only your own browser session: every request must name `127.0.0.1:<port>` exactly, come from the editor's own pages, and carry the session cookie and a header token; changes also need the editor's exact origin and a JSON body. Other websites, other ports on your machine and other users of your computer are refused (04 M1, T1.1–T1.4, T13.1).
 - The editor's pages forbid scripts from elsewhere and framing by other sites; the live preview runs in a sandbox under a per-session secret path (04 M3, M4).
 - Logs and crash reports mask tokens, cookies, sign-in codes and secret paths, and never hold entry text; core dumps are off on Linux and macOS (04 M2).
